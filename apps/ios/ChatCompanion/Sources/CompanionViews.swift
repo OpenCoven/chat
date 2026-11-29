@@ -207,6 +207,15 @@ private struct Workspace: View {
         }
       }
       Spacer(minLength: 8)
+      if !model.connected {
+        Button {
+          Task { await model.refresh() }
+        } label: {
+          Text("Reconnect").font(.subheadline.weight(.semibold))
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel("Reconnect to Mac")
+      }
       Menu {
         Button("Phone Privacy", systemImage: "lock.shield") { composing = false; privacy = true }
           .accessibilityIdentifier("mobile-privacy")
@@ -386,7 +395,6 @@ private struct Workspace: View {
           } else {
             Text("Local history and draft saving are turned off in Privacy.")
           }
-          Button("Reconnect to Mac") { Task { await model.refresh() } }
         }
       }
       .padding().frame(maxWidth: .infinity, alignment: .leading)
