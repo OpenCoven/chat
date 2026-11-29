@@ -3120,3 +3120,12 @@ The updater content in PR #476 landed in merge commit `14f40d19c33d3677d7511e6de
 ## v0.1.3 package-version authority
 
 The v0.1.3 release content in PR #646 landed in merge commit `fecb22bbe68c1ee5b3f65f8e91c683a78e3ebeaa`, tree `d41471653b840b3b6ae72bd26a7099dfb44bd110`. This separate repin binds all 25 governed files and 10 production deltas to that existing first-parent merge on main. Only the application version in `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` changes from the previous authority. All Chat, SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This records the source authority for the release; it does not claim a new protected SDK validation run.
+
+## v0.1.4 package-version authority
+
+The v0.1.4 release content in PR #731 landed in merge commit `5176541691b4aa265d4fc5c78989d80352860e71`, tree `61ad43e0475b8c8e77f845f28e4441e4a17a5642`. This separate repin binds every governed file and production delta to that existing first-parent merge on main. Since the v0.1.3 authority (`fecb22bbe68c1ee5b3f65f8e91c683a78e3ebeaa`), three production deltas changed:
+
+- The application version in `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock`, set to 0.1.4 by #731.
+- `src-tauri/src/lib.rs`, which registers the `coven_runtime_read_attachment` command that #702 added to open a sent attachment's retained copy.
+
+The installer's Coven pin moved to 0.5.1 in #729, in `src-tauri/src/coven_install.rs`, which this lock doesn't govern. All Chat, SDK, Cave, Coven, tool, release and evidence pins in the lock remain unchanged. This records the source authority for the release; it does not claim a new protected SDK validation run.
