@@ -657,12 +657,28 @@ impl Missions {
         let records = self.records.lock().map_err(|_| STATE_UNAVAILABLE)?;
         let mut kept: Vec<&Record> = records.values().collect();
         kept.sort_by_key(|record| record.created_at);
-        let file = KeptRecords {
+        let mut file = KeptRecords {
             version: 2,
             missions: kept.into_iter().map(KeptRecord::from).collect(),
         };
-        let bytes =
-            serde_json::to_vec(&file).map_err(|_| "Chat could not encode its mission list.")?;
+        let encode = |file: &KeptRecords| {
+            serde_json::to_vec(file).map_err(|_| "Chat could not encode its mission list.")
+        };
+        let mut bytes = encode(&file)?;
+        if bytes.len() > STORE_LIMIT
+            && file
+                .missions
+                .iter()
+                .all(|r| matches!(r.context_digest, Some(None)))
+        {
+            // A full v1 file can fit its original rows but not a null marker
+            // per row. Preserve its v1 representation until v2 fits.
+            file.version = 1;
+            for row in &mut file.missions {
+                row.context_digest = None;
+            }
+            bytes = encode(&file)?;
+        }
         persist(folder, &bytes)
     }
 }
@@ -672,10 +688,7 @@ impl Missions {
 
 const STORE_FOLDER: &str = "coven-missions";
 const STORE_FILE: &str = "missions-v1.json";
-const V1_STORE_LIMIT: usize = 64 * 1024;
-// v2 adds a context commitment per record. A full valid v1 list must still
-// fit when every record is migrated and existing recovery keys are retained.
-const STORE_LIMIT: usize = 128 * 1024;
+const STORE_LIMIT: usize = 64 * 1024;
 const UNREADABLE: &str = "Chat can't read its mission list, so it won't send or follow missions until the list is readable. Chat left the file unchanged.";
 
 #[derive(Default)]
@@ -753,7 +766,11 @@ struct KeptRecord {
     familiar: KeptFamiliar,
     principal_id: Option<String>,
     // None is an original v1 entry; Some(None) is an explicitly preserved legacy row in v2.
-    #[serde(default, deserialize_with = "read_context_digest")]
+    #[serde(
+        default,
+        deserialize_with = "read_context_digest",
+        skip_serializing_if = "Option::is_none"
+    )]
     context_digest: Option<Option<ContextDigest>>,
     phase: Phase,
     valid_until: String,
@@ -851,10 +868,7 @@ fn load(folder: &Path) -> Result<Vec<Record>, String> {
         .and_then(|file| file.take(STORE_LIMIT as u64 + 1).read_to_end(&mut bytes))
         .map_err(|_| UNREADABLE)?;
     let kept: KeptRecords = serde_json::from_slice(&bytes).map_err(|_| UNREADABLE)?;
-    if !matches!(kept.version, 1 | 2)
-        || (kept.version == 1 && bytes.len() > V1_STORE_LIMIT)
-        || kept.missions.len() > RECORD_LIMIT
-    {
+    if !matches!(kept.version, 1 | 2) || kept.missions.len() > RECORD_LIMIT {
         return Err(UNREADABLE.into());
     }
     let records: Vec<Record> = kept

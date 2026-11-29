@@ -1882,7 +1882,7 @@ fn a_full_legacy_store_fits_after_migration_with_all_recovery_keys() {
     }
     // Fill the legacy principal fields up to the original on-disk limit.
     let mut legacy = json!({"version":1,"missions":rows});
-    let extra = V1_STORE_LIMIT - serde_json::to_vec(&legacy).unwrap().len();
+    let extra = STORE_LIMIT - serde_json::to_vec(&legacy).unwrap().len();
     for (i, row) in legacy["missions"]
         .as_array_mut()
         .unwrap()
@@ -1894,14 +1894,27 @@ fn a_full_legacy_store_fits_after_migration_with_all_recovery_keys() {
         assert!(row["principalId"].as_str().unwrap().len() <= 200);
     }
     let original = serde_json::to_vec(&legacy).unwrap();
-    assert_eq!(original.len(), V1_STORE_LIMIT);
+    assert_eq!(original.len(), STORE_LIMIT);
     fs::write(&path, original).unwrap();
     let migrated = Missions::default();
     migrated.open(data.path()).unwrap();
     migrated.save().unwrap();
-    assert!(fs::metadata(&path).unwrap().len() > V1_STORE_LIMIT as u64);
+    assert_eq!(fs::metadata(&path).unwrap().len(), STORE_LIMIT as u64);
     let recovered = Missions::default();
     recovered.open(data.path()).unwrap();
+    // A new v2 row would exceed the byte budget even with a free row.
+    // Preserve every remaining recovery key and issue no submit.
+    let last = legacy["missions"].as_array_mut().unwrap().pop().unwrap();
+    recovered
+        .remove(last["missionId"].as_str().unwrap())
+        .unwrap();
+    let before = fs::read(&path).unwrap();
+    let fake = Fake::new(Vec::new());
+    let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
+    let project = Scratch::new();
+    assert!(submit(&recovered, &run, &input(project.path()), at(NOW), &no_pause).is_err());
+    assert!(fake.calls().is_empty());
+    assert_eq!(fs::read(&path).unwrap(), before);
     for old in legacy["missions"].as_array().unwrap() {
         let r = recovered
             .record(old["missionId"].as_str().unwrap())

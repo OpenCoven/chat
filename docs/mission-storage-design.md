@@ -46,7 +46,7 @@ the mission. A record is a few hundred bytes.
   new temporary file, `sync_all`, a rename into place, then a sync of the folder.
   Writes are serialized by an in-process lock.
 - It is read with `symlink_metadata` first, and refused if it is not a regular file.
-  Version 1 is bounded to 64 KiB. Version 2 allows 128 KiB for the additional commitments. Both formats allow 100 records and validate each ID.
+  Both formats are bounded to 64 KiB and 100 records and validate each ID. A full legacy store keeps its version 1 representation if the version 2 markers would exceed the byte budget. A new mission requires enough space to save its reviewed context before dispatch.
 - It is native-only. **The webview never receives an adoption key or a cancel key.**
   It names a mission by `missionId`, and the native side looks up the keys. No
   mission field goes to `localStorage`, `sessionStorage` or IndexedDB, and the
