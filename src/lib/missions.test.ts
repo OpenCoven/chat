@@ -86,7 +86,7 @@ describe('mission answers from the host', () => {
       rootId: ROOT,
       revisionId: REVISION,
       principalId: 'principal:coven-local-owner:0123456789abcdef0123456789abcdef',
-      envelopeId: 'r0-read.2',
+      envelopeId: 'r0-read.local-ollama.1',
       envelopeDigest: '3'.repeat(64),
     };
     expect(isMissionPreparation(ready)).toBe(true);

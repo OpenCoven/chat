@@ -73,7 +73,7 @@ function unavailableText(
     case 'coven-not-ready':
       return 'Coven isn’t running, or was started before an update, so it can’t take a mission. Start or restart Coven, then choose Try again.';
     case 'no-read-envelope':
-      return 'This version of Coven doesn’t offer read-only missions, so Chat can’t send one.';
+      return 'Coven does not offer a local-inference read-only mission runtime. Start a Coven version with that runtime, then choose Try again.';
     case 'familiar-unregistered':
       return `Coven hasn’t registered ${name} for missions. In a terminal, run coven familiar-ledger register ${familiar.id}, then choose Try again.`;
     case 'familiar-inactive':
@@ -441,6 +441,14 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
             <div className="fr-row">
               <span className="fr-row-label">Runs</span>
               <span className="fr-row-value">On this computer, read-only. No paid cloud.</span>
+            </div>
+            <div className="fr-row">
+              <span className="fr-row-label">Runtime</span>
+              <code className="fr-row-value">{preparation.envelopeId}</code>
+            </div>
+            <div className="fr-row">
+              <span className="fr-row-label">Runtime digest</span>
+              <code className="fr-row-value">{preparation.envelopeDigest}</code>
             </div>
             <div className="fr-row">
               <span className="fr-row-label">Time limit</span>

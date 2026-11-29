@@ -23,7 +23,7 @@ export type MissionPreparation =
       familiarId: string;
       rootId: string;
       revisionId: string;
-      envelopeId: 'r0-read.2';
+      envelopeId: 'r0-read.local-ollama.1';
       envelopeDigest: string;
     }
   | { status: 'unavailable'; reason: MissionUnavailableReason; detail: string };
@@ -291,7 +291,7 @@ export function isMissionPreparation(value: unknown): value is MissionPreparatio
     ROOT_ID.test(value.rootId) &&
     typeof value.revisionId === 'string' &&
     REVISION_ID.test(value.revisionId) &&
-    value.envelopeId === 'r0-read.2' &&
+    value.envelopeId === 'r0-read.local-ollama.1' &&
     typeof value.envelopeDigest === 'string' &&
     DIGEST.test(value.envelopeDigest)
   );

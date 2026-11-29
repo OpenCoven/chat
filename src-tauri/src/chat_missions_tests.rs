@@ -120,7 +120,7 @@ fn view(mission_id: &str, revision: u64, state: &str) -> Value {
         "terminal": terminal,
         "principal": { "principalId": OWNER },
         "familiar": { "rootId": ROOT, "revisionId": REVISION },
-        "envelope": { "id": "r0-read.2", "descriptorDigest": { "algorithm": "sha256", "canonicalization": "jcs-rfc8785", "value": DIGEST } },
+        "envelope": { "id": "r0-read.local-ollama.1", "descriptorDigest": { "algorithm": "sha256", "canonicalization": "jcs-rfc8785", "value": DIGEST } },
         "project": { "cwd": "/work/project" },
         "task": { "statement": "Why does the build fail?" },
         "submittedAt": "2026-10-18T12:00:00.000Z",
@@ -294,7 +294,7 @@ fn the_runner_keeps_stdout_and_the_exit_status() {
 }
 
 fn envelopes() -> Value {
-    json!({ "envelopes": [{ "id": "r0-read.2", "descriptorDigest": { "algorithm": "sha256", "canonicalization": "jcs-rfc8785", "value": DIGEST } }] })
+    json!({ "envelopes": [{ "id":"r0-read.2", "descriptorDigest":{"algorithm":"sha256","canonicalization":"jcs-rfc8785","value":"f".repeat(64)} }, { "id": "r0-read.local-ollama.1", "descriptorDigest": { "algorithm": "sha256", "canonicalization": "jcs-rfc8785", "value": DIGEST } }] })
 }
 
 fn history(roots: Value) -> Value {
@@ -348,7 +348,7 @@ fn preparing_names_the_exact_revision_and_envelope() {
             familiar_id: "sage".into(),
             root_id: ROOT.into(),
             revision_id: REVISION.into(),
-            envelope_id: "r0-read.2",
+            envelope_id: "r0-read.local-ollama.1",
             envelope_digest: DIGEST.into(),
         }
     );
@@ -434,6 +434,13 @@ fn preparing_says_why_a_familiar_cannot_take_a_mission() {
             "Coven CLI is not installed.".into()
         )))]),
         "coven-not-ready"
+    );
+    assert_eq!(
+        reason(vec![
+            version(DEVELOPMENT),
+            step(|_| printed(0, &json!({ "envelopes": [envelopes()["envelopes"][0]] }))),
+        ]),
+        "no-read-envelope"
     );
     // A version that can't be read is no reason to stop.
     assert_eq!(
@@ -591,7 +598,7 @@ fn a_submit_sends_one_payload_and_settles_unavailable_under_m0() {
         payload,
         json!({
             "familiar": { "rootId": ROOT, "revisionId": REVISION },
-            "envelope": { "id": "r0-read.2", "descriptorDigest": { "algorithm": "sha256", "canonicalization": "jcs-rfc8785", "value": DIGEST } },
+            "envelope": { "id": "r0-read.local-ollama.1", "descriptorDigest": { "algorithm": "sha256", "canonicalization": "jcs-rfc8785", "value": DIGEST } },
             "project": { "cwd": canonical },
             "task": { "statement": "Why does the build fail?", "prompt": "Read the last CI log and say why the build fails." },
             "limits": { "timeoutMinutes": 10 },
@@ -1828,4 +1835,28 @@ fn opening_report_checks_original_context_owner_retention_size_and_jcs_digest() 
         fs::read(data.path().join(STORE_FOLDER).join(STORE_FILE)).unwrap(),
         original
     );
+}
+
+#[test]
+#[ignore = "requires an isolated Coven daemon advertising only the hosted-capable read envelope"]
+fn installed_hosted_only_runtime_refuses_local_research_before_dispatch() {
+    let expected = std::env::var("COVEN_CHAT_TEST_CLI").unwrap();
+    assert_eq!(
+        resolve_cli().unwrap().canonicalize().unwrap(),
+        Path::new(&expected).canonicalize().unwrap()
+    );
+    let catalog = live(&["missions", "envelopes", "--json"], None).unwrap();
+    let value = printed_object(&catalog.stdout).unwrap();
+    let catalog = value["envelopes"].as_array().unwrap();
+    assert!(catalog.iter().any(|e| e["id"] == "r0-read.2"));
+    assert!(catalog.iter().all(|e| e["id"] != ENVELOPE_ID));
+    let actual = prepare(&live, "sage").unwrap();
+    eprintln!("Native mission_prepare: {actual:?}");
+    assert!(matches!(
+        actual,
+        MissionPreparation::Unavailable {
+            reason: "no-read-envelope",
+            ..
+        }
+    ));
 }

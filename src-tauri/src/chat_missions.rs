@@ -39,7 +39,7 @@ use super::{
 };
 
 /// The only envelope Chat offers: Coven's read-only R0 launch.
-const ENVELOPE_ID: &str = "r0-read.2";
+const ENVELOPE_ID: &str = "r0-read.local-ollama.1";
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(60);
 /// A mission command answer is at most 64 KiB; a view, far less.
 const MAX_REPORT_BYTES: usize = 262_144;
