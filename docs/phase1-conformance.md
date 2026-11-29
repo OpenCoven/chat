@@ -3129,3 +3129,7 @@ The v0.1.4 release content in PR #731 landed in merge commit `5176541691b4aa265d
 - `src-tauri/src/lib.rs`, which registers the `coven_runtime_read_attachment` command that #702 added to open a sent attachment's retained copy.
 
 The installer's Coven pin moved to 0.5.1 in #729, in `src-tauri/src/coven_install.rs`, which this lock doesn't govern. All Chat, SDK, Cave, Coven, tool, release and evidence pins in the lock remain unchanged. This records the source authority for the release; it does not claim a new protected SDK validation run.
+
+### CI workflow permission default
+
+The authority for the workflow permission change in #711 is merge commit `cc9c2e4dbed337d6701fbabf1493e71be6a35cb3`, tree `a90183c98264a473ef46aa47084426c69cb82b04`. Only the identity of `.github/workflows/ci.yml` changed. Jobs without an explicit permission block now receive read access to repository contents.
