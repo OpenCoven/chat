@@ -546,7 +546,9 @@ When the familiar can't take a mission, the tab says why and offers **Try again*
 when Coven is too old to have missions, isn't running, or doesn't know the familiar yet. For the
 last case, the tab shows the `coven familiar-ledger register` command to run.
 
-Chat keeps each mission's recovery keys in a private folder. After restart, the card identifies the owner Coven reported. If Chat closed before receiving the first answer, it may have no verified owner. It keeps that record and says why it cannot show the mission. If Coven cannot find a previously acknowledged mission, restore the original Coven setup and choose **Check again**. **Remove** forgets a finished mission. The window never receives recovery keys, and no mission text reaches browser storage. See `SECURITY.md` and `docs/mission-storage-design.md`.
+Chat shows the local owner, familiar revision, runtime digest, project and selected read-only files before sending a mission. The producer must advertise a qualified local-inference read runtime. The native host saves the owner, a digest of the reviewed context and the recovery keys in a private folder before dispatch. Older records retain their keys. If an older record lacks a verified owner, Chat keeps it and explains why the mission cannot be opened.
+
+For a completed mission, choose **Open report** to retrieve the Markdown through Coven. Chat verifies the report identity, UTF-8 byte length and digest each time it opens. **Close report** clears the displayed content. A report may become unavailable when Coven expires its session. After relaunch, select the same familiar and reopen the report from **Missions**. If the Coven store changed, restore the original store and choose **Check again**. **Remove** forgets a verified finished mission. See `SECURITY.md` and `docs/mission-storage-design.md`.
 
 ## Remote screen (VNC)
 

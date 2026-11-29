@@ -16,7 +16,8 @@ const ready: MissionPreparation = {
   familiarId: 'sage',
   rootId: ROOT,
   revisionId: REVISION,
-  envelopeId: 'r0-read.1',
+  principalId: 'principal:coven-local-owner:0123456789abcdef0123456789abcdef',
+  envelopeId: 'r0-read.local-ollama.1',
   envelopeDigest: DIGEST,
 };
 
@@ -141,6 +142,8 @@ describe('Missions tab', () => {
       familiarId: 'sage',
       rootId: ROOT,
       revisionId: REVISION,
+      principalId: ready.principalId,
+      files: [],
       envelopeDigest: DIGEST,
       projectCwd: '/work/chat',
       statement: 'Why does the build fail?',
@@ -360,4 +363,47 @@ describe('Missions tab', () => {
     // The review stays open so the person can send it again.
     expect(screen.getByRole('button', { name: 'Send mission' })).toBeEnabled();
   });
+});
+
+it('opens the owner-checked report on demand and asks the host again after closing', async () => {
+  const mission = view({
+    state: 'completed',
+    result: {
+      outcome: 'completed',
+      settledAt: '2026-10-18T12:00:01.000Z',
+      observation: 'complete',
+      reports: 1,
+      usage: null,
+    },
+  });
+  const api = client({
+    list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+    get: vi
+      .fn()
+      .mockResolvedValueOnce({ kind: 'view', mission })
+      .mockResolvedValueOnce({
+        kind: 'view',
+        mission: {
+          ...mission,
+          result: {
+            ...mission.result,
+            reportOpen: true,
+            report: 'See `service.toml:2`.',
+            reportDigest: '1'.repeat(64),
+          },
+        },
+      })
+      .mockResolvedValueOnce({ kind: 'mismatch', missionId: ID }),
+  });
+  render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Open report' }));
+  expect(await screen.findByText('service.toml:2')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Close report' }));
+  expect(screen.queryByText('service.toml:2')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Open report' }));
+  expect(
+    await screen.findByText('Restore the original Coven setup to view this mission.'),
+  ).toBeVisible();
+  expect(screen.queryByText('service.toml:2')).toBeNull();
+  expect(api.get).toHaveBeenNthCalledWith(3, ID, true);
 });

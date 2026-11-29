@@ -39,10 +39,11 @@ use super::{
 };
 
 /// The only envelope Chat offers: Coven's read-only R0 launch.
-const ENVELOPE_ID: &str = "r0-read.1";
+const ENVELOPE_ID: &str = "r0-read.local-ollama.1";
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(60);
 /// A mission command answer is at most 64 KiB; a view, far less.
-const OUTPUT_LIMIT: usize = 256 * 1024;
+const MAX_REPORT_BYTES: usize = 262_144;
+const OUTPUT_LIMIT: usize = MAX_REPORT_BYTES * 6 + 16_384;
 const STATEMENT_LIMIT: usize = 200;
 const PROMPT_LIMIT: usize = 32 * 1024;
 const PATH_LIMIT: usize = 4096;
@@ -388,9 +389,33 @@ pub(crate) struct MissionResult {
     settled_at: String,
     observation: String,
     reports: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    report: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    report_open: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    report_digest: Option<String>,
     /// Token and cost figures exactly as the harness reported them, or `None`
     /// when it reported none. Never estimated.
     usage: Option<Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct MissionDigest {
+    algorithm: &'static str,
+    canonicalization: &'static str,
+    value: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MissionArtifact {
+    kind: &'static str,
+    #[serde(rename = "ref")]
+    reference: String,
+    media_type: &'static str,
+    bytes: u64,
+    digest: MissionDigest,
 }
 
 /// One answer about one mission.
@@ -434,6 +459,7 @@ pub(crate) enum MissionAnswer {
 )]
 pub(crate) enum MissionPreparation {
     Ready {
+        principal_id: String,
         familiar_id: String,
         root_id: String,
         revision_id: String,
@@ -475,6 +501,7 @@ struct Record {
     root_id: String,
     revision_id: String,
     principal_id: Option<String>,
+    context_digest: Option<ContextDigest>,
     phase: Phase,
     valid_until: SystemTime,
     created_at: SystemTime,
@@ -517,10 +544,10 @@ impl Missions {
             if records.len() >= RECORD_LIMIT {
                 let oldest = records
                     .values()
-                    .filter(|record| record.phase == Phase::Terminal)
+                    .filter(|record| record.phase == Phase::Terminal && record.context_digest.is_some())
                     .min_by_key(|record| record.created_at)
                     .map(|record| record.mission_id.clone())
-                    .ok_or("Chat is already following 100 unfinished missions. Wait for one to finish, then try again.")?;
+                    .ok_or("Chat's list contains 100 missions it must keep. Open an unfinished mission to check its status. If all entries are from an older version, restore the original Coven setup and keep the list for recovery.")?;
                 evicted = records.remove(&oldest);
             }
             records.insert(mission_id.clone(), record);
@@ -630,12 +657,28 @@ impl Missions {
         let records = self.records.lock().map_err(|_| STATE_UNAVAILABLE)?;
         let mut kept: Vec<&Record> = records.values().collect();
         kept.sort_by_key(|record| record.created_at);
-        let file = KeptRecords {
-            version: 1,
+        let mut file = KeptRecords {
+            version: 2,
             missions: kept.into_iter().map(KeptRecord::from).collect(),
         };
-        let bytes =
-            serde_json::to_vec(&file).map_err(|_| "Chat could not encode its mission list.")?;
+        let encode = |file: &KeptRecords| {
+            serde_json::to_vec(file).map_err(|_| "Chat could not encode its mission list.")
+        };
+        let mut bytes = encode(&file)?;
+        if bytes.len() > STORE_LIMIT
+            && file
+                .missions
+                .iter()
+                .all(|r| matches!(r.context_digest, Some(None)))
+        {
+            // A full v1 file can fit its original rows but not a null marker
+            // per row. Preserve its v1 representation until v2 fits.
+            file.version = 1;
+            for row in &mut file.missions {
+                row.context_digest = None;
+            }
+            bytes = encode(&file)?;
+        }
         persist(folder, &bytes)
     }
 }
@@ -669,6 +712,51 @@ struct KeptFamiliar {
     revision_id: String,
 }
 
+/// Only this commitment and the opaque owner enter the recovery store. The
+/// reviewed project path and ordered scopes stay in the mission producer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ContextDigest {
+    algorithm: String,
+    canonicalization: String,
+    value: String,
+}
+
+impl ContextDigest {
+    fn valid(&self) -> bool {
+        self.algorithm == "sha256"
+            && self.canonicalization == "jcs-rfc8785"
+            && lower_hex(&self.value, 64)
+    }
+
+    fn from_context(mission_id: &str, owner: &str, source: &Value) -> Result<Self, String> {
+        if owner.is_empty() || owner.len() > 200 {
+            return Err("Coven did not supply the mission owner.".into());
+        }
+        let context = json!({
+            "schema": "chat.mission-context.v1",
+            "missionId": mission_id,
+            "principalId": owner,
+            "familiar": source.get("familiar").ok_or("Missing mission familiar.")?,
+            "project": source.get("project").ok_or("Missing mission project.")?,
+            "envelope": source.get("envelope").ok_or("Missing mission envelope.")?,
+            "scopes": match source.get("scopes") {
+                None => Value::Null,
+                Some(Value::Array(items)) if (1..=32).contains(&items.len()) => Value::Array(items.clone()),
+                _ => return Err("Invalid mission read scopes.".into()),
+            },
+            "validUntil": source.get("validUntil").and_then(Value::as_str).ok_or("Missing mission validity.")?,
+        });
+        let bytes = serde_jcs::to_vec(&context)
+            .map_err(|_| "Could not encode the reviewed mission context.")?;
+        Ok(Self {
+            algorithm: "sha256".into(),
+            canonicalization: "jcs-rfc8785".into(),
+            value: format!("{:x}", Sha256::digest(bytes)),
+        })
+    }
+}
+
 /// One record as it is kept: keys and bindings, never a task body.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -677,10 +765,23 @@ struct KeptRecord {
     mission_id: String,
     familiar: KeptFamiliar,
     principal_id: Option<String>,
+    // None is an original v1 entry; Some(None) is an explicitly preserved legacy row in v2.
+    #[serde(
+        default,
+        deserialize_with = "read_context_digest",
+        skip_serializing_if = "Option::is_none"
+    )]
+    context_digest: Option<Option<ContextDigest>>,
     phase: Phase,
     valid_until: String,
     cancel_key: Option<String>,
     created_at: String,
+}
+
+fn read_context_digest<'de, D: serde::Deserializer<'de>>(
+    de: D,
+) -> Result<Option<Option<ContextDigest>>, D::Error> {
+    Option::<ContextDigest>::deserialize(de).map(Some)
 }
 
 impl From<&Record> for KeptRecord {
@@ -694,6 +795,7 @@ impl From<&Record> for KeptRecord {
                 revision_id: record.revision_id.clone(),
             },
             principal_id: record.principal_id.clone(),
+            context_digest: Some(record.context_digest.clone()),
             phase: record.phase,
             valid_until: timestamp(record.valid_until),
             cancel_key: record.cancel_key.clone(),
@@ -709,7 +811,14 @@ fn key_shape(key: &str, prefix: &str) -> bool {
 }
 
 impl KeptRecord {
-    fn record(self) -> Option<Record> {
+    fn record(self, version: u32) -> Option<Record> {
+        let context_digest = match (version, self.context_digest) {
+            (1, None) | (2, Some(None)) => None,
+            (2, Some(Some(digest))) if self.principal_id.is_some() && digest.valid() => {
+                Some(digest)
+            }
+            _ => return None,
+        };
         let familiar = self.familiar;
         let valid = key_shape(&self.adoption_key, "chat-mission")
             && self.mission_id == mission_id_for(&self.adoption_key)
@@ -731,6 +840,7 @@ impl KeptRecord {
             root_id: familiar.root_id,
             revision_id: familiar.revision_id,
             principal_id: self.principal_id,
+            context_digest,
             phase: self.phase,
             valid_until: parse_timestamp(&self.valid_until)?,
             created_at: parse_timestamp(&self.created_at)?,
@@ -758,13 +868,13 @@ fn load(folder: &Path) -> Result<Vec<Record>, String> {
         .and_then(|file| file.take(STORE_LIMIT as u64 + 1).read_to_end(&mut bytes))
         .map_err(|_| UNREADABLE)?;
     let kept: KeptRecords = serde_json::from_slice(&bytes).map_err(|_| UNREADABLE)?;
-    if kept.version != 1 || kept.missions.len() > RECORD_LIMIT {
+    if !matches!(kept.version, 1 | 2) || kept.missions.len() > RECORD_LIMIT {
         return Err(UNREADABLE.into());
     }
     let records: Vec<Record> = kept
         .missions
         .into_iter()
-        .map(KeptRecord::record)
+        .map(|record| record.record(kept.version))
         .collect::<Option<_>>()
         .ok_or(UNREADABLE)?;
     let mut ids: Vec<&str> = records
@@ -876,6 +986,56 @@ fn usage(value: &Value) -> Result<Option<Value>, String> {
     Ok(Some(Value::Object(kept)))
 }
 
+fn mission_digest(value: &Value) -> Result<MissionDigest, String> {
+    let invalid = || "Coven returned an invalid mission view.".to_owned();
+    if value.as_object().is_none_or(|fields| fields.len() != 3)
+        || value["algorithm"] != "sha256"
+        || value["canonicalization"] != "jcs-rfc8785"
+    {
+        return Err(invalid());
+    }
+    let digest = text_field(value, "/value", 64)?;
+    if !lower_hex(digest, 64) {
+        return Err(invalid());
+    }
+    Ok(MissionDigest {
+        algorithm: "sha256",
+        canonicalization: "jcs-rfc8785",
+        value: digest.to_owned(),
+    })
+}
+
+/// The existing mission-result schema admits eight Markdown report references
+/// of at most 200 code points, with a 256 KiB reported size. No report is read.
+fn mission_artifacts(value: &Value) -> Result<Vec<MissionArtifact>, String> {
+    let invalid = || "Coven returned an invalid mission view.".to_owned();
+    let artifacts = value
+        .as_array()
+        .filter(|items| items.len() <= 8)
+        .ok_or_else(invalid)?;
+    artifacts
+        .iter()
+        .map(|artifact| {
+            if artifact.as_object().is_none_or(|fields| fields.len() != 5)
+                || artifact["kind"] != "report"
+                || artifact["mediaType"] != "text/markdown"
+            {
+                return Err(invalid());
+            }
+            Ok(MissionArtifact {
+                kind: "report",
+                reference: text_field(artifact, "/ref", 200)?.to_owned(),
+                media_type: "text/markdown",
+                bytes: artifact["bytes"]
+                    .as_u64()
+                    .filter(|bytes| *bytes <= 262_144)
+                    .ok_or_else(invalid)?,
+                digest: mission_digest(&artifact["digest"])?,
+            })
+        })
+        .collect()
+}
+
 /// The view, if it is shaped as Coven's mission view and is consistent.
 fn parse_view(value: &Value, familiar_id: &str) -> Result<MissionView, String> {
     let invalid = || "Coven returned an invalid mission view.".to_owned();
@@ -909,6 +1069,9 @@ fn parse_view(value: &Value, familiar_id: &str) -> Result<MissionView, String> {
                 outcome,
                 settled_at: text_field(result, "/settledAt", 40)?.to_owned(),
                 observation: one_of(result, "/observation", OBSERVATIONS)?,
+                report: None,
+                report_open: false,
+                report_digest: None,
                 reports: result
                     .get("artifacts")
                     .and_then(Value::as_array)
@@ -965,11 +1128,109 @@ fn bound(record: &Record, value: &Value) -> Result<Option<MissionView>, String> 
         .principal_id
         .as_deref()
         .is_none_or(|principal| principal == view.principal_id);
-    Ok((view.mission_id == record.mission_id
+    let context_matches = match &record.context_digest {
+        Some(expected) => {
+            ContextDigest::from_context(&record.mission_id, &view.principal_id, value)
+                .is_ok_and(|actual| actual == *expected)
+        }
+        None => true,
+    };
+    Ok((context_matches
+        && view.mission_id == record.mission_id
         && view.root_id == record.root_id
         && view.revision_id == record.revision_id
         && owner_matches)
         .then_some(view))
+}
+
+/// Fetch Markdown through the owner-fenced producer endpoint only after the
+/// mission view has matched the original reviewed context. No content is
+/// retained by the host between calls.
+fn observed_answer(
+    missions: &Missions,
+    run: Run,
+    record: &Record,
+    source: &Value,
+    settled: bool,
+    include_report: bool,
+) -> Result<MissionAnswer, String> {
+    let mismatch = || MissionAnswer::Mismatch {
+        mission_id: record.mission_id.clone(),
+    };
+    let Some(mut view) = bound(record, source)? else {
+        return Ok(mismatch());
+    };
+    if settled && !view.terminal {
+        return Ok(mismatch());
+    }
+    if include_report && view.state == "completed" {
+        if record.context_digest.is_none() {
+            return Ok(MissionAnswer::Unverified {
+                mission_id: record.mission_id.clone(),
+            });
+        }
+        let result = view.result.as_mut().ok_or("Missing terminal result.")?;
+        result.report_open = true;
+        let artifacts = mission_artifacts(&source["result"]["artifacts"])?;
+        if let Some(artifact) = artifacts.first() {
+            if artifacts.len() != 1
+                || mission_digest(&source["result"]["resultDigest"])? != artifact.digest
+            {
+                return Err("Coven returned inconsistent report metadata.".into());
+            }
+            let answer = run(
+                &[
+                    "missions",
+                    "report",
+                    &view.mission_id,
+                    "--expected-principal",
+                    &view.principal_id,
+                    "--json",
+                ],
+                None,
+            )
+            .map_err(|_| "Chat could not retrieve the report from Coven.")?;
+            let body =
+                printed_object(&answer.stdout).ok_or("Coven returned an invalid report answer.")?;
+            if answer.code == Some(0) {
+                if body["missionId"] != view.mission_id || body["principalId"] != view.principal_id
+                {
+                    return Ok(mismatch());
+                }
+                let content = body["content"]
+                    .as_str()
+                    .ok_or("Coven returned invalid report content.")?;
+                let canonical =
+                    serde_jcs::to_vec(&content).map_err(|_| "Could not verify the report.")?;
+                if body["artifact"] != source["result"]["artifacts"][0]
+                    || content.len() as u64 != artifact.bytes
+                    || format!("{:x}", Sha256::digest(canonical)) != artifact.digest.value
+                {
+                    return Err(
+                        "The retained report did not match its recorded size or digest.".into(),
+                    );
+                }
+                result.report = Some(content.to_owned());
+                result.report_digest = Some(artifact.digest.value.clone());
+            } else if body.pointer("/error/code") == Some(&json!("AUTHORITY_REQUIRED")) {
+                return Ok(mismatch());
+            } else if body.pointer("/error/code") != Some(&json!("NOT_FOUND"))
+                || body["missionId"] != view.mission_id
+            {
+                return Err("Coven could not verify the retained report.".into());
+            }
+        }
+    }
+    missions.observed(&view)?;
+    Ok(if settled {
+        MissionAnswer::Settled {
+            mission: Box::new(view),
+        }
+    } else {
+        MissionAnswer::View {
+            mission: Box::new(view),
+        }
+    })
 }
 
 /// How a mission command's answer reads.
@@ -1165,7 +1426,31 @@ fn prepare(run: Run, familiar_id: &str) -> Result<MissionPreparation, String> {
     if head.and_then(|head| head["status"].as_str()) != Some("active") {
         return unavailable("familiar-inactive", String::new());
     }
+    let owner = match run(&["missions", "owner", "--json"], None) {
+        Ok(output) if output.code == Some(0) => printed_object(&output.stdout),
+        Ok(output) if output.code == Some(2) => {
+            return unavailable("update-coven", UPDATE_COVEN.into())
+        }
+        _ => {
+            return unavailable(
+                "coven-not-ready",
+                "Could not verify the local mission owner.".into(),
+            )
+        }
+    };
+    let Some(principal_id) = owner
+        .as_ref()
+        .filter(|o| o["ownerFenceVersion"] == 1)
+        .and_then(|o| o["principalId"].as_str())
+        .filter(|s| valid_owner(s))
+    else {
+        return unavailable(
+            "update-coven",
+            "Coven must support owner-bound missions.".into(),
+        );
+    };
     Ok(MissionPreparation::Ready {
+        principal_id: principal_id.into(),
         familiar_id: familiar_id.to_owned(),
         root_id: root.to_owned(),
         revision_id: revision.to_owned(),
@@ -1181,6 +1466,8 @@ fn prepare(run: Run, familiar_id: &str) -> Result<MissionPreparation, String> {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct SubmitInput {
+    principal_id: String,
+    files: Vec<String>,
     familiar_id: String,
     root_id: String,
     revision_id: String,
@@ -1194,6 +1481,12 @@ pub(crate) struct SubmitInput {
 /// The submit payload, after the bounds Coven also enforces (M-15). Chat
 /// checks them first so the person gets a clear message and Coven gets a
 /// payload it can take.
+fn valid_owner(owner: &str) -> bool {
+    owner
+        .strip_prefix("principal:coven-local-owner:")
+        .is_some_and(|suffix| lower_hex(suffix, 32))
+}
+
 fn submit_payload(input: &SubmitInput, now: SystemTime) -> Result<(Vec<u8>, SystemTime), String> {
     validate_id(&input.familiar_id)?;
     if !root_id(&input.root_id) || !revision_id(&input.revision_id) {
@@ -1201,6 +1494,23 @@ fn submit_payload(input: &SubmitInput, now: SystemTime) -> Result<(Vec<u8>, Syst
     }
     if !lower_hex(&input.envelope_digest, 64) {
         return Err("The mission's runtime is invalid. Review the mission again.".into());
+    }
+    if !valid_owner(&input.principal_id) {
+        return Err("Review the local mission owner again.".into());
+    }
+    if input.files.len() > 32 {
+        return Err("Choose up to 32 project files.".into());
+    }
+    let mut scopes = Vec::new();
+    for file in &input.files {
+        if file.len() > PATH_LIMIT
+            || file.contains(['\\', ':'])
+            || file.chars().any(char::is_control)
+            || file.split('/').any(|part| matches!(part, "" | "." | ".."))
+        {
+            return Err("Choose relative file paths inside the project.".into());
+        }
+        scopes.push(json!({"kind":"filesystem", "root":"project", "path":file, "recursive":false,"access":"read"}));
     }
     let statement = input.statement.trim();
     if statement.is_empty() || statement.chars().count() > STATEMENT_LIMIT {
@@ -1227,7 +1537,7 @@ fn submit_payload(input: &SubmitInput, now: SystemTime) -> Result<(Vec<u8>, Syst
         .to_str()
         .ok_or("Choose a project folder whose path is valid text.")?;
     let valid_until = now + VALIDITY;
-    let payload = json!({
+    let mut payload = json!({
         "familiar": { "rootId": input.root_id, "revisionId": input.revision_id },
         "envelope": {
             "id": ENVELOPE_ID,
@@ -1242,6 +1552,9 @@ fn submit_payload(input: &SubmitInput, now: SystemTime) -> Result<(Vec<u8>, Syst
         "limits": { "timeoutMinutes": input.timeout_minutes },
         "validUntil": timestamp(valid_until),
     });
+    if !scopes.is_empty() {
+        payload["scopes"] = Value::Array(scopes);
+    }
     let bytes = serde_json::to_vec(&payload).map_err(|_| "Chat could not encode the mission.")?;
     Ok((bytes, valid_until))
 }
@@ -1254,8 +1567,22 @@ fn submit(
     pause: &dyn Fn(usize),
 ) -> Result<MissionAnswer, String> {
     let (payload, valid_until) = submit_payload(input, now)?;
+    let owner = run(&["missions", "owner", "--json"], None)
+        .ok()
+        .filter(|output| output.code == Some(0))
+        .and_then(|output| printed_object(&output.stdout));
+    if !owner.is_some_and(|owner| {
+        owner["ownerFenceVersion"] == 1 && owner["principalId"] == input.principal_id
+    }) {
+        return Ok(MissionAnswer::NotSent {
+            message: "The reviewed Coven owner could not be verified. Review the mission again."
+                .into(),
+        });
+    }
     let key = new_key("chat-mission");
     let mission_id = mission_id_for(&key);
+    let source = serde_json::from_slice(&payload).map_err(|_| "Invalid mission payload.")?;
+    let context_digest = ContextDigest::from_context(&mission_id, &input.principal_id, &source)?;
     // Recorded before anything is sent, so no answer is ever lost track of.
     missions.insert(Record {
         key: key.clone(),
@@ -1263,7 +1590,8 @@ fn submit(
         familiar_id: input.familiar_id.clone(),
         root_id: input.root_id.clone(),
         revision_id: input.revision_id.clone(),
-        principal_id: None,
+        principal_id: Some(input.principal_id.clone()),
+        context_digest: Some(context_digest),
         phase: Phase::Sending,
         valid_until,
         created_at: now,
@@ -1295,6 +1623,11 @@ fn send_submit(
         "-",
         "--adoption-key",
         record.key.as_str(),
+        "--expected-principal",
+        record
+            .principal_id
+            .as_deref()
+            .ok_or("Mission owner unavailable.")?,
     ];
     let mission_id = record.mission_id.clone();
     for send in 0..SENDS {
@@ -1312,15 +1645,7 @@ fn send_submit(
                 if result["missionId"] != mission_id.as_str() {
                     return Err("Coven answered about a different mission.".into());
                 }
-                return Ok(match bound(record, &result["mission"])? {
-                    Some(view) => {
-                        missions.observed(&view)?;
-                        MissionAnswer::View {
-                            mission: Box::new(view),
-                        }
-                    }
-                    None => MissionAnswer::Mismatch { mission_id },
-                });
+                return observed_answer(missions, run, record, &result["mission"], false, false);
             }
             Reply::Refused(_) if !first || send > 0 => {
                 // A refusal for a retry cannot settle the earlier attempt.
@@ -1354,8 +1679,7 @@ fn forget(
 ) -> Result<(), String> {
     match missions.record(mission_id)?.phase {
         Phase::Sending => Err("Chat is still checking whether Coven received this mission, so it can't be removed yet.".into()),
-        Phase::Terminal => missions.remove(mission_id),
-        Phase::Committed => match read(missions, run, mission_id, now, pause)? {
+        Phase::Terminal | Phase::Committed => match read(missions, run, mission_id, now, pause)? {
             MissionAnswer::View { mission } if mission.terminal => missions.remove(mission_id),
             MissionAnswer::View { .. } => Err("Coven is still working on this mission, so Chat keeps it. Cancel it, or wait until it finishes.".into()),
             _ => Err("Chat couldn't confirm with Coven that this mission is finished, so it keeps it. Try again once Coven answers.".into()),
@@ -1373,11 +1697,22 @@ fn read(
     now: SystemTime,
     pause: &dyn Fn(usize),
 ) -> Result<MissionAnswer, String> {
+    read_with_report(missions, run, mission_id, now, pause, false)
+}
+
+fn read_with_report(
+    missions: &Missions,
+    run: Run,
+    mission_id: &str,
+    now: SystemTime,
+    pause: &dyn Fn(usize),
+    include_report: bool,
+) -> Result<MissionAnswer, String> {
     if !mission_id_shape(mission_id) {
         return Err("Invalid mission id.".into());
     }
     let record = missions.record(mission_id)?;
-    if record.principal_id.is_none() && record.payload.is_none() {
+    if record.principal_id.is_none() {
         // v1 learned the principal only after an acknowledged submit. Reading
         // an unknown store after restart cannot establish the original owner.
         return Ok(MissionAnswer::Unverified {
@@ -1387,12 +1722,26 @@ fn read(
     // An unanswered submit is settled by sending it again with its key, while
     // Chat still holds the exact payload and Coven could still accept it.
     // After validUntil, only a bound positive view can settle its outcome.
-    if record.phase == Phase::Sending && now < record.valid_until {
+    if record.phase == Phase::Sending && now < record.valid_until && !include_report {
         if let Some(payload) = record.payload.clone() {
             return send_submit(missions, run, &record, &payload, pause, false);
         }
     }
-    let output = run(&["missions", "get", mission_id, "--json"], None).map_err(
+    let output = run(
+        &[
+            "missions",
+            "get",
+            mission_id,
+            "--expected-principal",
+            record
+                .principal_id
+                .as_deref()
+                .ok_or("Mission owner unavailable.")?,
+            "--json",
+        ],
+        None,
+    )
+    .map_err(
         |(RunFailure::NotStarted(detail) | RunFailure::Interrupted(detail))| {
             format!("Chat couldn't read the mission from Coven. {detail}")
         },
@@ -1401,24 +1750,17 @@ fn read(
         Some(0) => {
             let view =
                 printed_object(&output.stdout).ok_or("Coven returned an invalid mission view.")?;
-            Ok(match bound(&record, &view)? {
-                Some(view) => {
-                    missions.observed(&view)?;
-                    MissionAnswer::View {
-                        mission: Box::new(view),
-                    }
-                }
-                None => MissionAnswer::Mismatch {
-                    mission_id: mission_id.to_owned(),
-                },
-            })
+            observed_answer(missions, run, &record, &view, false, include_report)
         }
         Some(1) if !printed_nothing(&output.stdout) => {
             let refused = printed_object(&output.stdout)
                 .filter(|refused| refused["missionId"] == mission_id)
                 .filter(|refused| refused.pointer("/error/code").is_some_and(Value::is_string))
                 .ok_or("Coven returned an invalid mission refusal.")?;
-            if refused["error"]["code"] != "NOT_FOUND" {
+            if !matches!(
+                refused["error"]["code"].as_str(),
+                Some("NOT_FOUND" | "AUTHORITY_REQUIRED")
+            ) {
                 return Ok(refusal(&refused["error"]));
             }
             // NOT_FOUND is shared by an absent mission and a different store.
@@ -1468,6 +1810,11 @@ fn cancel(
         "--json",
         "--adoption-key",
         key.as_str(),
+        "--expected-principal",
+        record
+            .principal_id
+            .as_deref()
+            .ok_or("Mission owner unavailable.")?,
     ];
     for send in 0..SENDS {
         if send > 0 {
@@ -1481,38 +1828,31 @@ fn cancel(
         let forget_key = || missions.update(mission_id, |record| record.cancel_key = None);
         match reply {
             Reply::Applied(response) => {
-                return Ok(match bound(&record, &response["result"]["mission"])? {
-                    Some(view) => {
-                        missions.observed(&view)?;
-                        MissionAnswer::View {
-                            mission: Box::new(view),
-                        }
-                    }
-                    None => MissionAnswer::Mismatch {
-                        mission_id: mission_id.to_owned(),
-                    },
-                });
+                return observed_answer(
+                    missions,
+                    run,
+                    &record,
+                    &response["result"]["mission"],
+                    false,
+                    false,
+                );
             }
             Reply::Refused(error) => {
-                if error["code"] == "NOT_FOUND" {
+                if matches!(
+                    error["code"].as_str(),
+                    Some("NOT_FOUND" | "AUTHORITY_REQUIRED")
+                ) {
                     return Ok(MissionAnswer::Mismatch {
                         mission_id: mission_id.to_owned(),
                     });
                 }
                 if error["code"] == "ILLEGAL_TRANSITION" {
                     if let Some(settled) = error.pointer("/details/mission") {
-                        return Ok(match bound(&record, settled)? {
-                            Some(view) if view.terminal => {
-                                missions.observed(&view)?;
-                                missions.settle(forget_key());
-                                MissionAnswer::Settled {
-                                    mission: Box::new(view),
-                                }
-                            }
-                            _ => MissionAnswer::Mismatch {
-                                mission_id: mission_id.to_owned(),
-                            },
-                        });
+                        let answer = observed_answer(missions, run, &record, settled, true, false)?;
+                        if matches!(answer, MissionAnswer::Settled { .. }) {
+                            missions.settle(forget_key());
+                        }
+                        return Ok(answer);
                     }
                 }
                 if record.cancel_key.is_none() && send == 0 {
@@ -1540,6 +1880,16 @@ fn pause_between_sends(send: usize) {
 }
 
 fn live(args: &[&str], input: Option<&[u8]>) -> Result<CliOutput, RunFailure> {
+    // Earlier CLIs interpret unknown subcommands as prompts, including when
+    // a saved entry is opened before preparation completes.
+    if args.first() == Some(&"missions") {
+        let version = coven(&["--version"], None, &AtomicBool::new(false))?;
+        if version.code != Some(0)
+            || release(&version.stdout).is_some_and(|v| v <= LAST_RELEASE_WITHOUT_MISSIONS)
+        {
+            return Err(RunFailure::NotStarted(UPDATE_COVEN.into()));
+        }
+    }
     coven(args, input, &AtomicBool::new(false))
 }
 
@@ -1615,15 +1965,17 @@ pub(crate) async fn mission_get(
     app: AppHandle,
     state: State<'_, MissionState>,
     mission_id: String,
+    include_report: Option<bool>,
 ) -> Result<MissionAnswer, String> {
     let missions = opened(&app, &state)?;
     blocking(move || {
-        read(
+        read_with_report(
             &missions,
             &live,
             &mission_id,
             SystemTime::now(),
             &pause_between_sends,
+            include_report.unwrap_or(false),
         )
     })
     .await

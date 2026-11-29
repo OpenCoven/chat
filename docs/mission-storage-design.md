@@ -1,22 +1,6 @@
 # Mission records: storage design
 
-Status (2026-11-23): **approved by Val, as written, on 2026-10-19, and implemented** in
-`914765fe`, `d5a385ee` and `1fa0bd6f`. Chat persists mission records only as this document
-describes. Missions need a Coven newer than 0.4.10 (`LAST_RELEASE_WITHOUT_MISSIONS` in
-`src-tauri/src/chat_missions.rs`), Chat still installs 0.4.10, and no released Coven launches
-a mission yet ([coven#1676](https://github.com/OpenCoven/coven/pull/1676)). Issue: #155. Contract:
-[OpenCoven/coven#1313](https://github.com/OpenCoven/coven/issues/1313), as built on
-Coven `main` at `1450f97f`.
-
-For the remaining release and launching-authority gates, see the
-[M0 integration checkpoint](mission-m0-integration-checkpoint.md). Storage approval does not
-establish that the producer can launch a mission.
-
-`SECURITY.md` lists everything Chat keeps on disk, and says conversation bodies
-never reach browser storage. A mission adds one more thing Chat has to keep across
-restarts: the keys that let it learn what happened to a mission it sent. This
-document describes what that record holds, where it lives, and when it goes away.
-`d5a385ee` added the matching **Missions** entry to `SECURITY.md`.
+Val approved the original version 1 recovery record and the version 2 owner and reviewed-context commitment in #155. Version 2 is implemented in the candidate stacked on #730. Installed qualification and the producer’s local-inference admission are tracked separately. [Chat #155](https://github.com/OpenCoven/chat/issues/155)
 
 ## Why Chat has to keep anything
 
@@ -27,7 +11,7 @@ way to resolve a submit whose answer never arrived:
 - `coven missions submit` exits 3 when the request may have been applied and no
   answer proved it. Sending the same key again returns the first commit
   (`replayed`), or the same refusal, and never launches twice.
-- After restart, Chat reads a mission whose original owner it recorded. Coven uses `NOT_FOUND` both when a record is absent and when the current owner cannot see it. Even after validity expires, this answer leaves the original recovery record intact.
+- After restart, Chat reads a mission whose original owner it recorded. A mismatched producer store returns `AUTHORITY_REQUIRED` on an owner-fenced read. A missing retained mission or report may return `NOT_FOUND`. Even after validity expires, this answer leaves the original recovery record intact.
 
 If Chat forgot the key, an unanswered submit would become "nothing happened", which
 #155 forbids. A cancel works the same way: its own adoption key makes a repeated
@@ -42,7 +26,8 @@ One record per mission Chat submitted:
 | `adoptionKey` | `chat-mission:<UUID v4>`, made by the native side | Resend or read an unanswered submit |
 | `missionId` | Derived from the key; checked against the derivation on every load | Read the mission's view |
 | `familiar` | `{ familiarId, rootId, revisionId }`: Chat's roster id and the exact ledger revision the user reviewed | Show the record only under that familiar, and drop any view that names another |
-| `principalId` | `null` until Coven's first answer names it, then that value (`principal:coven-local-owner:<hex>`) | Drop any view for another owner. Chat never invents it. |
+| `principalId` | The producer-issued principal reviewed before submission. An older row may lack it. | Fence dispatch and later operations against that owner |
+| `contextDigest` | SHA-256 over the RFC 8785 encoding of the versioned context object, or `null` for a migrated legacy row | Verify the mission ID, principal, familiar root and revision, project, runtime descriptor, ordered scopes and validity before opening the report |
 | `phase` | `sending`, `committed` or `terminal` | Decide what to do after a restart |
 | `validUntil` | The submit's `validUntil`, 10 minutes after Chat sent it | Limit replay of the in-memory submit |
 | `cancelKey` | `null`, or `chat-mission-cancel:<UUID v4>` once the user asks to cancel | Resend an unanswered cancel |
@@ -61,7 +46,7 @@ the mission. A record is a few hundred bytes.
   new temporary file, `sync_all`, a rename into place, then a sync of the folder.
   Writes are serialized by an in-process lock.
 - It is read with `symlink_metadata` first, and refused if it is not a regular file.
-  It is bounded to 64 KiB and 100 records, and each id is validated.
+  Both formats are bounded to 64 KiB and 100 records and validate each ID. A full legacy store keeps its version 1 representation if the version 2 markers would exceed the byte budget. A new mission requires enough space to save its reviewed context before dispatch.
 - It is native-only. **The webview never receives an adoption key or a cancel key.**
   It names a mission by `missionId`, and the native side looks up the keys. No
   mission field goes to `localStorage`, `sessionStorage` or IndexedDB, and the
@@ -71,15 +56,15 @@ the mission. A record is a few hundred bytes.
 
 | Moment | Record |
 | --- | --- |
-| Before `coven missions submit` runs | Written with `phase: "sending"`. If the write fails, nothing is sent. |
-| The submit is `committed` or `replayed` | `phase: "committed"`, and `principalId` from the view |
+| Before `coven missions submit` runs | Written with `phase: "sending"`, the reviewed owner and context digest. If the write fails, nothing is sent. |
+| The submit is `committed` or `replayed` | `phase: "committed"`, after checking the original owner and context against the producer view |
 | The submit is refused, or exit 1 proves it was never sent | Removed. Nothing was created. |
 | The submit exits 3 | Kept as `sending`. The window shows the mission as being checked, and Chat resends with the same key and the same payload while it still has the payload in memory. |
-| Chat restarts with a `sending` record | A v1 record written before the first acknowledgement has no original principal. Chat preserves the record and displays its unverified state. |
+| Chat restarts with a `sending` record | Chat performs an owner-fenced read of a v2 record. A v1 record written before its first acknowledgement lacks an original principal. Chat preserves it and displays its unverified state. |
 | A view is terminal | `phase: "terminal"`. The record stays, so the user can see the result after a restart. |
 | The user asks to cancel | `cancelKey` is written before `coven missions cancel` runs. An unanswered cancel is resent with it. |
 | The user removes a finished mission | Removed. Only terminal records can be removed. |
-| Over 100 records | The oldest terminal records are removed first. Chat never drops a record that isn't terminal. If every record is still open, a new submit is refused with a message saying why. |
+| Over 100 records | The oldest terminal records with a verified context commitment are removed first. Legacy records are preserved. Chat never drops a record that isn't terminal. If every record is still open, a new submit is refused with a message saying why. |
 
 ## When a view doesn't match
 
@@ -97,17 +82,6 @@ mission list and leaves the file as it is. The keys in it may be the only way to
 learn what happened to a mission, so Chat never overwrites or resets them. It
 refuses new submits until the file is readable or the user removes it.
 
-## The `SECURITY.md` entry the implementation adds
+## Opening a report
 
-> - **Missions.** For each mission you send from Chat, a private `coven-missions/`
->   folder keeps the keys Chat needs to learn its outcome after a restart: the
->   mission's id, the familiar it was sent to and that familiar's revision, and the
->   Coven owner that accepted it. It keeps no statement, prompt, project path or
->   result; Chat reads those from Coven. On macOS and Linux only your user account can
->   read it. Removing a finished mission removes its record.
-
-## Not decided here
-
-- Sending a mission and showing it, which the native-commands and UI PRs cover.
-- Chat's own release, and the Coven release that brings `coven missions` (ask Val).
-- Anything that would need the task body on disk. That needs its own design.
+The native host requests a fresh view using `missions get --expected-principal`. It checks the context commitment before requesting `missions report --expected-principal`. Both responses must match the mission and reviewed principal. The reference, media type, UTF-8 byte length and SHA-256 digest over the JCS-encoded report string must match the artifact metadata. Closing the report clears the displayed Markdown. A missing retained result shows an unavailable message, and the recovery keys remain available.

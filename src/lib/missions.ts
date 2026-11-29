@@ -19,10 +19,11 @@ export type MissionUnavailableReason =
 export type MissionPreparation =
   | {
       status: 'ready';
+      principalId: string;
       familiarId: string;
       rootId: string;
       revisionId: string;
-      envelopeId: 'r0-read.1';
+      envelopeId: 'r0-read.local-ollama.1';
       envelopeDigest: string;
     }
   | { status: 'unavailable'; reason: MissionUnavailableReason; detail: string };
@@ -81,6 +82,9 @@ export type MissionView = {
     settledAt: string;
     observation: 'complete' | 'partial' | 'unknown';
     reports: number;
+    reportOpen?: boolean;
+    report?: string;
+    reportDigest?: string;
     usage: MissionUsage | null;
   };
 };
@@ -99,6 +103,8 @@ export type MissionAnswer =
 export type MissionEntry = { missionId: string; phase: 'sending' | 'committed' | 'terminal' };
 
 export type MissionSubmitInput = {
+  principalId: string;
+  files: string[];
   familiarId: string;
   rootId: string;
   revisionId: string;
@@ -113,7 +119,7 @@ export interface Missions {
   prepare(familiarId: string): Promise<MissionPreparation>;
   list(familiarId: string): Promise<MissionEntry[]>;
   submit(input: MissionSubmitInput): Promise<MissionAnswer>;
-  get(missionId: string): Promise<MissionAnswer>;
+  get(missionId: string, includeReport?: boolean): Promise<MissionAnswer>;
   cancel(missionId: string): Promise<MissionAnswer>;
   /** Forgets a finished mission, so it no longer comes back after a restart. */
   remove(missionId: string): Promise<void>;
@@ -232,6 +238,11 @@ export function isMissionView(value: unknown): value is MissionView {
         text(result.settledAt, 40) &&
         among(result.observation, ['complete', 'partial', 'unknown']) &&
         count(result.reports) &&
+        optional(result.reportOpen, (v) => typeof v === 'boolean') &&
+        (result.report === undefined || result.reportOpen === true) &&
+        (result.report === undefined) === (result.reportDigest === undefined) &&
+        optional(result.report, (v) => typeof v === 'string' && v.length <= 262144) &&
+        optional(result.reportDigest, (v) => typeof v === 'string' && DIGEST.test(v)) &&
         usage(result.usage),
     )
   );
@@ -276,12 +287,13 @@ export function isMissionPreparation(value: unknown): value is MissionPreparatio
     );
   return (
     value.status === 'ready' &&
+    text(value.principalId, 200) &&
     text(value.familiarId, 128) &&
     typeof value.rootId === 'string' &&
     ROOT_ID.test(value.rootId) &&
     typeof value.revisionId === 'string' &&
     REVISION_ID.test(value.revisionId) &&
-    value.envelopeId === 'r0-read.1' &&
+    value.envelopeId === 'r0-read.local-ollama.1' &&
     typeof value.envelopeDigest === 'string' &&
     DIGEST.test(value.envelopeDigest)
   );
@@ -337,8 +349,11 @@ export function createMissions(
     async submit(input) {
       return checked(await call('mission_submit', { input }), isMissionAnswer);
     },
-    async get(id) {
-      return checked(await call('mission_get', { missionId: id }), isMissionAnswer);
+    async get(id, includeReport) {
+      return checked(
+        await call('mission_get', { missionId: id, ...(includeReport ? { includeReport } : {}) }),
+        isMissionAnswer,
+      );
     },
     async cancel(id) {
       return checked(await call('mission_cancel', { missionId: id }), isMissionAnswer);

@@ -10,6 +10,7 @@ import {
   type Missions,
   type MissionView,
 } from '../lib/missions';
+import { FormattedMessage } from './formatted-message';
 import './mission-panel.css';
 
 /**
@@ -72,7 +73,7 @@ function unavailableText(
     case 'coven-not-ready':
       return 'Coven isn’t running, or was started before an update, so it can’t take a mission. Start or restart Coven, then choose Try again.';
     case 'no-read-envelope':
-      return 'This version of Coven doesn’t offer read-only missions, so Chat can’t send one.';
+      return 'Coven does not offer a local-inference read-only mission runtime. Start a Coven version with that runtime, then choose Try again.';
     case 'familiar-unregistered':
       return `Coven hasn’t registered ${name} for missions. In a terminal, run coven familiar-ledger register ${familiar.id}, then choose Try again.`;
     case 'familiar-inactive':
@@ -158,6 +159,11 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
   const [tracked, setTracked] = useState<Tracked[]>([]);
   const [statement, setStatement] = useState('');
   const [prompt, setPrompt] = useState('');
+  const [fileList, setFileList] = useState('');
+  const files = fileList
+    .split(/\r?\n/)
+    .map((path) => path.trim())
+    .filter(Boolean);
   const projects = familiar.projectAccess ?? [];
   const [project, setProject] = useState(projects[0]?.path ?? '');
   const [timeLimit, setTimeLimit] = useState<number>(10);
@@ -279,6 +285,8 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
       const answer = await missions.submit({
         familiarId,
         rootId: ready.rootId,
+        principalId: ready.principalId,
+        files,
         revisionId: ready.revisionId,
         envelopeDigest: ready.envelopeDigest,
         projectCwd: project.trim(),
@@ -296,6 +304,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
           setReviewing(false);
           setStatement('');
           setPrompt('');
+          setFileList('');
           break;
         }
         case 'refused':
@@ -317,11 +326,14 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
     }
   }
 
-  async function act(missionId: string, operation: 'cancel' | 'get') {
+  async function act(missionId: string, operation: 'cancel' | 'get' | 'report') {
     setNotice('');
     try {
       const generation = generations.current.get(missionId) ?? 0;
-      const answer = await missions[operation](missionId);
+      const answer =
+        operation === 'report'
+          ? await missions.get(missionId, true)
+          : await missions[operation](missionId);
       if (
         current.current !== familiarId ||
         generation !== (generations.current.get(missionId) ?? 0)
@@ -419,8 +431,24 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
               </code>
             </div>
             <div className="fr-row">
+              <span className="fr-row-label">Owner</span>
+              <code className="fr-row-value">{preparation.principalId}</code>
+            </div>
+            <div className="fr-row">
+              <span className="fr-row-label">Files {name} can read</span>
+              <span className="fr-row-value">{files.join(', ') || 'None'}</span>
+            </div>
+            <div className="fr-row">
               <span className="fr-row-label">Runs</span>
               <span className="fr-row-value">On this computer, read-only. No paid cloud.</span>
+            </div>
+            <div className="fr-row">
+              <span className="fr-row-label">Runtime</span>
+              <code className="fr-row-value">{preparation.envelopeId}</code>
+            </div>
+            <div className="fr-row">
+              <span className="fr-row-label">Runtime digest</span>
+              <code className="fr-row-value">{preparation.envelopeDigest}</code>
             </div>
             <div className="fr-row">
               <span className="fr-row-label">Time limit</span>
@@ -495,6 +523,16 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
               ))}
             </datalist>
           ) : null}
+          <label htmlFor={`${id}-files`} className="coven-missions-label">
+            Project files to read (one relative path per line)
+          </label>
+          <textarea
+            id={`${id}-files`}
+            className="coven-missions-input"
+            value={fileList}
+            onChange={(event) => setFileList(event.target.value)}
+            rows={3}
+          />
           <label htmlFor={`${id}-limit`} className="coven-missions-label">
             Time limit
           </label>
@@ -529,6 +567,18 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
               key={missionId}
               answer={answer}
               name={name}
+              onOpenReport={() => void act(missionId, 'report')}
+              onCloseReport={() => {
+                generations.current.set(missionId, (generations.current.get(missionId) ?? 0) + 1);
+                const view = viewOf(answer);
+                if (view?.result) {
+                  const { report: _report, reportDigest: _digest, ...result } = view.result;
+                  record(missionId, {
+                    kind: 'view',
+                    mission: { ...view, result: { ...result, reportOpen: false } },
+                  });
+                }
+              }}
               onCancel={() => void act(missionId, 'cancel')}
               onCheck={() => void act(missionId, 'get')}
               onDismiss={() => dismiss(missionId)}
@@ -546,6 +596,8 @@ function MissionCard({
   name,
   onCancel,
   onCheck,
+  onOpenReport,
+  onCloseReport,
   onDismiss,
   onRemove,
 }: {
@@ -553,6 +605,8 @@ function MissionCard({
   name: string;
   onCancel: () => void;
   onCheck: () => void;
+  onOpenReport: () => void;
+  onCloseReport: () => void;
   onDismiss: () => void;
   onRemove: () => void;
 }) {
@@ -638,6 +692,28 @@ function MissionCard({
           </div>
         ) : null}
       </div>
+      {view.state === 'completed' && view.result?.reportOpen ? (
+        <section aria-label="Mission report">
+          <h4>Mission report</h4>
+          <FamButton size="sm" onClick={onCloseReport}>
+            Close report
+          </FamButton>
+          {view.result.report !== undefined ? (
+            <>
+              <FormattedMessage text={view.result.report} />
+              <p>
+                SHA-256 <code>{view.result.reportDigest}</code>
+              </p>
+            </>
+          ) : (
+            <p>Report content is unavailable. Coven may have expired its retained session.</p>
+          )}
+        </section>
+      ) : view.state === 'completed' ? (
+        <FamButton size="sm" onClick={onOpenReport}>
+          Open report
+        </FamButton>
+      ) : null}
       {cancellable ? (
         <div className="coven-missions-actions">
           <FamButton size="sm" onClick={onCancel}>
