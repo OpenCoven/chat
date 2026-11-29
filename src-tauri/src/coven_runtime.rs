@@ -957,8 +957,12 @@ pub(crate) fn execute_command_lines(
 }
 
 pub(crate) fn cli_json(args: &[&str]) -> Result<Value, String> {
+    cli_json_with_cancel(args, &AtomicBool::new(false))
+}
+
+pub(crate) fn cli_json_with_cancel(args: &[&str], cancel: &AtomicBool) -> Result<Value, String> {
     let args: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
-    let bytes = run_process(&args, None, &AtomicBool::new(false), READ_TIMEOUT, None)?;
+    let bytes = run_process(&args, None, cancel, READ_TIMEOUT, None)?;
     serde_json::from_slice(&bytes).map_err(|_| "Coven returned invalid JSON.".into())
 }
 
