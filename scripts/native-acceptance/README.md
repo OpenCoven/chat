@@ -102,3 +102,5 @@ Windows executable discovery shares `windows/installed-exe.mjs` between the Powe
   read by what UI Automation reports at a point inside it.
 
 Row 504-8 retries the entire profile collection at most three times when an enumerated entry disappears (`ENOENT`), waiting 100 ms between attempts and recording the failed attempts. Each retry enumerates afresh and repeats all storage checks. Temporary files remain included; access errors, exhausted retries and observed privacy findings fail the row. A finding from an earlier partial collection is never discarded to obtain a passing retry.
+
+From v0.1.4, rows `738-saved` and `738-first` drive Stop and send again in two disposable familiar chats. A unique marker must reach the loopback provider in a prior turn and its recalled value must appear in the window. The rows record the selected familiar’s ledger conversation, its engine history at interruption, the running CLI and engine process tree, and the provider request sequence. The first-turn case also quits and reopens the installed app before recall.
