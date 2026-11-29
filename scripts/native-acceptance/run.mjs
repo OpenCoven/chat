@@ -202,7 +202,8 @@ async function attach(started, screen) {
 async function quit(app, started, front) {
   await front();
   if (PLATFORM === 'mac') await app.key('q', ['cmd']);
-  else await app.key('f4', ['alt']).catch(async () => app.key('F4', ['alt']));
+  // X11 keysyms are case sensitive. The Linux helper reports delivery even for an unknown keysym.
+  else await app.key(PLATFORM === 'linux' ? 'F4' : 'f4', ['alt']);
   const exited = await until(
     'the app to quit',
     async () => started.exitCode !== null || started.signalCode !== null,
