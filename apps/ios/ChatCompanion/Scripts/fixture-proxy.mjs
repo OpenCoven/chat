@@ -51,6 +51,7 @@ let offline = false;
 let dropNextSend = false;
 let offlineAfterDrop = false;
 let headChanged = false;
+let interrupted = false;
 
 function authorized(header) {
   const actual = Buffer.from(header ?? '');
@@ -137,11 +138,13 @@ const server = https.createServer(
             dropNextSend = false;
             offlineAfterDrop = false;
             headChanged = false;
+            interrupted = false;
           }
           if (change.stopActive) await stopActive();
           if ('offline' in change) offline = change.offline === true;
           if ('dropNextSend' in change) dropNextSend = change.dropNextSend === true;
           if ('offlineAfterDrop' in change) offlineAfterDrop = change.offlineAfterDrop === true;
+          if ('interrupted' in change) interrupted = change.interrupted === true;
           if ('headChanged' in change) headChanged = change.headChanged === true;
         } else if (request.method !== 'GET') return json(response, 405, {});
         return json(response, 200, stats);
@@ -161,6 +164,33 @@ const server = https.createServer(
       if (drop && reply.status === 200) {
         offline = offlineAfterDrop;
         return response.destroy(); // Host admission happened; the phone never receives its receipt.
+      }
+      if (interrupted && reply.status === 200 && path.pathname === '/v1/history') {
+        return json(response, 200, {
+          ...JSON.parse(reply.body),
+          sessionId: 'research-session',
+          messages: [
+            { id: 'request', role: 'user', text: 'Check violet contrast and reading order' },
+            { id: 'contrast', role: 'assistant', text: '⚒ Agent(Check violet contrast)' },
+            { id: 'order', role: 'assistant', text: '⚒ Agent(Check reading order)' },
+            {
+              id: 'saved',
+              role: 'assistant',
+              text: 'The first research result is saved.First saved result: Violet contrast checked.',
+            },
+            {
+              id: 'interruption',
+              role: 'interruption',
+              text: 'Provider limit resets at 3:03pm (UTC).',
+              progressStart: 'request',
+              workProgress: [
+                'Check violet contrast: Finished — First saved result: Violet contrast checked.',
+                'Check reading order: Failed',
+              ],
+              researchActions: [{ id: 'reading-order', name: 'Check reading order' }],
+            },
+          ],
+        });
       }
       if (headChanged && reply.status === 200) {
         if (path.pathname === '/v1/history') {
