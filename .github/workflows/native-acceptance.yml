@@ -22,6 +22,10 @@ name: Native acceptance
 on:
   workflow_dispatch:
     inputs:
+      linux_only:
+        description: Run the Linux rebuild only
+        type: boolean
+        default: false
       release:
         description: Published tag whose installers to drive, for example v0.0.8. Leave empty to build this ref and drive it as a candidate.
         required: false
@@ -50,7 +54,7 @@ env:
 
 jobs:
   macos:
-    if: inputs.attachment_upgrade_run == ''
+    if: inputs.attachment_upgrade_run == '' && !inputs.linux_only
     name: macOS (${{ matrix.arch }} DMG)
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
@@ -98,7 +102,7 @@ jobs:
           git fetch --depth=1 https://github.com/OpenCoven/coven.git dd644030eb428f1664b9bf1dd8715d6a36667fb0
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = dd644030eb428f1664b9bf1dd8715d6a36667fb0
-          if [[ "$RUNNER_OS" = Linux ]]; then bash scripts/install-native-link-dependencies.sh; fi
+          if [[ "$RUNNER_OS" = Linux ]]; then bash "$GITHUB_WORKSPACE/scripts/ci/ubuntu-apt.sh" libopenblas-dev; fi
           rustup toolchain install 1.99.1 --profile minimal
           cargo +1.99.1 build --locked --package coven-cli --bin coven
       - name: Drive the DMG
@@ -113,7 +117,7 @@ jobs:
           path: ${{ runner.temp }}/native
 
   windows:
-    if: inputs.attachment_upgrade_run == ''
+    if: inputs.attachment_upgrade_run == '' && !inputs.linux_only
     name: Windows (${{ matrix.installer }})
     runs-on: windows-2025
     timeout-minutes: 90
@@ -158,7 +162,7 @@ jobs:
           git fetch --depth=1 https://github.com/OpenCoven/coven.git dd644030eb428f1664b9bf1dd8715d6a36667fb0
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = dd644030eb428f1664b9bf1dd8715d6a36667fb0
-          if [[ "$RUNNER_OS" = Linux ]]; then bash scripts/install-native-link-dependencies.sh; fi
+          if [[ "$RUNNER_OS" = Linux ]]; then bash "$GITHUB_WORKSPACE/scripts/ci/ubuntu-apt.sh" libopenblas-dev; fi
           rustup toolchain install 1.99.1 --profile minimal
           cargo +1.99.1 build --locked --package coven-cli --bin coven
       - name: Drive the installer
@@ -225,7 +229,7 @@ jobs:
           git fetch --depth=1 https://github.com/OpenCoven/coven.git dd644030eb428f1664b9bf1dd8715d6a36667fb0
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = dd644030eb428f1664b9bf1dd8715d6a36667fb0
-          if [[ "$RUNNER_OS" = Linux ]]; then bash scripts/install-native-link-dependencies.sh; fi
+          if [[ "$RUNNER_OS" = Linux ]]; then bash "$GITHUB_WORKSPACE/scripts/ci/ubuntu-apt.sh" libopenblas-dev; fi
           rustup toolchain install 1.99.1 --profile minimal
           cargo +1.99.1 build --locked --package coven-cli --bin coven
       - name: Drive the package
