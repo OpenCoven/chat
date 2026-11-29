@@ -238,6 +238,8 @@ export function isMissionView(value: unknown): value is MissionView {
         text(result.settledAt, 40) &&
         among(result.observation, ['complete', 'partial', 'unknown']) &&
         count(result.reports) &&
+        optional(result.reportOpen, (v) => typeof v === 'boolean') &&
+        (result.report === undefined || result.reportOpen === true) &&
         (result.report === undefined) === (result.reportDigest === undefined) &&
         optional(result.report, (v) => typeof v === 'string' && v.length <= 262144) &&
         optional(result.reportDigest, (v) => typeof v === 'string' && DIGEST.test(v)) &&

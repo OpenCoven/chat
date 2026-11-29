@@ -1860,3 +1860,54 @@ fn installed_hosted_only_runtime_refuses_local_research_before_dispatch() {
         }
     ));
 }
+
+#[test]
+fn a_full_legacy_store_fits_after_migration_with_all_recovery_keys() {
+    let data = Scratch::new();
+    let folder = data.path().join(STORE_FOLDER);
+    fs::create_dir(&folder).unwrap();
+    let path = folder.join(STORE_FILE);
+    let missions = Missions::default();
+    let mut rows = Vec::new();
+    for _ in 0..RECORD_LIMIT {
+        let key = new_key("chat-mission");
+        let id = record(&missions, &key, Phase::Committed, None);
+        missions
+            .update(&id, |r| r.cancel_key = Some(new_key("chat-mission-cancel")))
+            .unwrap();
+        let entry = missions.record(&id).unwrap();
+        let mut value = serde_json::to_value(KeptRecord::from(&entry)).unwrap();
+        value.as_object_mut().unwrap().remove("contextDigest");
+        rows.push(value);
+    }
+    // Fill the legacy principal fields up to the original on-disk limit.
+    let mut legacy = json!({"version":1,"missions":rows});
+    let extra = V1_STORE_LIMIT - serde_json::to_vec(&legacy).unwrap().len();
+    for (i, row) in legacy["missions"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .enumerate()
+    {
+        let extra = extra / RECORD_LIMIT + usize::from(i < extra % RECORD_LIMIT);
+        row["principalId"] = json!(format!("{OWNER}{}", "x".repeat(extra)));
+        assert!(row["principalId"].as_str().unwrap().len() <= 200);
+    }
+    let original = serde_json::to_vec(&legacy).unwrap();
+    assert_eq!(original.len(), V1_STORE_LIMIT);
+    fs::write(&path, original).unwrap();
+    let migrated = Missions::default();
+    migrated.open(data.path()).unwrap();
+    migrated.save().unwrap();
+    assert!(fs::metadata(&path).unwrap().len() > V1_STORE_LIMIT as u64);
+    let recovered = Missions::default();
+    recovered.open(data.path()).unwrap();
+    for old in legacy["missions"].as_array().unwrap() {
+        let r = recovered
+            .record(old["missionId"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(r.key, old["adoptionKey"]);
+        assert_eq!(r.cancel_key.as_deref(), old["cancelKey"].as_str());
+        assert!(r.context_digest.is_none());
+    }
+}

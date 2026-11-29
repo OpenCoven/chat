@@ -672,7 +672,10 @@ impl Missions {
 
 const STORE_FOLDER: &str = "coven-missions";
 const STORE_FILE: &str = "missions-v1.json";
-const STORE_LIMIT: usize = 64 * 1024;
+const V1_STORE_LIMIT: usize = 64 * 1024;
+// v2 adds a context commitment per record. A full valid v1 list must still
+// fit when every record is migrated and existing recovery keys are retained.
+const STORE_LIMIT: usize = 128 * 1024;
 const UNREADABLE: &str = "Chat can't read its mission list, so it won't send or follow missions until the list is readable. Chat left the file unchanged.";
 
 #[derive(Default)]
@@ -848,7 +851,10 @@ fn load(folder: &Path) -> Result<Vec<Record>, String> {
         .and_then(|file| file.take(STORE_LIMIT as u64 + 1).read_to_end(&mut bytes))
         .map_err(|_| UNREADABLE)?;
     let kept: KeptRecords = serde_json::from_slice(&bytes).map_err(|_| UNREADABLE)?;
-    if !matches!(kept.version, 1 | 2) || kept.missions.len() > RECORD_LIMIT {
+    if !matches!(kept.version, 1 | 2)
+        || (kept.version == 1 && bytes.len() > V1_STORE_LIMIT)
+        || kept.missions.len() > RECORD_LIMIT
+    {
         return Err(UNREADABLE.into());
     }
     let records: Vec<Record> = kept
@@ -1149,10 +1155,8 @@ fn observed_answer(
                 mission_id: record.mission_id.clone(),
             });
         }
-        if let Some(result) = view.result.as_mut() {
-            result.report_open = true;
-        }
         let result = view.result.as_mut().ok_or("Missing terminal result.")?;
+        result.report_open = true;
         let artifacts = mission_artifacts(&source["result"]["artifacts"])?;
         if let Some(artifact) = artifacts.first() {
             if artifacts.len() != 1

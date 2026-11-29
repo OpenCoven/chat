@@ -45,12 +45,7 @@ OpenCoven Chat does not persist authenticated conversation bodies in IndexedDB, 
 - **Companion credentials.** The iPhone companion's certificate and key, its
   bearer token, and its send receipts live in a private `iphone-companion/`
   folder.
-- **Missions.** For each mission you send from Chat, a private `coven-missions/`
-  folder keeps the keys Chat needs to learn its outcome after a restart: the
-  mission's id, the familiar it was sent to and that familiar's revision, and the
-  Coven owner that accepted it. It keeps no title, prompt, project path or
-  result; Chat reads those from Coven. On macOS and Linux only your user account
-  can read it. Removing a finished mission removes its record.
+- **Missions.** The private `coven-missions/` folder holds recovery keys, the mission ID, familiar identity and revision, the producer-issued owner, and a SHA-256 commitment to the reviewed context. The native host records the owner and commitment before dispatch and verifies them when retrieving report content. The user’s account can read this folder on macOS and Linux. Project paths, selected filenames, prompts and report content stay out of the recovery file. Removing a verified finished mission removes its record.
 
 Familiar chats run with the desktop user's filesystem and command permissions. Chat uses the same policy for messages sent from the window and from a paired iPhone. Pairing links allow their holders to read conversations and start these runs. **Forget paired phones** rotates the credentials used by all paired phones.
 
