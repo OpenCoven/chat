@@ -23,8 +23,8 @@ use serde_json::{json, Value};
 use tauri::ipc::Channel;
 
 use crate::coven_runtime::{
-    blocking, child_env, cli_json, execute_command_lines, home, resolve_cli, run_process,
-    tool_search_path, READ_TIMEOUT,
+    blocking, child_env, cli_json, cli_json_with_cancel, execute_command_lines, home, resolve_cli,
+    run_process, tool_search_path, READ_TIMEOUT, RUN_CANCELLED,
 };
 
 /// Sign-in probes start other programs (`claude`, the engine). A probe that
@@ -595,6 +595,43 @@ fn failed(what: &str, last: &str) -> String {
     }
 }
 
+/// Windows can report an installed executable with an unreadable version
+/// immediately after installation. Only retry that observation. A missing
+/// engine, an override, or a known incompatible version is conclusive.
+fn verify_engine_install(
+    cancel: &AtomicBool,
+    rechecks: usize,
+    mut status: impl FnMut() -> Result<Engine, String>,
+) -> Result<Value, String> {
+    let mut remaining = rechecks;
+    loop {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(RUN_CANCELLED.into());
+        }
+        let result = status();
+        if cancel.load(Ordering::SeqCst) {
+            return Err(RUN_CANCELLED.into());
+        }
+        let engine = result.map_err(|error| format!(
+            "The engine install finished, but Chat could not verify the selected engine. Run coven engine status in a terminal to see which engine Coven starts and where it comes from. {error}"
+        ))?;
+        if remaining == 0
+            || !engine.installed()
+            || engine.overridden
+            || engine.version.as_deref().and_then(version_triple).is_some()
+        {
+            return engine.installed_outcome();
+        }
+        remaining -= 1;
+        for _ in 0..5 {
+            if cancel.load(Ordering::SeqCst) {
+                return Err(RUN_CANCELLED.into());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
 /// Runs `coven engine install` for an engine Chat can use, replacing one that
 /// is missing or too old. An engine that is already new enough is left alone:
 /// installing over it could put an older one in its place. So is an older
@@ -620,7 +657,10 @@ fn install_engine(
     }
     // Coven decides which engine it starts. Ask it again rather than take
     // the install's word for it.
-    engine_status().installed_outcome()
+    verify_engine_install(cancel, if cfg!(windows) { 3 } else { 0 }, || {
+        let status = cli_json_with_cancel(&["engine", "status", "--json"], cancel)?;
+        Ok(Engine::read(&status))
+    })
 }
 
 /// Starts a provider's own browser sign-in and waits for the person to
@@ -1016,6 +1056,60 @@ mod tests {
         let report = fine.report("macos", "aarch64");
         assert_eq!(report["ok"], json!(true));
         assert!(report.get("override").is_none());
+    }
+
+    #[test]
+    fn post_install_status_requires_a_readable_selected_engine() {
+        use std::cell::Cell;
+
+        let cancel = AtomicBool::new(false);
+        for (versions, succeeds) in [
+            (vec!["unknown", ENGINE_VERSION], true),
+            (vec!["unknown", "unknown"], false),
+            (vec!["0.1.0"], false),
+        ] {
+            let mut versions = versions.into_iter();
+            let result = verify_engine_install(&cancel, 1, || {
+                Ok(engine(
+                    Some(versions.next().expect("unexpected probe")),
+                    None,
+                ))
+            });
+            assert_eq!(result.is_ok(), succeeds);
+            assert!(versions.next().is_none());
+        }
+        assert!(
+            verify_engine_install(&cancel, 3, || Err("Coven returned invalid JSON.".into()))
+                .unwrap_err()
+                .contains("Run coven engine status in a terminal")
+        );
+        let calls = Cell::new(0);
+        for unavailable in [
+            engine(None, None),
+            Engine {
+                overridden: true,
+                ..engine(Some("unknown"), None)
+            },
+        ] {
+            assert!(verify_engine_install(&cancel, 3, || {
+                calls.set(calls.get() + 1);
+                Ok(unavailable.clone())
+            })
+            .is_err());
+        }
+        assert_eq!(calls.get(), 2);
+
+        assert_eq!(
+            verify_engine_install(&cancel, 3, || {
+                cancel.store(true, Ordering::SeqCst);
+                Ok(engine(Some("unknown"), None))
+            }),
+            Err(RUN_CANCELLED.into())
+        );
+        assert_eq!(
+            verify_engine_install(&cancel, 3, || panic!("stopped before probe")),
+            Err(RUN_CANCELLED.into())
+        );
     }
 
     #[test]
