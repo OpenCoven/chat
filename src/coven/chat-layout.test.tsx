@@ -17,6 +17,7 @@ import {
   runStatusText,
   sameBlock,
   toolTurnSummary,
+  UNBUDGETED_TEXT,
 } from './chat-layout';
 import type { ChatMessage } from './events';
 import type { RfbClass } from './screen-viewer';
@@ -1917,6 +1918,32 @@ describe('last run, engine output and the refresh control', () => {
     );
   });
 
+  it('says when the latest run had no model-round allowance, and why', () => {
+    const { rerender } = render(<ChatLayout {...base()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
+    const activity = () => screen.getByRole('region', { name: 'Activity' });
+    expect(activity()).not.toHaveTextContent('Model rounds');
+    rerender(<ChatLayout {...base()} unbudgeted />);
+    expect(activity()).toHaveTextContent(`Model rounds${UNBUDGETED_TEXT}`);
+    // Applied evidence wins: a run with a receipt shows what was applied.
+    rerender(
+      <ChatLayout
+        {...base()}
+        unbudgeted
+        budget={{
+          limit: 50,
+          consumed: 2,
+          source: 'explicit',
+          unfinished: false,
+          canContinue: false,
+          sessionId: 's',
+        }}
+      />,
+    );
+    expect(activity()).toHaveTextContent('Model rounds2/50 · explicit');
+    expect(activity()).not.toHaveTextContent(UNBUDGETED_TEXT);
+  });
+
   it('shows raw engine output as a quiet block, attributed to no one', () => {
     const { container } = render(
       <ChatLayout
@@ -2836,6 +2863,22 @@ describe('screen toggle', () => {
 describe('settings', () => {
   afterEach(() => localStorage.clear());
 
+  it('edits finite model rounds and preserves the chosen allowance for the next window', () => {
+    const view = render(<ChatLayout {...layoutProps()} />);
+    const model = openSettingsAt('Model');
+    const rounds = within(model).getByRole('textbox', { name: 'Model rounds' });
+    expect(rounds).toHaveValue('50');
+    fireEvent.change(rounds, { target: { value: '0' } });
+    expect(rounds).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.change(rounds, { target: { value: '12' } });
+    expect(rounds).not.toHaveAttribute('aria-invalid');
+    view.unmount();
+    render(<ChatLayout {...layoutProps()} />);
+    expect(
+      within(openSettingsAt('Model')).getByRole('textbox', { name: 'Model rounds' }),
+    ).toHaveValue('12');
+  });
+
   it('opens with Cmd/Ctrl+, and lists the rail shortcuts', () => {
     render(<ChatLayout {...layoutProps()} />);
     fireEvent.keyDown(window, { key: ',', code: 'Comma', metaKey: true });
@@ -2886,6 +2929,29 @@ describe('settings', () => {
     render(<ChatLayout {...layoutProps()} />);
     expect(localStorage.getItem('opencoven.chat.preferences.v1')).toBeNull();
   });
+});
+
+it('places saved continuation after the partial reply so it remains at the end of the thread', () => {
+  render(
+    <ChatLayout
+      {...layoutProps()}
+      ready
+      connected
+      messages={[{ id: 'partial', role: 'assistant', text: 'Last partial output' }]}
+      budget={{
+        limit: 10,
+        consumed: 10,
+        source: 'explicit',
+        unfinished: true,
+        canContinue: true,
+        sessionId: 's',
+      }}
+      onContinue={vi.fn()}
+    />,
+  );
+  const partial = screen.getByText('Last partial output');
+  const button = screen.getByRole('button', { name: 'Continue saved work' });
+  expect(partial.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 describe('external link review in the transcript', () => {
@@ -3136,6 +3202,7 @@ describe('inspector resizing', () => {
     expect(inspectorWidth(container)).toBe('280px');
     expect(separator).toHaveFocus();
     expect(stored()).toEqual({
+      maxTurns: 50,
       textSize: 'default',
       groupTools: true,
       inspectorWidth: 280,
@@ -3314,6 +3381,7 @@ describe('model settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(props.onSend).toHaveBeenCalledExactlyOnceWith({
+      maxTurns: 50,
       harness: 'coven-code',
       model: 'claude-opus-5-5',
       think: false,
@@ -3458,6 +3526,7 @@ describe('model settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(props.onSend).toHaveBeenCalledExactlyOnceWith({
+      ...(harness === 'coven-code' ? { maxTurns: 50 } : {}),
       harness,
       model: id,
       think: false,
@@ -3488,6 +3557,7 @@ describe('model settings', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
       fireEvent.click(screen.getByRole('button', { name: 'Send' }));
       expect(props.onSend).toHaveBeenCalledExactlyOnceWith({
+        maxTurns: 50,
         harness: 'coven-code',
         model: id,
         think: false,
@@ -3517,6 +3587,7 @@ describe('model settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(props.onSend).toHaveBeenCalledExactlyOnceWith({
+      maxTurns: 50,
       harness: 'coven-code',
       model: '',
       think: false,
