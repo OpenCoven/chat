@@ -2253,7 +2253,7 @@ fn send_turn(
             &input.attachments,
         )?)
     };
-    let input_file = if let Some((directory, path, _)) = &staged {
+    if let Some((directory, _, _)) = &staged {
         args.extend([
             "--add-dir".into(),
             directory
@@ -2271,9 +2271,15 @@ fn send_turn(
                 input.prompt.clone()
             },
         ]);
-        Some(File::open(path).map_err(|_| "Cannot open staged attachment input.")?)
-    } else {
-        None
+    }
+    // Opened for each attempt: a resend reads the staged message from the start.
+    let input_file = || -> Result<Option<File>, String> {
+        staged
+            .as_ref()
+            .map(|(_, path, _)| {
+                File::open(path).map_err(|_| "Cannot open staged attachment input.".to_string())
+            })
+            .transpose()
     };
     let echo_prompt = staged
         .as_ref()
@@ -2283,6 +2289,10 @@ fn send_turn(
     let mut events = Vec::new();
     let mut input_session: Option<String> = None;
     let mut action_reader = crate::chat_approvals::ActionReader::default();
+    // Whether this attempt carries Chat's model-round allowance, and whether
+    // Coven sent anything at all. Read between attempts, outside `observe`.
+    let budgeted = std::cell::Cell::new(harness == "coven-code");
+    let streamed = std::cell::Cell::new(false);
     let record_actions = |actions: Vec<(String, String)>| -> Result<(), String> {
         let Some(grant) = &input.grant else {
             return Ok(());
@@ -2300,6 +2310,7 @@ fn send_turn(
         Ok(())
     };
     let mut observe = |event: Value| -> Result<(), String> {
+        streamed.set(true);
         // Text holding Chat's note can only be the echo, whatever session it names.
         if is_cli_input_echo(&event, &sent_prompt)
             || (staged.is_some() && is_cli_input_echo(&event, echo_prompt))
@@ -2346,6 +2357,9 @@ fn send_turn(
             });
             input_session = Some(id.to_owned());
         }
+        let unbudgeted_event =
+            (captured_input.is_some() && harness == "coven-code" && !budgeted.get())
+                .then(|| run_budget::unbudgeted(input_session.as_deref().unwrap_or_default()));
         let file = transcript
             .as_mut()
             .ok_or("Coven stream did not begin with session identity.")?;
@@ -2354,6 +2368,7 @@ fn send_turn(
         for event in std::iter::once(event)
             .chain(captured_input)
             .chain(grant_notice_event)
+            .chain(unbudgeted_event)
         {
             serde_json::to_writer(&mut *file, &event)
                 .map_err(|_| "Cannot save Coven transcript.")?;
@@ -2395,21 +2410,43 @@ fn send_turn(
         Ok(())
     };
     let mut process_report = ProcessReport::default();
-    let run = run_process_input(
+    let mut run = run_process_input(
         &args,
         Some(&workspace),
         cancel,
         RUN_TIMEOUT,
         Some(&mut observe),
-        input_file,
+        input_file()?,
         Some(&mut process_report),
     );
+    // Coven resumes an engine history it never saw under run-budget v1, one
+    // that Chat v0.1.3 or earlier started, only without an allowance. It says
+    // so before it records or starts anything, so the message is sent once more
+    // the way Coven accepts it.
+    if budgeted.get()
+        && input.session_id.is_some()
+        && !streamed.get()
+        && run.as_ref().is_err_and(|error| error != RUN_CANCELLED)
+        && run_budget::refused_unobserved(&process_report.stderr)
+    {
+        budgeted.set(false);
+        process_report = ProcessReport::default();
+        run = run_process_input(
+            &run_budget::without_budget(&args),
+            Some(&workspace),
+            cancel,
+            RUN_TIMEOUT,
+            Some(&mut observe),
+            input_file()?,
+            Some(&mut process_report),
+        );
+    }
     record_actions(action_reader.finish())?;
     // Stopping a run is the user's own action; it leaves no report behind.
     if matches!(&run, Err(error) if error == RUN_CANCELLED) {
         return Err(RUN_CANCELLED.into());
     }
-    if harness == "coven-code" {
+    if harness == "coven-code" && budgeted.get() {
         let settled = events
             .iter()
             .rev()

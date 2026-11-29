@@ -185,6 +185,8 @@ export type ChatLayoutProps = Readonly<{
   onRetry?: (options: RunOptions) => void;
   /** Actual applied metadata from the runtime, independent of preferences. */
   budget?: RunBudgetEvidence;
+  /** The latest run's chat predates model-round allowances, so Coven ran it without one. */
+  unbudgeted?: boolean;
   onContinue?: (options: RunOptions) => void;
   /** Reads the chat's history again; present only while a failed read's error shows. */
   onReloadChat?: () => void;
@@ -290,6 +292,9 @@ export function composerCopy(connected: boolean, familiarName?: string, anyFamil
  * Escape stops the run, in the field or anywhere a dialog, drawer or other
  * field does not claim it (`useWindowEscape`).
  */
+/** The inspector's Model rounds value for a message Coven ran without an allowance. */
+export const UNBUDGETED_TEXT = 'None: this chat started before Coven 0.5.1';
+
 export const RUNNING_PLACEHOLDER = 'Replying… (send when the reply ends · esc to stop)';
 const DRAFT_WAITS_NOTE = 'Your message stays here. You can send it when the reply ends.';
 
@@ -2222,6 +2227,11 @@ export function ChatLayout(props: ChatLayoutProps) {
                         <span className="fr-row-value">
                           {props.budget.consumed}/{props.budget.limit} · {props.budget.source}
                         </span>
+                      </div>
+                    ) : props.unbudgeted ? (
+                      <div className="fr-row">
+                        <span className="fr-row-label">Model rounds</span>
+                        <span className="fr-row-value">{UNBUDGETED_TEXT}</span>
                       </div>
                     ) : null}
                     {props.model ? (

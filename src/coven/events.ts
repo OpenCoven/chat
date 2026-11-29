@@ -205,6 +205,8 @@ export function projectEvents(events: readonly CovenRunEvent[]): {
   /** The model the latest run named in `system.init` or `result`; '' if none did. */
   model: string;
   budget?: RunBudgetEvidence;
+  /** The latest run's chat started before Coven could count model rounds, so it had no allowance. */
+  unbudgeted?: true;
   messages: ChatMessage[];
 } {
   let sessionId = '';
@@ -212,6 +214,7 @@ export function projectEvents(events: readonly CovenRunEvent[]): {
   let model = '';
   let budget: RunBudgetEvidence | undefined;
   let budgetSessionId = '';
+  let unbudgeted = false;
   const messages: ChatMessage[] = [];
   let deltaMessage: (typeof messages)[number] | undefined;
   let deltaSession: unknown;
@@ -242,7 +245,20 @@ export function projectEvents(events: readonly CovenRunEvent[]): {
   for (const [index, event] of events.entries()) {
     if (event.type === 'system' && event.subtype === 'init') {
       budget = undefined;
+      unbudgeted = false;
       budgetSessionId = typeof event.session_id === 'string' ? event.session_id : '';
+    }
+    // Chat's record that Coven ran this message without an allowance (see
+    // `unbudgeted` in chat_run_budget.rs).
+    if (
+      event.type === 'system' &&
+      event.subtype === 'run_budget' &&
+      event.source === 'chat-unbudgeted' &&
+      budgetSessionId &&
+      event.session_id === budgetSessionId
+    ) {
+      unbudgeted = true;
+      continue;
     }
     if (event.type === 'text_delta' && typeof event.text === 'string') {
       if (!event.text) continue;
@@ -418,6 +434,7 @@ export function projectEvents(events: readonly CovenRunEvent[]): {
     sessionId,
     error,
     ...(budget ? { budget } : {}),
+    ...(unbudgeted && !budget ? { unbudgeted: true as const } : {}),
     model,
     messages: messages.flatMap((message) => {
       if (message.role !== 'assistant') return [message];

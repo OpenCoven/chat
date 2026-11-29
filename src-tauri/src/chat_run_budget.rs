@@ -25,6 +25,40 @@ pub(super) fn require_adapter(adapters: &Value) -> Result<(), String> {
     }
 }
 
+/// What Coven prints, before it records or starts anything, when a message
+/// with an allowance would resume an engine history it never saw under
+/// run-budget v1. Every Coven Code chat that Chat v0.1.3 or earlier started is
+/// one. Coven resumes such a history only without an allowance.
+const UNOBSERVED_HISTORY: &str = "Saved engine continuation is unconfirmed or unavailable";
+
+pub(super) fn refused_unobserved(stderr: &str) -> bool {
+    stderr.contains(UNOBSERVED_HISTORY)
+}
+
+/// The same command without its `--max-turns` pair. The prompt always follows
+/// `--`, so text in it that looks like the flag is left alone.
+pub(super) fn without_budget(args: &[String]) -> Vec<String> {
+    let end = args
+        .iter()
+        .position(|arg| arg == "--")
+        .unwrap_or(args.len());
+    match args[..end].iter().position(|arg| arg == "--max-turns") {
+        Some(flag) if flag + 1 < end => [&args[..flag], &args[flag + 2..]].concat(),
+        _ => args.to_vec(),
+    }
+}
+
+/// Chat's record that this message ran without an allowance, because its chat
+/// started before Coven could count model rounds.
+pub(crate) const UNBUDGETED_SOURCE: &str = "chat-unbudgeted";
+
+pub(super) fn unbudgeted(ledger: &str) -> Value {
+    json!({
+        "type": "system", "subtype": "run_budget", "source": UNBUDGETED_SOURCE,
+        "session_id": ledger,
+    })
+}
+
 #[derive(Deserialize)]
 struct Applied {
     max_turns: std::num::NonZeroU32,
@@ -155,5 +189,52 @@ mod tests {
         assert!(!takes_budgets(&json!([
             {"id":"coven-code","run_budget":{"version":2,"flag":"--max-turns"}}
         ])));
+    }
+
+    #[test]
+    fn only_coven_s_refusal_of_an_unobserved_history_drops_the_allowance() {
+        // Coven 0.5.1's stderr for a v0.1.3 chat resumed with --max-turns.
+        assert!(refused_unobserved(
+            "Error: Saved engine continuation is unconfirmed or unavailable; unfinished work cannot be replayed as a new conversation."
+        ));
+        // A history Coven saw, but whose latest save isn't confirmed, stays refused.
+        assert!(!refused_unobserved(
+            "Error: The latest engine history was not confirmed saved, or is still running; continuation is unavailable."
+        ));
+        assert!(!refused_unobserved(""));
+
+        let args: Vec<String> = [
+            "run",
+            "coven-code",
+            "--max-turns",
+            "50",
+            "--continue",
+            "s",
+            "--",
+            "--max-turns 9",
+        ]
+        .map(String::from)
+        .into();
+        assert_eq!(
+            without_budget(&args),
+            [
+                "run",
+                "coven-code",
+                "--continue",
+                "s",
+                "--",
+                "--max-turns 9"
+            ]
+            .map(String::from)
+        );
+        // Only a flag before the prompt counts; the prompt is never rewritten.
+        let prompt_only: Vec<String> = ["run", "coven-code", "--", "--max-turns", "5"]
+            .map(String::from)
+            .into();
+        assert_eq!(without_budget(&prompt_only), prompt_only);
+        assert_eq!(
+            unbudgeted("ledger"),
+            json!({"type":"system","subtype":"run_budget","source":"chat-unbudgeted","session_id":"ledger"})
+        );
     }
 }

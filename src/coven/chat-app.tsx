@@ -1031,6 +1031,7 @@ export function ChatApp({
       onWindowTitle={onWindowTitle}
       messages={messages}
       {...(projection.budget ? { budget: projection.budget } : {})}
+      {...(projection.unbudgeted ? { unbudgeted: true } : {})}
       {...(projection.budget?.canContinue &&
       !busy &&
       !loading &&

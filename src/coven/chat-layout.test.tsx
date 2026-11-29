@@ -17,6 +17,7 @@ import {
   runStatusText,
   sameBlock,
   toolTurnSummary,
+  UNBUDGETED_TEXT,
 } from './chat-layout';
 import type { ChatMessage } from './events';
 import type { RfbClass } from './screen-viewer';
@@ -1915,6 +1916,32 @@ describe('last run, engine output and the refresh control', () => {
     expect(screen.getByRole('region', { name: 'Activity' })).toHaveTextContent(
       'Last runReplied in 1m 15s',
     );
+  });
+
+  it('says when the latest run had no model-round allowance, and why', () => {
+    const { rerender } = render(<ChatLayout {...base()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
+    const activity = () => screen.getByRole('region', { name: 'Activity' });
+    expect(activity()).not.toHaveTextContent('Model rounds');
+    rerender(<ChatLayout {...base()} unbudgeted />);
+    expect(activity()).toHaveTextContent(`Model rounds${UNBUDGETED_TEXT}`);
+    // Applied evidence wins: a run with a receipt shows what was applied.
+    rerender(
+      <ChatLayout
+        {...base()}
+        unbudgeted
+        budget={{
+          limit: 50,
+          consumed: 2,
+          source: 'explicit',
+          unfinished: false,
+          canContinue: false,
+          sessionId: 's',
+        }}
+      />,
+    );
+    expect(activity()).toHaveTextContent('Model rounds2/50 · explicit');
+    expect(activity()).not.toHaveTextContent(UNBUDGETED_TEXT);
   });
 
   it('shows raw engine output as a quiet block, attributed to no one', () => {

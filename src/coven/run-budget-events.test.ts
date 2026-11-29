@@ -76,4 +76,40 @@ describe('applied model-round budget evidence', () => {
     expect(projectEvents([init, failed]).error).toBe('Authentication failed');
     expect(projectEvents([init, failed]).budget?.unfinished).toBe(false);
   });
+  it('marks a run Coven took without an allowance, and only that run', () => {
+    const marker = {
+      type: 'system',
+      subtype: 'run_budget',
+      source: 'chat-unbudgeted',
+      session_id: 'ledger-1',
+    };
+    const result = { type: 'result', session_id: 'ledger-1', is_error: false };
+    const view = projectEvents([
+      init,
+      marker,
+      { type: 'text_delta', session_id: 'ledger-1', text: 'Hi' },
+      result,
+    ]);
+    expect(view.unbudgeted).toBe(true);
+    expect(view.budget).toBeUndefined();
+    expect(view.error).toBe('');
+    expect(view.messages.map((message) => message.text)).toEqual(['Hi']);
+    // A later run carries its own evidence, or none.
+    expect(
+      projectEvents([init, marker, result, { ...init, session_id: 'ledger-2' }]).unbudgeted,
+    ).toBeUndefined();
+    expect(
+      projectEvents([
+        init,
+        marker,
+        result,
+        { ...init, session_id: 'ledger-2' },
+        { ...exhausted, session_id: 'ledger-2' },
+      ]).unbudgeted,
+    ).toBeUndefined();
+    // A marker for another session says nothing about this run.
+    expect(
+      projectEvents([init, { ...marker, session_id: 'other' }, result]).unbudgeted,
+    ).toBeUndefined();
+  });
 });
