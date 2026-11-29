@@ -129,6 +129,10 @@ export async function stopRecoveryRow(lane, { first, relaunch, log }) {
       row.note('seed turn', seeded);
     }
     const stopped = await stop(lane, row, name, familiarId, !first);
+    // Chat restores the stopped prompt as an editable draft. Replace it as a user would.
+    row.note('draft restored after Stop', await lane.composerValue(name));
+    await lane.clearComposer(name);
+    await until('the restored draft to clear', async () => (await lane.composerValue(name)) === '');
     if (seeded) row.expect('stop uses the seeded conversation', stopped.group, seeded.group);
     if (first) {
       await remember();
