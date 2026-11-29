@@ -71,6 +71,9 @@ impl Fake {
         }
     }
     fn run(&self, args: &[&str], input: Option<&[u8]>) -> Result<CliOutput, RunFailure> {
+        if args == ["missions", "owner", "--json"] {
+            return printed(0, &json!({"ownerFenceVersion":1,"principalId":OWNER}));
+        }
         let call = Call {
             args: args.iter().map(|arg| (*arg).to_owned()).collect(),
             input: input.map(<[u8]>::to_vec),
@@ -117,7 +120,7 @@ fn view(mission_id: &str, revision: u64, state: &str) -> Value {
         "terminal": terminal,
         "principal": { "principalId": OWNER },
         "familiar": { "rootId": ROOT, "revisionId": REVISION },
-        "envelope": { "id": "r0-read.1", "descriptorDigest": { "algorithm": "sha256", "canonicalization": "jcs-rfc8785", "value": DIGEST } },
+        "envelope": { "id": "r0-read.2", "descriptorDigest": { "algorithm": "sha256", "canonicalization": "jcs-rfc8785", "value": DIGEST } },
         "project": { "cwd": "/work/project" },
         "task": { "statement": "Why does the build fail?" },
         "submittedAt": "2026-10-18T12:00:00.000Z",
@@ -147,11 +150,18 @@ fn applied(
 
 fn committed(call: &Call, outcome: &str, state: &str) -> Result<CliOutput, RunFailure> {
     let id = call.mission_id();
+    let mut mission = view(&id, 2, state);
+    let payload: Value = serde_json::from_slice(call.input.as_deref().unwrap()).unwrap();
+    for key in ["project", "familiar", "envelope", "validUntil", "scopes"] {
+        if let Some(value) = payload.get(key) {
+            mission[key] = value.clone();
+        }
+    }
     applied(
         call,
         "mission.submit.v1",
         outcome,
-        json!({ "missionId": id, "occurrenceId": format!("occ-{id}"), "mission": view(&id, 2, state) }),
+        json!({ "missionId": id, "occurrenceId": format!("occ-{id}"), "mission": mission }),
     )
 }
 
@@ -182,6 +192,8 @@ fn step(f: impl Fn(&Call) -> Result<CliOutput, RunFailure> + 'static) -> Step {
 
 fn input(project: &Path) -> SubmitInput {
     SubmitInput {
+        principal_id: OWNER.into(),
+        files: vec![],
         familiar_id: "sage".into(),
         root_id: ROOT.into(),
         revision_id: REVISION.into(),
@@ -282,7 +294,7 @@ fn the_runner_keeps_stdout_and_the_exit_status() {
 }
 
 fn envelopes() -> Value {
-    json!({ "envelopes": [{ "id": "r0-read.1", "descriptorDigest": { "algorithm": "sha256", "canonicalization": "jcs-rfc8785", "value": DIGEST } }] })
+    json!({ "envelopes": [{ "id": "r0-read.2", "descriptorDigest": { "algorithm": "sha256", "canonicalization": "jcs-rfc8785", "value": DIGEST } }] })
 }
 
 fn history(roots: Value) -> Value {
@@ -332,10 +344,11 @@ fn preparing_names_the_exact_revision_and_envelope() {
     assert_eq!(
         prepare(&run, "sage").unwrap(),
         MissionPreparation::Ready {
+            principal_id: OWNER.into(),
             familiar_id: "sage".into(),
             root_id: ROOT.into(),
             revision_id: REVISION.into(),
-            envelope_id: "r0-read.1",
+            envelope_id: "r0-read.2",
             envelope_digest: DIGEST.into(),
         }
     );
@@ -578,7 +591,7 @@ fn a_submit_sends_one_payload_and_settles_unavailable_under_m0() {
         payload,
         json!({
             "familiar": { "rootId": ROOT, "revisionId": REVISION },
-            "envelope": { "id": "r0-read.1", "descriptorDigest": { "algorithm": "sha256", "canonicalization": "jcs-rfc8785", "value": DIGEST } },
+            "envelope": { "id": "r0-read.2", "descriptorDigest": { "algorithm": "sha256", "canonicalization": "jcs-rfc8785", "value": DIGEST } },
             "project": { "cwd": canonical },
             "task": { "statement": "Why does the build fail?", "prompt": "Read the last CI log and say why the build fails." },
             "limits": { "timeoutMinutes": 10 },
@@ -687,7 +700,8 @@ fn record(missions: &Missions, key: &str, phase: Phase, payload: Option<Vec<u8>>
             familiar_id: "sage".into(),
             root_id: ROOT.into(),
             revision_id: REVISION.into(),
-            principal_id: (phase != Phase::Sending).then(|| OWNER.into()),
+            principal_id: (phase != Phase::Sending || payload.is_some()).then(|| OWNER.into()),
+            context_digest: None,
             phase,
             valid_until: at(NOW + 600_000),
             created_at: at(NOW),
@@ -1340,12 +1354,25 @@ fn records_survive_a_restart_without_any_task_body() {
     assert_eq!(record.phase, Phase::Sending);
     assert!(record.payload.is_none());
     assert_eq!(record.valid_until, at(NOW + 600_000));
-    let fake = Fake::new(vec![]);
+    assert_eq!(record.principal_id.as_deref(), Some(OWNER));
+    assert!(record.context_digest.is_some());
+    let fake = Fake::new(vec![step(not_found)]);
     let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
     assert!(matches!(
         read(&restarted, &run, &id, at(NOW + 600_000), &no_pause).unwrap(),
-        MissionAnswer::Unverified { .. }
+        MissionAnswer::Mismatch { .. }
     ));
+    assert_eq!(
+        fake.calls()[0].args,
+        [
+            "missions",
+            "get",
+            &id,
+            "--expected-principal",
+            OWNER,
+            "--json"
+        ]
+    );
     let again = Missions::default();
     again.open(data.path()).unwrap();
     assert_eq!(again.record(&id).unwrap().key, record.key);
@@ -1360,7 +1387,7 @@ fn an_unreadable_record_file_is_left_alone_and_nothing_is_sent() {
     let file = folder.join("missions-v1.json");
     for contents in [
         "not json".to_owned(),
-        json!({ "version": 2, "missions": [] }).to_string(),
+        json!({ "version": 3, "missions": [] }).to_string(),
         json!({ "version": 1, "missions": [{ "adoptionKey": "chat-mission:x", "missionId": "mission-1" }] }).to_string(),
     ] {
         fs::write(&file, &contents).unwrap();
@@ -1479,6 +1506,7 @@ fn a_not_found_from_an_unproven_store_preserves_the_original_mission() {
     let fake = Fake::new(vec![
         step(not_found),
         step(|call| printed(0, &view(&call.mission_id(), 2, "completed"))),
+        step(|call| printed(0, &view(&call.mission_id(), 2, "completed"))),
     ]);
     let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
     assert!(forget(&reopened, &run, &id, at(NOW), &no_pause).is_err());
@@ -1550,6 +1578,7 @@ fn installed_coven_missions_round_trip() {
     let missions = Missions::default();
 
     let MissionPreparation::Ready {
+        principal_id,
         root_id,
         revision_id,
         envelope_digest,
@@ -1560,6 +1589,8 @@ fn installed_coven_missions_round_trip() {
     };
     eprintln!("prepare: root={root_id} revision={revision_id} digest={envelope_digest}");
     let base = SubmitInput {
+        principal_id,
+        files: vec!["README.md".into()],
         familiar_id: familiar.clone(),
         root_id: root_id.clone(),
         revision_id: revision_id.clone(),
@@ -1637,4 +1668,164 @@ fn installed_coven_missions_round_trip() {
         &no_pause
     )
     .is_err());
+}
+
+#[test]
+fn version_two_preserves_legacy_records_and_refuses_corrupt_commitments() {
+    let data = Scratch::new();
+    let folder = data.path().join(STORE_FOLDER);
+    let file = folder.join(STORE_FILE);
+    fs::create_dir_all(&folder).unwrap();
+    let key = new_key("chat-mission");
+    let id = mission_id_for(&key);
+    let cancel = new_key("chat-mission-cancel");
+    let legacy = json!({
+        "adoptionKey": key, "missionId": id, "cancelKey": cancel,
+        "familiar": {"familiarId":"sage", "rootId":ROOT, "revisionId":REVISION},
+        "principalId": OWNER, "phase":"committed", "validUntil":timestamp(at(NOW+600_000)),
+        "createdAt": timestamp(at(NOW))
+    });
+    let old = serde_json::to_vec(&json!({"version":1,"missions":[legacy.clone()]})).unwrap();
+    fs::write(&file, &old).unwrap();
+    let missions = Missions::default();
+    missions.open(data.path()).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), old);
+    let record = missions.record(&id).unwrap();
+    assert_eq!(record.cancel_key.as_ref(), Some(&cancel));
+    assert!(record.context_digest.is_none());
+    let mut migrated = legacy.clone();
+    migrated["contextDigest"] = Value::Null;
+    missions.save().unwrap();
+    let saved: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(saved, json!({"version":2,"missions":[migrated.clone()]}));
+    for bad in [legacy, {
+        let mut bad = migrated.clone();
+        bad["contextDigest"] =
+            json!({"algorithm":"sha256","canonicalization":"jcs-rfc8785","value":"wrong"});
+        bad
+    }] {
+        let bytes = serde_json::to_vec(&json!({"version":2,"missions":[bad]})).unwrap();
+        fs::write(&file, &bytes).unwrap();
+        assert!(Missions::default().open(data.path()).is_err());
+        assert_eq!(fs::read(&file).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn context_commitment_covers_the_reviewed_fields_and_preserves_scope_order() {
+    let id = mission_id_for("fixture-key");
+    let original = view(&id, 1, "queued");
+    let digest = |source: &Value| ContextDigest::from_context(&id, OWNER, source).unwrap();
+    let initial = digest(&original);
+    let mut updated = original.clone();
+    updated["task"]["statement"] = json!("Metadata outside the context commitment");
+    assert_eq!(initial, digest(&updated));
+    for field in [
+        "/project/cwd",
+        "/familiar/rootId",
+        "/familiar/revisionId",
+        "/envelope/id",
+        "/envelope/descriptorDigest/value",
+        "/validUntil",
+    ] {
+        let mut changed = original.clone();
+        *changed.pointer_mut(field).unwrap() = json!("changed");
+        assert_ne!(initial, digest(&changed), "{field}");
+    }
+    assert_ne!(
+        initial,
+        ContextDigest::from_context(&id, "different-owner", &original).unwrap()
+    );
+    assert_ne!(
+        initial,
+        ContextDigest::from_context("different-mission", OWNER, &original).unwrap()
+    );
+    let scope = |path: &str| json!({"kind":"filesystem","root":"project","access":"read","path":path,"recursive":false});
+    updated["scopes"] = json!([scope("notes/é.md"), scope("notes/plan.md")]);
+    let selected = digest(&updated);
+    assert_ne!(initial, selected);
+    updated["scopes"].as_array_mut().unwrap().reverse();
+    assert_ne!(selected, digest(&updated));
+    for bad in [Value::Null, json!([])] {
+        updated["scopes"] = bad;
+        assert!(ContextDigest::from_context(&id, OWNER, &updated).is_err());
+    }
+}
+
+#[test]
+fn opening_report_checks_original_context_owner_retention_size_and_jcs_digest() {
+    let data = Scratch::new();
+    let first = Missions::default();
+    first.open(data.path()).unwrap();
+    let key = new_key("chat-mission");
+    let id = record(&first, &key, Phase::Terminal, None);
+    let mut source = view(&id, 4, "completed");
+    let content = "Zoë\nSee `operations.md:3`.";
+    let canonical = serde_jcs::to_vec(&content).unwrap();
+    let hash = format!("{:x}", Sha256::digest(canonical));
+    let digest = json!({"algorithm":"sha256","canonicalization":"jcs-rfc8785","value":hash});
+    let artifact = json!({"kind":"report","ref":"session:test:result","mediaType":"text/markdown","bytes":content.len(),"digest":digest});
+    source["result"]["artifacts"] = json!([artifact]);
+    source["result"]["resultDigest"] = digest.clone();
+    let commitment = ContextDigest::from_context(&id, OWNER, &source).unwrap();
+    first
+        .update(&id, |entry| entry.context_digest = Some(commitment))
+        .unwrap();
+    drop(first);
+    let sessions = Missions::default();
+    sessions.open(data.path()).unwrap();
+    let original = fs::read(data.path().join(STORE_FOLDER).join(STORE_FILE)).unwrap();
+    let reply = json!({"missionId":id,"principalId":OWNER,"artifact":artifact,"content":content});
+    let read_report = |view: &Value, code, reply: &Value| {
+        let run = |args: &[&str], _: Option<&[u8]>| {
+            assert_eq!(
+                &args[2..],
+                [id.as_str(), "--expected-principal", OWNER, "--json"]
+            );
+            match args[1] {
+                "get" => printed(0, view),
+                "report" => printed(code, reply),
+                _ => panic!("a report read should never dispatch a mission"),
+            }
+        };
+        read_with_report(&sessions, &run, &id, at(NOW), &no_pause, true)
+    };
+    let MissionAnswer::View { mission } = read_report(&source, 0, &reply).unwrap() else {
+        panic!("missing report")
+    };
+    let report = mission.result.unwrap();
+    assert_eq!(report.report.as_deref(), Some(content));
+    assert_eq!(report.report_digest, Some(hash));
+    let mut wrong = reply.clone();
+    wrong["principalId"] = json!("another");
+    assert!(matches!(
+        read_report(&source, 0, &wrong).unwrap(),
+        MissionAnswer::Mismatch { .. }
+    ));
+    let mut changed = source.clone();
+    changed["project"]["cwd"] = json!("/other");
+    assert!(matches!(
+        read_report(&changed, 0, &reply).unwrap(),
+        MissionAnswer::Mismatch { .. }
+    ));
+    for altered in ["same bytes?", "Zoë\nSee `operations.md:4`."] {
+        let mut modified = reply.clone();
+        modified["content"] = json!(altered);
+        assert!(read_report(&source, 0, &modified).is_err());
+    }
+    let expired = json!({"missionId":id,"error":{"code":"NOT_FOUND"}});
+    let MissionAnswer::View { mission } = read_report(&source, 1, &expired).unwrap() else {
+        panic!("missing mission")
+    };
+    let result = mission.result.unwrap();
+    assert!(result.report_open && result.report.is_none());
+    let foreign = json!({"missionId":id,"error":{"code":"AUTHORITY_REQUIRED"}});
+    assert!(matches!(
+        read_report(&source, 1, &foreign).unwrap(),
+        MissionAnswer::Mismatch { .. }
+    ));
+    assert_eq!(
+        fs::read(data.path().join(STORE_FOLDER).join(STORE_FILE)).unwrap(),
+        original
+    );
 }
