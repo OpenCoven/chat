@@ -87,6 +87,20 @@ jobs:
           corepack pnpm exec tauri build --bundles dmg
           dmg="$(find src-tauri/target/release/bundle/dmg -maxdepth 1 -name '*.dmg' -print -quit)"
           echo "CANDIDATE_INSTALLER=$PWD/$dmg" >> "$GITHUB_ENV"
+      - name: Build Coven at the Stop fix for this disposable runner
+        shell: bash
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+        run: |
+          set -euo pipefail
+          git init .artifacts/coven
+          cd .artifacts/coven
+          git fetch --depth=1 https://github.com/OpenCoven/coven.git dd644030eb428f1664b9bf1dd8715d6a36667fb0
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = dd644030eb428f1664b9bf1dd8715d6a36667fb0
+          if [[ "$RUNNER_OS" = Linux ]]; then bash scripts/install-native-link-dependencies.sh; fi
+          rustup toolchain install 1.99.1 --profile minimal
+          cargo +1.99.1 build --locked --package coven-cli --bin coven
       - name: Drive the DMG
         run: bash scripts/native-acceptance/lane-mac.sh "$RELEASE" "$RUNNER_TEMP/native" "${{ matrix.arch }}"
       - name: Results
@@ -133,6 +147,20 @@ jobs:
           corepack pnpm exec tauri build --bundles msi
           f="$(find src-tauri/target/release/bundle/msi -maxdepth 1 -name '*.msi' -print -quit)"
           echo "CANDIDATE_INSTALLER=$(cygpath -w "$PWD/$f")" >> "$GITHUB_ENV"
+      - name: Build Coven at the Stop fix for this disposable runner
+        shell: bash
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+        run: |
+          set -euo pipefail
+          git init .artifacts/coven
+          cd .artifacts/coven
+          git fetch --depth=1 https://github.com/OpenCoven/coven.git dd644030eb428f1664b9bf1dd8715d6a36667fb0
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = dd644030eb428f1664b9bf1dd8715d6a36667fb0
+          if [[ "$RUNNER_OS" = Linux ]]; then bash scripts/install-native-link-dependencies.sh; fi
+          rustup toolchain install 1.99.1 --profile minimal
+          cargo +1.99.1 build --locked --package coven-cli --bin coven
       - name: Drive the installer
         shell: powershell
         run: scripts/native-acceptance/lane-windows.ps1 -Release $env:RELEASE -Out "$env:RUNNER_TEMP\native" -Installer ${{ matrix.installer }}
@@ -186,6 +214,20 @@ jobs:
           corepack pnpm exec tauri build --bundles ${{ matrix.kind }}
           f="$(find src-tauri/target/release/bundle/${{ matrix.kind }} -maxdepth 1 -name '*.${{ matrix.kind }}' -print -quit)"
           echo "CANDIDATE_INSTALLER=$PWD/$f" >> "$GITHUB_ENV"
+      - name: Build Coven at the Stop fix for this disposable runner
+        shell: bash
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+        run: |
+          set -euo pipefail
+          git init .artifacts/coven
+          cd .artifacts/coven
+          git fetch --depth=1 https://github.com/OpenCoven/coven.git dd644030eb428f1664b9bf1dd8715d6a36667fb0
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = dd644030eb428f1664b9bf1dd8715d6a36667fb0
+          if [[ "$RUNNER_OS" = Linux ]]; then bash scripts/install-native-link-dependencies.sh; fi
+          rustup toolchain install 1.99.1 --profile minimal
+          cargo +1.99.1 build --locked --package coven-cli --bin coven
       - name: Drive the package
         run: bash scripts/native-acceptance/lane-linux.sh "$RELEASE" "$RUNNER_TEMP/native" "${{ matrix.kind }}"
       - name: Results

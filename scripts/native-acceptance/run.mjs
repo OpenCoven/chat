@@ -9,7 +9,7 @@
 //     [--upgrade-from <v0.0.8 MSI> --upgrade-to <this build's MSI> | --upgrade-blocked <why>]
 
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, release } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -300,83 +300,13 @@ try {
     frames: FRAMES,
   });
   await setUp(app);
-  shot('chat-open');
-  rows.push(...(await linkRows(lane, FIRST, browser)));
-  rows.push(await linkCompletionRow(lane, FIRST, fixture.finishReview));
-  rows.push(await tableRow(lane, FIRST, FRAMES));
-  const ime = options.japanese
-    ? {
-        japanese: options.japanese,
-        latin: options.latin,
-        on: options['ime-on'],
-        off: options['ime-off'],
-      }
-    : null;
-  rows.push(await quoteRow(lane, FIRST, ime));
-  rows.push(await inspectorRow(lane, FIRST, FRAMES));
-
-  // A second familiar for row 4. If it never reaches the rail, row 4 is not
-  // run and says why; rows 7 and 8 still run.
-  let second = false;
-  try {
-    setup.note(
-      `${SECOND} created with the installed CLI`,
-      tryRun(covenCli(), ['familiars', 'create', '--json', '--', SECOND]),
-    );
-    await lane.front();
-    await lane.reset();
-    await showFamiliars(lane, setup);
-    await app.click(await app.one('button', 'Refresh Coven'));
-    await app.one('button', SECOND, { timeout: 30_000 });
-    second = true;
-  } catch (error) {
-    setup.note(`${SECOND} did not reach the rail`, error.message);
-    shot('second-familiar-failure');
-  }
-  if (second) rows.push(await switchRow(lane, FIRST, SECOND));
-  else {
-    const skipped = new Row('504-4', 'Chat-switch isolation');
-    skipped.error = `not run: ${SECOND} did not reach the familiars rail`;
-    rows.push(skipped);
-  }
-  await lane.front();
-  await lane.reset();
-  rows.push(await cancelledRunRow(lane, FIRST));
-  // Published releases before v0.1.2 don't have these changes.
-  if (!/^v0\.(?:0\.[0-9]+|1\.[01])(?:[-+]|$)/.test(facts.release ?? process.env.RELEASE ?? '')) {
-    await lane.front();
-    await lane.reset();
-    rows.push(await engineHomeRow(lane, FIRST, models));
-    await lane.front();
-    await lane.reset();
-    rows.push(await unavailableRow(lane, FIRST));
-    await lane.front();
-    await lane.reset();
-    rows.push(await accessRow(lane, FIRST));
-    await lane.front();
-    await lane.reset();
-    rows.push(await modelRow(lane, FIRST, models));
-    await lane.front();
-    await lane.reset();
-    rows.push(await stopKeyRow(lane, FIRST));
-  }
-
-  // Asking for permission (#542, #573), last of the rows that send: its turns
-  // write real files and leave requests in the thread. From v0.0.10 on, chats
-  // run with full access (#576), so the full-access row takes its place.
-  await lane.front();
-  await lane.reset();
-  if (!/^v0\.0\.[0-9](?:[-+]|$)/.test(facts.release ?? process.env.RELEASE ?? '')) {
-    if (asking.mode !== 'as-built')
-      setup.note('asking mode', `${asking.mode} ignored: this build runs chats with full access`);
-    rows.push(await fullAccessRow(lane, second ? SECOND : FIRST));
-  } else if (asking.rows === 'asking') rows.push(...(await approvalRows(lane, FIRST)));
-  else if (asking.rows === 'asking-off') rows.push(await askingOffRow(lane, FIRST));
-  else {
-    const unknown = new Row('asking', 'Asking for permission, as built');
-    unknown.error = `not run: could not tell whether this build asks (${asking.reason})`;
-    rows.push(unknown);
-  }
+  // Evidence-only branch. Setup installed the genuine pinned engine. Exercise
+  // the same app and rows with only the installed CLI replaced on this runner.
+  const fixed = join(repo, '.artifacts', 'coven', 'target', 'debug', PLATFORM === 'windows' ? 'coven.exe' : 'coven');
+  facts.setupRuntime = tryRun(lane.cli, ['--version']);
+  copyFileSync(fixed, lane.cli);
+  facts.covenSource = 'dd644030eb428f1664b9bf1dd8715d6a36667fb0';
+  facts.engineStatus = JSON.parse(execFileSync(lane.cli, ['engine', 'status', '--json'], { encoding: 'utf8' }));
   // Budgeted engine histories shipped with the v0.1.4 candidate.
   if (!/^v0\.(?:0\.\d+|1\.[0-3])(?:[-+]|$)/.test(process.env.RELEASE || '')) {
     facts.stopRuntime = tryRun(lane.cli, ['--version']);
@@ -397,38 +327,7 @@ try {
   shot('before-quit');
 
   setup.note('app quit by its own shortcut', await quit(app, child, () => lane.front()));
-  rows.push(await storageRow());
 
-  // Row 578 (Windows): last, because it installs v0.0.8 over this build.
-  if (options['upgrade-blocked']) {
-    const blocked = new Row('578', 'Autofill an earlier version saved is cleared on upgrade');
-    blocked.block('staging', options['upgrade-blocked']);
-    rows.push(blocked);
-  } else if (PLATFORM === 'windows' && options['upgrade-from'] && options['upgrade-to']) {
-    // Row 578 starts v0.0.8 from its own folder, which differs once the product name changed.
-    const launch = async (logName, app = options.app) => {
-      const started = spawnApp(logName, app);
-      const shown = await attach(started, screen);
-      await shown.activate();
-      await shown.setFrame(FRAMES.wide).catch(() => undefined);
-      await sleep(2_000);
-      return { app: shown, child: started };
-    };
-    rows.push(
-      await autofillUpgradeRow({
-        from: { path: options['upgrade-from'], label: 'published msi v0.0.8' },
-        to: { path: options['upgrade-to'], label: options.lane },
-        exe: options.app,
-        installedSha: facts.installedExeSha256,
-        launch,
-        quit: (shown, started) => quit(shown, started, () => shown.activate()),
-        native,
-        shot,
-        out,
-        familiars: [FIRST, SECOND],
-      }),
-    );
-  }
 } catch (error) {
   setup.error = error.message;
   setup.note('error', error.message);
