@@ -35,6 +35,13 @@ pub(crate) fn command(program: impl AsRef<OsStr>) -> Command {
     command
 }
 
+/// Use the same Coven-managed account and session store for setup and chat.
+pub(crate) fn managed_engine_command(program: impl AsRef<OsStr>) -> Command {
+    let mut command = command(program);
+    command.env("COVEN_PARENT", "coven");
+    command
+}
+
 /// The value of `key` that a program Chat starts inherits.
 pub(crate) fn var_os(key: &str) -> Option<OsString> {
     match changes().iter().find(|(name, _)| name == key) {

@@ -11,7 +11,7 @@
 
 use std::{
     path::{Path, PathBuf},
-    process::Stdio,
+    process::{Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
@@ -121,8 +121,7 @@ fn supported_platform() -> bool {
 /// Runs a tool with the same PATH Coven gets and returns its exit code and
 /// standard output. Standard error is ignored: status commands report there
 /// in prose that the window does not show.
-fn probe(program: &Path, args: &[&str]) -> Result<(i32, String), String> {
-    let mut command = child_env::command(program);
+fn probe(mut command: Command, args: &[&str]) -> Result<(i32, String), String> {
     command
         .args(args)
         .stdin(Stdio::null())
@@ -153,7 +152,7 @@ fn logged_in(report: &str) -> Option<bool> {
         .as_bool()
 }
 
-fn json_sign_in(program: Option<&Path>, args: &[&str]) -> SignIn {
+fn json_sign_in(program: Option<Command>, args: &[&str]) -> SignIn {
     let Some(program) = program else {
         return SignIn::Missing;
     };
@@ -169,7 +168,7 @@ fn exit_code_sign_in(program: Option<&Path>, args: &[&str]) -> SignIn {
     let Some(program) = program else {
         return SignIn::Missing;
     };
-    match probe(program, args) {
+    match probe(child_env::managed_engine_command(program), args) {
         Ok((0, _)) => SignIn::SignedIn,
         Ok((1, _)) => SignIn::SignedOut,
         _ => SignIn::Unknown,
@@ -422,7 +421,10 @@ fn check() -> Result<Value, String> {
             "familiar": { "ok": false, "count": 0 },
         }));
     }
-    let claude = json_sign_in(claude_path().as_deref(), &["auth", "status", "--json"]);
+    let claude = json_sign_in(
+        claude_path().map(child_env::command),
+        &["auth", "status", "--json"],
+    );
     if resolve_cli().is_err() {
         return Ok(json!({
             "platform": { "ok": true, "os": std::env::consts::OS },
@@ -446,7 +448,10 @@ fn check() -> Result<Value, String> {
     let engine_path = installed_engine.path.as_deref();
     // Ask the engine directly, as `coven run` starts it, so the answer reflects
     // the sign-in a chat run will actually use.
-    let engine = json_sign_in(engine_path, &["auth", "status", "--json"]);
+    let engine = json_sign_in(
+        engine_path.map(child_env::managed_engine_command),
+        &["auth", "status", "--json"],
+    );
     let chatgpt = exit_code_sign_in(engine_path, &["codex", "status"]);
     let familiars = cli_json(&["familiars", "--json"])
         .ok()
@@ -564,13 +569,12 @@ const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// Runs `program args`, passing each line of its output to `on_event` as
 /// `{ type: "line", text }`, and returns the last line for a failure message.
 fn stream_tool(
-    program: &Path,
+    mut command: Command,
     args: &[&str],
     timeout: Duration,
     cancel: &AtomicBool,
     on_event: &mut dyn FnMut(Value) -> Result<(), String>,
 ) -> Result<(i32, String), String> {
-    let mut command = child_env::command(program);
     command
         .args(args)
         .stdin(Stdio::null())
@@ -650,7 +654,7 @@ fn install_engine(
     };
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let (code, last) = stream_tool(
-        &resolve_cli()?,
+        child_env::command(resolve_cli()?),
         &args,
         ENGINE_INSTALL_TIMEOUT,
         cancel,
@@ -675,20 +679,22 @@ fn sign_in(
     cancel: &AtomicBool,
     on_event: &mut dyn FnMut(Value) -> Result<(), String>,
 ) -> Result<Value, String> {
-    let (program, args, what): (PathBuf, &[&str], &str) = match step {
+    let (command, args, what): (Command, &[&str], &str) = match step {
         SetupStep::SignInClaude => (
-            claude_path().ok_or("Install Claude Code first, then choose Check again.")?,
+            child_env::command(
+                claude_path().ok_or("Install Claude Code first, then choose Check again.")?,
+            ),
             &["auth", "login", "--claudeai"],
             "Signing in with Claude",
         ),
         SetupStep::SignInChatgpt => (
-            engine_path().ok_or("Install the engine first.")?,
+            child_env::managed_engine_command(engine_path().ok_or("Install the engine first.")?),
             &["codex", "login"],
             "Signing in with ChatGPT",
         ),
         _ => return Err("Unknown setup step.".into()),
     };
-    let (code, last) = stream_tool(&program, args, SIGN_IN_TIMEOUT, cancel, on_event)?;
+    let (code, last) = stream_tool(command, args, SIGN_IN_TIMEOUT, cancel, on_event)?;
     if code != 0 {
         return Err(failed(what, &last));
     }
@@ -799,7 +805,7 @@ fn created_familiar(code: i32, stdout: &str) -> Result<Value, String> {
 fn create_familiar(name: &str) -> Result<Value, String> {
     let name = familiar_name(name)?;
     let (code, stdout) = probe(
-        &resolve_cli()?,
+        child_env::command(resolve_cli()?),
         &["familiars", "create", "--json", "--", &name],
     )?;
     created_familiar(code, &stdout)
@@ -1401,12 +1407,26 @@ mod tests {
         let signed_in = script("in", "echo '{\"loggedIn\": true}'; echo noise >&2");
         let signed_out = script("out", "echo '{\"loggedIn\": false}'; exit 1");
         let garbled = script("garbled", "echo 'not json'");
+        let managed = script("managed", r#"test "$COVEN_PARENT" = coven"#);
+        assert_eq!(
+            exit_code_sign_in(Some(&managed), &["codex", "status"]),
+            SignIn::SignedIn
+        );
         let codex_out = script("codex-out", "exit 1");
         let codex_broken = script("codex-broken", "exit 7");
         let args = ["auth", "status", "--json"];
-        assert_eq!(json_sign_in(Some(&signed_in), &args), SignIn::SignedIn);
-        assert_eq!(json_sign_in(Some(&signed_out), &args), SignIn::SignedOut);
-        assert_eq!(json_sign_in(Some(&garbled), &args), SignIn::Unknown);
+        assert_eq!(
+            json_sign_in(Some(child_env::command(&signed_in)), &args),
+            SignIn::SignedIn
+        );
+        assert_eq!(
+            json_sign_in(Some(child_env::command(&signed_out)), &args),
+            SignIn::SignedOut
+        );
+        assert_eq!(
+            json_sign_in(Some(child_env::command(&garbled)), &args),
+            SignIn::Unknown
+        );
         assert_eq!(json_sign_in(None, &args), SignIn::Missing);
         assert_eq!(exit_code_sign_in(Some(&signed_in), &[]), SignIn::SignedIn);
         assert_eq!(exit_code_sign_in(Some(&codex_out), &[]), SignIn::SignedOut);
@@ -1454,7 +1474,7 @@ mod tests {
             // What a person who installed the engine before Chat asked for a
             // newer one has: Coven's own choice.
             let (code, _) = stream_tool(
-                &resolve_cli().unwrap(),
+                child_env::command(resolve_cli().unwrap()),
                 &["engine", "install"],
                 ENGINE_INSTALL_TIMEOUT,
                 &cancel,

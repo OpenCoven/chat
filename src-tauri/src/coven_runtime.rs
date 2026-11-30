@@ -671,11 +671,13 @@ pub(crate) fn run_process(
 /// engine then keeps its state in Coven's managed home. A streamed
 /// `coven run coven-code` from an older Coven does not set it, so the engine
 /// falls back to its standalone home and can't find its goal database there.
-fn mark_engine_launch(command: &mut Command, args: &[String]) {
+fn runtime_command(program: &Path, args: &[String]) -> Command {
     if args.first().is_some_and(|arg| arg == "run")
         && args.get(1).is_some_and(|arg| arg == "coven-code")
     {
-        command.env("COVEN_PARENT", "coven");
+        child_env::managed_engine_command(program)
+    } else {
+        child_env::command(program)
     }
 }
 
@@ -688,7 +690,7 @@ fn run_process_input(
     input_file: Option<File>,
     diagnostics: Option<&mut ProcessReport>,
 ) -> Result<Vec<u8>, String> {
-    let mut command = child_env::command(resolve_cli()?);
+    let mut command = runtime_command(&resolve_cli()?, args);
     command
         .args(args)
         .stdin(input_file.map_or_else(Stdio::null, Stdio::from))
@@ -701,7 +703,6 @@ fn run_process_input(
         command.current_dir(home()?);
     }
     command.env("PATH", tool_search_path()?);
-    mark_engine_launch(&mut command, args);
     // The engine reaches a Claude subscription through Claude Code, which it
     // looks up on PATH alone; name it so a launch from Finder still finds it.
     if std::env::var_os("COVEN_CODE_CLAUDE_BIN").is_none() {
@@ -2841,10 +2842,8 @@ mod tests {
     #[test]
     fn coven_code_runs_use_covens_managed_engine_home() {
         let marker = |args: &[&str]| {
-            let mut command = Command::new("coven");
             let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
-            mark_engine_launch(&mut command, &args);
-            command
+            runtime_command(Path::new("coven"), &args)
                 .get_envs()
                 .find(|(key, _)| *key == "COVEN_PARENT")
                 .and_then(|(_, value)| value.map(|value| value.to_owned()))

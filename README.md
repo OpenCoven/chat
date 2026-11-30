@@ -316,7 +316,7 @@ variable, then reopen Chat.
 - **Sign in with Claude:** with Claude Code installed, this runs Claude Code's own browser sign-in
   for your Claude subscription. Without Claude Code, setup shows Anthropic's installer command
   instead.
-- **Sign in with ChatGPT:** once the engine is installed, this runs the engine's ChatGPT sign-in.
+- **Sign in with ChatGPT:** once the engine is installed, this runs its ChatGPT sign-in using the same account store as your conversations. Setup also checks that store when you reopen Chat.
 - **Fallback link:** both tools open your browser themselves. If one prints a link instead, setup
   shows it with a **Copy** control.
 - **Finder launches:** Chat tells the engine where Claude Code is, so runs started from a Chat
