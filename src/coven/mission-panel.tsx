@@ -109,6 +109,8 @@ function usageText(view: MissionView): string | undefined {
   const parts = [
     usage.inputTokens === undefined ? '' : `${usage.inputTokens} input tokens`,
     usage.outputTokens === undefined ? '' : `${usage.outputTokens} output tokens`,
+    usage.cacheReadTokens === undefined ? '' : `${usage.cacheReadTokens} cache read tokens`,
+    usage.cacheWriteTokens === undefined ? '' : `${usage.cacheWriteTokens} cache write tokens`,
     usage.costUsd === undefined ? '' : `$${usage.costUsd.toFixed(4)}`,
   ].filter(Boolean);
   return parts.length ? parts.join(' · ') : 'Coven reported no usage.';
@@ -630,7 +632,7 @@ function MissionCard({
         {usage ? (
           <div className="fr-row">
             <span className="fr-row-label">Usage</span>
-            <span className="fr-row-value">{usage}</span>
+            <span className="fr-row-value coven-mission-usage">{usage}</span>
           </div>
         ) : null}
       </div>

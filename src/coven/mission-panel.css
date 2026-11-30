@@ -134,3 +134,14 @@
   color: var(--text-secondary);
   font-size: 12px;
 }
+
+.coven-mission .fr-row:has(.coven-mission-usage) {
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+
+.coven-mission .coven-mission-usage {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: end;
+}

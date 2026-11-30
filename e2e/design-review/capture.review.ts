@@ -105,6 +105,7 @@ type Fixture = {
   setupComplete?: boolean;
   population?: number;
   seeded?: boolean;
+  retainedMission?: boolean;
   stream?: Record<string, unknown>[];
   failSend?: string;
   textSize?: 'compact' | 'default' | 'large' | 'larger';
@@ -115,6 +116,7 @@ async function install(page: Page, f: Fixture = {}) {
     ready: f.available ?? true,
     setupComplete: f.setupComplete ?? f.available ?? true,
     population: f.population ?? 1,
+    retainedMission: f.retainedMission ?? false,
     stream: f.stream ?? null,
     failSend: f.failSend ?? null,
     textSize: f.textSize ?? 'default',
@@ -182,7 +184,35 @@ async function install(page: Page, f: Fixture = {}) {
                 envelopeDigest: '3'.repeat(64),
               };
             case 'mission_list':
-              return [];
+              return o.retainedMission
+                ? [{ missionId: `mission-${'b'.repeat(32)}`, phase: 'terminal' }]
+                : [];
+            case 'mission_get':
+              return {
+                kind: 'view',
+                mission: {
+                  missionId: args.missionId,
+                  familiarId: 'fixture-familiar',
+                  revision: 3,
+                  state: 'completed',
+                  terminal: true,
+                  rootId: `familiar:${'a'.repeat(32)}`,
+                  revisionId: `familiar-revision:${'a'.repeat(32)}:4`,
+                  principalId: 'principal:fixture',
+                  statement: 'Diagnose the build failure',
+                  projectCwd: '/fixture/workspace',
+                  submittedAt: '2026-11-04T12:00:00Z',
+                  validUntil: '2026-11-04T12:10:00Z',
+                  attempts: 1,
+                  result: {
+                    outcome: 'completed',
+                    settledAt: '2026-11-04T12:01:00Z',
+                    observation: 'complete',
+                    reports: 1,
+                    usage: { cacheReadTokens: 450, cacheWriteTokens: 0 },
+                  },
+                },
+              };
             case 'setup_check':
               return {
                 platform: { ok: true, os: 'macos' },
@@ -888,5 +918,29 @@ for (const scheme of SCHEMES) {
         await page.close();
       }
     }
+  });
+}
+
+for (const scheme of SCHEMES) {
+  test(`recovered mission usage (${scheme})`, async ({ browser }) => {
+    const page = await browser.newPage({ viewport: VIEWPORTS.narrow, colorScheme: scheme });
+    await install(page, { retainedMission: true, textSize: 'larger' });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Show inspector', exact: true }).click();
+    await page.locator('.fr-inspector').getByRole('button', { name: 'Missions' }).click();
+    const usage = page.getByText('450 cache read tokens · 0 cache write tokens');
+    await usage.scrollIntoViewIfNeeded();
+    await expect(usage).toBeInViewport();
+    const fits = await usage.evaluate((el) => {
+      const card = el.closest('li')?.getBoundingClientRect();
+      return (
+        card &&
+        el.scrollWidth <= el.clientWidth + 1 &&
+        el.getBoundingClientRect().right <= card.right
+      );
+    });
+    expect(fits).toBe(true);
+    await shot(page, `mission-${scheme}-recovered-usage`);
+    await page.close();
   });
 }

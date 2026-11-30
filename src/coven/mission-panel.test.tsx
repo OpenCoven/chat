@@ -225,6 +225,28 @@ describe('Missions tab', () => {
     expect(api.stopWatch).toHaveBeenCalledWith(ID);
   });
 
+  it('shows cache-only usage on a recovered completed mission', async () => {
+    const mission = view({
+      state: 'completed',
+      attempts: 1,
+      result: {
+        outcome: 'completed',
+        settledAt: '2026-10-18T12:01:00.000Z',
+        observation: 'complete',
+        reports: 1,
+        usage: { cacheReadTokens: 450, cacheWriteTokens: 0 },
+      },
+    });
+    delete mission.reason;
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+      get: vi.fn().mockResolvedValue({ kind: 'view', mission }),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    expect(await screen.findByText('450 cache read tokens · 0 cache write tokens')).toBeVisible();
+    expect(api.submit).not.toHaveBeenCalled();
+  });
+
   it('shows missions kept from before a restart and removes a finished one', async () => {
     const api = client({
       list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
