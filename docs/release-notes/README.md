@@ -16,7 +16,7 @@ Newest first. Every release so far is a pre-release, because the major version i
 | Release | Published | What changed | Verification record |
 | --- | --- | --- | --- |
 | [v0.1.5](v0.1.5.md) | not yet published | Continue an older conversation after upgrading | pending |
-| [v0.1.4](v0.1.4.md) | not yet published | Coven Code chats get a model-round allowance and continue from saved work (Coven 0.5.2, engine 0.9.3); signed Windows installers | none yet |
+| [v0.1.4](v0.1.4.md) | 2026-11-30 | Coven Code chats get a model-round allowance and continue from saved work (Coven 0.5.2, engine 0.9.3); signed Windows installers | [2026-11-30](../verification/2026-11-30-release-v0.1.4.md) |
 | [v0.1.3](v0.1.3.md) | 2026-11-22 | Updates itself; full access for chats signed in with a Claude subscription (Coven engine 0.9.1) | [2026-11-22](../verification/2026-11-22-release-v0.1.3.md) |
 | [v0.1.2](v0.1.2.md) | 2026-11-14 | Coven Chat branding; functional, scrollable Settings; composer and saved-chat fixes; Windows clears old autofill entries | [2026-11-14](../verification/2026-11-14-release-v0.1.2.md) |
 | [v0.1.1](v0.1.1.md) | 2026-11-11 | Aligns the released source with its conformance authority; carries v0.1.0's full-access chats | none |
