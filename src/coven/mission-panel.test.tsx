@@ -122,6 +122,7 @@ describe('Missions tab', () => {
     render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
     await compose();
     const review = screen.getByRole('region', { name: 'Review mission' });
+    expect(review).toHaveTextContent('Read the last CI log.');
     expect(review).toHaveTextContent('Sage, version 4');
     expect(review).toHaveTextContent(REVISION);
     expect(review).toHaveTextContent('/work/chat');

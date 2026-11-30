@@ -62,6 +62,17 @@
   direction: ltr;
 }
 
+.coven-missions-review .coven-missions-instructions {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+
+.coven-missions-instructions p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .coven-missions-status,
 .coven-missions-detail {
   display: block;

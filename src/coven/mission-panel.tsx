@@ -399,6 +399,10 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
               <span className="fr-row-label">Mission</span>
               <span className="fr-row-value">{statement.trim()}</span>
             </div>
+            <div className="fr-row coven-missions-instructions">
+              <span className="fr-row-label">Instructions</span>
+              <p>{prompt}</p>
+            </div>
             <div className="fr-row">
               <span className="fr-row-label">Familiar</span>
               <span className="fr-row-value">
