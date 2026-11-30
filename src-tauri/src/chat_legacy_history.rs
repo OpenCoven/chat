@@ -92,13 +92,13 @@ fn migrate(events: &[Value], group: &str, prompt: &str, mut omitted: bool) -> Op
     // transcript, and only cross attempts that never reopened the engine.
     let after = events[replay..]
         .iter()
-        .position(|e| is_captured_input(e))
+        .position(is_captured_input)
         .map_or(events.len(), |n| replay + n);
     let missing = format!("Could not resume session {group}\n");
     for turn in
         events[after..].split_inclusive(|e| e["type"] == "result" && e["duration_ms"].is_number())
     {
-        if !turn.iter().any(|e| is_captured_input(e)) {
+        if !turn.iter().any(is_captured_input) {
             continue;
         }
         if !turn.iter().any(|e| e["source"] == "chat-unbudgeted")
