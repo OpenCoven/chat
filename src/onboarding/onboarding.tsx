@@ -310,9 +310,7 @@ function CovenStep({ report, runner }: { report: SetupReport; runner: Runner }) 
           {found}
           {need}
         </p>
-        <p>
-          Update Coven to use model-round allowances and send another message after Stop.
-        </p>
+        <p>Update Coven to use model-round allowances and send another message after Stop.</p>
         {path ? (
           <>
             <p>

@@ -170,7 +170,9 @@ describe('first-run setup', () => {
     expect(coven).toHaveTextContent(
       'This computer has coven v0.4.10. Chat needs Coven 0.5.2 or newer.',
     );
-    expect(coven).toHaveTextContent('Update Coven to use model-round allowances and send another message after Stop');
+    expect(coven).toHaveTextContent(
+      'Update Coven to use model-round allowances and send another message after Stop',
+    );
     expect(within(coven).queryByRole('button', { name: 'Install Coven' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Continue to Chat' })).toBeNull();
     expect(screen.queryByText('The chat')).not.toBeInTheDocument();
