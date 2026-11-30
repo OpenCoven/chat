@@ -393,9 +393,8 @@ fn shown_version(output: &str) -> String {
 /// `shadow` is a copy that Chat's install would not replace: then the person
 /// has to update that copy, so the report names it.
 fn coven_report(takes_budgets: bool, shadow: Option<&Path>, version: Option<&str>) -> Value {
-    // The previous Chat-managed pin advertises budgets but loses the conversation after Stop.
-    let needs_stop_fix =
-        shadow.is_none() && matches!(version, Some("coven v0.5.1" | "coven 0.5.1"));
+    // Coven 0.5.1 advertises budgets but loses the conversation after Stop.
+    let needs_stop_fix = matches!(version, Some("coven v0.5.1" | "coven 0.5.1"));
     let ready = takes_budgets && !needs_stop_fix;
     let mut coven = json!({
         "ok": ready,
@@ -854,9 +853,18 @@ mod tests {
     }
 
     #[test]
-    fn prior_managed_pin_needs_update_even_when_it_supports_budgets() {
+    fn prior_pin_needs_update_even_when_it_supports_budgets() {
         assert_eq!(coven_report(true, None, Some("coven v0.5.1"))["ok"], false);
         assert_eq!(coven_report(true, None, Some("coven v0.5.2"))["ok"], true);
+
+        let path = Path::new("/elsewhere/coven");
+        let outdated = coven_report(true, Some(path), Some("coven v0.5.1"));
+        assert_eq!(outdated["ok"], false);
+        assert_eq!(outdated["path"], "/elsewhere/coven");
+
+        let current = coven_report(true, Some(path), Some("coven v0.5.2"));
+        assert_eq!(current["ok"], true);
+        assert!(current.get("path").is_none());
     }
 
     #[test]
