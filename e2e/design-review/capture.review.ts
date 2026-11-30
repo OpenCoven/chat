@@ -902,7 +902,11 @@ for (const scheme of SCHEMES) {
         await reviewButton.press('Enter');
         const review = page.getByRole('region', { name: 'Review mission' });
         await review.getByText('On this computer, read-only. No paid cloud.').waitFor();
-        await expect(review.getByText('Read the build log and explain the failure.')).toBeVisible();
+        const instructions = review.getByText('Read the build log and explain the failure.');
+        await expect(instructions).toBeVisible();
+        const labelBox = await review.getByText('Instructions', { exact: true }).boundingBox();
+        const promptBox = await instructions.boundingBox();
+        expect(labelBox && promptBox && promptBox.y >= labelBox.y + labelBox.height).toBe(true);
         await expect(review).toBeFocused({ timeout: 1500 });
         const revision = review.getByText(`familiar-revision:${'a'.repeat(32)}:4`, { exact: true });
         const revisionFits = await revision.evaluate((el) => {
