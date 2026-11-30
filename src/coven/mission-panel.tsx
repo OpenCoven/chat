@@ -593,7 +593,11 @@ function MissionCard({
       </li>
     );
   }
-  const cancellable = ['queued', 'running', 'needs_approval'].includes(view.state);
+  const stopUnconfirmed =
+    !view.terminal &&
+    (view.cancellation === 'pending' || view.cancellation === 'recovery_required');
+  const cancellable =
+    !stopUnconfirmed && ['queued', 'running', 'needs_approval'].includes(view.state);
   const usage = usageText(view);
   return (
     <li className="coven-mission fr-card fr-card--lift" data-state={view.state}>
@@ -601,7 +605,13 @@ function MissionCard({
         <span className="coven-mission-title">{view.statement}</span>
         <span className="coven-mission-state">{STATE_LABEL[view.state]}</span>
       </div>
-      {view.reason ? <p className="coven-mission-reason">{reasonText(view.reason, name)}</p> : null}
+      {stopUnconfirmed ? (
+        <output className="coven-mission-reason">
+          Coven received the stop request. The mission may still be running.
+        </output>
+      ) : view.reason ? (
+        <p className="coven-mission-reason">{reasonText(view.reason, name)}</p>
+      ) : null}
       {answer.kind === 'settled' ? (
         <p className="coven-mission-reason">
           The mission had already finished, so there was nothing to cancel.
@@ -636,7 +646,13 @@ function MissionCard({
           </div>
         ) : null}
       </div>
-      {cancellable ? (
+      {stopUnconfirmed ? (
+        <div className="coven-missions-actions">
+          <FamButton size="sm" onClick={onCheck}>
+            Check again
+          </FamButton>
+        </div>
+      ) : cancellable ? (
         <div className="coven-missions-actions">
           <FamButton size="sm" onClick={onCancel}>
             Cancel mission

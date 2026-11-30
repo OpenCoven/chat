@@ -225,6 +225,35 @@ describe('Missions tab', () => {
     expect(api.stopWatch).toHaveBeenCalledWith(ID);
   });
 
+  it.each([
+    { state: 'cancelling', cancellation: 'pending' },
+    { state: 'reconciling', cancellation: 'recovery_required' },
+  ] as const)(
+    'checks the same mission for a $cancellation cancellation receipt',
+    async (receipt) => {
+      const recovering = {
+        ...queued(),
+        ...receipt,
+      };
+      const api = client({
+        list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'committed' }]),
+        get: vi.fn().mockResolvedValue({ kind: 'view', mission: recovering }),
+      });
+      render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+      expect(
+        await screen.findByText(
+          'Coven received the stop request. The mission may still be running.',
+        ),
+      ).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Cancel mission' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+      await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
+      expect(api.get).toHaveBeenLastCalledWith(ID);
+      expect(api.cancel).not.toHaveBeenCalled();
+      expect(api.submit).not.toHaveBeenCalled();
+    },
+  );
+
   it('shows cache-only usage on a recovered completed mission', async () => {
     const mission = view({
       state: 'completed',
