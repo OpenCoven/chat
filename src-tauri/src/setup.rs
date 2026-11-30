@@ -392,13 +392,17 @@ fn shown_version(output: &str) -> String {
 /// older Coven (0.4.10, from Chat v0.1.3, say) is offered the update.
 /// `shadow` is a copy that Chat's install would not replace: then the person
 /// has to update that copy, so the report names it.
-fn coven_report(takes_budgets: bool, shadow: Option<&Path>) -> Value {
+fn coven_report(takes_budgets: bool, shadow: Option<&Path>, version: Option<&str>) -> Value {
+    // The previous Chat-managed pin advertises budgets but loses the conversation after Stop.
+    let needs_stop_fix =
+        shadow.is_none() && matches!(version, Some("coven v0.5.1" | "coven 0.5.1"));
+    let ready = takes_budgets && !needs_stop_fix;
     let mut coven = json!({
-        "ok": takes_budgets,
+        "ok": ready,
         "installed": true,
         "required": crate::coven_install::COVEN_VERSION,
     });
-    if !takes_budgets {
+    if !ready {
         if let Some(path) = shadow
             .and_then(Path::to_str)
             .filter(|path| path.len() <= 1024)
@@ -451,6 +455,7 @@ fn check() -> Result<Value, String> {
     let mut coven = coven_report(
         crate::coven_runtime::cli_takes_run_budgets(),
         crate::coven_runtime::cli_shadowing_install().as_deref(),
+        version.as_deref(),
     );
     if let Some(version) = version {
         coven["version"] = Value::String(version);
@@ -829,12 +834,12 @@ mod tests {
 
     #[test]
     fn a_coven_without_run_budgets_is_offered_the_update() {
-        let ready = coven_report(true, Some(Path::new("/elsewhere/coven")));
+        let ready = coven_report(true, Some(Path::new("/elsewhere/coven")), None);
         assert_eq!(ready["ok"], true);
         assert_eq!(ready["required"], crate::coven_install::COVEN_VERSION);
         assert!(ready.get("path").is_none(), "a ready Coven needs no path");
 
-        let ours = coven_report(false, None);
+        let ours = coven_report(false, None, None);
         assert_eq!(ours["ok"], false);
         assert_eq!(ours["installed"], true);
         assert!(ours.get("path").is_none());
@@ -842,9 +847,16 @@ mod tests {
         let shadowed = coven_report(
             false,
             Some(Path::new("/home/val/.local/lib/node_modules/coven")),
+            None,
         );
         assert_eq!(shadowed["ok"], false);
         assert_eq!(shadowed["path"], "/home/val/.local/lib/node_modules/coven");
+    }
+
+    #[test]
+    fn prior_managed_pin_needs_update_even_when_it_supports_budgets() {
+        assert_eq!(coven_report(true, None, Some("coven v0.5.1"))["ok"], false);
+        assert_eq!(coven_report(true, None, Some("coven v0.5.2"))["ok"], true);
     }
 
     #[test]

@@ -107,7 +107,7 @@ describe('setup bridge', () => {
   it('holds the chat back on a Coven that cannot take run budgets, such as 0.4.10', () => {
     const outdated = {
       ...complete,
-      coven: { ok: false, installed: true, version: 'coven v0.4.10', required: '0.5.1' },
+      coven: { ok: false, installed: true, version: 'coven v0.4.10', required: '0.5.2' },
     };
     expect(covenOutdated(outdated)).toBe(true);
     expect(setupComplete(outdated)).toBe(false);

@@ -311,8 +311,7 @@ function CovenStep({ report, runner }: { report: SetupReport; runner: Runner }) 
           {need}
         </p>
         <p>
-          Chats with Coven Code cannot start until Coven is updated, because an older Coven cannot
-          give them a model-round allowance.
+          Update Coven to use model-round allowances and send another message after Stop.
         </p>
         {path ? (
           <>
