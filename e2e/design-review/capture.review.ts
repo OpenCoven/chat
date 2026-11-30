@@ -8,7 +8,7 @@
 //   corepack pnpm exec playwright test --config e2e/design-review/playwright.config.ts
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { type Page, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
 const OUT = process.env.OUT_DIR ?? resolve('.artifacts/design-review/out');
 mkdirSync(OUT, { recursive: true });
@@ -172,6 +172,17 @@ async function install(page: Page, f: Fixture = {}) {
               return null;
             case 'plugin:window|set_title':
               return null;
+            case 'mission_prepare':
+              return {
+                status: 'ready',
+                familiarId: args.familiarId,
+                rootId: `familiar:${'a'.repeat(32)}`,
+                revisionId: `familiar-revision:${'a'.repeat(32)}:4`,
+                envelopeId: 'r0-read.1',
+                envelopeDigest: '3'.repeat(64),
+              };
+            case 'mission_list':
+              return [];
             case 'setup_check':
               return {
                 platform: { ok: true, os: 'macos' },
@@ -754,6 +765,9 @@ for (const scheme of SCHEMES) {
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await page.waitForTimeout(800);
     await page.mouse.move(1, 1);
+    for (const selector of ['.coven-error-text', '.coven-notice--diagnostic .coven-notice-text']) {
+      await expect(page.locator(selector)).toHaveCSS('font-size', '14.64px');
+    }
     await shot(page, `failed-${scheme}-narrow-larger`);
     record(`failed-${scheme}-narrow-larger-text`, await inventoryText(page, 'body'));
     await context.close();
@@ -832,5 +846,40 @@ for (const scheme of SCHEMES) {
     out.onboarding = await depthInventory(op);
     await onboarding.close();
     record(`depth-${scheme}`, out);
+  });
+}
+
+for (const scheme of SCHEMES) {
+  test(`mission composition and review (${scheme})`, async ({ browser }) => {
+    for (const [size, viewport] of Object.entries(VIEWPORTS)) {
+      for (const textSize of textSizes) {
+        const page = await browser.newPage({ viewport, colorScheme: scheme });
+        await install(page, { textSize });
+        await page.goto('/');
+        await page.getByRole('textbox', { name: 'Message Astra' }).waitFor();
+        const inspector = page.getByRole('button', { name: 'Show inspector', exact: true });
+        if (await inspector.isVisible()) await inspector.click();
+        await page.locator('.fr-inspector').getByText('Missions', { exact: true }).click();
+        await page.getByLabel('Title', { exact: true }).fill('Diagnose the build failure');
+        await page
+          .getByLabel('What should Astra look into?')
+          .fill('Read the build log and explain the failure.');
+        await page.getByLabel('Project folder').fill('/fixture/workspace');
+        const name = `mission-${scheme}-${size}-${textSize}`;
+        await shot(page, `${name}-compose`);
+        await page.getByRole('button', { name: 'Review mission' }).click();
+        const review = page.getByRole('region', { name: 'Review mission' });
+        await review.getByText('On this computer, read-only. No paid cloud.').waitFor();
+        const revision = review.getByText(`familiar-revision:${'a'.repeat(32)}:4`, { exact: true });
+        const revisionFits = await revision.evaluate((el) => {
+          const box = el.closest('code');
+          return box !== null && box.scrollWidth <= box.clientWidth + 1;
+        });
+        expect(revisionFits).toBe(true);
+        await shot(page, `${name}-review`);
+        record(`${name}-clipped`, await clipped(page));
+        await page.close();
+      }
+    }
   });
 }

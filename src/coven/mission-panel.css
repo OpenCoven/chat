@@ -46,6 +46,22 @@
   gap: 8px;
 }
 
+.coven-missions-review .fr-row {
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+}
+
+.coven-missions-review .fr-row-value {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+
+.coven-missions-review .coven-row-value--path {
+  direction: ltr;
+}
+
 .coven-missions-status,
 .coven-missions-detail {
   display: block;
