@@ -87,7 +87,7 @@ describe('agent doctor delivery gates', () => {
         {
           scope: 'candidate',
           chatSha: 'a'.repeat(40),
-          covenVersion: '0.5.1',
+          covenVersion: '0.5.2',
           capabilities: ['run_budget_v1'],
           outcome: 'passed',
           evidence: 'local candidate test',
@@ -242,7 +242,7 @@ describe('agent doctor delivery gates', () => {
         {
           scope: 'candidate',
           chatSha: 'a'.repeat(40),
-          covenVersion: '0.5.1',
+          covenVersion: '0.5.2',
           engineVersion: '0.9.3',
           capabilities: [],
           outcome: 'passed',
