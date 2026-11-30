@@ -18,6 +18,9 @@ use tauri::{ipc::Channel, AppHandle, Manager, State};
 
 use crate::coven::{CovenHealth, NativeCovenHealth};
 
+#[path = "chat_legacy_history.rs"]
+mod legacy_history;
+
 #[path = "chat_run_budget.rs"]
 mod run_budget;
 
@@ -1600,10 +1603,7 @@ fn read_captured_history(
     if !events.iter().any(is_captured_input) {
         return Ok(None);
     }
-    let group = selected
-        .get("conversation_id")
-        .and_then(Value::as_str)
-        .unwrap_or(selected_id);
+    let mut group = legacy_history::group(selected)?.to_owned();
     let mut current = selected.clone();
     let mut seen = HashSet::new();
     let mut turns = Vec::new();
@@ -1636,6 +1636,9 @@ fn read_captured_history(
                 None
             }
         };
+        let migrated_from = input
+            .and_then(|record| record["legacy_parent_group"].as_str())
+            .map(str::to_owned);
         let turn_bytes = events.iter().try_fold(0usize, |bytes, event| {
             serde_json::to_vec(event)
                 .map(|encoded| bytes + encoded.len() + 1)
@@ -1665,12 +1668,27 @@ fn read_captured_history(
             partial = true;
             break;
         }
+        let child_is_root = id == group;
         current = resolve(&parent)?;
+        if let Some(previous_group) = migrated_from {
+            if !child_is_root
+                || selected["harness"] != "coven-code"
+                || selected["familiar_id"].as_str().is_none()
+                || current["familiar_id"] != selected["familiar_id"]
+                || legacy_history::group(&current)? != previous_group
+            {
+                return Err(
+                    "Saved chat migration does not match the previous conversation.".into(),
+                );
+            }
+            group = previous_group;
+        }
         if string(&current, "id")? != parent
             || current.get("project_root") != selected.get("project_root")
+            || current.get("familiar_id") != selected.get("familiar_id")
             || current.get("harness") != selected.get("harness")
             || (parent != group
-                && current.get("conversation_id").and_then(Value::as_str) != Some(group))
+                && current.get("conversation_id").and_then(Value::as_str) != Some(group.as_str()))
         {
             return Err(
                 "Saved Coven lineage does not match the actual conversation workspace.".into(),
@@ -2148,6 +2166,16 @@ fn send_turn(
     cancel: &AtomicBool,
     on_event: &mut dyn FnMut(Value) -> Result<(), String>,
 ) -> Result<Value, String> {
+    send_turn_with_history(data, input, cancel, on_event, None)
+}
+
+fn send_turn_with_history(
+    data: &Path,
+    input: SendInput,
+    cancel: &AtomicBool,
+    on_event: &mut dyn FnMut(Value) -> Result<(), String>,
+    migration: Option<legacy_history::Migration>,
+) -> Result<Value, String> {
     validate_input(&input)?;
     let mut input = input;
     let selected_familiar = input
@@ -2184,7 +2212,7 @@ fn send_turn(
             crate::chat_approvals::now_ms(),
         )?;
     }
-    let (harness, workspace, _resumed) = if let Some(id) = &input.session_id {
+    let (harness, workspace, resumed) = if let Some(id) = &input.session_id {
         let session = get_session(id)?;
         if let Some(requested) = &input.harness {
             if requested != string(&session, "harness")? {
@@ -2235,9 +2263,10 @@ fn send_turn(
     if harness == "coven-code" {
         run_budget::require_adapter(&cli_json(&["adapter", "list", "--json"])?)?;
     }
-    // Coven verifies persisted engine history, including every old ledger alias.
-    // Never substitute Chat's text-only transcript for a missing native session.
-    let conversation = turn_text(&input.prompt, !input.attachments.is_empty());
+    let conversation = migration.as_ref().map_or_else(
+        || turn_text(&input.prompt, !input.attachments.is_empty()),
+        |migration| migration.prompt.as_str(),
+    );
     let sent_prompt = match crate::chat_approvals::turn_note(
         data,
         input.session_id.as_deref(),
@@ -2246,7 +2275,13 @@ fn send_turn(
         Some(note) => format!("{note}\n\n{conversation}"),
         None => conversation.to_owned(),
     };
+    // Chat keeps its parent for display, deletion, and canonical-head checks.
+    // Only the first migrated turn starts a new native engine session.
+    let migration_parent = migration.as_ref().and_then(|_| input.session_id.take());
     let mut args = run_arguments(&input, &harness, &workspace, &sent_prompt)?;
+    if let Some(parent) = migration_parent {
+        input.session_id = Some(parent);
+    }
     let staged = if input.attachments.is_empty() {
         None
     } else {
@@ -2351,7 +2386,11 @@ fn send_turn(
             );
             // Preserve the exact submitted input even when the engine does not
             // echo it. Matching CLI user echoes are suppressed above.
-            captured_input = Some(input_record(id, &input));
+            let mut record = input_record(id, &input);
+            if let Some(migration) = &migration {
+                record["legacy_parent_group"] = json!(migration.previous_group);
+            }
+            captured_input = Some(record);
             grant_notice_event = input.grant.as_ref().map(|_| {
                 json!({
                     "type": "system", "subtype": "notice",
@@ -2368,9 +2407,13 @@ fn send_turn(
             .as_mut()
             .ok_or("Coven stream did not begin with session identity.")?;
         let initialized = captured_input.is_some();
+        let migration_notice = captured_input
+            .as_ref()
+            .and_then(|record| migration.as_ref().map(|m| m.notice(&record["session_id"])));
         let mut published = Vec::new();
         for event in std::iter::once(event)
             .chain(captured_input)
+            .chain(migration_notice)
             .chain(grant_notice_event)
             .chain(unbudgeted_event)
         {
@@ -2428,11 +2471,23 @@ fn send_turn(
     // so before it records or starts anything, so the message is sent once more
     // the way Coven accepts it.
     if budgeted.get()
+        && migration.is_none()
         && input.session_id.is_some()
         && !streamed.get()
         && run.as_ref().is_err_and(|error| error != RUN_CANCELLED)
         && run_budget::refused_unobserved(&process_report.stderr)
     {
+        if let Some(selected) = resumed.as_ref().filter(|_| input.grant.is_none()) {
+            if let Some(legacy) = legacy_history::prepare(data, selected, conversation)? {
+                if staged.is_some() {
+                    attachments::remove(data, &input.run_id)?;
+                }
+                if cancel.load(Ordering::SeqCst) {
+                    return Err(RUN_CANCELLED.into());
+                }
+                return send_turn_with_history(data, input, cancel, on_event, Some(legacy));
+            }
+        }
         budgeted.set(false);
         process_report = ProcessReport::default();
         run = run_process_input(
@@ -3130,6 +3185,41 @@ mod tests {
         assert!(input_record("child", &plain)
             .get("attachment_run_id")
             .is_none());
+    }
+
+    #[test]
+    fn migrated_engine_root_preserves_the_previous_chat_only_for_its_owner() {
+        let data =
+            std::env::temp_dir().join(format!("chat-migrated-lineage-{}", uuid::Uuid::new_v4()));
+        let transcripts = data.join("coven-transcripts");
+        fs::create_dir_all(&transcripts).unwrap();
+        let old = json!({"id":"prior","conversation_id":"old-root","project_root":"/work","harness":"coven-code","familiar_id":"onyx"});
+        let new = json!({"id":"new-root","conversation_id":null,"project_root":"/work","harness":"coven-code","familiar_id":"onyx"});
+        let old_input = json!({"type":"user","source":"chat-input","session_id":"prior","parent_session_id":null});
+        let new_input = json!({"type":"user","source":"chat-input","session_id":"new-root","parent_session_id":"prior","legacy_parent_group":"old-root"});
+        for record in [&old_input, &new_input] {
+            fs::write(
+                transcripts.join(format!("{}.jsonl", record["session_id"].as_str().unwrap())),
+                record.to_string(),
+            )
+            .unwrap();
+        }
+        let history = |parent: &Value| {
+            read_captured_history(&data, &new, Budget::BASE, |id| {
+                assert_eq!(id, "prior");
+                Ok(parent.clone())
+            })
+        };
+        assert_eq!(
+            history(&old).unwrap().unwrap().0,
+            vec![old_input, new_input]
+        );
+        for key in ["conversation_id", "project_root", "harness", "familiar_id"] {
+            let mut other = old.clone();
+            other[key] = json!("other");
+            assert!(history(&other).is_err(), "{key}");
+        }
+        fs::remove_dir_all(data).unwrap();
     }
 
     #[test]
