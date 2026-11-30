@@ -1,3 +1,7 @@
+.coven-missions .fr-card {
+  padding: 12px;
+}
+
 .coven-missions-form {
   display: flex;
   flex-direction: column;
