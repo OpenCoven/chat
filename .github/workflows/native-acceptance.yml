@@ -50,7 +50,7 @@ env:
 
 jobs:
   macos:
-    if: inputs.attachment_upgrade_run == ''
+    if: inputs.attachment_upgrade_run == '' && github.ref_name != 'test/704-windows-578-078f9c1c'
     name: macOS (${{ matrix.arch }} DMG)
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
@@ -173,7 +173,7 @@ jobs:
           path: ${{ runner.temp }}/native
 
   linux:
-    if: inputs.attachment_upgrade_run == ''
+    if: inputs.attachment_upgrade_run == '' && github.ref_name != 'test/704-windows-578-078f9c1c'
     name: Linux (${{ matrix.kind }})
     runs-on: ubuntu-24.04
     timeout-minutes: 90

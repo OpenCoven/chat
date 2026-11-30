@@ -415,6 +415,15 @@ try {
       await sleep(2_000);
       return { app: shown, child: started };
     };
+    // Seed autofill with a first turn that v0.0.8 owns. The newer installed
+    // app has already written engine histories for the other test familiars.
+    const upgradeFamiliar = 'Aspen';
+    setup.note(
+      'Created v0.0.8 autofill fixture',
+      execFileSync(covenCli(), ['familiars', 'create', '--json', '--', upgradeFamiliar], {
+        encoding: 'utf8',
+      }),
+    );
     rows.push(
       await autofillUpgradeRow({
         from: { path: options['upgrade-from'], label: 'published msi v0.0.8' },
@@ -426,7 +435,7 @@ try {
         native,
         shot,
         out,
-        familiars: [FIRST, SECOND],
+        familiars: [upgradeFamiliar, SECOND],
       }),
     );
   }
