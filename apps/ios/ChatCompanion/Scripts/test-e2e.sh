@@ -132,8 +132,12 @@ if ! xcodebuild -project ChatCompanion.xcodeproj -scheme ChatCompanion \
     echo '--- simulator network log (errors) ---' >&2
     grep -E 'finished with error|NSURLError|boringssl|TLS|nw_connection|nw_endpoint' "$fixture_dir/simulator.log" | tail -60 >&2 || true
   fi
+  echo '--- companion-diag (#665) ---' >&2
+  grep 'companion-diag' "$fixture_dir/simulator.log" | tail -80 >&2 || true
   exit 1
 fi
+echo '--- companion-diag (#665) ---'
+grep 'companion-diag' "$fixture_dir/simulator.log" | tail -80 || true
 # A green step must mean tests ran: under bash 3.2, `set -u` and an empty
 # array expansion once ended this script before xcodebuild with the status
 # lost inside the `if` above, and the upload step only warned about the

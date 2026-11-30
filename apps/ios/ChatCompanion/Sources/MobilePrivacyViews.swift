@@ -1,4 +1,7 @@
 import SwiftUI
+import os
+
+let diag665 = Logger(subsystem: "ai.opencoven.chat.companion", category: "diag665")
 
 struct MobilePrivacyView: View {
   let model: CompanionModel
@@ -11,7 +14,7 @@ struct MobilePrivacyView: View {
         Section {
           Toggle("Keep conversation text only while open", isOn: Binding(
             get: { !model.cacheConversationText },
-            set: { model.setCacheConversationText(!$0) }))
+            set: { diag665.notice("companion-diag toggle set \($0, privacy: .public)"); model.setCacheConversationText(!$0) }))
             .accessibilityIdentifier("cache-conversation-text")
         } footer: {
           Text("Pairing credentials and minimal send-recovery metadata stay on this iPhone. In this mode, unsent text cannot be recovered after the app closes.")
@@ -111,6 +114,7 @@ struct CompanionInactiveCover: ViewModifier {
   @Environment(\.scenePhase) private var phase
   func body(content: Content) -> some View {
     content.overlay {
+      let _ = diag665.notice("companion-diag cover phase \(String(describing: phase), privacy: .public)")
       if phase != .active {
         Palette.bgBase.ignoresSafeArea().overlay {
           Label {

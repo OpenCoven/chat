@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 
 @MainActor @Observable final class CompanionModel {
   private(set) var pairing: Pairing?
@@ -655,9 +656,12 @@ import Observation
     return true
   }
   func setCacheConversationText(_ enabled: Bool) {
+    diag665.notice("companion-diag setCache \(enabled, privacy: .public) saved=\(self.saved != nil, privacy: .public)")
     guard var value = saved else { return }
     value.cacheConversationText = enabled
-    if commit(value) { cacheConversationText = enabled }
+    let ok = commit(value)
+    diag665.notice("companion-diag commit \(ok, privacy: .public)")
+    if ok { cacheConversationText = enabled }
   }
   func clearDownloadedHistory() {
     guard var value = saved else { return }
