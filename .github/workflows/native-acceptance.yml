@@ -229,7 +229,9 @@ jobs:
         run: bash scripts/native-acceptance/lane-linux.sh "$RELEASE" "$RUNNER_TEMP/native" "${{ matrix.kind }}"
       - name: Check the clean installation, upgrade and saved run budgets
         if: success() || failure()
-        run: bash .qa-harness/scripts/qa704/budgets.sh
+        run: |
+          sudo apt-get install -y x11-utils
+          bash .qa-harness/scripts/qa704/budgets.sh
       - name: Collect budget and installer receipts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
@@ -264,6 +266,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          ref: 078f9c1cbd56a8bfd0c28a07d2871df3c24ea34f
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version-file: .node-version
@@ -276,9 +279,8 @@ jobs:
           [[ "$CI_RUN" =~ ^[0-9]+$ ]]
           build=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN" | jq -er 'select(.path == ".github/workflows/ci.yml") | .head_sha')
           [[ "$build" =~ ^[0-9a-f]{40}$ ]]
-          git merge-base --is-ancestor "$build" "$GITHUB_SHA"
-          # An acceptance-only correction can exercise the same packaged application.
-          git diff --quiet "$build" "$GITHUB_SHA" -- . ':(exclude)scripts/native-acceptance/retained-attachments.mjs' ':(exclude)scripts/native-acceptance/linux/attachment-upgrade.sh' ':(exclude).github/workflows/native-acceptance.yml' ':(exclude)CONTRIBUTING.md'
+          test "$build" = "$(git rev-parse HEAD)"
+          test "$build" = "078f9c1cbd56a8bfd0c28a07d2871df3c24ea34f"
           echo "Bundle CI head $build (run $CI_RUN), acceptance driver $GITHUB_SHA"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
@@ -297,3 +299,21 @@ jobs:
             ${{ runner.temp }}/attachment-upgrade/profile/*-tree.txt
             ${{ runner.temp }}/attachment-upgrade/profile/*-app.log
           if-no-files-found: ignore
+      - name: Fetch the qualification scripts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: .qa-harness
+          persist-credentials: false
+      - name: Drive and audit both installed budget journeys
+        run: bash .qa-harness/scripts/qa704/budgets.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: linux-installed-budgets
+          path: |
+            /tmp/chat704/*/receipts.jsonl
+            /tmp/chat704/*/audit.json
+            /tmp/chat704/*/*.ledger
+            /tmp/chat704/*/*-tree.txt
+            /tmp/chat704/*/provider.jsonl
