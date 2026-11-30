@@ -65,6 +65,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: 078f9c1cbd56a8bfd0c28a07d2871df3c24ea34f
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -87,6 +88,18 @@ jobs:
           corepack pnpm exec tauri build --bundles dmg
           dmg="$(find src-tauri/target/release/bundle/dmg -maxdepth 1 -name '*.dmg' -print -quit)"
           echo "CANDIDATE_INSTALLER=$PWD/$dmg" >> "$GITHUB_ENV"
+      - name: Fetch qualification driver after building the candidate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: .qa-harness
+          persist-credentials: false
+      - name: Run every native row including both Stop regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "078f9c1cbd56a8bfd0c28a07d2871df3c24ea34f"
+          cp .qa-harness/scripts/qa704/{run,fixture,stop-recovery}.mjs scripts/native-acceptance/
       - name: Drive the DMG
         run: bash scripts/native-acceptance/lane-mac.sh "$RELEASE" "$RUNNER_TEMP/native" "${{ matrix.arch }}"
       - name: Results
@@ -110,6 +123,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: 078f9c1cbd56a8bfd0c28a07d2871df3c24ea34f
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -133,6 +147,18 @@ jobs:
           corepack pnpm exec tauri build --bundles msi
           f="$(find src-tauri/target/release/bundle/msi -maxdepth 1 -name '*.msi' -print -quit)"
           echo "CANDIDATE_INSTALLER=$(cygpath -w "$PWD/$f")" >> "$GITHUB_ENV"
+      - name: Fetch qualification driver after building the candidate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: .qa-harness
+          persist-credentials: false
+      - name: Run every native row including both Stop regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "078f9c1cbd56a8bfd0c28a07d2871df3c24ea34f"
+          cp .qa-harness/scripts/qa704/{run,fixture,stop-recovery}.mjs scripts/native-acceptance/
       - name: Drive the installer
         shell: powershell
         run: scripts/native-acceptance/lane-windows.ps1 -Release $env:RELEASE -Out "$env:RUNNER_TEMP\native" -Installer ${{ matrix.installer }}
@@ -158,6 +184,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: 078f9c1cbd56a8bfd0c28a07d2871df3c24ea34f
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -186,8 +213,35 @@ jobs:
           corepack pnpm exec tauri build --bundles ${{ matrix.kind }}
           f="$(find src-tauri/target/release/bundle/${{ matrix.kind }} -maxdepth 1 -name '*.${{ matrix.kind }}' -print -quit)"
           echo "CANDIDATE_INSTALLER=$PWD/$f" >> "$GITHUB_ENV"
+      - name: Fetch qualification driver after building the candidate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: .qa-harness
+          persist-credentials: false
+      - name: Run every native row including both Stop regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "078f9c1cbd56a8bfd0c28a07d2871df3c24ea34f"
+          cp .qa-harness/scripts/qa704/{run,fixture,stop-recovery}.mjs scripts/native-acceptance/
       - name: Drive the package
         run: bash scripts/native-acceptance/lane-linux.sh "$RELEASE" "$RUNNER_TEMP/native" "${{ matrix.kind }}"
+      - name: Check the clean installation, upgrade and saved run budgets
+        if: success() || failure()
+        run: bash .qa-harness/scripts/qa704/budgets.sh
+      - name: Collect budget and installer receipts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: linux-installed-budgets
+          path: |
+            /tmp/chat704/*/receipts.jsonl
+            /tmp/chat704/*/audit.json
+            /tmp/chat704/*/*.ledger
+            /tmp/chat704/*/*-tree.txt
+            /tmp/chat704/*/provider.jsonl
+            /tmp/chat704/*/home/.local/share/ai.opencoven.chat/coven-transcripts/*.jsonl
       - name: Results
         if: always()
         run: cat "$RUNNER_TEMP/native/environment.txt" "$RUNNER_TEMP/native/results.md" 2>/dev/null || true
