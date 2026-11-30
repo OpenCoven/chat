@@ -3133,3 +3133,7 @@ The installer's Coven pin moved to 0.5.1 in #729, in `src-tauri/src/coven_instal
 ### CI workflow permission default
 
 The authority for the workflow permission change in #711 is merge commit `cc9c2e4dbed337d6701fbabf1493e71be6a35cb3`, tree `a90183c98264a473ef46aa47084426c69cb82b04`. Only the identity of `.github/workflows/ci.yml` changed. Jobs without an explicit permission block now receive read access to repository contents.
+
+## v0.1.5 package-version authority
+
+The v0.1.5 compatibility fix and package version landed in [PR #750](https://github.com/OpenCoven/chat/pull/750) at `3d94a40d7ce9d360618155d31ee9bd42c47d6860`, tree `fd3bd03683d5f0f9d0d6c2aebf6a5319c2398385`. This repin binds the conformance harness to that first-parent merge. Two governed files changed since the previous authority. Both Cargo manifests now identify Chat as version 0.1.5.
