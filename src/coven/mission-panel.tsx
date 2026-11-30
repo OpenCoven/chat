@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { FamButton } from '../design/familiars-ui';
 import type { CovenFamiliar } from '../lib/coven-runtime';
 import {
@@ -162,6 +162,19 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
   const [project, setProject] = useState(projects[0]?.path ?? '');
   const [timeLimit, setTimeLimit] = useState<number>(10);
   const [reviewing, setReviewing] = useState(false);
+  const reviewPanel = useRef<HTMLElement>(null);
+  const titleInput = useRef<HTMLInputElement>(null);
+  const moveFocus = useRef(false);
+  function changeReview(next: boolean) {
+    moveFocus.current = true;
+    setReviewing(next);
+  }
+  useLayoutEffect(() => {
+    if (moveFocus.current) {
+      moveFocus.current = false;
+      (reviewing ? reviewPanel : titleInput).current?.focus();
+    }
+  }, [reviewing]);
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -376,6 +389,8 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
       ) : reviewing ? (
         <section
           className="coven-missions-review fr-card fr-card--lift"
+          ref={reviewPanel}
+          tabIndex={-1}
           aria-label="Review mission"
         >
           <span className="fr-eyebrow">Review before sending</span>
@@ -416,7 +431,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
             changes.
           </p>
           <div className="coven-missions-actions">
-            <FamButton size="sm" onClick={() => setReviewing(false)} disabled={sending}>
+            <FamButton size="sm" onClick={() => changeReview(false)} disabled={sending}>
               Edit
             </FamButton>
             <FamButton size="sm" variant="primary" onClick={() => void send()} disabled={sending}>
@@ -430,13 +445,14 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
           aria-label="New mission"
           onSubmit={(event) => {
             event.preventDefault();
-            if (complete) setReviewing(true);
+            if (complete) changeReview(true);
           }}
         >
           <label htmlFor={`${id}-statement`} className="coven-missions-label">
             Title
           </label>
           <input
+            ref={titleInput}
             id={`${id}-statement`}
             className="coven-missions-input"
             autoComplete="off"

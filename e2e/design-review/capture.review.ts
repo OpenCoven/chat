@@ -867,9 +867,12 @@ for (const scheme of SCHEMES) {
         await page.getByLabel('Project folder').fill('/fixture/workspace');
         const name = `mission-${scheme}-${size}-${textSize}`;
         await shot(page, `${name}-compose`);
-        await page.getByRole('button', { name: 'Review mission' }).click();
+        const reviewButton = page.getByRole('button', { name: 'Review mission' });
+        await reviewButton.focus();
+        await reviewButton.press('Enter');
         const review = page.getByRole('region', { name: 'Review mission' });
         await review.getByText('On this computer, read-only. No paid cloud.').waitFor();
+        await expect(review).toBeFocused({ timeout: 1500 });
         const revision = review.getByText(`familiar-revision:${'a'.repeat(32)}:4`, { exact: true });
         const revisionFits = await revision.evaluate((el) => {
           const box = el.closest('code');
@@ -878,6 +881,9 @@ for (const scheme of SCHEMES) {
         expect(revisionFits).toBe(true);
         await shot(page, `${name}-review`);
         record(`${name}-clipped`, await clipped(page));
+        await review.getByRole('button', { name: 'Edit' }).press('Enter');
+        await expect(page.getByLabel('Title', { exact: true })).toBeFocused();
+        await expect(page.getByLabel('Project folder')).toHaveValue('/fixture/workspace');
         await page.close();
       }
     }
