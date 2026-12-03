@@ -121,10 +121,12 @@ function claudeCodeTooOld(error: string): boolean {
 }
 
 /**
- * The engine's HTTP client reports "error sending request for url (<url>)"
- * when a request to the model's server got no response: no connection, a
- * dropped one, or a timeout. Sending again is the fix once the connection is
- * back. The same words as `unreachable_message` in `coven_runtime.rs`.
+ * The engine's HTTP client reports "error sending request" when a request to
+ * the model's server got no response: no connection, a dropped one, or a
+ * timeout. Sending again is the fix once the connection is back. Coven Code
+ * 0.9.3 adds "for url (<url>)"; 0.9.4 leaves the URL out and names the cause,
+ * so a `[codex]` report, whose provider sends only to chatgpt.com, names that
+ * host instead. The same words as `unreachable_message` in `coven_runtime.rs`.
  */
 function unreachableServer(error: string): string | undefined {
   const at = error.indexOf('error sending request');
@@ -136,6 +138,7 @@ function unreachableServer(error: string): string | undefined {
   } catch {
     host = '';
   }
+  if (!host && error.includes('[codex]')) host = 'chatgpt.com';
   return `Coven couldn't reach ${host || "the model's server"}, so this run stopped. Check your internet connection, then use Try again.`;
 }
 
