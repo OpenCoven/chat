@@ -50,6 +50,7 @@ import { CopyButton } from './copy-button';
 import type { ChatMessage, RunBudgetEvidence } from './events';
 import { LinkReviewContext } from './external-link-review';
 import { FamiliarAvatar } from './familiar-avatar';
+import { FamiliarPortrait } from './familiar-portrait';
 import { FormattedMessage, REVEAL_EVENT, ToolActivity, type ToolRow } from './formatted-message';
 import { InspectorResizer } from './inspector-resizer';
 import { inspectorRoom, settleInspectorWidth } from './inspector-width';
@@ -104,6 +105,7 @@ export type ChatLayoutProps = Readonly<{
   familiars: readonly {
     id: string;
     name: string;
+    role?: string | undefined;
     description?: string | undefined;
     workspace?: string | undefined;
     projectAccess?: readonly CovenProjectAccess[] | undefined;
@@ -2094,15 +2096,34 @@ export function ChatLayout(props: ChatLayoutProps) {
             <section className="fr-inspector-panel" aria-label={titleCase(tab)}>
               {tab === 'overview' ? (
                 <div className="fr-stack">
-                  <div className="fr-card fr-card--lift fr-overview-purpose">
-                    <span className="fr-eyebrow">{familiar ? 'Purpose' : 'Overview'}</span>
-                    <span className="fr-purpose">
-                      {familiar?.description ||
-                        (familiar
-                          ? 'No description provided by Coven.'
-                          : 'Select a familiar to chat with your local Coven CLI. Every message is sent on its behalf.')}
-                    </span>
-                  </div>
+                  {familiar ? (
+                    <FamiliarPortrait name={name} avatarUrl={familiar.avatarUrl} overview>
+                      <section
+                        className="familiar-portrait-panel"
+                        aria-label="Purpose"
+                        // biome-ignore lint/a11y/noNoninteractiveTabindex: Focus reveals the purpose and allows keyboard scrolling for longer descriptions.
+                        tabIndex={0}
+                      >
+                        <span
+                          className="familiar-portrait-label"
+                          aria-hidden={!familiar.role?.trim()}
+                        >
+                          {familiar.role?.trim() || 'Purpose'}
+                        </span>
+                        <span>
+                          {familiar.description?.trim() || 'No description provided by Coven.'}
+                        </span>
+                      </section>
+                    </FamiliarPortrait>
+                  ) : (
+                    <div className="fr-card fr-card--lift fr-overview-purpose">
+                      <span className="fr-eyebrow">Overview</span>
+                      <span className="fr-purpose">
+                        Select a familiar to chat with your local Coven CLI. Every message is sent
+                        on its behalf.
+                      </span>
+                    </div>
+                  )}
                   {familiar ? (
                     <div className="fr-card fr-card--lift fr-rows">
                       <div className="fr-row">

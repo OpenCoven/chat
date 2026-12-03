@@ -17,6 +17,10 @@ function Harness({ onSend = vi.fn() }: { onSend?: () => void }) {
           {
             id: 'one',
             name: 'Astra (work)',
+            avatarUrl: 'data:image/png;base64,YWJj',
+            role: 'Code reviewer',
+            description: 'Reviews pull requests.',
+            workspace: '/work/astra',
             projectAccess: [{ name: 'chat', path: '/work/chat', access: 'write' }],
           },
           { id: 'two', name: 'Astra (work)' },
@@ -28,6 +32,25 @@ function Harness({ onSend = vi.fn() }: { onSend?: () => void }) {
 }
 
 describe('ContextPicker', () => {
+  it('presents configured familiar portraits and details in the mention picker', () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add context' }));
+    const withPortrait = screen.getByRole('option', { name: 'Astra (work) one' });
+    const withoutPortrait = screen.getByRole('option', { name: 'Astra (work) two' });
+    expect(withPortrait.querySelector('img')).toHaveAttribute('src', 'data:image/png;base64,YWJj');
+    expect(withPortrait).toHaveAccessibleDescription(
+      'Code reviewer Reviews pull requests. /work/astra',
+    );
+    expect(withoutPortrait).toHaveTextContent('A');
+    expect(withoutPortrait.querySelector('img')).toBeNull();
+    expect(withoutPortrait).not.toHaveTextContent('Reviews pull requests.');
+    const image = withPortrait.querySelector('img');
+    if (!image) throw new Error('Expected a configured portrait');
+    fireEvent.error(image);
+    expect(withPortrait.querySelector('img')).toBeNull();
+    expect(withPortrait).toHaveTextContent('A');
+  });
+
   it('restores the draft selection when Escape is pressed from an option', () => {
     render(<Harness />);
     const field = screen.getByRole('textbox') as HTMLTextAreaElement;

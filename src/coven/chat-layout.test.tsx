@@ -601,9 +601,14 @@ describe('production Familiars layout', () => {
     for (const link of links) {
       fireEvent.click(link);
       expect(screen.getByRole('complementary', { name: 'Familiar inspector' })).toBeVisible();
-      expect(screen.getByRole('region', { name: 'Overview' })).toHaveTextContent(
+      const overview = screen.getByRole('region', { name: 'Overview' });
+      expect(
+        within(overview).getByRole('img', { name: 'Local familiar avatar (initial)' }),
+      ).toBeInTheDocument();
+      expect(within(overview).getByRole('region', { name: 'Purpose' })).toHaveTextContent(
         'Configured purpose',
       );
+      expect(within(overview).getByRole('button', { name: 'Copy identity' })).toBeEnabled();
       fireEvent.click(screen.getByRole('button', { name: 'Close inspector' }));
     }
     expect(props.onFamiliar).not.toHaveBeenCalled();
@@ -705,18 +710,17 @@ describe('production Familiars layout', () => {
           {
             id: 'f',
             name: 'Local familiar',
+            role: 'Design steward',
             description: 'My configured purpose',
             workspace: '/actual/workspace',
           },
         ]}
       />,
     );
-    // The empty thread shows the purpose too; this asserts the inspector card.
-    expect(
-      within(screen.getByRole('region', { name: 'Overview' }))
-        .getByText('My configured purpose')
-        .closest('.fr-card'),
-    ).toBeInTheDocument();
+    const overview = screen.getByRole('region', { name: 'Overview' });
+    const purpose = within(overview).getByRole('region', { name: 'Purpose' });
+    expect(purpose).toHaveTextContent('Design steward');
+    expect(purpose).toHaveTextContent('My configured purpose');
     expect(screen.getByText('/actual/workspace')).toBeInTheDocument();
     expect(screen.queryByText('SOUL.md')).not.toBeInTheDocument();
   });
@@ -752,7 +756,7 @@ describe('production Familiars layout', () => {
     expect(transcript.scrollTop).toBe(1000);
   });
 
-  it('uses the real avatar in the switcher, empty thread, messages and inspector', () => {
+  it('uses the real avatar in the sidebar, empty thread, messages and inspector', () => {
     const avatarUrl = 'data:image/png;base64,YWJj';
     const props = {
       ...layoutProps(),
@@ -760,13 +764,17 @@ describe('production Familiars layout', () => {
       familiars: [{ id: 'f', name: 'Local familiar', avatarUrl }],
     };
     const view = render(<ChatLayout {...props} />);
-    expect(screen.getAllByRole('img', { name: 'Local familiar avatar' })).toHaveLength(4);
+    expect(
+      within(screen.getByRole('region', { name: 'Overview' })).getByRole('img', {
+        name: 'Local familiar avatar',
+      }),
+    ).toHaveAttribute('src', avatarUrl);
     view.rerender(
       <ChatLayout {...props} messages={[{ id: 'm', role: 'assistant', text: 'Real reply' }]} />,
     );
     const image = document.querySelector('.fr-familiar img');
     expect(image).toHaveAttribute('src', avatarUrl);
-    expect(screen.getAllByRole('img', { name: 'Local familiar avatar' })).toHaveLength(4);
+    expect(screen.getAllByRole('img', { name: 'Local familiar avatar' })).toHaveLength(5);
   });
 });
 

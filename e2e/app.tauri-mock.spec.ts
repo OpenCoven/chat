@@ -988,7 +988,12 @@ test('renders native PNG avatars in the familiar list, conversation, and inspect
 }) => {
   await installRuntimeFixture(page);
   await page.goto('/');
-  for (const selector of ['.coven-agent-row img', '.fr-thread-empty img', '.fr-inspector img']) {
+  for (const selector of [
+    '.coven-agent-row img',
+    '.fr-thread-empty img',
+    '.fr-inspector-head img',
+    '.familiar-portrait--overview img',
+  ]) {
     const avatar = page.locator(selector);
     await expect(avatar).toBeVisible();
     await expect
@@ -997,6 +1002,94 @@ test('renders native PNG avatars in the familiar list, conversation, and inspect
       )
       .toBe(true);
   }
+});
+
+test('reveals familiar card details on hover and keyboard focus without moving their names', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await installRuntimeFixture(page, true, undefined, 2);
+  await page.goto('/');
+  const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
+  await page.getByRole('button', { name: 'Add context', exact: true }).click();
+  const search = page.getByRole('combobox', { name: 'Search familiars and workspaces' });
+  const first = page.getByRole('option', { name: 'Local familiar fixture-familiar', exact: true });
+  const details = first.locator('.familiar-portrait-panel');
+  const caption = first.locator('.familiar-portrait-name');
+  await expect(caption).toHaveText('Local familiar');
+  await expect(first.locator('img')).toBeVisible();
+  await expect(details).toHaveCSS('opacity', '0');
+  const rest = await caption.boundingBox();
+  await first.hover();
+  await expect(details).toHaveCSS('opacity', '1');
+  await expect(details).toContainText('Design steward');
+  expect(await caption.boundingBox()).toEqual(rest);
+  await page.screenshot({
+    path: testInfo.outputPath('familiar-roster.png'),
+    animations: 'disabled',
+  });
+
+  await search.hover();
+  await search.press('ArrowDown');
+  const second = page.getByRole('option', { name: 'Familiar 1 fixture-familiar-1', exact: true });
+  const secondDetails = second.locator('.familiar-portrait-panel');
+  await expect(second).toHaveAttribute('aria-selected', 'true');
+  await expect(details).toHaveCSS('opacity', '0');
+  await expect(secondDetails).toHaveCSS('opacity', '1');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(secondDetails).toHaveCSS('transition-property', 'none');
+  await expect(secondDetails).toHaveCSS('transform', 'none');
+  await search.press('Enter');
+  await expect(composer).toHaveValue('@{Familiar 1} (id: "fixture-familiar-1") ');
+  await expect(composer).toBeFocused();
+
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Stop run' })).toBeVisible();
+  await page.evaluate(() => window.__covenFixture.finish?.());
+  await page.getByRole('button', { name: 'Activity', exact: true }).click();
+  await page.getByRole('button', { name: 'Close inspector' }).click();
+  await page.getByRole('button', { name: "Show Local familiar's familiar card" }).first().click();
+  const overview = page.getByRole('region', { name: 'Overview' });
+  const portrait = overview.locator('.familiar-portrait');
+  const purpose = overview.getByRole('region', { name: 'Purpose' });
+  await expect(portrait.locator('img')).toBeVisible();
+  await expect(portrait.locator('.familiar-portrait-name')).toHaveText('Local familiar');
+  await expect(purpose).toHaveCSS('opacity', '0');
+  const before = await portrait.boundingBox();
+  await purpose.focus();
+  await expect(purpose).toHaveCSS('opacity', '1');
+  await expect(purpose).toHaveCSS('transform', 'none');
+  await expect(purpose).toContainText('A detailed familiar purpose.');
+  expect(await purpose.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(
+    true,
+  );
+  expect(await portrait.boundingBox()).toEqual(before);
+  await expect(overview.getByRole('button', { name: 'Copy workspace path' })).toBeEnabled();
+  await page.screenshot({
+    path: testInfo.outputPath('familiar-inspector.png'),
+    animations: 'disabled',
+  });
+});
+
+test.describe('familiar cards on touch', () => {
+  test.use({ hasTouch: true, viewport: { width: 420, height: 720 } });
+
+  test('keeps details visible and inserts a reference with one tap', async ({ page }, testInfo) => {
+    await installRuntimeFixture(page, true, undefined, 2);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Add context', exact: true }).tap();
+    const card = page.getByRole('option', { name: 'Familiar 1 fixture-familiar-1', exact: true });
+    await expect(card.locator('.familiar-portrait-panel')).toHaveCSS('opacity', '1');
+    await expect(card.locator('.familiar-portrait-name')).toBeInViewport();
+    await page.screenshot({
+      path: testInfo.outputPath('familiar-roster-touch.png'),
+      animations: 'disabled',
+    });
+    await card.tap();
+    await expect(page.getByRole('textbox', { name: 'Message Local familiar' })).toHaveValue(
+      '@{Familiar 1} (id: "fixture-familiar-1") ',
+    );
+  });
 });
 
 test('clarifies familiar and project references without changing the recipient', async ({

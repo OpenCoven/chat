@@ -3,18 +3,23 @@ import type { CovenProjectAccess } from '../lib/coven-runtime';
 export type ContextFamiliar = Readonly<{
   id: string;
   name: string;
+  role?: string | undefined;
+  description?: string | undefined;
+  avatarUrl?: string | undefined;
   workspace?: string | undefined;
   projectAccess?: readonly CovenProjectAccess[] | undefined;
 }>;
 
 export type ContextReference = Readonly<{
   key: string;
-  kind: 'familiar' | 'workspace';
   label: string;
   detail: string;
   text: string;
-  source: string;
-}>;
+}> &
+  (
+    | Readonly<{ kind: 'familiar'; familiar: ContextFamiliar; source?: never }>
+    | Readonly<{ kind: 'workspace'; source: string }>
+  );
 
 /** Only observed runtime metadata supplies references; this is not an access grant. */
 export function contextReferences(
@@ -30,7 +35,7 @@ export function contextReferences(
       label: familiar.name,
       detail: familiar.id,
       text: `@{${familiar.name}} (id: ${JSON.stringify(familiar.id)})`,
-      source: 'Mention familiar; not a recipient change',
+      familiar,
     });
   }
   for (const project of familiars.find((item) => item.id === familiarId)?.projectAccess ?? []) {

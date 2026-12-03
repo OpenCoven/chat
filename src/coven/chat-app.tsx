@@ -1019,6 +1019,7 @@ export function ChatApp({
       familiars={familiars.map((item) => ({
         id: item.id,
         name: item.displayName || item.name,
+        role: item.role,
         description: item.description,
         workspace: item.workspace,
         projectAccess: item.projectAccess,
