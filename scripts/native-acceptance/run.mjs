@@ -396,6 +396,9 @@ try {
       await sleep(2_000);
       return { app: shown, child: started };
     };
+    // v0.0.8 cannot reliably resume a session left by the newer runtime.
+    const upgradeFamiliar = 'Lark';
+    execFileSync(covenCli(), ['familiars', 'create', '--json', '--', upgradeFamiliar]);
     rows.push(
       await autofillUpgradeRow({
         from: { path: options['upgrade-from'], label: 'published msi v0.0.8' },
@@ -407,7 +410,8 @@ try {
         native,
         shot,
         out,
-        familiars: [FIRST, SECOND],
+        slowRequests: () => tokens('slow'),
+        familiars: [upgradeFamiliar, FIRST],
       }),
     );
   }
