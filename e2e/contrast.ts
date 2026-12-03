@@ -14,7 +14,7 @@ export async function contrastFailures(page: Page, { minimum = 20 } = {}): Promi
   const texts = await page.evaluate(() => {
     // An open modal makes everything outside it inert; only the modal is read.
     const modal = document.querySelector(':modal');
-    const found: { label: string; color: string; opacity: number; box: number[] }[] = [];
+    const found: { label: string; color: string; opacity: number; points: number[][] }[] = [];
     const seen = new Set<Element>();
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -49,11 +49,23 @@ export async function contrastFailures(page: Page, { minimum = 20 } = {}): Promi
       let opacity = 1;
       for (let e: Element | null = element; e; e = e.parentElement)
         opacity *= Number.parseFloat(getComputedStyle(e).opacity);
+      if (opacity === 0) continue;
+      const y = rect.top + rect.height / 2;
+      const points = [0.25, 0.5, 0.75]
+        .map((fraction) => [rect.left + rect.width * fraction, y])
+        .filter(([x = 0, sampleY = 0]) => {
+          // A nonmodal popover can cover part of a text run behind it.
+          const overlay = document
+            .elementFromPoint(x, sampleY)
+            ?.closest('.chat-context-panel:popover-open');
+          return !overlay || overlay.contains(element);
+        });
+      if (!points.length) continue;
       found.push({
         label: node.textContent.trim().slice(0, 30),
         color: style.color,
         opacity,
-        box: [rect.left, rect.top, rect.width, rect.height],
+        points,
       });
     }
     return found;
@@ -122,10 +134,9 @@ export async function contrastFailures(page: Page, { minimum = 20 } = {}): Promi
       };
       const found: string[] = [];
       for (const text of texts) {
-        const [left = 0, top = 0, width = 0, height = 0] = text.box;
         // The darkest-to-lightest spread of a few points inside the box; the
         // worst of them is the backdrop the text must stand out from.
-        const points = [0.25, 0.5, 0.75].map((f) => pixel(left + width * f, top + height / 2));
+        const points = text.points.map(([x = 0, y = 0]) => pixel(x, y));
         const [r, g, b, a] = parse(text.color);
         let worst = Number.POSITIVE_INFINITY;
         for (const back of points) {

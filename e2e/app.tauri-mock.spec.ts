@@ -146,6 +146,12 @@ for (const colorScheme of ['dark', 'light'] as const) {
     await expect(page.getByRole('button', { name: 'Copy reply' })).toBeVisible();
     await page.mouse.move(2, 2);
     expect(await contrastFailures(page)).toEqual([]);
+    await page.locator('.familiar-portrait--overview').hover();
+    await expect(page.locator('.familiar-portrait--overview .familiar-portrait-panel')).toHaveCSS(
+      'opacity',
+      '1',
+    );
+    expect(await contrastFailures(page)).toEqual([]);
   });
 }
 
