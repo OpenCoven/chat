@@ -9,13 +9,15 @@ the two drift apart.
 `node scripts/release-notes.mjs` checks every file, and `node scripts/release-notes.mjs <tag>`
 checks one. `src/release-notes.test.ts` runs the same check in CI.
 
+The [rolling updater feed](updater.md) has its own downloader guidance. Apply that file to the `updater` release when its description changes.
+
 ## Releases
 
 Newest first. Every release so far is a pre-release, because the major version is `0`.
 
 | Release | Published | What changed | Verification record |
 | --- | --- | --- | --- |
-| [v0.1.5](v0.1.5.md) | not yet published | Continue an older conversation after upgrading | pending |
+| [v0.1.5](v0.1.5.md) | 2026-11-30 | Continue an older conversation after upgrading | [Published installer results](https://github.com/OpenCoven/chat/issues/747#issuecomment-7289413321) |
 | [v0.1.4](v0.1.4.md) | 2026-11-30 | Coven Code chats get a model-round allowance and continue from saved work (Coven 0.5.2, engine 0.9.3); signed Windows installers | [2026-11-30](../verification/2026-11-30-release-v0.1.4.md) |
 | [v0.1.3](v0.1.3.md) | 2026-11-22 | Updates itself; full access for chats signed in with a Claude subscription (Coven engine 0.9.1) | [2026-11-22](../verification/2026-11-22-release-v0.1.3.md) |
 | [v0.1.2](v0.1.2.md) | 2026-11-14 | Coven Chat branding; functional, scrollable Settings; composer and saved-chat fixes; Windows clears old autofill entries | [2026-11-14](../verification/2026-11-14-release-v0.1.2.md) |
@@ -29,7 +31,7 @@ Newest first. Every release so far is a pre-release, because the major version i
 | [v0.0.4](v0.0.4.md) | 2026-10-14 | Chat sets itself up: installs Coven and its engine, signs you in | none |
 | [v0.0.3](v0.0.3.md) | 2026-10-11 | Easier-to-read replies, failure reasons kept in the chat, iPhone pairing | none |
 | [v0.0.2](v0.0.2.md) | 2026-10-07 | The first public release | none |
-| [v0.0.1-demo.1](v0.0.1-demo.1.md) | 2026-09-02 | A demo of the chat design with sample data; not the app, kept as published | none |
+| [v0.0.1-demo.1](v0.0.1-demo.1.md) | 2026-09-02 | A demo of the chat design with sample data; not the app, historical demo | none |
 
 There is no v0.0.1 release. Its tag exists, but the release run stopped at the signing gate, so
 nothing was published ([`docs/releasing.md`](../releasing.md)).
@@ -58,8 +60,9 @@ small fixes under "Also fixed".
 
 ## Before you install
 
+- Link each manual installer and checksum list using its published asset name. Explain which processor or package format to choose and how to install it.
 - Platforms and installers: macOS (Apple silicon, Intel), Windows x64, Linux x64.
-- Signing: macOS signed and notarized; Windows unsigned until #411, with the SmartScreen steps.
+- Signing: macOS signed and notarized; describe the actual Windows signing status for this tag and any relevant SmartScreen steps.
 - Updates: whether this release updates itself. While the updater is off, say to download
   newer versions from the Releases page.
 - Works with: the Coven and engine versions it was tested with, and the iPhone companion
