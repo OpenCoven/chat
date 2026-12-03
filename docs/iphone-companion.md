@@ -130,9 +130,11 @@ the `xcodebuild` command line, so tests and CI need no team account.
 
 ## TestFlight
 
-CI sends the companion to TestFlight. Every push to `main` that changes
-`apps/ios` runs the `iPhone companion` workflow's **TestFlight** job after the
-tests pass. The job runs `Scripts/testflight.sh` and uploads a build numbered by
+CI sends the companion to TestFlight. Every push to `main` that changes the app
+under `apps/ios` runs the `iPhone companion` workflow's **TestFlight** job after
+the tests pass. A push that changes only the tests (`Tests/`, `UITests/`,
+`Scripts/test-e2e.sh` or `Scripts/fixture-proxy.mjs`) runs them but sends no
+build, since its app would match the last one. The job runs `Scripts/testflight.sh` and uploads a build numbered by
 the commit count, using the App Store Connect key in the `release-signing`
 environment. The archive is unsigned, and the export signs it with Apple's
 cloud-managed distribution certificate (`CHAT_IOS_UNSIGNED_ARCHIVE=1`), so the

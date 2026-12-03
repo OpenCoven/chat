@@ -91,9 +91,15 @@ jobs:
           mode=none
           if [ "$EVENT" = push ]; then
             # ios.yml also runs for src-tauri changes, which do not change the app.
+            # Neither do the iPhone tests and the scripts that only run them, so a
+            # test-only push doesn't send a build identical to the last one (#740).
             if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ] ||
               ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null ||
-              ! git diff --quiet "$BEFORE" "$SHA" -- apps/ios; then
+              ! git diff --quiet "$BEFORE" "$SHA" -- apps/ios \
+                ':(exclude)apps/ios/ChatCompanion/Tests' \
+                ':(exclude)apps/ios/ChatCompanion/UITests' \
+                ':(exclude)apps/ios/ChatCompanion/Scripts/test-e2e.sh' \
+                ':(exclude)apps/ios/ChatCompanion/Scripts/fixture-proxy.mjs'; then
               mode=upload
             fi
           else
