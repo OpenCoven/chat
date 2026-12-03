@@ -57,9 +57,10 @@ the bug is fixed. Currently listed:
 
 Packaged Chat starts with an empty profile, and first-run setup is done through the window:
 **Install Coven** runs Chat's pinned installer (Coven 0.5.1, checked against its SHA-256),
-**Install the engine** runs `coven engine install` for engine 0.9.3, by version and checked
-against its SHA-256. That is the engine Coven 0.5.1 pins, and the oldest one Chat accepts,
-because **Model rounds** needs it. **Create familiar** names the
+**Install the engine** runs `coven engine install` for engine 0.9.4, by version and checked
+against its SHA-256. Coven 0.5.1 pins 0.9.3, so Chat names the version. 0.9.4 is the oldest
+engine Chat accepts: **Model rounds** needs 0.9.3, and 0.9.4 retries a refused ChatGPT
+connection. **Create familiar** names the
 first familiar. Every reply in the suite comes from a real run: Chat starts the installed Coven CLI,
 which starts coven-code, and the reply streams back through Chat's own capture.
 
