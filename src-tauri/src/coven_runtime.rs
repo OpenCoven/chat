@@ -2730,16 +2730,19 @@ fn claude_code_too_old(report: &str) -> bool {
     report.contains("unknown option '--permission-mode'")
 }
 
-/// The engine's HTTP client says "error sending request for url (<url>)" when
-/// a request to the model's server got no response: no connection, a dropped
-/// one, or a timeout. Gives the server's host when the report names it.
+/// The engine's HTTP client says "error sending request" when a request to the
+/// model's server got no response: no connection, a dropped one, or a timeout.
+/// Gives the server's host when the report names it. Coven Code 0.9.3 adds
+/// "for url (<url>)"; 0.9.4 leaves the URL out and names the cause instead, so
+/// a `[codex]` report, whose provider sends only to chatgpt.com, names that.
 fn unreachable_server(report: &str) -> Option<Option<String>> {
     let (_, rest) = report.split_once("error sending request")?;
     let host = rest
         .strip_prefix(" for url (")
         .and_then(|rest| rest.split_once(')'))
         .and_then(|(url, _)| url::Url::parse(url).ok())
-        .and_then(|url| url.host_str().map(str::to_owned));
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .or_else(|| report.contains("[codex]").then(|| "chatgpt.com".to_owned()));
     Some(host)
 }
 
@@ -3711,15 +3714,16 @@ mod tests {
         let status = |version: &str, source: &str| json!({ "installed": true, "path": here, "pin": "0.9.0", "source": source, "version": version });
         let managed = "managed (~/.coven/engine)";
         assert_eq!(
-            engine_readiness(&status("0.9.3", managed)),
+            engine_readiness(&status("0.9.4", managed)),
             Ok((true, None))
         );
         assert_eq!(
             engine_readiness(&status("0.10.0", managed)),
             Ok((true, None))
         );
+        // 0.9.3 stops a ChatGPT run on the first refused connection, and
         // 0.9.2 and 0.9.1 can't take a run budget, so they're too old too.
-        for version in ["0.9.2", "0.9.1", "0.9.0", "0.8.0", "unknown"] {
+        for version in ["0.9.3", "0.9.2", "0.9.1", "0.9.0", "0.8.0", "unknown"] {
             let (installed, error) = engine_readiness(&status(version, managed)).unwrap();
             assert!(installed);
             let error = error.unwrap();
@@ -4099,6 +4103,38 @@ mod tests {
         // Other failures keep the usual message.
         let other = run_failure_message(Some("Coven reported: [codex] Rate limited"));
         assert!(other.contains("Try again resends your message."), "{other}");
+    }
+
+    #[test]
+    fn a_codex_send_error_without_a_url_still_names_chatgpt_and_keeps_the_cause() {
+        // Coven Code 0.9.4's result error after its connection retries, measured
+        // with a refusing proxy on OpenCoven/coven-code#640 (#754). It names the
+        // cause and leaves the URL out.
+        let engine_error = "API error: [codex] Error: HTTP request failed: error sending request: client error (Connect): tunnel error: failed to create underlying connection: tcp connect error: Connection refused (os error 61)";
+        let report = run_failure_report(
+            &RunFailure {
+                engine_error: Some(engine_error.into()),
+                run_error: None,
+            },
+            "",
+        )
+        .unwrap();
+        // The chat's last line keeps the whole report, cause included.
+        assert_eq!(
+            run_failure_notice(Some(&report)),
+            format!("This run failed. Coven reported: {engine_error}")
+        );
+        assert_eq!(
+            run_failure_message(Some(&report)),
+            "Coven couldn't reach chatgpt.com, so this run stopped. Check your internet connection, then use Try again."
+        );
+        // A URL in the report still wins over the tag.
+        assert_eq!(
+            run_failure_message(Some(
+                "Coven reported: [codex] error sending request for url (https://example.test/v1)"
+            )),
+            "Coven couldn't reach example.test, so this run stopped. Check your internet connection, then use Try again."
+        );
     }
 
     #[test]
