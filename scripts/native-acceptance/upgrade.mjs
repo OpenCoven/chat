@@ -8,7 +8,7 @@
 //
 // v0.0.8's first screen is setup, with no text field until Coven is installed,
 // and installing Coven would end the fresh profile the other rows need. So this
-// row runs last. By then the profile has Coven 0.4.10, the pin v0.0.8 shares,
+// row runs last. By then the profile has the runtime installed by the build under test,
 // and two familiars, so v0.0.8 opens straight to the chat. Installing v0.0.8
 // over the build under test is staging. The step judged is the upgrade a person
 // makes: the build under test installed over v0.0.8, then started.
@@ -84,7 +84,10 @@ function transcripts() {
   const local = process.env.LOCALAPPDATA ?? join(home, 'AppData', 'Local');
   const folder = join(local, 'ai.opencoven.chat', 'coven-transcripts');
   return existsSync(folder)
-    ? readdirSync(folder).filter((name) => name.endsWith('.jsonl')).sort().map((name) => ({ name, sha256: sha256(join(folder, name)) }))
+    ? readdirSync(folder)
+        .filter((name) => name.endsWith('.jsonl'))
+        .sort()
+        .map((name) => ({ name, sha256: sha256(join(folder, name)) }))
     : [];
 }
 
@@ -102,7 +105,9 @@ function webDataHits(row, when) {
   for (const path of webData.filter((each) => basename(each) === 'Web Data')) {
     const places = sqlitePlaces(path, UPGRADE_PHRASE);
     row.note(`${when}: where it sits in ${shown(path)}`, places);
-    storedInAutofill ||= places.some((place) => place.startsWith('autofill_edge_field_values.value '));
+    storedInAutofill ||= places.some((place) =>
+      place.startsWith('autofill_edge_field_values.value '),
+    );
   }
   if (when === 'after v0.0.8') row.check('phrase in v0.0.8 autofill values', storedInAutofill);
   return webData.map(shown);
@@ -204,14 +209,11 @@ export async function autofillUpgradeRow({
     let left = first;
     if (second) {
       await showFamiliars(lane, row);
-      const button = (await lane.app.all('button', second))[0];
-      if (button) {
-        await lane.app.click(button);
-        await lane.composer(second);
-        left = second;
-        // Local storage reaches disk a few seconds after a change.
-        await sleep(6_000);
-      }
+      await lane.app.click(await lane.app.one('button', second));
+      await lane.composer(second);
+      left = second;
+      // Local storage reaches disk a few seconds after a change.
+      await sleep(6_000);
     }
     row.note('v0.0.8 left on', left);
     shot('578-v0.0.8');
@@ -249,8 +251,6 @@ export async function autofillUpgradeRow({
       reopened,
       `Message ${left}`,
     );
-    if (left === first)
-      row.note('local storage', `${second ?? 'a second familiar'} was not in v0.0.8's rail`);
     // The clear is asked for at start and finishes on its own.
     await sleep(10_000);
     shot('578-upgraded');

@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const storage = vi.hoisted(() => ({ files: [] as string[] }));
@@ -51,7 +51,10 @@ async function run({ both = false, missingOld = false, staleOld = false, wrongNe
       draft += text;
     },
     click: async ({ name }: { name: string }) => {
-      if (name === 'Send') { draft = ''; slow++; }
+      if (name === 'Send') {
+        draft = '';
+        slow++;
+      }
     },
   };
   const write = (path: string, bytes: string) => {
@@ -94,7 +97,8 @@ async function run({ both = false, missingOld = false, staleOld = false, wrongNe
       if (existsSync(journal)) rmSync(journal);
       const db = new DatabaseSync(journal);
       db.exec('CREATE TABLE autofill_edge_field_values(value TEXT)');
-      if (path === old) db.prepare('INSERT INTO autofill_edge_field_values VALUES (?)').run(UPGRADE_PHRASE);
+      if (path === old)
+        db.prepare('INSERT INTO autofill_edge_field_values VALUES (?)').run(UPGRADE_PHRASE);
       db.close();
       return { app, child: { exitCode: 0 } };
     },
