@@ -51,7 +51,14 @@ Set-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Name HideFirstR
 Set-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Name DefaultBrowserSettingEnabled -Value 0 -Type DWord
 
 if ($Installer -eq 'msi') {
-  $p = Start-Process msiexec.exe -ArgumentList @('/i', (Join-Path $work $asset), '/qn', '/l*v', (Join-Path $Out 'msiexec.log')) -Wait -PassThru
+  $arguments = @('/i', (Join-Path $work $asset), '/qn', '/norestart', '/l*v', (Join-Path $Out 'msiexec.log'))
+  if ($env:PORTRAIT_STAGE -eq 'after' -and $asset -eq 'Coven.Chat_0.1.5_x64_en-US.msi') {
+    # A same-version development MSI enters maintenance mode. Recache the supplied
+    # package and replace the installed files instead of replaying the published MSI.
+    $arguments += @('REINSTALL=ALL', 'REINSTALLMODE=vamus')
+    Log 'Reinstall the same-version candidate in place from its supplied MSI.'
+  }
+  $p = Start-Process msiexec.exe -ArgumentList $arguments -Wait -PassThru
 } else {
   $p = Start-Process (Join-Path $work $asset) -ArgumentList '/S' -Wait -PassThru
 }
