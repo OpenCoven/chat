@@ -42,7 +42,14 @@ mount="$(hdiutil attach -nobrowse -readonly "$work/$asset" | awk -F'\t' '/\/Volu
 product="Coven Chat"
 if [ ! -d "$mount/$product.app" ]; then product="OpenCoven Chat"; fi
 app="/Applications/$product.app"
+if [ "${PORTRAIT_STAGE:-}" = after ]; then
+  test -f "$out/before/results.json" && test -d "$app" || exit 1
+  mv "$app" "$work/previous.app" || exit 1
+fi
 ditto "$mount/$product.app" "$app" || exit 1
+if [ -n "${PORTRAIT_STAGE:-}" ]; then
+  cmp "$mount/$product.app/Contents/MacOS/opencoven-chat" "$app/Contents/MacOS/opencoven-chat" || exit 1
+fi
 hdiutil detach "$mount" -quiet
 sign="$(codesign -dvvv "$app" 2>&1)"
 cdhash="$(printf '%s\n' "$sign" | sed -n 's/^CDHash=//p')"
