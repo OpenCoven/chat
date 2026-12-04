@@ -55,14 +55,7 @@ the bug is fixed. Currently listed:
 
 ## What is real, and the one stand-in
 
-Packaged Chat starts with an empty profile, and first-run setup is done through the window:
-**Install Coven** runs Chat's pinned installer (Coven 0.5.1, checked against its SHA-256),
-**Install the engine** runs `coven engine install` for engine 0.9.4, by version and checked
-against its SHA-256. Coven 0.5.1 pins 0.9.3, so Chat names the version. 0.9.4 is the oldest
-engine Chat accepts: **Model rounds** needs 0.9.3, and 0.9.4 retries a refused ChatGPT
-connection. **Create familiar** names the
-first familiar. Every reply in the suite comes from a real run: Chat starts the installed Coven CLI,
-which starts coven-code, and the reply streams back through Chat's own capture.
+Packaged Chat starts with an empty profile, and first-run setup is done through the window: **Install Coven** runs Chat's pinned installer (Coven 0.5.2, checked against its SHA-256), **Install the engine** runs `coven engine install` for engine 0.9.4, by version and checked against its SHA-256. Coven 0.5.2 pins 0.9.3, so Chat names the version. 0.9.4 is the oldest engine Chat accepts: **Model rounds** needs 0.9.3, and 0.9.4 retries a refused ChatGPT connection. **Create familiar** names the first familiar. Every reply in the suite comes from a real run: Chat starts the installed Coven CLI, which starts coven-code, and the reply streams back through Chat's own capture.
 
 The stand-in is the model. The engine is pointed at a local, deterministic Anthropic-compatible
 endpoint (`scripts/packaged-acceptance/model-fixture.mjs`) through `ANTHROPIC_BASE_URL` and the engine's own `COVEN_CODE_API_BASE`, with a
