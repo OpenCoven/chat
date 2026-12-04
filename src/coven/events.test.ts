@@ -335,7 +335,18 @@ describe('genuine Coven event projection', () => {
     ).toBe(
       "Coven couldn't reach chatgpt.com, so this run stopped. Check your internet connection, then use Try again.",
     );
-    expect(failed('API error: [codex] Error: HTTP request failed: error sending request')).toBe(
+    // Coven Code 0.9.4 leaves the URL out and names the cause, measured with a
+    // refusing proxy on OpenCoven/coven-code#640. Its codex provider sends only
+    // to chatgpt.com, so the tag names the host (#754).
+    expect(
+      failed(
+        'API error: [codex] Error: HTTP request failed: error sending request: client error (Connect): tunnel error: failed to create underlying connection: tcp connect error: Connection refused (os error 61)',
+      ),
+    ).toBe(
+      "Coven couldn't reach chatgpt.com, so this run stopped. Check your internet connection, then use Try again.",
+    );
+    // With neither a URL nor a known provider it still says what happened.
+    expect(failed('API error: Error: HTTP request failed: error sending request')).toBe(
       "Coven couldn't reach the model's server, so this run stopped. Check your internet connection, then use Try again.",
     );
     // Any other failure keeps Coven's text.
