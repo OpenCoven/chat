@@ -138,6 +138,9 @@ export function ContextPicker({
             role="combobox"
             aria-label="Search familiars and workspaces"
             autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             aria-describedby={`${id}-hint`}
             aria-expanded="true"
             aria-controls={`${id}-options`}

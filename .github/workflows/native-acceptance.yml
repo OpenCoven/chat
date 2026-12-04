@@ -27,6 +27,10 @@ on:
         required: false
         default: ''
         type: string
+      portraits:
+        description: Only exercise familiar portrait identity on the installed arm64 DMG and Windows MSI.
+        default: false
+        type: boolean
       attachment_upgrade_run:
         description: Optional CI run ID for this ref’s linux-bundle. Runs only the upgrade drill from v0.1.3 (Update Coven, sends and retained attachments).
         required: false
@@ -45,6 +49,7 @@ permissions:
   contents: read
 
 env:
+  NATIVE_PORTRAITS: ${{ inputs.portraits }}
   RELEASE: ${{ inputs.release }}
   NATIVE_ASKING: ${{ inputs.asking || 'as-built' }}
 
@@ -57,11 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: macos-15
-            arch: aarch64
-          - runner: macos-15-intel
-            arch: x64
+        include: ${{ fromJSON(inputs.portraits && '[{"runner":"macos-15","arch":"aarch64"}]' || '[{"runner":"macos-15","arch":"aarch64"},{"runner":"macos-15-intel","arch":"x64"}]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -87,6 +88,23 @@ jobs:
           corepack pnpm exec tauri build --bundles dmg
           dmg="$(find src-tauri/target/release/bundle/dmg -maxdepth 1 -name '*.dmg' -print -quit)"
           echo "CANDIDATE_INSTALLER=$PWD/$dmg" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        if: inputs.portraits
+        with:
+          python-version: '3.13'
+      - name: Install the portrait screenshot reader
+        if: inputs.portraits
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/portrait-python"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python="$RUNNER_TEMP/portrait-python/Scripts/python.exe"
+            echo "PORTRAIT_PYTHON=$(cygpath -w "$python")" >> "$GITHUB_ENV"
+          else
+            python="$RUNNER_TEMP/portrait-python/bin/python"
+            echo "PORTRAIT_PYTHON=$python" >> "$GITHUB_ENV"
+          fi
+          "$python" -m pip install --only-binary=:all: Pillow==12.0.0
       - name: Drive the DMG
         run: bash scripts/native-acceptance/lane-mac.sh "$RELEASE" "$RUNNER_TEMP/native" "${{ matrix.arch }}"
       - name: Results
@@ -133,6 +151,23 @@ jobs:
           corepack pnpm exec tauri build --bundles msi
           f="$(find src-tauri/target/release/bundle/msi -maxdepth 1 -name '*.msi' -print -quit)"
           echo "CANDIDATE_INSTALLER=$(cygpath -w "$PWD/$f")" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        if: inputs.portraits
+        with:
+          python-version: '3.13'
+      - name: Install the portrait screenshot reader
+        if: inputs.portraits
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/portrait-python"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python="$RUNNER_TEMP/portrait-python/Scripts/python.exe"
+            echo "PORTRAIT_PYTHON=$(cygpath -w "$python")" >> "$GITHUB_ENV"
+          else
+            python="$RUNNER_TEMP/portrait-python/bin/python"
+            echo "PORTRAIT_PYTHON=$python" >> "$GITHUB_ENV"
+          fi
+          "$python" -m pip install --only-binary=:all: Pillow==12.0.0
       - name: Drive the installer
         shell: powershell
         run: scripts/native-acceptance/lane-windows.ps1 -Release $env:RELEASE -Out "$env:RUNNER_TEMP\native" -Installer ${{ matrix.installer }}
@@ -147,7 +182,7 @@ jobs:
           path: ${{ runner.temp }}/native
 
   linux:
-    if: inputs.attachment_upgrade_run == ''
+    if: inputs.attachment_upgrade_run == '' && !inputs.portraits
     name: Linux (${{ matrix.kind }})
     runs-on: ubuntu-24.04
     timeout-minutes: 90

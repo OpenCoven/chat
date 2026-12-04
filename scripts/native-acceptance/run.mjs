@@ -21,6 +21,7 @@ import { App, Native, outline, PLATFORM, screenshot, sleep, until } from './driv
 import { engineHomeRow } from './engine-home-row.mjs';
 import { startModelFixture } from './fixture.mjs';
 import { modelRow } from './model-row.mjs';
+import { portraitRow, reduceMotion } from './portraits.mjs';
 import {
   cancelledRunRow,
   fullAccessRow,
@@ -254,7 +255,15 @@ async function setUp(app) {
   setup.note('Create familiar', `${FIRST}; the chat opened`);
 }
 
-try {
+async function drive() {
+  const portraits = process.env.NATIVE_PORTRAITS === 'true';
+  if (portraits) {
+    facts.chatCommit = execFileSync('git', ['rev-parse', 'HEAD'], {
+      cwd: repo,
+      encoding: 'utf8',
+    }).trim();
+    facts.reducedMotion = reduceMotion();
+  }
   if (PLATFORM === 'mac') {
     const trust = await native.call({ cmd: 'trust' });
     facts.helperTrust = trust;
@@ -300,6 +309,20 @@ try {
   });
   await setUp(app);
   shot('chat-open');
+  if (portraits) {
+    facts.covenVersion = execFileSync(covenCli(), ['--version'], { encoding: 'utf8' }).trim();
+    rows.push(
+      await portraitRow(lane, out, async () => {
+        if (!(await quit(lane.app, child, () => lane.front())))
+          throw new Error('Graceful quit failed');
+        child = spawnApp('portrait-relaunch.log');
+        lane.app = await attach(child, screen);
+        await lane.app.activate();
+        await lane.app.setFrame(FRAMES.wide);
+      }),
+    );
+    return;
+  }
   rows.push(...(await linkRows(lane, FIRST, browser)));
   rows.push(await linkCompletionRow(lane, FIRST, fixture.finishReview));
   rows.push(await tableRow(lane, FIRST, FRAMES));
@@ -411,6 +434,10 @@ try {
       }),
     );
   }
+}
+
+try {
+  await drive();
 } catch (error) {
   setup.error = error.message;
   setup.note('error', error.message);

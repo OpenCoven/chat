@@ -1,3 +1,12 @@
+// This standalone test target includes the same Windows reader as the desktop crate.
+#[cfg(windows)]
+#[path = "../src/familiar_projects_windows.rs"]
+mod windows_reader;
+#[cfg(windows)]
+mod coven_runtime {
+    pub(crate) use super::windows_reader::open as open_metadata;
+}
+
 #[path = "../src/familiar_avatar.rs"]
 mod familiar_avatar;
 

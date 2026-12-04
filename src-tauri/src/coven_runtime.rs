@@ -32,6 +32,8 @@ pub(crate) mod child_env;
 
 #[path = "familiar_projects.rs"]
 mod familiar_projects;
+#[cfg(windows)]
+pub(crate) use familiar_projects::open_metadata;
 
 #[path = "chat_missions.rs"]
 pub(crate) mod missions;

@@ -499,7 +499,7 @@ fn open_metadata(path: &Path) -> io::Result<File> {
 mod windows_reader;
 
 #[cfg(windows)]
-fn open_metadata(path: &Path) -> io::Result<File> {
+pub(crate) fn open_metadata(path: &Path) -> io::Result<File> {
     windows_reader::open(path)
 }
 
