@@ -1259,6 +1259,7 @@ fn normalize_familiar(
     Ok(without_nulls(json!({
         "id": id, "name": name,
         "displayName": string(familiar, "display_name")?,
+        "role": familiar.get("role").and_then(Value::as_str),
         "description": familiar.get("description"), "emoji": familiar.get("emoji"),
         "workspace": familiar.get("workspace"), "avatarUrl": avatar,
     })))
@@ -3647,13 +3648,14 @@ mod tests {
 
     #[test]
     fn familiar_avatar_uses_the_cli_workspace_and_name() {
-        let familiar = json!({"id":"sage","name":"sage","display_name":"Sage","workspace":"/custom/coven/sage"});
+        let familiar = json!({"id":"sage","name":"sage","display_name":"Sage","role":"Research","workspace":"/custom/coven/sage"});
         let result = normalize_familiar(&familiar, |workspace, name| {
             assert_eq!(workspace, Path::new("/custom/coven/sage"));
             assert_eq!(name, "sage");
             Ok(Some("data:image/png;base64,fixture".into()))
         })
         .unwrap();
+        assert_eq!(result["role"], "Research");
         assert_eq!(result["avatarUrl"], "data:image/png;base64,fixture");
     }
 

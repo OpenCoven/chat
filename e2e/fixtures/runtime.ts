@@ -128,6 +128,7 @@ export async function installRuntimeFixture(
                   displayName: index
                     ? `Familiar ${index}`
                     : (window.__fixtureFamiliarName ?? 'Local familiar'),
+                  role: index ? 'Research' : 'Design steward',
                   workspace: `/fixture/familiars/${index}/workspace`,
                   projectAccess: index
                     ? [{ name: 'private', path: `/fixture/private/${index}`, access: 'read' }]

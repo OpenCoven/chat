@@ -6,6 +6,7 @@ import {
   insertContextReference,
   matchContextReferences,
 } from './context-references';
+import { FamiliarPortrait } from './familiar-portrait';
 import './context-picker.css';
 
 const supportsPopover =
@@ -32,6 +33,7 @@ export function ContextPicker({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
+  const [keyboardActive, setKeyboardActive] = useState(false);
   const selection = useRef({ start: 0, end: 0 });
   const restoreCaret = useRef<number | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -98,6 +100,7 @@ export function ContextPicker({
           };
           setQuery('');
           setActive(0);
+          setKeyboardActive(false);
           setOpen(true);
         }}
       >
@@ -145,11 +148,13 @@ export function ContextPicker({
             onChange={(event) => {
               setQuery(event.target.value);
               setActive(0);
+              setKeyboardActive(true);
             }}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing || event.keyCode === 229) return;
               if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 event.preventDefault();
+                setKeyboardActive(true);
                 setActive(
                   matches.length
                     ? (activeIndex + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) %
@@ -177,25 +182,66 @@ export function ContextPicker({
                     {kind === 'familiar' ? 'Familiars' : 'Workspaces'}
                   </div>
                 ) : null}
-                {matches.map((reference, index) =>
-                  reference.kind === kind ? (
-                    <button
-                      type="button"
-                      role="option"
-                      id={`${id}-option-${index}`}
-                      key={reference.key}
-                      ref={index === activeIndex ? activeOption : undefined}
-                      aria-selected={index === activeIndex}
-                      aria-label={`${reference.label} ${reference.detail}`}
-                      className="chat-context-option"
-                      onClick={() => select(reference)}
-                    >
-                      <span>{reference.label}</span>
-                      <small>{reference.detail}</small>
-                      <small>{reference.source}</small>
-                    </button>
-                  ) : null,
-                )}
+                <div className={kind === 'familiar' ? 'chat-context-familiar-grid' : undefined}>
+                  {matches.map((reference, index) => {
+                    if (reference.kind !== kind) return null;
+                    const optionId = `${id}-option-${index}`;
+                    const familiar = reference.kind === 'familiar' ? reference.familiar : undefined;
+                    const details = familiar
+                      ? [
+                          { field: 'role', text: familiar.role?.trim() },
+                          { field: 'purpose', text: familiar.description?.trim() },
+                          { field: 'identity', text: familiar.id },
+                          { field: 'workspace', text: familiar.workspace },
+                        ].filter(({ text }) => text)
+                      : [];
+                    return (
+                      <button
+                        type="button"
+                        role="option"
+                        id={optionId}
+                        key={reference.key}
+                        ref={index === activeIndex ? activeOption : undefined}
+                        aria-selected={index === activeIndex}
+                        aria-label={`${reference.label} ${reference.detail}`}
+                        aria-describedby={
+                          details
+                            .filter(({ field }) => field !== 'identity')
+                            .map(({ field }) => `${optionId}-${field}`)
+                            .join(' ') || undefined
+                        }
+                        data-keyboard-active={
+                          (keyboardActive && index === activeIndex) || undefined
+                        }
+                        className={familiar ? 'chat-context-familiar' : 'chat-context-option'}
+                        onClick={() => select(reference)}
+                      >
+                        {familiar ? (
+                          <FamiliarPortrait name={reference.label} avatarUrl={familiar.avatarUrl}>
+                            <span className="familiar-portrait-panel">
+                              {details.map(({ field, text }) => (
+                                <span
+                                  key={field}
+                                  id={`${optionId}-${field}`}
+                                  data-detail={field}
+                                  title={text}
+                                >
+                                  <bdi dir={field === 'workspace' ? 'ltr' : undefined}>{text}</bdi>
+                                </span>
+                              ))}
+                            </span>
+                          </FamiliarPortrait>
+                        ) : (
+                          <>
+                            <span>{reference.label}</span>
+                            <small>{reference.detail}</small>
+                            <small>{reference.source}</small>
+                          </>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               </fieldset>
             ))}
             {!matches.length ? (

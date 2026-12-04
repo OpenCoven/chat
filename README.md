@@ -590,8 +590,9 @@ file. It recognizes PNG or JPEG content, including JPEG portraits saved with a `
 familiar without a portrait keeps its initial as a fallback, and the webview never receives general
 filesystem access.
 
-Click the familiar's avatar or name beside an assistant reply to open their overview card in the
-inspector without leaving the conversation.
+The **Add context** picker shows familiar portraits and names on its familiar results. Hover or move to a card with the keyboard to see the reported role and other details. On touch screens, the details are visible and a single tap inserts the reference.
+
+Click the familiar's avatar or name beside an assistant reply to open their portrait in the inspector without leaving the conversation. Hover over the portrait or move focus to its Purpose region to read the familiar's configured role and purpose.
 
 ## Existing local data
 

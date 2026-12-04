@@ -15,6 +15,7 @@ export type CovenFamiliar = {
   id: string;
   name: string;
   displayName: string;
+  role?: string;
   description?: string;
   emoji?: string;
   workspace?: string;
@@ -176,6 +177,7 @@ function familiar(value: unknown): value is CovenFamiliar {
     typeof value.name === 'string' &&
     typeof value.displayName === 'string' &&
     optionalText(value.description) &&
+    optionalText(value.role) &&
     optionalText(value.emoji, 32) &&
     optionalText(value.workspace) &&
     (value.projectAccess === undefined ||
