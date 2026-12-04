@@ -41,29 +41,32 @@ const CLAUDE_INSTALLER: &str = if cfg!(windows) {
 };
 
 /// The oldest engine Chat runs familiars on, and the one it installs when
-/// Coven's own choice is older. Engines before 0.9.3 cannot take a finite
-/// model-round budget: Coven checks the engine before every Coven Code send,
-/// and refuses the send when it can't. Engines before 0.9.1 also start a
+/// Coven's own choice is older. Engines before 0.9.4 end a ChatGPT
+/// familiar's run on the first refused connection, and report only
+/// `error sending request` without the cause; 0.9.4 retries before the request
+/// is delivered and names the cause. Engines before 0.9.3 also cannot take a
+/// finite model-round budget: Coven checks the engine before every Coven Code
+/// send, and refuses the send when it can't. Engines before 0.9.1 also start a
 /// familiar that is signed in with Claude without the access Chat asked for,
 /// and lack 0.9.1's security fixes. Moving this means updating every digest
 /// in [`engine_archive_sha256`] from that engine release's `SHA256SUMS`.
-const ENGINE_VERSION: &str = "0.9.3";
+const ENGINE_VERSION: &str = "0.9.4";
 
 /// SHA-256 of the [`ENGINE_VERSION`] release archive `coven engine install`
 /// downloads for a platform. Coven refuses an archive that does not match.
 fn engine_archive_sha256(os: &str, arch: &str) -> Option<&'static str> {
     match (os, arch) {
         ("macos", "aarch64") => {
-            Some("a433f3e5766c328c4e57699166fee9043e8d59aba5671797e0906f6cac3b1a5f")
+            Some("6f8fa0c0c7a2b910046dc793b86b217c81817409ca819e3c065aea34c03bb266")
         }
         ("macos", "x86_64") => {
-            Some("5977f2ef4eb151bb99f1e1ec690d65a8955b4cdc4c8ac2b31cccf8f513ce0b65")
+            Some("af2d6ef2808926ccbf110c7a164e8735d2436dd153609e9ae062b64be5ab20af")
         }
         ("linux", "x86_64") => {
-            Some("e559d79685b60fb84dc4cbc3e75166f15c7301867eeb69306867bbd3ae306db0")
+            Some("ee57c47ef504def94aaefa156873d02adc7e98c8499d96f7d22bdd14ffba38af")
         }
         ("windows", "x86_64") => {
-            Some("4ee43d3d2f53437b5ba81a481f4a2781329ec57368789be603a96edcd79ddaf3")
+            Some("916ab830848a936e216e90d36724e84830e755e1a604b5e39d4c35a5630ab573")
         }
         _ => None,
     }
@@ -913,10 +916,12 @@ mod tests {
         ] {
             assert_eq!(version_triple(version), triple, "{version:?}");
         }
-        // 0.10.0 is newer than 0.9.3: compared as numbers, not as text.
+        // 0.10.0 is newer than 0.9.4: compared as numbers, not as text.
         assert_eq!(new_enough("0.10.0"), Some(true));
         assert_eq!(new_enough(ENGINE_VERSION), Some(true));
+        // 0.9.3 stops a ChatGPT run on the first refused connection, and
         // 0.9.2 and 0.9.1 can't take a run budget.
+        assert_eq!(new_enough("0.9.3"), Some(false));
         assert_eq!(new_enough("0.9.2"), Some(false));
         assert_eq!(new_enough("0.9.1"), Some(false));
         assert_eq!(new_enough("0.9.0"), Some(false));
@@ -935,7 +940,7 @@ mod tests {
         assert_eq!(report["version"], json!("0.9.0"));
         assert_eq!(report["required"], json!(ENGINE_VERSION));
 
-        for version in [ENGINE_VERSION, "0.9.4", "0.10.0", "1.0.0"] {
+        for version in [ENGINE_VERSION, "0.9.5", "0.10.0", "1.0.0"] {
             let current = engine(Some(version), Some("0.9.0"));
             assert!(current.ready() && !current.outdated(), "{version}");
             assert_eq!(current.problem(), None);
@@ -977,13 +982,14 @@ mod tests {
             "--sha256",
             digest,
         ];
-        // Coven 0.4.10 and 0.5.0 choose 0.8.0 and 0.9.0, and a Coven built
-        // before the 0.9.3 pin chooses 0.9.2; a Coven that says nothing is
-        // treated the same way.
+        // Coven 0.4.10 and 0.5.0 choose 0.8.0 and 0.9.0, and Covens built
+        // before the 0.9.3 and 0.9.4 pins choose 0.9.2 and 0.9.3; a Coven
+        // that says nothing is treated the same way.
         for pin in [
             Some("0.8.0"),
             Some("0.9.0"),
             Some("0.9.2"),
+            Some("0.9.3"),
             Some("unknown"),
             None,
         ] {
@@ -997,7 +1003,7 @@ mod tests {
         }
         // A Coven whose own choice is new enough keeps it, so a newer Coven
         // is never taken back to Chat's older version.
-        for pin in [ENGINE_VERSION, "0.9.4", "0.10.0"] {
+        for pin in [ENGINE_VERSION, "0.9.5", "0.10.0"] {
             assert_eq!(
                 engine(None, Some(pin))
                     .install_args("macos", "aarch64")
