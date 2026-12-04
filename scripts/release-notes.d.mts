@@ -18,3 +18,4 @@ export function checkNotes(
   context: Readonly<{ previous: string | null; index: string }>,
 ): string[];
 export function checkReleaseNotes(root?: string, tag?: string): ReleaseNotesProblem[];
+export function checkAssetLinks(tag: string, markdown: string, assets: readonly string[]): string[];
