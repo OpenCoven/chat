@@ -1516,31 +1516,20 @@ jobs:
             args+=(--prerelease)
           fi
 
+          notes="docs/release-notes/${TAG}.md"
+          node scripts/release-notes.mjs "${TAG}" release
+          if [ "${WINDOWS_SIGNED}" != "true" ] || ! grep -Fqi 'Authenticode-signed' "${notes}"; then
+            echo "::error::Verify Windows signing and document the signed installers in the release notes."
+            exit 1
+          fi
           if [ -f release/latest.json ]; then
-            updater_note='Installed copies with auto-update find this version through the `updater` feed once this release is published.'
+            grep -Fqi 'Check for updates' "${notes}"
           else
-            updater_note='This release has no `latest.json`; auto-update is not enabled.'
+            grep -Fqi 'install the new package manually' "${notes}"
           fi
-          # The Windows installers' signing state is a fact about the download,
-          # so the generated body states it even before the human-written notes
-          # are applied (docs/releasing.md § 1, step 10).
-          if [ "${WINDOWS_SIGNED}" = "true" ]; then
-            windows_note='The Windows installers are Authenticode-signed.'
-          else
-            windows_note='**Windows:** the `.msi` and `.exe` installers are not code-signed yet, so Windows SmartScreen shows "Windows protected your PC" the first time one runs. Check the download against `SHA256SUMS` first, then choose **More info** and **Run anyway**.'
-          fi
-          notes="Automated release of Coven Chat ${VERSION}.
-
-          Verify downloads against \`SHA256SUMS\` in the folder that holds them:
-
-              shasum -a 256 -c --ignore-missing SHA256SUMS
-
-          ${windows_note}
-
-          ${updater_note}"
-
-          args+=(--notes "${notes}")
-          gh release create "${args[@]}" release/*
+          gh release create "${args[@]}" --notes-file "${notes}" release/*
+          gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json body --template '{{.body}}' > draft-notes.md
+          diff -u "${notes}" draft-notes.md
           gh release edit "${TAG}" --repo "${{ github.repository }}" --draft=false
 
       # Installed apps read one fixed URL,
@@ -1574,7 +1563,7 @@ jobs:
           if ! gh release view updater --repo "${REPO}" >/dev/null 2>&1; then
             gh release create updater --repo "${REPO}" --target "${SHA}" \
               --title "Auto-update feed" --prerelease --latest=false \
-              --notes "Installed copies of Coven Chat read latest.json from this release to find updates. The release workflow replaces it after each published release. Do not delete this release or its asset: installed apps would stop finding updates. See docs/releasing.md § 4 and § 6.1."
+              --notes-file docs/release-notes/updater.md
           fi
           gh release upload updater release/latest.json --repo "${REPO}" --clobber
           # Read back what installed apps will fetch, by the URL they use. The

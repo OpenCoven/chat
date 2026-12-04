@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   changelogLine,
+  checkAssetLinks,
   checkNotes,
   checkReleaseNotes,
   compareTags,
@@ -39,6 +40,21 @@ function repo(files: Record<string, string>) {
 }
 
 describe('release notes', () => {
+  test('matches manual download links to the staged files for this exact tag', () => {
+    const root = 'https://github.com/OpenCoven/chat/releases/download';
+    const tag = 'v0.1.5';
+    const assets = ['Chat.deb', 'SHA256SUMS', 'latest.json', 'Chat.deb.sig'];
+    const notes = `[Debian](${root}/${tag}/Chat.deb) [Checksums](${root}/${tag}/SHA256SUMS)`;
+    expect(checkAssetLinks(tag, notes, assets)).toEqual([]);
+    expect(checkAssetLinks(tag, notes.replace(tag, 'v0.1.4'), assets)).toEqual([
+      `download link does not match a staged asset: ${root}/v0.1.4/Chat.deb`,
+      'add a download link for Chat.deb',
+    ]);
+    expect(checkAssetLinks(tag, notes, [...assets, 'Chat.dmg'])).toEqual([
+      'add a download link for Chat.dmg',
+    ]);
+  });
+
   test('keeps historical product titles valid after the desktop rename', () => {
     const historical = ready('v0.1.1', null)
       .replaceAll('Coven Chat', 'OpenCoven Chat')
