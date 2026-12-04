@@ -56,9 +56,14 @@ if ($Installer -eq 'msi') {
   $p = Start-Process (Join-Path $work $asset) -ArgumentList '/S' -Wait -PassThru
 }
 Log "installer exit: $($p.ExitCode)"
+if ($env:PORTRAIT_STAGE -and $p.ExitCode -notin @(0, 3010)) { throw "MSI installation failed: $($p.ExitCode)" }
 $exe = & (Join-Path $PSScriptRoot 'windows\find-installed-exe.ps1')
 Log "installed: $exe"
 $exeSha = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLowerInvariant()
+if ($env:PORTRAIT_STAGE -eq 'after') {
+  $built = Join-Path $PSScriptRoot '../../src-tauri/target/release/opencoven-chat.exe'
+  if ($exeSha -ne (Get-FileHash -Algorithm SHA256 $built).Hash) { throw 'Installed executable differs from the candidate build.' }
+}
 $signature = Get-AuthenticodeSignature $exe
 $webview = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue).pv
 
@@ -72,7 +77,9 @@ $upgradeFact = 'not run'
 try {
   $clears = if ($env:CANDIDATE_INSTALLER) { $true } else { [version]($Release.TrimStart('v') -replace '[-+].*$', '') -ge [version]'0.1.2' }
 } catch { $clears = $true }
-if ($Installer -ne 'msi') {
+if ($env:PORTRAIT_STAGE) {
+  $upgradeFact = 'portrait identity upgrade'
+} elseif ($Installer -ne 'msi') {
   $upgradeFact = 'not run: the upgrade row drives MSIs only'
 } elseif (-not $clears) {
   $upgradeFact = "not run: $Release is older than v0.1.2, the first release that clears it"

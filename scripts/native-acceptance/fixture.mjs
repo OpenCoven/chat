@@ -36,6 +36,8 @@ export const MOVED_ON = 'Moving on';
 export const SLOW_LINES = 120;
 
 const EXTRA = {
+  coralarchive: '## Coral archive receipt 4391',
+  tealarchive: '## Teal archive receipt 7826',
   reviewrace: `A held reply.\n\n[Completion boundary](${ADDRESSES.query})`,
   userinfo: `One more address.\n\n- [Named login](${USERINFO})`,
   moveon: `## ${MOVED_ON}\n\nNothing to write.`,
@@ -65,7 +67,9 @@ function lastText(messages) {
 export function newestToken(messages) {
   const text = lastText(messages);
   const native = [
-    ...text.matchAll(/\[\[(links|table|other|slow|userinfo|reviewrace|moveon)\]\]/g),
+    ...text.matchAll(
+      /\[\[(links|table|other|slow|userinfo|reviewrace|moveon|coralarchive|tealarchive)\]\]/g,
+    ),
   ].at(-1);
   const askAt = Math.max(text.lastIndexOf('[[ask '), text.lastIndexOf('[[write '));
   return { token: native?.[1], at: native?.index ?? -1, askAt };

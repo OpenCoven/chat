@@ -9,6 +9,7 @@
 //     [--upgrade-from <v0.0.8 MSI> --upgrade-to <this build's MSI> | --upgrade-blocked <why>]
 
 import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, release } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -21,7 +22,7 @@ import { App, Native, outline, PLATFORM, screenshot, sleep, until } from './driv
 import { engineHomeRow } from './engine-home-row.mjs';
 import { startModelFixture } from './fixture.mjs';
 import { modelRow } from './model-row.mjs';
-import { portraitRow, reduceMotion } from './portraits.mjs';
+import { portraitBaseline, portraitRow, reduceMotion } from './portraits.mjs';
 import {
   cancelledRunRow,
   fullAccessRow,
@@ -307,19 +308,53 @@ async function drive() {
     cli: covenCli(),
     frames: FRAMES,
   });
-  await setUp(app);
+  const stage = process.env.PORTRAIT_STAGE;
+  if (stage) {
+    facts.harnessCommit = facts.chatCommit;
+    facts.installedExeSha256 = createHash('sha256').update(readFileSync(options.app)).digest('hex');
+    if (stage === 'before') {
+      if (facts.release !== 'v0.1.5') throw new Error('Expected the published baseline');
+      facts.chatCommit = 'c2660d455592a88ec730394bc0dac0b177d3b8f3';
+    } else {
+      const before = JSON.parse(readFileSync(join(out, 'before', 'results.json'), 'utf8'));
+      if (
+        !facts.release?.startsWith('candidate ') ||
+        before.rows.find((r) => r.id === 'portrait-baseline')?.status !== 'observed' ||
+        before.facts.installedExeSha256 === facts.installedExeSha256 ||
+        before.facts.installerSha256 === facts.installerSha256
+      )
+        throw new Error(
+          'The upgrade requires an observed published baseline and a distinct installed candidate',
+        );
+      facts.beforeInstallerSha256 = before.facts.installerSha256;
+      facts.profile = 'Retained v0.1.5 runner profile';
+    }
+  }
+  if (stage === 'after') await app.one('textbox', /^Message /, { timeout: 90000 });
+  else await setUp(app);
   shot('chat-open');
   if (portraits) {
     facts.covenVersion = execFileSync(covenCli(), ['--version'], { encoding: 'utf8' }).trim();
+    if (stage === 'before') {
+      rows.push(await portraitBaseline(lane, out));
+      if (!(await quit(app, child, () => lane.front())))
+        throw new Error('Published Chat did not quit');
+      return;
+    }
     rows.push(
-      await portraitRow(lane, out, async () => {
-        if (!(await quit(lane.app, child, () => lane.front())))
-          throw new Error('Graceful quit failed');
-        child = spawnApp('portrait-relaunch.log');
-        lane.app = await attach(child, screen);
-        await lane.app.activate();
-        await lane.app.setFrame(FRAMES.wide);
-      }),
+      await portraitRow(
+        lane,
+        out,
+        async () => {
+          if (!(await quit(lane.app, child, () => lane.front())))
+            throw new Error('Graceful quit failed');
+          child = spawnApp('portrait-relaunch.log');
+          lane.app = await attach(child, screen);
+          await lane.app.activate();
+          await lane.app.setFrame(FRAMES.wide);
+        },
+        stage === 'after',
+      ),
     );
     return;
   }
