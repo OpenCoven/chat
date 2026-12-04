@@ -28,8 +28,7 @@ can still build an unsigned installer.
 
 An installer built without those credentials carries no Authenticode signature.
 Windows SmartScreen shows "Windows protected your PC" the first time one runs,
-and the person installing it chooses **More info**, then **Run anyway**. The
-generated release body and the release notes both say so. A signed installer
+and the person installing it chooses **More info**, then **Run anyway**. Historical release notes document this warning. A signed installer
 still gets that warning, naming the publisher, until SmartScreen has seen enough
 downloads (§ 3).
 
@@ -204,8 +203,7 @@ PREVIOUS=v0.1.1   # the release before it
 
      Anything merged after the repin isn't in this release. If a PR merged between the prep
      PR and the repin, run the step 3 listing again and add it to the notes if it changes
-     what ships. Step 10 applies the notes file from `main`, so a follow-up PR to the notes
-     is enough.
+     what ships. Include updated notes in the commit you tag.
 
 ### Tag
 
@@ -282,21 +280,12 @@ PREVIOUS=v0.1.1   # the release before it
    shasum -a 256 -c --ignore-missing SHA256SUMS
    ```
 
-10. **Publish the release notes.** The workflow writes a fixed body: a line
-    naming the version, the `shasum` command, whether the Windows installers
-    are signed, and whether the release has a `latest.json`. It reads nothing
-    from `docs/release-notes/`, so apply the notes file from step 3 yourself,
-    then confirm that the Releases page shows exactly that file:
+10. **Verify the release notes.** The publish job checks the tagged notes against the staged installer and checksum filenames, uploads the notes with the draft, and compares the draft body with the tagged file before publishing. To correct the notes afterward, merge the corrected source file and apply it to the same release.
 
     ```bash
     gh release edit "$VERSION" --notes-file "docs/release-notes/$VERSION.md"
-    gh release view "$VERSION" --json body --template '{{.body}}' \
-      | diff - "docs/release-notes/$VERSION.md" && echo "notes match"
+    gh release view "$VERSION" --json body --template '{{.body}}' | diff - "docs/release-notes/$VERSION.md"
     ```
-
-    Do this even for a pre-release. The generated body does not say what
-    changed, and the Releases page is where people look first. To correct published notes
-    later, change the file in a PR and run both commands again once it merges.
 
 11. **Run native acceptance against the published installers.** It installs the release's
     own installers on macOS, Windows and Linux and drives them through the window:

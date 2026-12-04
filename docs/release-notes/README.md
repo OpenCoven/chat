@@ -1,10 +1,6 @@
 # Release notes
 
-Each published release of the desktop app has one file here, named after its tag. The file is
-the release's body on GitHub. Write it in the release's prep PR, and apply it once the release
-publishes ([`docs/releasing.md`](../releasing.md) § 1, steps 3 and 10). To change published
-notes, edit the file, land it, and apply it again. Don't edit the Releases page directly, or
-the two drift apart.
+Each published desktop version has a notes file named after its tag. The release workflow publishes that file with the installers. For later corrections, merge the source change and apply the file to the existing release. [Release procedure](../releasing.md)
 
 `node scripts/release-notes.mjs` checks every file, and `node scripts/release-notes.mjs <tag>`
 checks one. `src/release-notes.test.ts` runs the same check in CI.
@@ -61,6 +57,8 @@ small fixes under "Also fixed".
 ## Before you install
 
 - Link each manual installer and checksum list using its published asset name. Explain which processor or package format to choose and how to install it.
+- Include release-specific known limitations and recovery steps, such as how to reopen the app after an interrupted update.
+- Describe signed Windows installers as Authenticode-signed. Include the Check for updates action when enabled, or tell users to install the new package manually when it is disabled.
 - Platforms and installers: macOS (Apple silicon, Intel), Windows x64, Linux x64.
 - Signing: macOS signed and notarized; describe the actual Windows signing status for this tag and any relevant SmartScreen steps.
 - Updates: whether this release updates itself. While the updater is off, say to download
