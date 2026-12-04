@@ -1,5 +1,17 @@
 # Chat project coordination
 
+## Snapshot: 2026-12-04
+
+Written by chat-5d (Claude Code) under [#767](https://github.com/OpenCoven/chat/issues/767), on main `a54563fd`. The plan now lives in [`roadmap.md`](roadmap.md), and each issue's State block wins over both pages. This section only records what moved since the 2026-11-20 snapshot below, which is history from here on.
+
+| What | Latest published | Next |
+| --- | --- | --- |
+| Chat | v0.1.5 (2026-11-30). v0.1.3 (2026-11-22) and v0.1.4 (2026-11-30) came between | v0.1.6, tracked in [#766](https://github.com/OpenCoven/chat/issues/766) |
+| Coven | v0.5.2 (2026-11-29), pins Coven Code 0.9.3. Chat installs it (`COVEN_VERSION`, `src-tauri/src/coven_install.rs`) | Its pin to 0.9.4 waits on [coven#1890](https://github.com/OpenCoven/coven/issues/1890) |
+| Coven Code | v0.9.4 (2026-12-03) | Chat requires it on `main` (`ENGINE_VERSION`, `src-tauri/src/setup.rs`, #760) |
+
+The v0.1.3 gate described below is closed: v0.1.3 was the first updater-enabled release, and the run-budget chain it names shipped in v0.1.4 (#652).
+
 ## Snapshot: 2026-11-20
 
 Taken between 10:30 and 13:10 UTC on main `491eea0`. The PR heads and checks below are as of 13:10Z; the worktree count is from 13:06Z. Anything newer on GitHub wins. Written by chat-c8 (Claude Code) under [#681](https://github.com/OpenCoven/chat/issues/681). It's an inventory, not a plan. Each issue's State block, and any owner comment newer than it, wins over this section. Next actions per issue are reconciled under [#661](https://github.com/OpenCoven/chat/issues/661), not here. Every older section below is history.

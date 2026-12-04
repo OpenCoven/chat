@@ -1,7 +1,7 @@
 # Roadmap
 
-> **Status (2026-11-25):** Current. Checked against the open issues, open PRs and
-> releases on 2026-11-25. When this page and an issue disagree, the issue is right. Refresh
+> **Status (2026-12-04):** Current. Checked against the open issues, open PRs and
+> releases on 2026-12-04. When this page and an issue disagree, the issue is right. Refresh
 > this page when a release ships or an item below changes owner, blocker or next step.
 
 This page is for maintainers and agents. It is the plan: what has shipped, what the next
@@ -13,89 +13,82 @@ Run the [agent preflight](agents/preflight.md) to refresh issue ownership and PR
 
 ## Shipped
 
-The latest release is **v0.1.3** (2026-11-22): the app updates itself from this release
-on, and chats signed in with a Claude subscription get full access through Coven's
-engine 0.9.1. Every release is listed, with what changed and its verification record, in
-[`release-notes/README.md`](release-notes/README.md). The v0.1.3 record is
-[`verification/2026-11-22-release-v0.1.3.md`](verification/2026-11-22-release-v0.1.3.md).
+The latest release is **v0.1.5** (2026-11-30): older conversations that showed "Could not
+resume session" after the v0.1.4 update can receive a new message again, and setup checks
+the same engine sign-in that chats use. **v0.1.4** shipped the same day: Coven Code chats
+get a model-round allowance and continue from saved work (Coven 0.5.2, engine 0.9.3), and
+the Windows installers are signed from that release on. Every release is listed, with what
+changed and its verification record, in [`release-notes/README.md`](release-notes/README.md).
 
-## Next release: v0.1.4
+## Next release: v0.1.6
 
-[#704](https://github.com/OpenCoven/chat/issues/704): run Chat on Coven 0.5.1. Owner:
-coven-cave-c9 (Claude Code), handed over by Val on 2026-11-23. Val tags both releases.
+[#766](https://github.com/OpenCoven/chat/issues/766) tracks it. Val decides the scope, merges
+and tags.
+
+What it ships, already on `main`:
+
+- **Engine 0.9.4.** Chat requires and installs Coven Code 0.9.4 by version and digest
+  ([#760](https://github.com/OpenCoven/chat/pull/760)). 0.9.4 retries a refused ChatGPT
+  connection before the request is delivered and names the cause of a failed send, and the
+  failure notice still names chatgpt.com ([#755](https://github.com/OpenCoven/chat/pull/755)).
+  Coven 0.5.2 still pins 0.9.3, so setup asks for 0.9.4 by version. Coven's own pin waits on
+  [coven#1890](https://github.com/OpenCoven/coven/issues/1890) (an expired bump token).
+- **Familiar portraits** in the **Add context** picker and the inspector
+  ([#761](https://github.com/OpenCoven/chat/pull/761)), and on Windows too
+  ([#762](https://github.com/OpenCoven/chat/pull/762)).
 
 The chain, in order:
 
-1. Coven pins engine 0.9.3, which carries run-budget v1
-   ([coven#1816](https://github.com/OpenCoven/coven/pull/1816), merged 2026-11-24). The
-   v0.5.1 candidate `9415c309` passed certification on 2026-11-25, and Val tags Coven
-   v0.5.1 ([coven#1768](https://github.com/OpenCoven/coven/issues/1768)).
-2. Chat repins to Coven 0.5.1, moves its own engine requirement (`ENGINE_VERSION` in
-   `src-tauri/src/setup.rs`) from 0.9.1 to 0.9.3, and relands run budgets from
-   `chore/704-coven-051` ([#652](https://github.com/OpenCoven/chat/issues/652)). The
-   reland must not merge before the repin.
-3. The release gates in [`releasing.md`](releasing.md), then Val's v0.1.4 tag.
-
-What else reaches people in v0.1.4. Neither is #704's own work, but both apply to its
-build:
-
-- **Signed Windows installers.** The first eSigner-signed release; a release now refuses
-  to build unsigned ([#411](https://github.com/OpenCoven/chat/issues/411)).
-- **The first update.** v0.1.3 should offer v0.1.4 under **Settings › About**. Proving that
-  is step 2 of [#539](https://github.com/OpenCoven/chat/issues/539), checked by a person at
-  each installed window.
-
-Possibly, at the call of v0.1.4's owner:
-
-- [#702](https://github.com/OpenCoven/chat/pull/702) (merged, for
-  [#700](https://github.com/OpenCoven/chat/issues/700)): open attachments saved in earlier
-  messages. Cave asked for it in v0.1.4, and Val approved qualifying Cave against a
-  published Chat build that has it. The Cave maintainer selects the published baseline.
-- Four CodeQL workflow-permission alerts in `ci.yml` (PRs
-  [#710](https://github.com/OpenCoven/chat/pull/710),
-  [#711](https://github.com/OpenCoven/chat/pull/711),
-  [#712](https://github.com/OpenCoven/chat/pull/712); alert 4 has none). `ci.yml` is
-  governed by the conformance lock, so they can only land with a repin.
-
-Out of v0.1.4: the iPhone, missions, asking for permission.
+1. Val settles the scope. Open PRs that could go in first: #759 (`cookie` bump), #753
+   (Windows row 578 stability, test-only), #763 (portrait upgrade from v0.1.5, test-only),
+   #765 (the release publishes its notes from the tagged source; changes step 10 of
+   [`releasing.md`](releasing.md)) and #739 (Stop rows, test-only).
+2. The prep PR, [#768](https://github.com/OpenCoven/chat/pull/768) from `release/v0.1.6`: the version bump, `release-notes/v0.1.6.md` and its
+   index row. If anything merges after it opens, its notes are checked against the new list.
+3. The repin PR, then the release gates in [`releasing.md`](releasing.md), then Val's tag.
 
 ## Waiting on a decision from Val
 
-Each issue here has a decision ask with options and a recommendation. The rows without an
-issue (alert 5 and #575) say what is being decided.
+Each issue here states its question in its State block or newest comment.
 
 | Issue | The decision |
 | --- | --- |
-| [#640](https://github.com/OpenCoven/chat/issues/640), [#665](https://github.com/OpenCoven/chat/issues/665) | May test-only iPhone PRs (#645, #678) merge when the merge uploads a TestFlight build? |
-| [#573](https://github.com/OpenCoven/chat/issues/573) | When to run the switched-on qualification of asking: now, or on v0.1.4's engine |
-| [#533](https://github.com/OpenCoven/chat/issues/533) | Design audit findings 2, 4 and 5: adopt, decide narrowly, or re-capture first |
-| [#154](https://github.com/OpenCoven/chat/issues/154), [#155](https://github.com/OpenCoven/chat/issues/155) | Missions: a remote-execution staging window or local-first; the context-binding proposal |
-| CodeQL alert 5 | Dismiss it as a false positive: `scripts/windows-job-supervisor.cs` writes an already-verified artifact record byte for byte, and the file is lock-governed |
-| [#575](https://github.com/OpenCoven/chat/pull/575) (draft) | Held by Val since 2026-11-14; keep holding or close |
+| [#640](https://github.com/OpenCoven/chat/issues/640) | Was closing #645 on 2026-12-03 deliberate? [#741](https://github.com/OpenCoven/chat/pull/741) lets it merge without a TestFlight upload |
+| [#573](https://github.com/OpenCoven/chat/issues/573) | Go-ahead for the switched-on qualification of asking. It waited for v0.1.4's engine, which shipped |
+| [#533](https://github.com/OpenCoven/chat/issues/533) | Prose width, supporting text and spacing (findings 2, 4 and 5): adopt draft [#746](https://github.com/OpenCoven/chat/pull/746)'s treatment or keep today's |
+| [#154](https://github.com/OpenCoven/chat/issues/154), [#155](https://github.com/OpenCoven/chat/issues/155) | Missions: the remote-execution staging window is NO-GO until a build is authorized, a rollback operator is named and a window is budgeted |
+| [#652](https://github.com/OpenCoven/chat/issues/652) | Close it: run budgets shipped in v0.1.4, and the published-runtime evidence is on the issue |
+| [#700](https://github.com/OpenCoven/chat/issues/700) | No agent work left: the fix shipped in v0.1.4. The Cave maintainer picks the published Chat that qualifies Cave's baseline |
+| [#575](https://github.com/OpenCoven/chat/pull/575) (draft) | Held since 2026-11-14 and now conflicting with `main`: keep holding, or close |
 
 ## Waiting on a person
 
-These need someone at an installed app or a phone. Each issue has a current checklist.
+These need someone at an installed app, a phone or an account. Each issue has a current checklist.
 
-| Issue | What to run |
+| Issue | What to do |
 | --- | --- |
-| [#520](https://github.com/OpenCoven/chat/issues/520), [#515](https://github.com/OpenCoven/chat/issues/515), [#539](https://github.com/OpenCoven/chat/issues/539) | The published installers, link review and update check on each desktop, from the [v0.1.3 operator plan](verification/v0.1.3-operator-plan.md) |
+| [#539](https://github.com/OpenCoven/chat/issues/539) | The updater across releases: Mac and Windows MSI passed through v0.1.5; the Debian relaunch is being repeated (relaunch-dec04), and Windows setup, Intel Mac and AppImage need operators |
+| [#520](https://github.com/OpenCoven/chat/issues/520), [#515](https://github.com/OpenCoven/chat/issues/515) | The published installers and link review on each desktop, from the [v0.1.3 operator plan](verification/v0.1.3-operator-plan.md) |
+| [#411](https://github.com/OpenCoven/chat/issues/411) | Val's `.pfx` fallback decision. Verifying the signed v0.1.4 Windows installers can be done by any agent; its 2026-11-22 claim is stale |
 | [#465](https://github.com/OpenCoven/chat/issues/465) | Pairing and Local Network on a physical iPhone, TestFlight 0.3.0 (1910) |
-| [#692](https://github.com/OpenCoven/chat/issues/692) | Recovering interrupted research on the paired iPhone (draft PRs #707 and coven-code#613) |
+| [#612](https://github.com/OpenCoven/chat/issues/612) | Coven's mobile transport ([coven#1744](https://github.com/OpenCoven/coven/issues/1744)), a relay and APNs operator, and a phone check |
+| [#692](https://github.com/OpenCoven/chat/issues/692) | Recovering interrupted research on the paired iPhone; also blocked on [coven-code#631](https://github.com/OpenCoven/coven-code/pull/631), which isn't in v0.9.4 |
 
 ## Open pull requests
 
-Every open PR not listed above, plus #707, #645 and #678, which the rows above name.
+Every open PR not named above.
 
 | PR | Draft | For | Waiting on |
 | --- | --- | --- | --- |
-| [#707](https://github.com/OpenCoven/chat/pull/707) | yes | [#692](https://github.com/OpenCoven/chat/issues/692) | An engine release with coven-code#613 (also a draft) |
-| [#645](https://github.com/OpenCoven/chat/pull/645), [#678](https://github.com/OpenCoven/chat/pull/678) | no | [#640](https://github.com/OpenCoven/chat/issues/640), [#665](https://github.com/OpenCoven/chat/issues/665) | Val's TestFlight decision |
+| [#744](https://github.com/OpenCoven/chat/pull/744) | no | [#742](https://github.com/OpenCoven/chat/issues/742) | Val's review: the flaky table from #665's ledger |
+| [#678](https://github.com/OpenCoven/chat/pull/678) | no | [#665](https://github.com/OpenCoven/chat/issues/665) | #741 lifted its TestFlight hold. switch-trace-30 owns #665; its red check is from the 2026-11-29 A/B |
+| [#707](https://github.com/OpenCoven/chat/pull/707), [#743](https://github.com/OpenCoven/chat/pull/743) | yes | [#692](https://github.com/OpenCoven/chat/issues/692) | An engine with coven-code#631. #707 conflicts with `main` |
+| [#730](https://github.com/OpenCoven/chat/pull/730), [#733](https://github.com/OpenCoven/chat/pull/733) | yes | [#155](https://github.com/OpenCoven/chat/issues/155) | The producer's local-inference runtime and installed qualification |
 
 ## Later
 
 | Issue | What it is | Waiting on |
 | --- | --- | --- |
-| [#612](https://github.com/OpenCoven/chat/issues/612) | The mobile experience upgrade: remote access, photos, share-to-compose, alerts | Coven's mobile transport ([coven#1744](https://github.com/OpenCoven/coven/issues/1744)), a relay and APNs operator, a phone check |
-| [#154](https://github.com/OpenCoven/chat/issues/154), [#155](https://github.com/OpenCoven/chat/issues/155) | Familiar missions, then optional cloud execution | Coven's mission launch ([coven#1676](https://github.com/OpenCoven/coven/pull/1676)) and Val's decisions |
-| [#573](https://github.com/OpenCoven/chat/issues/573) | Asking for permission, back on | Its decision and Val's hand rows |
+| [#612](https://github.com/OpenCoven/chat/issues/612) | The mobile experience upgrade: remote access, photos, share-to-compose, alerts | Coven's mobile transport, a relay and APNs operator, a phone check |
+| [#154](https://github.com/OpenCoven/chat/issues/154), [#155](https://github.com/OpenCoven/chat/issues/155) | Familiar missions, then optional cloud execution | The producer-owned mission binding in Coven and coven-agents, and Val's staging decision |
+| [#573](https://github.com/OpenCoven/chat/issues/573) | Asking for permission, back on | Its go-ahead and Val's hand rows |
