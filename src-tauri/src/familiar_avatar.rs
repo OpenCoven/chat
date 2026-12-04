@@ -94,7 +94,12 @@ fn open_avatar(workspace: &Path, name: &str) -> io::Result<File> {
     child(&directory, &filename, libc::O_NONBLOCK)
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn open_avatar(workspace: &Path, name: &str) -> io::Result<File> {
+    crate::familiar_projects_windows::open(&workspace.join("avatars").join(format!("{name}.png")))
+}
+
+#[cfg(not(any(unix, windows)))]
 fn open_avatar(_workspace: &Path, _name: &str) -> io::Result<File> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
@@ -102,7 +107,7 @@ fn open_avatar(_workspace: &Path, _name: &str) -> io::Result<File> {
     ))
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 mod tests {
     use super::*;
     use base64::{engine::general_purpose::STANDARD, Engine};
@@ -172,6 +177,7 @@ mod tests {
         assert!(read_avatar(&workspace.0, "astra").is_err());
     }
 
+    #[cfg(unix)]
     #[test]
     fn refuses_symlinked_avatar_files_and_directories() {
         let workspace = Workspace::new();

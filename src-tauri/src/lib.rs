@@ -15,6 +15,8 @@ mod coven;
 mod coven_install;
 mod coven_runtime;
 mod familiar_avatar;
+#[cfg(windows)]
+mod familiar_projects_windows;
 mod hpke_bound;
 mod keyring;
 mod link_opener;
