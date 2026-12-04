@@ -1284,11 +1284,43 @@ async function imeReady(lane, familiar, ime, quoted) {
   return { composing: false, tries };
 }
 
+export async function withJapaneseInput({ app, native }, row, ime, compose) {
+  if (!ime) {
+    row.block('IME', 'no Japanese input method could be enabled on this runner');
+    return;
+  }
+  try {
+    const chosen = await native.call({ cmd: 'selectInputSource', source: ime.japanese });
+    row.note('input source for Japanese', chosen);
+    if (!chosen.ok) {
+      row.block(
+        'IME',
+        `the Japanese input source could not be selected: ${JSON.stringify(chosen)}`,
+      );
+      return;
+    }
+    await compose();
+  } finally {
+    // Later rows type literal fixture markers. Preserve the first failure if cleanup also fails.
+    const restored = await native
+      .call({ cmd: 'selectInputSource', source: ime.latin })
+      .catch((error) => ({ ok: false, error: error.message }));
+    row.check('restore Latin input after the Japanese quote', restored.ok, restored);
+    if (ime.off) {
+      try {
+        await app.key(ime.off);
+      } catch (error) {
+        row.check('turn off Japanese composition', false, error.message);
+      }
+    }
+  }
+}
+
 const PASSAGE = [/^The plan has three steps\.$/, /^Handoff check$/];
 
 /** Row 3: a real drag-selection, Tab to the action, held Enter, IME, a cell, two messages. */
 export async function quoteRow(lane, familiar, ime) {
-  const { app, native } = lane;
+  const { app } = lane;
   const row = new Row(
     '504-3',
     'Quote selection: drag, Tab, held Enter, IME, table cell, two messages',
@@ -1362,17 +1394,7 @@ export async function quoteRow(lane, familiar, ime) {
       await sleep(600);
     }
     const quoted = await lane.composerValue(familiar);
-    const chosen = ime
-      ? await native.call({ cmd: 'selectInputSource', source: ime.japanese })
-      : null;
-    if (chosen) row.note('input source for Japanese', chosen);
-    if (chosen && !chosen.ok) {
-      // Enter on Latin input would send the draft, so nothing is typed.
-      row.block(
-        'IME',
-        `the Japanese input source could not be selected: ${JSON.stringify(chosen)}`,
-      );
-    } else if (ime) {
+    await withJapaneseInput(lane, row, ime, async () => {
       const ready = await imeReady(lane, familiar, ime, quoted);
       row.note('Japanese input composing before typing', ready);
       await caretToEnd(lane, familiar);
@@ -1395,8 +1417,6 @@ export async function quoteRow(lane, familiar, ime) {
       }
       await sleep(800);
       const composed = await lane.composerValue(familiar);
-      await native.call({ cmd: 'selectInputSource', source: ime.latin });
-      if (ime.off) await app.key(ime.off);
       row.note('composer after composing "nihonn", Space, Enter', composed);
       // What the IME commits depends on its candidates (Kotoeri's live conversion
       // can land on 🇯🇵); what matters is a commit with no romaji left over.
@@ -1413,7 +1433,7 @@ export async function quoteRow(lane, familiar, ime) {
         composed.slice(0, 80),
       );
       row.expect('model requests after the IME commit (no send)', lane.requests(), sent);
-    } else row.block('IME', 'no Japanese input method could be enabled on this runner');
+    });
 
     await lane.clearComposer(familiar);
     const cell = await dragText(app, /^a \| b$/, /^a \| b$/, { toIndex: 0 });
