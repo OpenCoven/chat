@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const storage = vi.hoisted(() => ({ files: [] as string[] }));
@@ -29,9 +30,10 @@ async function run({ both = false, missingOld = false, staleOld = false, wrongNe
   vi.stubEnv('LOCALAPPDATA', root);
   const old = join(root, 'OpenCoven Chat', 'opencoven-chat.exe');
   const current = join(root, 'Coven Chat', 'opencoven-chat.exe');
-  const journal = join(root, 'Web Data-journal');
+  const journal = join(root, 'Web Data');
   storage.files = [journal];
   let draft = '';
+  let slow = 0;
   const node = () => ({
     role: 'textbox',
     name: 'Message Astra',
@@ -40,6 +42,7 @@ async function run({ both = false, missingOld = false, staleOld = false, wrongNe
     children: [],
   });
   const app = {
+    focused: async () => node(),
     count: async () => 0,
     all: async () => [node()],
     snapshot: async () => ({ role: 'document', children: [node()] }),
@@ -48,7 +51,10 @@ async function run({ both = false, missingOld = false, staleOld = false, wrongNe
       draft += text;
     },
     click: async ({ name }: { name: string }) => {
-      if (name === 'Send') draft = '';
+      if (name === 'Send') {
+        draft = '';
+        slow++;
+      }
     },
   };
   const write = (path: string, bytes: string) => {
@@ -56,6 +62,7 @@ async function run({ both = false, missingOld = false, staleOld = false, wrongNe
     writeFileSync(path, bytes);
   };
   write(current, 'new binary');
+  write(join(root, 'ai.opencoven.chat', 'coven-transcripts', 'seed.jsonl'), '{}');
   const versions: string[] = [];
   const launches: { log: string; path: string }[] = [];
   const installs: string[][] = [];
@@ -66,6 +73,7 @@ async function run({ both = false, missingOld = false, staleOld = false, wrongNe
     installedSha: createHash('sha256').update('new binary').digest('hex'),
     out: root,
     familiars: ['Astra'],
+    slowRequests: () => slow,
     shot: () => undefined,
     quit: async () => true,
     waitForWebViewGone: async () => true,
@@ -86,7 +94,12 @@ async function run({ both = false, missingOld = false, staleOld = false, wrongNe
     },
     launch: async (log: string, path: string) => {
       launches.push({ log, path });
-      writeFileSync(journal, path === old ? UPGRADE_PHRASE : 'cleared');
+      if (existsSync(journal)) rmSync(journal);
+      const db = new DatabaseSync(journal);
+      db.exec('CREATE TABLE autofill_edge_field_values(value TEXT)');
+      if (path === old)
+        db.prepare('INSERT INTO autofill_edge_field_values VALUES (?)').run(UPGRADE_PHRASE);
+      db.close();
       return { app, child: { exitCode: 0 } };
     },
   });
