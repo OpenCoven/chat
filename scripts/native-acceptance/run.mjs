@@ -37,6 +37,7 @@ import {
   tableRow,
 } from './rows.mjs';
 import { screenReader } from './speech.mjs';
+import { stopRecoveryRow } from './stop-recovery.mjs';
 import { storageRow } from './storage.mjs';
 import { unavailableRow } from './unavailable-row.mjs';
 import { autofillUpgradeRow } from './upgrade.mjs';
@@ -202,7 +203,8 @@ async function attach(started, screen) {
 async function quit(app, started, front) {
   await front();
   if (PLATFORM === 'mac') await app.key('q', ['cmd']);
-  else await app.key('f4', ['alt']).catch(async () => app.key('F4', ['alt']));
+  // X11 keysyms are case sensitive. The Linux helper reports delivery even for an unknown keysym.
+  else await app.key(PLATFORM === 'linux' ? 'F4' : 'f4', ['alt']);
   const exited = await until(
     'the app to quit',
     async () => started.exitCode !== null || started.signalCode !== null,
@@ -282,7 +284,7 @@ async function drive() {
 
   child = spawnApp('app.log');
   facts.appPid = child.pid;
-  const app = await attach(child, screen);
+  let app = await attach(child, screen);
   await app.activate();
   await app.setFrame(FRAMES.wide).catch((error) => setup.note('setFrame', error.message));
   await sleep(2_000);
@@ -398,6 +400,23 @@ async function drive() {
     const unknown = new Row('asking', 'Asking for permission, as built');
     unknown.error = `not run: could not tell whether this build asks (${asking.reason})`;
     rows.push(unknown);
+  }
+  // Budgeted engine histories shipped with the v0.1.4 candidate.
+  if (!/^v0\.(?:0\.\d+|1\.[0-3])(?:[-+]|$)/.test(process.env.RELEASE || '')) {
+    facts.stopRuntime = tryRun(lane.cli, ['--version']);
+    const relaunch = async () => {
+      if (!(await quit(app, child, () => lane.front())))
+        throw new Error('Chat did not quit normally');
+      child = spawnApp('stop-recovery-relaunch.log');
+      app = await attach(child, screen);
+      lane.app = app;
+      await app.activate();
+      await app.setFrame(FRAMES.wide);
+    };
+    for (const first of [false, true]) {
+      await lane.reset();
+      rows.push(await stopRecoveryRow(lane, { first, relaunch, log: logged }));
+    }
   }
   shot('before-quit');
 
