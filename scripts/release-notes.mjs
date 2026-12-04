@@ -1,16 +1,7 @@
 #!/usr/bin/env node
 // Checks the release notes in docs/release-notes/ before a release is tagged.
 //
-// Each published release's GitHub body is its notes file, applied after the
-// release publishes (docs/releasing.md § 1, step 10). Nothing in the release
-// workflow reads these files, so a missing or malformed one used to surface
-// only on the Releases page. This check runs in the normal unit suite
-// (src/release-notes.test.ts) and, for the release being prepared, on the
-// command line before the prep PR (docs/releasing.md § 1, step 3):
-//
-//   node scripts/release-notes.mjs            # every notes file
-//   node scripts/release-notes.mjs v0.1.2     # one release; fails if it has no file
-
+// The publish job also checks download links against the staged release assets.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -94,6 +85,9 @@ export function checkNotes(tag, raw, { previous, index }) {
   if (!markdown.includes('SHA256SUMS')) {
     problems.push('say how to check a download against SHA256SUMS');
   }
+  if (/shasum -a 256 -c SHA256SUMS/.test(markdown)) {
+    problems.push('use --ignore-missing when checking only the downloaded installers');
+  }
   const version = tag.slice(1);
   for (const [, named] of markdown.matchAll(INSTALLER_VERSION)) {
     if (named !== version) {
@@ -144,9 +138,38 @@ export function checkReleaseNotes(root = process.cwd(), tag = undefined) {
   return results;
 }
 
+/** Verify the destinations GitHub will serve for this release's staged files. */
+export function checkAssetLinks(tag, markdown, assets) {
+  const prefix = `https://github.com/OpenCoven/chat/releases/download/${tag}/`;
+  const links = new Set(
+    [...markdown.matchAll(/\]\((https:\/\/github\.com\/OpenCoven\/chat\/releases\/download\/[^)\s]+)\)/g)].map(
+      ([, url]) => url,
+    ),
+  );
+  const published = new Set(assets.map((name) => prefix + encodeURIComponent(name)));
+  const problems = [];
+  for (const url of links) {
+    if (!published.has(url)) problems.push(`download link does not match a staged asset: ${url}`);
+  }
+  for (const name of assets) {
+    if (/\.(dmg|deb|AppImage|msi|exe|app\.zip)$|^SHA256SUMS(?:\.txt)?$/.test(name) &&
+        !links.has(prefix + encodeURIComponent(name))) {
+      problems.push(`add a download link for ${name}`);
+    }
+  }
+  return problems;
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const tag = process.argv[2];
   const results = checkReleaseNotes(process.cwd(), tag);
+  const assetDir = process.argv[3];
+  if (assetDir && results.length === 0) {
+    const file = `${NOTES_DIR}/${tag}.md`;
+    for (const problem of checkAssetLinks(tag, readFileSync(file, 'utf8'), readdirSync(assetDir))) {
+      results.push({ file, problem });
+    }
+  }
   for (const { file, problem } of results) console.error(`${file}: ${problem}`);
   if (results.length > 0) {
     console.error(`\n${results.length} problem(s). The template is in ${INDEX}.`);

@@ -218,14 +218,6 @@ describe('release workflow specification', () => {
   });
 
   test('tells readers to check only the installers they downloaded', () => {
-    const publish = job('publish');
-    const body = publish.slice(publish.indexOf('Verify downloads against'));
-
-    // A reader downloads one installer, not all six. Without --ignore-missing,
-    // `shasum -c` fails on every file that isn't in the folder, which reads as
-    // a corrupt download. releasing.md step 9 gives the same command.
-    expect(body).toMatch(/^ +shasum -a 256 -c --ignore-missing SHA256SUMS$/m);
-    expect(body).not.toMatch(/^ +shasum -a 256 -c SHA256SUMS$/m);
     expect(releasingGuide).toContain('shasum -a 256 -c --ignore-missing SHA256SUMS');
   });
 
@@ -707,7 +699,10 @@ describe('release workflow specification', () => {
     expect(publish).toContain(`WINDOWS_SIGNED: \${{ needs.build.outputs.windows_signed }}`);
     expect(publish).toContain('args+=(--windows-signing unsigned)');
     expect(publish).toContain('args+=(--windows-signing signed)');
-    expect(publish).toContain('**Run anyway**');
+    expect(publish).toContain("grep -Fqi 'Authenticode-signed'");
+    expect(publish).toContain('node scripts/release-notes.mjs "${TAG}" release');
+    expect(publish).toContain('--notes-file "${notes}"');
+    expect(publish).toContain('diff -u "${notes}" draft-notes.md');
     expect(releasingGuide).toContain('SmartScreen');
     expect(releasingGuide).not.toContain('Windows is deferred');
   });
