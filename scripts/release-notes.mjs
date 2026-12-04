@@ -142,9 +142,11 @@ export function checkReleaseNotes(root = process.cwd(), tag = undefined) {
 export function checkAssetLinks(tag, markdown, assets) {
   const prefix = `https://github.com/OpenCoven/chat/releases/download/${tag}/`;
   const links = new Set(
-    [...markdown.matchAll(/\]\((https:\/\/github\.com\/OpenCoven\/chat\/releases\/download\/[^)\s]+)\)/g)].map(
-      ([, url]) => url,
-    ),
+    [
+      ...markdown.matchAll(
+        /\]\((https:\/\/github\.com\/OpenCoven\/chat\/releases\/download\/[^)\s]+)\)/g,
+      ),
+    ].map(([, url]) => url),
   );
   const published = new Set(assets.map((name) => prefix + encodeURIComponent(name)));
   const problems = [];
@@ -152,8 +154,10 @@ export function checkAssetLinks(tag, markdown, assets) {
     if (!published.has(url)) problems.push(`download link does not match a staged asset: ${url}`);
   }
   for (const name of assets) {
-    if (/\.(dmg|deb|AppImage|msi|exe|app\.zip)$|^SHA256SUMS(?:\.txt)?$/.test(name) &&
-        !links.has(prefix + encodeURIComponent(name))) {
+    if (
+      /\.(dmg|deb|AppImage|msi|exe|app\.zip)$|^SHA256SUMS(?:\.txt)?$/.test(name) &&
+      !links.has(prefix + encodeURIComponent(name))
+    ) {
       problems.push(`add a download link for ${name}`);
     }
   }

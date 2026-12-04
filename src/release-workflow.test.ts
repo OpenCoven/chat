@@ -700,9 +700,9 @@ describe('release workflow specification', () => {
     expect(publish).toContain('args+=(--windows-signing unsigned)');
     expect(publish).toContain('args+=(--windows-signing signed)');
     expect(publish).toContain("grep -Fqi 'Authenticode-signed'");
-    expect(publish).toContain('node scripts/release-notes.mjs "${TAG}" release');
-    expect(publish).toContain('--notes-file "${notes}"');
-    expect(publish).toContain('diff -u "${notes}" draft-notes.md');
+    expect(publish).toContain(`node scripts/release-notes.mjs "\${TAG}" release`);
+    expect(publish).toContain(`--notes-file "\${notes}"`);
+    expect(publish).toContain(`diff -u "\${notes}" draft-notes.md`);
     expect(releasingGuide).toContain('SmartScreen');
     expect(releasingGuide).not.toContain('Windows is deferred');
   });
