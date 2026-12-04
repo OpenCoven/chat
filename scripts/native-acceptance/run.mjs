@@ -332,8 +332,23 @@ async function drive() {
       facts.profile = 'Retained v0.1.5 runner profile';
     }
   }
-  if (stage === 'after') await app.one('textbox', /^Message /, { timeout: 90000 });
-  else await setUp(app);
+  if (stage === 'after') {
+    // A published profile can need a newer engine before Chat will open its saved replies.
+    const update = await until(
+      'the retained chat or its engine update',
+      async () => {
+        const [button] = await app.all('button', 'Update the engine');
+        if (button?.enabled) return { button };
+        return (await app.all('textbox', /^Message /)).length ? { button: null } : null;
+      },
+      90_000,
+    );
+    if (update.button) {
+      await app.click(update.button);
+      setup.note('Update the engine', 'Requested through the retained profile setup window');
+      await app.one('textbox', /^Message /, { timeout: 20 * 60_000 });
+    }
+  } else await setUp(app);
   shot('chat-open');
   if (portraits) {
     facts.covenVersion = execFileSync(covenCli(), ['--version'], { encoding: 'utf8' }).trim();
