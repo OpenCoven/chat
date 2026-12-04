@@ -96,7 +96,7 @@ fn open_avatar(workspace: &Path, name: &str) -> io::Result<File> {
 
 #[cfg(windows)]
 fn open_avatar(workspace: &Path, name: &str) -> io::Result<File> {
-    crate::familiar_projects_windows::open(&workspace.join("avatars").join(format!("{name}.png")))
+    crate::coven_runtime::open_metadata(&workspace.join("avatars").join(format!("{name}.png")))
 }
 
 #[cfg(not(any(unix, windows)))]

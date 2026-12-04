@@ -495,8 +495,12 @@ fn open_metadata(path: &Path) -> io::Result<File> {
 }
 
 #[cfg(windows)]
-fn open_metadata(path: &Path) -> io::Result<File> {
-    crate::familiar_projects_windows::open(path)
+#[path = "familiar_projects_windows.rs"]
+mod windows_reader;
+
+#[cfg(windows)]
+pub(crate) fn open_metadata(path: &Path) -> io::Result<File> {
+    windows_reader::open(path)
 }
 
 #[cfg(not(any(unix, windows)))]
