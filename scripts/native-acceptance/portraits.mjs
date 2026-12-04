@@ -85,7 +85,7 @@ function seed(cli) {
     assert.equal(entry.role, person.role);
     assert.equal(entry.description, person.description);
     const dir = join(entry.workspace, 'avatars');
-    const file = join(dir, entry.name + '.png');
+    const file = join(dir, `${entry.name}.png`);
     assert.ok(!existsSync(file), 'fixture avatar path must start empty');
     if (person.color) {
       mkdirSync(dir, { recursive: true });
@@ -106,7 +106,7 @@ async function chooseChat(lane, row, person) {
 }
 
 async function capture(lane, row, out, stage, person, node) {
-  const file = join(out, stage + '-' + person.id + '.png');
+  const file = join(out, `${stage}-${person.id}.png`);
   assert.ok(screenshot(file), 'native screenshot');
   const { x, y, w, h } = node.frame;
   const counts = JSON.parse(
@@ -117,15 +117,15 @@ async function capture(lane, row, out, stage, person, node) {
       ...[x, y, w, h, lane.app.screen.w, lane.app.screen.h].map(String),
     ]),
   );
-  row.note(stage + ' ' + person.id, {
-    file: stage + '-' + person.id + '.png',
+  row.note(`${stage} ${person.id}`, {
+    file: `${stage}-${person.id}.png`,
     frame: node.frame,
     counts,
   });
   for (const [color, count] of Object.entries(counts)) {
     assert.ok(
       color === person.color ? count > 100 : count < 25,
-      stage + ' ' + person.id + ' ' + color + ' pixels ' + count,
+      `${stage} ${person.id} ${color} pixels ${count}`,
     );
   }
 }
@@ -134,36 +134,44 @@ async function journey(lane, row, out, person, pass) {
   const { app } = lane;
   await chooseChat(lane, row, person);
   await lane.clearComposer(person.name);
-  await app.click(await app.one('button', 'Add context'));
+  await app.click(await app.one('button', /^add context$/i));
   const lookup = await app.one(undefined, 'Search familiars and workspaces', { first: true });
   await app.click(lookup);
+  if (person === people[0]) {
+    await app.type(person.name);
+    for (const sameName of people.slice(0, 2)) {
+      await app.one(undefined, `${sameName.name} ${sameName.id}`, { first: true });
+    }
+    assert.ok(screenshot(join(out, `${pass}-same-name-picker.png`)));
+    await app.key('a', [MOD]);
+  }
   await app.type(person.id);
-  const option = await app.one(undefined, person.name + ' ' + person.id, { first: true });
+  const option = await app.one(undefined, `${person.name} ${person.id}`, { first: true });
   await app.move(center(option));
-  await capture(lane, row, out, pass + '-picker', person, option);
+  await capture(lane, row, out, `${pass}-picker`, person, option);
   await app.key('down');
   await app.key('return');
-  const expected = '@{' + person.name + '} (id: ' + JSON.stringify(person.id) + ') ';
+  const expected = `@{${person.name}} (id: ${JSON.stringify(person.id)}) `;
   await until(
     'exact inserted identity',
     async () => (await lane.composerValue(person.name)) === expected,
     15000,
   );
-  assert.equal(await app.focusedName(), 'Message ' + person.name);
-  row.note(pass + ' keyboard selection', { id: person.id, value: expected, focus: 'composer' });
+  assert.equal(await app.focusedName(), `Message ${person.name}`);
+  row.note(`${pass} keyboard selection`, { id: person.id, value: expected, focus: 'composer' });
   await lane.clearComposer(person.name);
   if (pass === 'first') {
     const before = lane.requests();
-    await lane.send(person.name, '[[links]] Identify ' + person.id, 'link', 'Handoff check');
+    await lane.send(person.name, `[[links]] Identify ${person.id}`, 'link', 'Handoff check');
     assert.ok(lane.requests() > before, 'engine reached the fixture');
   }
-  const triggers = await app.all('button', 'Show ' + person.name + "'s familiar card");
+  const triggers = await app.all('button', `Show ${person.name}'s familiar card`);
   assert.ok(triggers.length, 'a retained assistant reply must own the inspector action');
   await app.click(triggers.at(-1));
   const copy = await app.one('button', 'Copy identity');
   await app.click(copy);
   assert.equal(readClipboard(), person.id, 'inspector identity');
-  const label = person.name + ' avatar' + (person.color ? '' : ' (initial)');
+  const label = `${person.name} avatar${person.color ? '' : ' (initial)'}`;
   const image = await until(
     'inspector portrait',
     async () => {
@@ -187,14 +195,14 @@ async function journey(lane, row, out, person, pass) {
     },
     15000,
   );
-  row.note(pass + ' inspector', {
+  row.note(`${pass} inspector`, {
     id: person.id,
     role: person.role,
     description: person.description,
     portrait: label,
     panel: purpose.frame,
   });
-  await capture(lane, row, out, pass + '-inspector', person, image);
+  await capture(lane, row, out, `${pass}-inspector`, person, image);
 }
 
 export async function portraitRow(lane, out, relaunch) {

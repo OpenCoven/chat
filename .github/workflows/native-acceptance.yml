@@ -88,11 +88,15 @@ jobs:
           corepack pnpm exec tauri build --bundles dmg
           dmg="$(find src-tauri/target/release/bundle/dmg -maxdepth 1 -name '*.dmg' -print -quit)"
           echo "CANDIDATE_INSTALLER=$PWD/$dmg" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        if: inputs.portraits
+        with:
+          python-version: '3.13'
       - name: Install the portrait screenshot reader
         if: inputs.portraits
         shell: bash
         run: |
-          python3 -m venv "$RUNNER_TEMP/portrait-python"
+          python -m venv "$RUNNER_TEMP/portrait-python"
           if [[ "$RUNNER_OS" == Windows ]]; then
             python="$RUNNER_TEMP/portrait-python/Scripts/python.exe"
             echo "PORTRAIT_PYTHON=$(cygpath -w "$python")" >> "$GITHUB_ENV"
@@ -147,11 +151,15 @@ jobs:
           corepack pnpm exec tauri build --bundles msi
           f="$(find src-tauri/target/release/bundle/msi -maxdepth 1 -name '*.msi' -print -quit)"
           echo "CANDIDATE_INSTALLER=$(cygpath -w "$PWD/$f")" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        if: inputs.portraits
+        with:
+          python-version: '3.13'
       - name: Install the portrait screenshot reader
         if: inputs.portraits
         shell: bash
         run: |
-          python3 -m venv "$RUNNER_TEMP/portrait-python"
+          python -m venv "$RUNNER_TEMP/portrait-python"
           if [[ "$RUNNER_OS" == Windows ]]; then
             python="$RUNNER_TEMP/portrait-python/Scripts/python.exe"
             echo "PORTRAIT_PYTHON=$(cygpath -w "$python")" >> "$GITHUB_ENV"
