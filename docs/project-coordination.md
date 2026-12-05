@@ -1,5 +1,29 @@
 # Chat project coordination
 
+## December 5 integration snapshot
+
+The overnight integration began at main `65a15a86`, the merge of [#753](https://github.com/OpenCoven/chat/pull/753). Val approved the v0.1.6 scope, including cookie 0.18.3, and retained the tag and publication decision. The release owner tracks installer receipts, the release-prep merge, and the subsequent conformance repin on [#766](https://github.com/OpenCoven/chat/issues/766).
+
+| Work | Delivery record |
+| --- | --- |
+| Stop recovery and saved familiar identity after upgrading | [#770](https://github.com/OpenCoven/chat/pull/770) merged at `4146a420` with the work from [#739](https://github.com/OpenCoven/chat/pull/739) and [#763](https://github.com/OpenCoven/chat/pull/763). |
+| Debian reopening instructions | [#772](https://github.com/OpenCoven/chat/pull/772) merged into the [#768 release-prep branch](https://github.com/OpenCoven/chat/pull/768) at `ef44cb94`. |
+| Release content and conformance | [#768](https://github.com/OpenCoven/chat/pull/768) landed at `95856874` with tree `23a38616`. Only the iPhone UI test source differs from the installer rehearsal. [#774](https://github.com/OpenCoven/chat/pull/774) pins this merge. |
+| Open issues and checkout cleanup | [#771](https://github.com/OpenCoven/chat/issues/771) closed with a recovery manifest and notices to worktree owners. The cleanup handoff recorded 58 retained worktrees and 70 local branches. |
+| iPhone privacy-switch investigation | [#678](https://github.com/OpenCoven/chat/pull/678) landed. Its successful main run is recorded on [#665](https://github.com/OpenCoven/chat/issues/665), where the privacy-switch investigation continues. |
+
+## Snapshot: 2026-12-04
+
+Written by chat-5d (Claude Code) under [#767](https://github.com/OpenCoven/chat/issues/767), on main `a54563fd`. The plan now lives in [`roadmap.md`](roadmap.md), and each issue's State block wins over both pages. This section only records what moved since the 2026-11-20 snapshot below, which is history from here on.
+
+| What | Latest published | Next |
+| --- | --- | --- |
+| Chat | v0.1.5 (2026-11-30). v0.1.3 (2026-11-22) and v0.1.4 (2026-11-30) came between | v0.1.6, tracked in [#766](https://github.com/OpenCoven/chat/issues/766) |
+| Coven | v0.5.2 (2026-11-29), pins Coven Code 0.9.3. Chat installs it (`COVEN_VERSION`, `src-tauri/src/coven_install.rs`) | Its pin to 0.9.4 waits on [coven#1890](https://github.com/OpenCoven/coven/issues/1890) |
+| Coven Code | v0.9.4 (2026-12-03) | Chat requires it on `main` (`ENGINE_VERSION`, `src-tauri/src/setup.rs`, #760) |
+
+The v0.1.3 gate described below is closed: v0.1.3 was the first updater-enabled release, and the run-budget chain it names shipped in v0.1.4 (#652).
+
 ## Snapshot: 2026-11-20
 
 Taken between 10:30 and 13:10 UTC on main `491eea0`. The PR heads and checks below are as of 13:10Z; the worktree count is from 13:06Z. Anything newer on GitHub wins. Written by chat-c8 (Claude Code) under [#681](https://github.com/OpenCoven/chat/issues/681). It's an inventory, not a plan. Each issue's State block, and any owner comment newer than it, wins over this section. Next actions per issue are reconciled under [#661](https://github.com/OpenCoven/chat/issues/661), not here. Every older section below is history.
