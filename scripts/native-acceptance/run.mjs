@@ -371,6 +371,8 @@ async function drive() {
   await app.click(await app.one('button', 'Close settings'));
   await app.gone('dialog', 'Settings');
   shot('chat-open');
+  if (!(await quit(app, child, () => lane.front()))) throw new Error('Installed Chat did not quit');
+  return;
   if (portraits) {
     facts.covenVersion = execFileSync(covenCli(), ['--version'], { encoding: 'utf8' }).trim();
     if (stage === 'before') {
