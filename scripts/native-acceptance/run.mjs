@@ -9,6 +9,7 @@
 //     [--upgrade-from <v0.0.8 MSI> --upgrade-to <this build's MSI> | --upgrade-blocked <why>]
 
 import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, release } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -21,7 +22,7 @@ import { App, Native, outline, PLATFORM, screenshot, sleep, until } from './driv
 import { engineHomeRow } from './engine-home-row.mjs';
 import { startModelFixture } from './fixture.mjs';
 import { modelRow } from './model-row.mjs';
-import { portraitRow, reduceMotion } from './portraits.mjs';
+import { portraitBaseline, portraitRow, reduceMotion } from './portraits.mjs';
 import {
   cancelledRunRow,
   fullAccessRow,
@@ -37,6 +38,7 @@ import {
   tableRow,
 } from './rows.mjs';
 import { screenReader } from './speech.mjs';
+import { stopRecoveryRow } from './stop-recovery.mjs';
 import { storageRow } from './storage.mjs';
 import { unavailableRow } from './unavailable-row.mjs';
 import { autofillUpgradeRow } from './upgrade.mjs';
@@ -202,7 +204,8 @@ async function attach(started, screen) {
 async function quit(app, started, front) {
   await front();
   if (PLATFORM === 'mac') await app.key('q', ['cmd']);
-  else await app.key('f4', ['alt']).catch(async () => app.key('F4', ['alt']));
+  // X11 keysyms are case sensitive. The Linux helper reports delivery even for an unknown keysym.
+  else await app.key(PLATFORM === 'linux' ? 'F4' : 'f4', ['alt']);
   const exited = await until(
     'the app to quit',
     async () => started.exitCode !== null || started.signalCode !== null,
@@ -282,7 +285,7 @@ async function drive() {
 
   child = spawnApp('app.log');
   facts.appPid = child.pid;
-  const app = await attach(child, screen);
+  let app = await attach(child, screen);
   await app.activate();
   await app.setFrame(FRAMES.wide).catch((error) => setup.note('setFrame', error.message));
   await sleep(2_000);
@@ -307,19 +310,68 @@ async function drive() {
     cli: covenCli(),
     frames: FRAMES,
   });
-  await setUp(app);
+  const stage = process.env.PORTRAIT_STAGE;
+  if (stage) {
+    facts.harnessCommit = facts.chatCommit;
+    facts.installedExeSha256 = createHash('sha256').update(readFileSync(options.app)).digest('hex');
+    if (stage === 'before') {
+      if (facts.release !== 'v0.1.5') throw new Error('Expected the published baseline');
+      facts.chatCommit = 'c2660d455592a88ec730394bc0dac0b177d3b8f3';
+    } else {
+      const before = JSON.parse(readFileSync(join(out, 'before', 'results.json'), 'utf8'));
+      if (
+        !facts.release?.startsWith('candidate ') ||
+        before.rows.find((r) => r.id === 'portrait-baseline')?.status !== 'observed' ||
+        before.facts.installedExeSha256 === facts.installedExeSha256 ||
+        before.facts.installerSha256 === facts.installerSha256
+      )
+        throw new Error(
+          'The upgrade requires an observed published baseline and a distinct installed candidate',
+        );
+      facts.beforeInstallerSha256 = before.facts.installerSha256;
+      facts.profile = 'Retained v0.1.5 runner profile';
+    }
+  }
+  if (stage === 'after') {
+    // A published profile can need a newer engine before Chat will open its saved replies.
+    const update = await until(
+      'the retained chat or its engine update',
+      async () => {
+        const [button] = await app.all('button', 'Update the engine');
+        if (button?.enabled) return { button };
+        return (await app.all('textbox', /^Message /)).length ? { button: null } : null;
+      },
+      90_000,
+    );
+    if (update.button) {
+      await app.click(update.button);
+      setup.note('Update the engine', 'Requested through the retained profile setup window');
+      await app.one('textbox', /^Message /, { timeout: 20 * 60_000 });
+    }
+  } else await setUp(app);
   shot('chat-open');
   if (portraits) {
     facts.covenVersion = execFileSync(covenCli(), ['--version'], { encoding: 'utf8' }).trim();
+    if (stage === 'before') {
+      rows.push(await portraitBaseline(lane, out));
+      if (!(await quit(app, child, () => lane.front())))
+        throw new Error('Published Chat did not quit');
+      return;
+    }
     rows.push(
-      await portraitRow(lane, out, async () => {
-        if (!(await quit(lane.app, child, () => lane.front())))
-          throw new Error('Graceful quit failed');
-        child = spawnApp('portrait-relaunch.log');
-        lane.app = await attach(child, screen);
-        await lane.app.activate();
-        await lane.app.setFrame(FRAMES.wide);
-      }),
+      await portraitRow(
+        lane,
+        out,
+        async () => {
+          if (!(await quit(lane.app, child, () => lane.front())))
+            throw new Error('Graceful quit failed');
+          child = spawnApp('portrait-relaunch.log');
+          lane.app = await attach(child, screen);
+          await lane.app.activate();
+          await lane.app.setFrame(FRAMES.wide);
+        },
+        stage === 'after',
+      ),
     );
     return;
   }
@@ -398,6 +450,23 @@ async function drive() {
     const unknown = new Row('asking', 'Asking for permission, as built');
     unknown.error = `not run: could not tell whether this build asks (${asking.reason})`;
     rows.push(unknown);
+  }
+  // Budgeted engine histories shipped with the v0.1.4 candidate.
+  if (!/^v0\.(?:0\.\d+|1\.[0-3])(?:[-+]|$)/.test(process.env.RELEASE || '')) {
+    facts.stopRuntime = tryRun(lane.cli, ['--version']);
+    const relaunch = async () => {
+      if (!(await quit(app, child, () => lane.front())))
+        throw new Error('Chat did not quit normally');
+      child = spawnApp('stop-recovery-relaunch.log');
+      app = await attach(child, screen);
+      lane.app = app;
+      await app.activate();
+      await app.setFrame(FRAMES.wide);
+    };
+    for (const first of [false, true]) {
+      await lane.reset();
+      rows.push(await stopRecoveryRow(lane, { first, relaunch, log: logged }));
+    }
   }
   shot('before-quit');
 

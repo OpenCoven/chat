@@ -36,6 +36,8 @@ export const MOVED_ON = 'Moving on';
 export const SLOW_LINES = 120;
 
 const EXTRA = {
+  coralarchive: '## Coral archive receipt 4391',
+  tealarchive: '## Teal archive receipt 7826',
   reviewrace: `A held reply.\n\n[Completion boundary](${ADDRESSES.query})`,
   userinfo: `One more address.\n\n- [Named login](${USERINFO})`,
   moveon: `## ${MOVED_ON}\n\nNothing to write.`,
@@ -65,10 +67,24 @@ function lastText(messages) {
 export function newestToken(messages) {
   const text = lastText(messages);
   const native = [
-    ...text.matchAll(/\[\[(links|table|other|slow|userinfo|reviewrace|moveon)\]\]/g),
+    ...text.matchAll(
+      /\[\[(links|table|other|slow|userinfo|reviewrace|moveon|remember|recall|coralarchive|tealarchive)\]\]/g,
+    ),
   ].at(-1);
   const askAt = Math.max(text.lastIndexOf('[[ask '), text.lastIndexOf('[[write '));
   return { token: native?.[1], at: native?.index ?? -1, askAt };
+}
+
+// Only a seed in an earlier user turn can answer a recall. Replaying text
+// inside the latest prompt, or recalling another familiar's marker, must fail.
+export function memoryReply(token, messages) {
+  if (token === 'remember') return '## Marker saved';
+  if (token !== 'recall') return undefined;
+  for (const message of messages.slice(0, -1).reverse()) {
+    const prior = lastText([message]).match(/\[\[remember\]\] (proof-[a-f0-9]+)/)?.[1];
+    if (prior) return `## Recalled ${prior}`;
+  }
+  return '## Missing history';
 }
 
 function events(res, model) {
@@ -161,7 +177,8 @@ export function startModelFixture({ log } = {}) {
         sendModelStep(res, parsed.model, step, parsed.stream);
         return;
       }
-      const text = EXTRA[token] ?? packagedReply(parsed.messages);
+      const text =
+        memoryReply(token, parsed.messages) ?? EXTRA[token] ?? packagedReply(parsed.messages);
       if (!parsed.stream) {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(
