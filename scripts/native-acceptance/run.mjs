@@ -349,6 +349,27 @@ async function drive() {
       await app.one('textbox', /^Message /, { timeout: 20 * 60_000 });
     }
   } else await setUp(app);
+  // This observer runs after packaging. Read the version from the installed About panel.
+  await app.click(await app.one('button', 'Open settings'));
+  await app.one('dialog', 'Settings');
+  const about =
+    (await app.all('button', 'About', { within: ['dialog', 'Settings'] }))[0] ??
+    (await app.one('tab', 'About', { within: ['dialog', 'Settings'] }));
+  await app.click(about);
+  const expectedVersion = stage === 'before' ? '0.1.5' : '0.1.6';
+  const versionTree = await until(
+    'installed About version',
+    async () => {
+      const lines = outline(await app.snapshot());
+      return lines.some((line) => line.includes('Version ' + expectedVersion)) ? lines : null;
+    },
+    15000,
+  );
+  writeFileSync(join(out, 'about-tree.txt'), versionTree.join('\n'));
+  facts.installedAboutVersion = expectedVersion;
+  shot('about-version');
+  await app.click(await app.one('button', 'Close settings'));
+  await app.gone('dialog', 'Settings');
   shot('chat-open');
   if (portraits) {
     facts.covenVersion = execFileSync(covenCli(), ['--version'], { encoding: 'utf8' }).trim();

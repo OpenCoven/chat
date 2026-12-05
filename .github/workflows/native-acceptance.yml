@@ -72,6 +72,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Select immutable release candidate source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git show "$GITHUB_SHA:scripts/native-acceptance/run.mjs" > "$RUNNER_TEMP/rehearsal-run.mjs"
+          git checkout --detach 0124a3cd60fc185da66b79499bb3ba9222f79084
+          test "$(git rev-parse 'HEAD^{tree}')" = 96a81ba12f65551a78370f1c68eb8be358a5b5d4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .node-version
@@ -110,6 +118,18 @@ jobs:
             echo "PORTRAIT_PYTHON=$python" >> "$GITHUB_ENV"
           fi
           "$python" -m pip install --only-binary=:all: Pillow==12.0.0
+      - name: Preserve the actual rehearsal packages
+        if: inputs.portrait_upgrade != true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: manual-macos-${{ matrix.arch }}
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            src-tauri/target/release/bundle/dmg/*.dmg
+      - name: Enable the external About observer after building the app
+        shell: bash
+        run: cp "$RUNNER_TEMP/rehearsal-run.mjs" scripts/native-acceptance/run.mjs
       - name: Populate the published v0.1.5 profile
         if: inputs.portrait_upgrade
         env:
@@ -140,6 +160,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Select immutable release candidate source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git show "$GITHUB_SHA:scripts/native-acceptance/run.mjs" > "$RUNNER_TEMP/rehearsal-run.mjs"
+          git checkout --detach 0124a3cd60fc185da66b79499bb3ba9222f79084
+          test "$(git rev-parse 'HEAD^{tree}')" = 96a81ba12f65551a78370f1c68eb8be358a5b5d4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .node-version
@@ -159,7 +187,7 @@ jobs:
           set -euo pipefail
           corepack pnpm install --frozen-lockfile
           if [ "$NATIVE_ASKING" = switched-on ]; then node scripts/native-acceptance/switch-asking.mjs; fi
-          corepack pnpm exec tauri build --bundles msi
+          corepack pnpm exec tauri build --bundles msi,nsis
           f="$(find src-tauri/target/release/bundle/msi -maxdepth 1 -name '*.msi' -print -quit)"
           echo "CANDIDATE_INSTALLER=$(cygpath -w "$PWD/$f")" >> "$GITHUB_ENV"
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
@@ -179,6 +207,19 @@ jobs:
             echo "PORTRAIT_PYTHON=$python" >> "$GITHUB_ENV"
           fi
           "$python" -m pip install --only-binary=:all: Pillow==12.0.0
+      - name: Preserve the actual rehearsal packages
+        if: inputs.portrait_upgrade != true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: manual-windows
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            src-tauri/target/release/bundle/msi/*.msi
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+      - name: Enable the external About observer after building the app
+        shell: bash
+        run: cp "$RUNNER_TEMP/rehearsal-run.mjs" scripts/native-acceptance/run.mjs
       - name: Populate the published v0.1.5 profile
         if: inputs.portrait_upgrade
         env:
@@ -212,6 +253,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Select immutable release candidate source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git show "$GITHUB_SHA:scripts/native-acceptance/run.mjs" > "$RUNNER_TEMP/rehearsal-run.mjs"
+          git checkout --detach 0124a3cd60fc185da66b79499bb3ba9222f79084
+          test "$(git rev-parse 'HEAD^{tree}')" = 96a81ba12f65551a78370f1c68eb8be358a5b5d4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .node-version
@@ -233,12 +282,25 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/ci/ubuntu-apt.sh build-essential libayatana-appindicator3-dev libgtk-3-dev \
-            libssl-dev libwebkit2gtk-4.1-dev librsvg2-dev patchelf file
+            libssl-dev libwebkit2gtk-4.1-dev librsvg2-dev patchelf libfuse2 file
           corepack pnpm install --frozen-lockfile
           if [ "$NATIVE_ASKING" = switched-on ]; then node scripts/native-acceptance/switch-asking.mjs; fi
-          corepack pnpm exec tauri build --bundles ${{ matrix.kind }}
+          corepack pnpm exec tauri build --bundles deb,appimage
           f="$(find src-tauri/target/release/bundle/${{ matrix.kind }} -maxdepth 1 -name '*.${{ matrix.kind }}' -print -quit)"
           echo "CANDIDATE_INSTALLER=$PWD/$f" >> "$GITHUB_ENV"
+      - name: Preserve the actual rehearsal packages
+        if: inputs.portrait_upgrade != true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: manual-linux
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/appimage/*.AppImage
+      - name: Enable the external About observer after building the app
+        shell: bash
+        run: cp "$RUNNER_TEMP/rehearsal-run.mjs" scripts/native-acceptance/run.mjs
       - name: Drive the package
         run: bash scripts/native-acceptance/lane-linux.sh "$RELEASE" "$RUNNER_TEMP/native" "${{ matrix.kind }}"
       - name: Results
