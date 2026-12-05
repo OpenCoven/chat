@@ -3137,3 +3137,7 @@ The authority for the workflow permission change in #711 is merge commit `cc9c2e
 ## v0.1.5 package-version authority
 
 The v0.1.5 compatibility fix and package version landed in [PR #750](https://github.com/OpenCoven/chat/pull/750) at `3d94a40d7ce9d360618155d31ee9bd42c47d6860`, tree `fd3bd03683d5f0f9d0d6c2aebf6a5319c2398385`. This repin binds the conformance harness to that first-parent merge. Two governed files changed since the previous authority. Both Cargo manifests now identify Chat as version 0.1.5.
+
+## v0.1.6 package-version and cookie authority
+
+The v0.1.6 release preparation landed in [PR #768](https://github.com/OpenCoven/chat/pull/768) at `958568748d2d78c003895eb517c0c92e0825ef81`, tree `23a38616cea56a5eee8bd376b3cedf08b1defa6b`. All 25 governed files match the v0.1.5 authority. Two of the ten production entries changed. Cargo.toml and Cargo.lock identify Chat as 0.1.6, and Cargo.lock records cookie 0.18.3 and its registry checksum.
