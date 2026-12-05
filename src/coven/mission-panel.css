@@ -1,3 +1,7 @@
+.coven-missions .fr-card {
+  padding: 12px;
+}
+
 .coven-missions-form {
   display: flex;
   flex-direction: column;
@@ -44,6 +48,33 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.coven-missions-review .fr-row {
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+}
+
+.coven-missions-review .fr-row-value {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+
+.coven-missions-review .coven-row-value--path {
+  direction: ltr;
+}
+
+.coven-missions-review .fr-row.coven-missions-instructions {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+
+.coven-missions-instructions p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .coven-missions-status,
@@ -106,4 +137,15 @@
   margin: 0;
   color: var(--text-secondary);
   font-size: 12px;
+}
+
+.coven-mission .fr-row:has(.coven-mission-usage) {
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+
+.coven-mission .coven-mission-usage {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: end;
 }
