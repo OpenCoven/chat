@@ -332,36 +332,12 @@ async function drive() {
       facts.profile = 'Retained v0.1.5 runner profile';
     }
   }
-  // Read the visible package version using control names. The AppImage exposes its
-  // setup heading as "document frame" on this Ubuntu host. Preserve its raw roles.
-  const named = (name, timeout = 30000) => app.one(undefined, name, { first: true, timeout });
-  const press = async (name) => app.click(await named(name));
-  await named('Set up Coven Chat');
-  await press('Install Coven');
-  await named('Coven engine (done)', 20 * 60_000);
-  await app.click(await named('Familiar name'));
-  await app.type(FIRST);
-  await press('Create familiar');
-  await named('Open settings', 120000);
-  await press('Open settings');
-  await press('About');
-  await named('Close settings');
-  const tree = await app.snapshot();
-  writeFileSync(join(out, 'about-tree.txt'), outline(tree, 0, [], 9000).join('\n'));
-  const texts = [];
-  function collect(node) {
-    for (const key of ['name', 'text', 'value']) {
-      const value = node.raw[key];
-      if (typeof value === 'string' && value) texts.push(value);
-    }
-    for (const child of node.children) collect(child);
-  }
-  collect(tree);
-  writeFileSync(join(out, 'about-text.json'), JSON.stringify(texts));
-  shot('about-version');
-  facts.installedAboutVersion = texts.join(' ').match(/\bVersion\s+(\d+\.\d+\.\d+)\b/i)?.[1] ?? null;
-  facts.aboutObserverCommit = process.env.GITHUB_SHA;
-  await press('Close settings');
+  const heading = await app.one(undefined, 'Set up Coven Chat', { first: true });
+  const button = await app.one(undefined, 'Install Coven', { first: true });
+  facts.nativeRoleComparison = {
+    heading: { name: heading.name, role: heading.raw.role, tag: heading.raw.tag },
+    installButton: { name: button.name, role: button.raw.role, tag: button.raw.tag },
+  };
   if (!(await quit(app, child, () => lane.front()))) throw new Error('Installed Chat did not quit');
   return;
   shot('chat-open');

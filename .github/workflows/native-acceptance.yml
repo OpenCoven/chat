@@ -76,7 +76,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 4
       - name: Select immutable release candidate source
         shell: bash
         run: |
@@ -109,11 +109,14 @@ jobs:
       - name: Enable the external About observer after building the app
         shell: bash
         run: cp "$RUNNER_TEMP/rehearsal-run.mjs" scripts/native-acceptance/run.mjs
-      - name: Drive the package
-        run: bash scripts/native-acceptance/lane-linux.sh "$RELEASE" "$RUNNER_TEMP/native" "${{ matrix.kind }}"
-      - name: Results
-        if: always()
-        run: cat "$RUNNER_TEMP/native/environment.txt" "$RUNNER_TEMP/native/results.md" 2>/dev/null || true
+      - name: Read first-run roles in both actual packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          home_before=$(mktemp -d)
+          home_after=$(mktemp -d)
+          HOME="$home_before" CANDIDATE_INSTALLER= bash scripts/native-acceptance/lane-linux.sh v0.1.5 "$RUNNER_TEMP/native/before" appimage
+          HOME="$home_after" bash scripts/native-acceptance/lane-linux.sh "" "$RUNNER_TEMP/native/after" appimage
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
