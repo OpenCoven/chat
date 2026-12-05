@@ -62,8 +62,8 @@ export function reduceMotion() {
   return true;
 }
 
-function seed(cli) {
-  for (const person of people) {
+function seed(cli, rosterPeople = people) {
+  for (const person of rosterPeople) {
     run(cli, [
       'familiars',
       'create',
@@ -79,7 +79,7 @@ function seed(cli) {
     ]);
   }
   const roster = JSON.parse(run(cli, ['familiars', '--json']));
-  for (const person of people) {
+  for (const person of rosterPeople) {
     const entry = roster.find((item) => item.id === person.id);
     assert.equal(entry.display_name, person.name);
     assert.equal(entry.role, person.role);
@@ -130,7 +130,19 @@ async function capture(lane, row, out, stage, person, node) {
   }
 }
 
-async function journey(lane, row, out, person, pass) {
+const upgradePeople = people.slice(0, 2);
+const archiveMarker = { coral: 'Coral archive receipt 4391', teal: 'Teal archive receipt 7826' };
+
+async function verifyReply(lane, row, person, pass) {
+  const marker = archiveMarker[person.color];
+  await lane.app.one('heading', marker);
+  for (const other of upgradePeople.filter((item) => item.id !== person.id)) {
+    assert.equal(await lane.app.count('heading', archiveMarker[other.color]), 0);
+  }
+  row.note(`${pass} saved reply`, { id: person.id, marker });
+}
+
+async function journey(lane, row, out, person, pass, upgrade = false) {
   const { app } = lane;
   await chooseChat(lane, row, person);
   await lane.clearComposer(person.name);
@@ -160,7 +172,8 @@ async function journey(lane, row, out, person, pass) {
   assert.equal(await app.focusedName(), `Message ${person.name}`);
   row.note(`${pass} keyboard selection`, { id: person.id, value: expected, focus: 'composer' });
   await lane.clearComposer(person.name);
-  if (pass === 'first') {
+  if (upgrade) await verifyReply(lane, row, person, pass);
+  else if (pass === 'first') {
     const before = lane.requests();
     await lane.send(person.name, `[[links]] Identify ${person.id}`, 'link', 'Handoff check');
     assert.ok(lane.requests() > before, 'engine reached the fixture');
@@ -205,15 +218,48 @@ async function journey(lane, row, out, person, pass) {
   await capture(lane, row, out, `${pass}-inspector`, person, image);
 }
 
-export async function portraitRow(lane, out, relaunch) {
+export async function portraitBaseline(lane, out) {
+  const row = new Row('portrait-baseline', 'Save two distinct replies in published v0.1.5');
+  return lane.attempt(row, async () => {
+    seed(lane.cli, upgradePeople);
+    await showFamiliars(lane, row);
+    await lane.app.click(await lane.app.one('button', 'Refresh Coven'));
+    for (const person of upgradePeople) {
+      await chooseChat(lane, row, person);
+      await lane.send(
+        person.name,
+        `[[${person.color}archive]] Save this receipt.`,
+        'heading',
+        archiveMarker[person.color],
+      );
+      await verifyReply(lane, row, person, 'before');
+      await lane.app.click(
+        (await lane.app.all('button', `Show ${person.name}'s familiar card`)).at(-1),
+      );
+      await lane.app.click(await lane.app.one('button', 'Copy identity'));
+      assert.equal(readClipboard(), person.id);
+      assert.ok(screenshot(join(out, `before-${person.id}.png`)));
+    }
+    assert.equal(lane.requests(), 2);
+  });
+}
+
+export async function portraitRow(lane, out, relaunch, upgrade = false) {
   const row = new Row('761', 'Familiar identity in the installed picker and reply inspector');
   return lane.attempt(row, async () => {
-    seed(lane.cli);
+    if (!upgrade) seed(lane.cli);
     await showFamiliars(lane, row);
     await lane.app.click(await lane.app.one('button', 'Refresh Coven'));
     for (const pass of ['first', 'relaunch']) {
       if (pass === 'relaunch') await relaunch();
-      for (const person of people) await journey(lane, row, out, person, pass);
+      for (const person of upgrade ? upgradePeople : people)
+        await journey(lane, row, out, person, pass, upgrade);
     }
+    if (upgrade)
+      assert.equal(
+        lane.requests(),
+        0,
+        'The candidate must read the old replies without a new model request',
+      );
   });
 }

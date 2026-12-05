@@ -8,7 +8,7 @@
 //
 // v0.0.8's first screen is setup, with no text field until Coven is installed,
 // and installing Coven would end the fresh profile the other rows need. So this
-// row runs last. By then the profile has Coven 0.4.10, the pin v0.0.8 shares,
+// row runs last. By then the profile has the runtime installed by the build under test,
 // and two familiars, so v0.0.8 opens straight to the chat. Installing v0.0.8
 // over the build under test is staging. The step judged is the upgrade a person
 // makes: the build under test installed over v0.0.8, then started.
@@ -84,8 +84,11 @@ function transcripts() {
   const local = process.env.LOCALAPPDATA ?? join(home, 'AppData', 'Local');
   const folder = join(local, 'ai.opencoven.chat', 'coven-transcripts');
   return existsSync(folder)
-    ? readdirSync(folder).filter((name) => name.endsWith('.jsonl')).length
-    : 0;
+    ? readdirSync(folder)
+        .filter((name) => name.endsWith('.jsonl'))
+        .sort()
+        .map((name) => ({ name, sha256: sha256(join(folder, name)) }))
+    : [];
 }
 
 /** The `Web Data` files (and their journals) that hold the phrase, with where it sits. */
@@ -98,8 +101,15 @@ function webDataHits(row, when) {
   );
   row.note(`${when}: browser storage files containing "${UPGRADE_PHRASE}"`, hits.map(shown));
   const webData = hits.filter((path) => basename(path).startsWith('Web Data'));
-  for (const path of webData.filter((each) => basename(each) === 'Web Data'))
-    row.note(`${when}: where it sits in ${shown(path)}`, sqlitePlaces(path, UPGRADE_PHRASE));
+  let storedInAutofill = false;
+  for (const path of webData.filter((each) => basename(each) === 'Web Data')) {
+    const places = sqlitePlaces(path, UPGRADE_PHRASE);
+    row.note(`${when}: where it sits in ${shown(path)}`, places);
+    storedInAutofill ||= places.some((place) =>
+      place.startsWith('autofill_edge_field_values.value '),
+    );
+  }
+  if (when === 'after v0.0.8') row.check('phrase in v0.0.8 autofill values', storedInAutofill);
   return webData.map(shown);
 }
 
@@ -131,6 +141,7 @@ export async function autofillUpgradeRow({
   native,
   shot,
   out,
+  slowRequests,
   familiars: [first, second],
   installMsi = msiexec,
   waitForWebViewGone = webViewGone,
@@ -172,12 +183,16 @@ export async function autofillUpgradeRow({
     // What v0.0.8 saved on every run of this lane: the composer's text when
     // Stop run disabled it (row 504-7's quote). Here the phrase is typed.
     await lane.idle();
+    const before = slowRequests();
     await lane.app.click(await lane.composer(first));
     await lane.app.type('[[slow]] One more slow reply.');
     await lane.app.click(await lane.app.one('button', 'Send'));
     await lane.app.one('button', 'Stop run', { timeout: 60_000 });
-    await sleep(4_000);
+    await until('v0.0.8 slow request at the provider', () => slowRequests() > before, 60_000);
+    row.expect('slow requests for the fresh familiar', slowRequests() - before, 1);
     await lane.app.click(await lane.composer(first));
+    const focused = await lane.app.focused();
+    row.expect('focused v0.0.8 composer', focused?.name, `Message ${first}`);
     await lane.app.type(UPGRADE_PHRASE);
     await until(
       `the draft to read "${UPGRADE_PHRASE}"`,
@@ -194,14 +209,11 @@ export async function autofillUpgradeRow({
     let left = first;
     if (second) {
       await showFamiliars(lane, row);
-      const button = (await lane.app.all('button', second))[0];
-      if (button) {
-        await lane.app.click(button);
-        await lane.composer(second);
-        left = second;
-        // Local storage reaches disk a few seconds after a change.
-        await sleep(6_000);
-      }
+      await lane.app.click(await lane.app.one('button', second));
+      await lane.composer(second);
+      left = second;
+      // Local storage reaches disk a few seconds after a change.
+      await sleep(6_000);
     }
     row.note('v0.0.8 left on', left);
     shot('578-v0.0.8');
@@ -211,9 +223,9 @@ export async function autofillUpgradeRow({
 
     const saved = webDataHits(row, 'after v0.0.8');
     if (saved.length) row.note('precondition: v0.0.8 saved the phrase in Web Data', saved);
-    else row.block('precondition', 'v0.0.8 did not save the phrase in Web Data');
+    else throw new Error('v0.0.8 did not save the phrase in Web Data');
     const kept = transcripts();
-    row.note('transcripts before the upgrade', kept);
+    row.check('transcripts present before the upgrade', kept.length > 0, kept);
 
     // The upgrade: the build under test installed over v0.0.8, then started.
     code = installMsi(['/i', to.path], join(out, 'msiexec-upgrade.log'));
@@ -239,8 +251,6 @@ export async function autofillUpgradeRow({
       reopened,
       `Message ${left}`,
     );
-    if (left === first)
-      row.note('local storage', `${second ?? 'a second familiar'} was not in v0.0.8's rail`);
     // The clear is asked for at start and finishes on its own.
     await sleep(10_000);
     shot('578-upgraded');

@@ -51,14 +51,29 @@ Set-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Name HideFirstR
 Set-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Name DefaultBrowserSettingEnabled -Value 0 -Type DWord
 
 if ($Installer -eq 'msi') {
-  $p = Start-Process msiexec.exe -ArgumentList @('/i', (Join-Path $work $asset), '/qn', '/l*v', (Join-Path $Out 'msiexec.log')) -Wait -PassThru
+  $arguments = @('/i', (Join-Path $work $asset), '/qn', '/norestart', '/l*v', (Join-Path $Out 'msiexec.log'))
+  $p = Start-Process msiexec.exe -ArgumentList $arguments -Wait -PassThru
 } else {
   $p = Start-Process (Join-Path $work $asset) -ArgumentList '/S' -Wait -PassThru
 }
 Log "installer exit: $($p.ExitCode)"
+if ($env:PORTRAIT_STAGE -and $p.ExitCode -notin @(0, 3010)) { throw "MSI installation failed: $($p.ExitCode)" }
 $exe = & (Join-Path $PSScriptRoot 'windows\find-installed-exe.ps1')
 Log "installed: $exe"
 $exeSha = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLowerInvariant()
+if ($env:PORTRAIT_STAGE -eq 'after') {
+  # Compare with the packaged payload. The bundler can change the executable
+  # after Cargo builds it. Administrative extraction leaves Program Files alone.
+  $image = Join-Path $env:RUNNER_TEMP 'portrait-candidate-msi-image'
+  New-Item -ItemType Directory -Path $image | Out-Null
+  $extract = Start-Process msiexec.exe -ArgumentList @('/a', (Join-Path $work $asset), '/qn', "TARGETDIR=$image", '/l*v', (Join-Path $Out 'extract-msi.log')) -Wait -PassThru
+  if ($extract.ExitCode -ne 0) { throw "Administrative extraction failed: $($extract.ExitCode)" }
+  $payloads = @(Get-ChildItem -LiteralPath $image -Recurse -File -Filter 'opencoven-chat.exe')
+  if ($payloads.Count -ne 1) { throw "Expected one candidate executable in the extracted MSI; found $($payloads.Count)." }
+  $payloadSha = (Get-FileHash -Algorithm SHA256 $payloads[0].FullName).Hash.ToLowerInvariant()
+  Log "candidate MSI payload SHA256: $payloadSha; installed SHA256: $exeSha"
+  if ($exeSha -ne $payloadSha) { throw 'Installed executable differs from the candidate MSI payload.' }
+}
 $signature = Get-AuthenticodeSignature $exe
 $webview = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue).pv
 
@@ -72,7 +87,9 @@ $upgradeFact = 'not run'
 try {
   $clears = if ($env:CANDIDATE_INSTALLER) { $true } else { [version]($Release.TrimStart('v') -replace '[-+].*$', '') -ge [version]'0.1.2' }
 } catch { $clears = $true }
-if ($Installer -ne 'msi') {
+if ($env:PORTRAIT_STAGE) {
+  $upgradeFact = 'portrait identity upgrade'
+} elseif ($Installer -ne 'msi') {
   $upgradeFact = 'not run: the upgrade row drives MSIs only'
 } elseif (-not $clears) {
   $upgradeFact = "not run: $Release is older than v0.1.2, the first release that clears it"
@@ -127,6 +144,7 @@ $facts = [ordered]@{
   sha256sumsSha256 = $sums
   installedExe = $exe
   installedExeSha256 = $exeSha
+  candidateMsiPayloadSha256 = $payloadSha
   authenticode = "$($signature.Status) $($signature.SignerCertificate.Subject)"
   windows = "$((Get-CimInstance Win32_OperatingSystem).Caption) $([Environment]::OSVersion.Version)"
   webview2 = $webview
