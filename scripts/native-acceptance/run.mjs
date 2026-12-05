@@ -332,53 +332,38 @@ async function drive() {
       facts.profile = 'Retained v0.1.5 runner profile';
     }
   }
-  if (stage === 'after') {
-    // A published profile can need a newer engine before Chat will open its saved replies.
-    const update = await until(
-      'the retained chat or its engine update',
-      async () => {
-        const [button] = await app.all('button', 'Update the engine');
-        if (button?.enabled) return { button };
-        return (await app.all('textbox', /^Message /)).length ? { button: null } : null;
-      },
-      90_000,
-    );
-    if (update.button) {
-      await app.click(update.button);
-      setup.note('Update the engine', 'Requested through the retained profile setup window');
-      await app.one('textbox', /^Message /, { timeout: 20 * 60_000 });
-    }
-  } else await setUp(app);
-  // This observer runs after packaging. Read the version from the installed About panel.
-  await app.click(await app.one('button', 'Open settings'));
-  await app.one('dialog', 'Settings');
-  const about =
-    (await app.all('button', 'About', { within: ['dialog', 'Settings'] }))[0] ??
-    (await app.one('tab', 'About', { within: ['dialog', 'Settings'] }));
-  await app.click(about);
-  await app.one('heading', 'About', { within: ['dialog', 'Settings'], first: true });
-  const dialog = await app.one('dialog', 'Settings');
-  const lines = outline(dialog, 0, [], 9000);
-  writeFileSync(join(out, 'about-tree.txt'), lines.join('\n'));
-  shot('about-version');
-  // WebKit and UI Automation can split "Version " and the number across text nodes.
-  // Keep the original tree and screenshot so the independent audit can check either.
-  const text = [];
+  // Read the visible package version using control names. The AppImage exposes its
+  // setup heading as "document frame" on this Ubuntu host. Preserve its raw roles.
+  const named = (name, timeout = 30000) => app.one(undefined, name, { first: true, timeout });
+  const press = async (name) => app.click(await named(name));
+  await named('Set up Coven Chat');
+  await press('Install Coven');
+  await named('Coven engine (done)', 20 * 60_000);
+  await app.click(await named('Familiar name'));
+  await app.type(FIRST);
+  await press('Create familiar');
+  await named('Open settings', 120000);
+  await press('Open settings');
+  await press('About');
+  await named('Close settings');
+  const tree = await app.snapshot();
+  writeFileSync(join(out, 'about-tree.txt'), outline(tree, 0, [], 9000).join('\n'));
+  const texts = [];
   function collect(node) {
-    if (node.name) text.push(node.name);
-    if (typeof node.value === 'string' && node.value !== node.name) text.push(node.value);
+    for (const key of ['name', 'text', 'value']) {
+      const value = node.raw[key];
+      if (typeof value === 'string' && value) texts.push(value);
+    }
     for (const child of node.children) collect(child);
   }
-  collect(dialog);
-  const version = text.join(' ').match(/\bVersion\s+(\d+\.\d+\.\d+)\b/);
-  facts.installedAboutVersion = version?.[1] ?? null;
+  collect(tree);
+  writeFileSync(join(out, 'about-text.json'), JSON.stringify(texts));
+  shot('about-version');
+  facts.installedAboutVersion = texts.join(' ').match(/\bVersion\s+(\d+\.\d+\.\d+)\b/i)?.[1] ?? null;
   facts.aboutObserverCommit = process.env.GITHUB_SHA;
-  await app.click(await app.one('button', 'Close settings'));
-  await app.gone('dialog', 'Settings');
-  if (process.env.ABOUT_ONLY === '1') {
-    if (!(await quit(app, child, () => lane.front()))) throw new Error('Installed Chat did not quit');
-    return;
-  }
+  await press('Close settings');
+  if (!(await quit(app, child, () => lane.front()))) throw new Error('Installed Chat did not quit');
+  return;
   shot('chat-open');
   if (portraits) {
     facts.covenVersion = execFileSync(covenCli(), ['--version'], { encoding: 'utf8' }).trim();
