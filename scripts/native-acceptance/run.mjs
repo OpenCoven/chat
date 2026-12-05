@@ -346,21 +346,30 @@ async function drive() {
   await press('Open settings');
   await press('About');
   await named('Close settings');
-  const tree = await app.snapshot();
-  writeFileSync(join(out, 'about-tree.txt'), outline(tree, 0, [], 9000).join('\n'));
-  const texts = [];
-  function collect(node) {
+  const check = (await app.all('button', /^(Check for updates|Check again)$/))[0];
+  if (check) await app.click(check);
+  function textIn(node, acc) {
     for (const key of ['name', 'text', 'value']) {
       const value = node.raw[key];
-      if (typeof value === 'string' && value) texts.push(value);
+      if (typeof value === 'string' && value) acc.push(value);
     }
-    for (const child of node.children) collect(child);
+    for (const child of node.children) textIn(child, acc);
   }
-  collect(tree);
-  writeFileSync(join(out, 'about-text.json'), JSON.stringify(texts));
-  shot('about-version');
-  facts.installedAboutVersion = texts.join(' ').match(/\bVersion\s+(\d+\.\d+\.\d+)\b/i)?.[1] ?? null;
+  let texts = [];
+  const versionPattern = /(?:Version\s+|You have the newest version,\s*|You have\s+)(\d+\.\d+\.\d+)\b/i;
+  const version = await until('installed version shown in About or Updates', async () => {
+    const tree = await app.snapshot();
+    texts = [];
+    textIn(tree, texts);
+    writeFileSync(join(out, 'about-tree.txt'), outline(tree, 0, [], 9000).join('\n'));
+    writeFileSync(join(out, 'about-text.json'), JSON.stringify(texts));
+    return texts.join(' ').match(versionPattern)?.[1] ?? null;
+  }, 90000);
+  facts.installedAboutVersion = version;
   facts.aboutObserverCommit = process.env.GITHUB_SHA;
+  await sleep(1200);
+  shot('about-version');
+  if (version !== '0.1.6') throw new Error('Unexpected About version ' + version);
   await press('Close settings');
   if (!(await quit(app, child, () => lane.front()))) throw new Error('Installed Chat did not quit');
   return;

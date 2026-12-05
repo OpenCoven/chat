@@ -76,7 +76,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 4
       - name: Select immutable release candidate source
         shell: bash
         run: |
@@ -110,6 +110,9 @@ jobs:
         shell: bash
         run: cp "$RUNNER_TEMP/rehearsal-run.mjs" scripts/native-acceptance/run.mjs
       - name: Drive the package
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
         run: bash scripts/native-acceptance/lane-linux.sh "$RELEASE" "$RUNNER_TEMP/native" "${{ matrix.kind }}"
       - name: Results
         if: always()
