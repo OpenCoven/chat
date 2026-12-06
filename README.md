@@ -125,7 +125,8 @@ name, identity, or full path: `@` filters familiars and `#` filters workspaces. 
 from known familiars and from the selected familiar's declared read and write project access. They
 show full identities and paths, so you can tell similar names apart. Picking a suggestion inserts
 visible reference text at your cursor. It doesn't switch the recipient, delegate work, or grant
-file access.
+file access. To pass work to another familiar, use **Hand off…** (see **Handing off to another
+familiar**).
 
 **Settings › Access** lists that same declared access on macOS, Windows and Linux, write grants first, and says plainly that Chat neither enforces nor extends it. The **Access** row in the inspector's Overview opens it. When no access is declared, it says so. When Chat couldn't read the registry or grants, it says that instead, so an unreadable store never looks like an empty one. Check the stores in Coven, then use **Refresh project access** to reread them. Metadata paths containing symbolic links or Windows reparse points are refused rather than followed.
 
@@ -152,6 +153,32 @@ workspace switch or a permission grant. The sliders button at the end of the row
 › Model**. In a narrow window the row wraps and the path is cut short; hover it for the whole path.
 On modern desktop webviews the reference picker opens above the app, so long paths don't push the
 composer out of view.
+
+## Handing off to another familiar
+
+**Hand off…**, beside **Add context** in the composer, passes work from this familiar's chat to
+another familiar.
+
+1. Choose who takes it on, then write the **Brief**. It starts as your current draft, quoted
+   passages included. Chat never writes it for you, and your draft stays where it was.
+2. **Review handoff** shows exactly what the other familiar will get: one line Chat adds,
+   `Handoff from <Name> (<id>):`, then your brief. **Send handoff** sends it, and **Back** goes
+   back to edit it.
+3. Chat opens the other familiar's chat and runs the brief there, like any message. The run
+   indicator, **Stop**, and the familiar list's **New reply** marker work as they always do. The
+   message carries **Handoff from <Name>**, with a control that opens the sender's chat.
+
+The inspector's **Handoffs** tab lists the handoffs a familiar sent and received, each with how it
+went: still working, finished, stopped, couldn't finish, cut off because Chat closed, or its chat
+deleted. A handoff you sent shows the other familiar's reply. **Add result to message** quotes the
+reply into your draft and never sends it. If Chat can't read its handoff records, the tab says so
+and offers **Try again**, rather than showing an empty list.
+
+Chat runs one turn at a time, so a handoff waits for the current run to finish or be stopped. A
+handoff carries text only, and the chat it comes from and the chat it goes to must both be
+current: restore an archived chat first. Chat keeps a private record of which chats a handoff
+linked, so the Handoffs tab survives a restart. The brief and the reply stay in the chats
+themselves (see `SECURITY.md`).
 
 ## While a run is going
 
@@ -641,7 +668,8 @@ filesystem, or HTTP command to the webview, and grants no Tauri shell, filesyste
 network plugin permission. The main window's capability, `src-tauri/capabilities/default.json`,
 lets it invoke only:
 
-- the eleven `coven_runtime_*` commands the chat interface uses,
+- the thirteen `coven_runtime_*` commands the chat interface uses, among them
+  `coven_runtime_handoffs`, which lists a familiar's handoffs from Chat's own records (#782),
 - the eight `mission_*` commands that send one read-only familiar mission, follow it,
   cancel it and remove it (#155), which keep each mission's keys on the native side,
 - the four `setup_*` commands of first-run setup,

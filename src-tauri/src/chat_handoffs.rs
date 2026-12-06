@@ -14,11 +14,9 @@ use std::{
     sync::Mutex,
 };
 
+use super::{read_local_events, validate_id};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tauri::{AppHandle, Manager, State};
-
-use super::{blocking, read_local_events, validate_id, CovenRuntimeState};
 
 pub(crate) const FILE: &str = "chat-handoffs-v1.json";
 /// The index never needs more than this; anything larger was not written by Chat.
@@ -244,29 +242,6 @@ pub(crate) fn list(
         listed.push(item);
     }
     Ok(json!({ "handoffs": listed }))
-}
-
-#[tauri::command]
-pub(crate) async fn coven_runtime_handoffs(
-    app: AppHandle,
-    state: State<'_, CovenRuntimeState>,
-    familiar_id: String,
-) -> Result<Value, String> {
-    let data = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|_| "Cannot locate local chat storage.")?;
-    let runs = state.runs.clone();
-    blocking(move || {
-        let active = runs
-            .lock()
-            .map_err(|_| "Coven runtime state is unavailable.")?
-            .keys()
-            .cloned()
-            .collect::<Vec<_>>();
-        list(&data, &familiar_id, |run| active.iter().any(|id| id == run))
-    })
-    .await
 }
 
 #[cfg(test)]

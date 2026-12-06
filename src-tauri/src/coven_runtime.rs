@@ -1947,6 +1947,31 @@ pub(crate) async fn coven_runtime_send(
     run_in_window(state, data, input, cancel, registration, on_event).await
 }
 
+/// Handoffs a familiar sent or received (#782), each with the receiver's saved
+/// turn. The index and the transcripts are Chat's own; Coven is not asked.
+#[tauri::command]
+pub(crate) async fn coven_runtime_handoffs(
+    app: AppHandle,
+    state: State<'_, CovenRuntimeState>,
+    familiar_id: String,
+) -> Result<Value, String> {
+    let data = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|_| "Cannot locate local chat storage.")?;
+    let runs = state.runs.clone();
+    blocking(move || {
+        let active = runs
+            .lock()
+            .map_err(|_| "Coven runtime state is unavailable.")?
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>();
+        handoffs::list(&data, &familiar_id, |run| active.iter().any(|id| id == run))
+    })
+    .await
+}
+
 /// The window's own run, from admission to its last event.
 async fn run_in_window(
     state: State<'_, CovenRuntimeState>,
@@ -2151,11 +2176,11 @@ fn handoff_sender(familiars: &Value, handoff: &HandoffInput) -> Result<HandoffSe
         .iter()
         .find(|f| f.get("id").and_then(Value::as_str) == Some(handoff.from_familiar_id.as_str()))
         .ok_or("The familiar handing this off is no longer installed in Coven. Refresh Coven, then try again.")?;
+    // The same name the window shows the person, so the review matches.
     let name = familiar
-        .get("display_name")
+        .get("name")
         .and_then(Value::as_str)
         .filter(|name| !name.trim().is_empty())
-        .or_else(|| familiar.get("name").and_then(Value::as_str))
         .ok_or("Coven returned invalid familiars.")?;
     Ok(HandoffSender {
         id: handoff.from_familiar_id.clone(),
@@ -3965,8 +3990,8 @@ mod tests {
             "Handoff from Astra (astra):"
         );
         let familiars = json!([
-            {"id": "astra", "name": "astra", "display_name": "Astra\u{7}"},
-            {"id": "cody", "name": "cody", "display_name": ""},
+            {"id": "astra", "name": "Astra\u{7}", "display_name": "Astra the Bright"},
+            {"id": "cody", "name": "", "display_name": "Cody"},
         ]);
         let from = |id: &str| HandoffInput {
             from_familiar_id: id.into(),
@@ -3978,8 +4003,8 @@ mod tests {
             ("Astra", Some("s1"))
         );
         assert_eq!(
-            handoff_sender(&familiars, &from("cody")).unwrap().name,
-            "cody"
+            handoff_sender(&familiars, &from("cody")).err().as_deref(),
+            Some("Coven returned invalid familiars.")
         );
         assert!(handoff_sender(&familiars, &from("nova"))
             .err()
