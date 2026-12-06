@@ -474,6 +474,11 @@
   gap: 10px;
 }
 
+.coven-error-text,
+.coven-notice--diagnostic .coven-notice-text {
+  font-size: calc(12px * var(--coven-text-scale, 1));
+}
+
 .coven-error-text {
   flex: 1 1 auto;
   min-width: 0;
