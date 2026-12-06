@@ -289,6 +289,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
       if (current.current !== familiarId) return;
       switch (answer.kind) {
         case 'view':
+        case 'mismatch':
         case 'checking': {
           const missionId = answer.kind === 'view' ? answer.mission.missionId : answer.missionId;
           record(missionId, answer);
