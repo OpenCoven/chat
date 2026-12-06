@@ -24,7 +24,7 @@ import {
   readAttachments,
 } from './attachments';
 import { ChatLayout } from './chat-layout';
-import { projectEvents } from './events';
+import { projectEvents, type ResearchAction } from './events';
 import {
   DEFAULT_MAX_TURNS,
   isValidMaxTurns,
@@ -946,12 +946,15 @@ export function ChatApp({
     [events, liveEvents],
   );
   const messages = projection.messages;
-  async function continueSavedWork(options: RunOptions) {
+  async function continueSavedWork(options: RunOptions, task?: ResearchAction) {
     const current = navigationRef.current;
     const budget = projection.budget;
     if (
-      !budget?.canContinue ||
-      budget.sessionId !== current.sessionId ||
+      (!task && (!budget?.canContinue || budget.sessionId !== current.sessionId)) ||
+      !current.sessionId ||
+      !current.familiarId ||
+      selecting.current ||
+      lifecyclePending.current ||
       activeRun.current ||
       phoneRunRef.current ||
       loading ||
@@ -963,8 +966,9 @@ export function ChatApp({
       setError('Choose a whole number of model rounds from 1 to 4294967295 in Settings › Model.');
       return;
     }
-    const prompt =
-      'Continue the unfinished work from the saved tool results without repeating completed operations.';
+    const prompt = task
+      ? `Resume unfinished research: ${task.name}`
+      : 'Continue the unfinished work from the saved tool results without repeating completed operations.';
     await runTurn({
       keepsDraft: true,
       prompt,
@@ -976,6 +980,7 @@ export function ChatApp({
             prompt,
             sessionId: current.sessionId,
             familiarId: current.familiarId,
+            ...(task ? { recoveryId: task.id } : {}),
             ...sendOptions(options, selectedSession?.harness),
           },
           onEvent,
@@ -1148,37 +1153,7 @@ export function ChatApp({
         navigate({ ...latest, drafts: { ...latest.drafts, [key]: value } });
         return true;
       }}
-      onResumeResearch={(task) => {
-        const current = navigationRef.current;
-        if (
-          !current.sessionId ||
-          !current.familiarId ||
-          activeRun.current ||
-          phoneRunRef.current ||
-          selecting.current ||
-          lifecyclePending.current ||
-          !available ||
-          loading
-        )
-          return;
-        const prompt = `Resume unfinished research: ${task.name}`;
-        void runTurn({
-          prompt,
-          keepsDraft: true,
-          selectedFiles: [],
-          start: (runId, onEvent) =>
-            runtime.send(
-              {
-                runId,
-                prompt,
-                sessionId: current.sessionId,
-                familiarId: current.familiarId,
-                recoveryId: task.id,
-              },
-              onEvent,
-            ),
-        });
-      }}
+      onResumeResearch={(task, options) => void continueSavedWork(options, task)}
       onSend={(options) => void send(options)}
       model={projection.model}
       onCancel={() => void cancel()}

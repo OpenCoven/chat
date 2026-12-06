@@ -204,7 +204,7 @@ export type ChatLayoutProps = Readonly<{
   onEditDraft?: EditDraft | undefined;
   /** Sends the draft with the run options the reader set in Settings › Model. */
   onSend: (options: RunOptions) => void;
-  onResumeResearch?: ((task: ResearchAction) => void) | undefined;
+  onResumeResearch?: ((task: ResearchAction, options: RunOptions) => void) | undefined;
   /** The model the conversation's latest run reported; absent or empty when none did. */
   model?: string | undefined;
   onCancel: () => void;
@@ -944,7 +944,12 @@ export function ChatLayout(props: ChatLayoutProps) {
   // An existing chat keeps the harness it started on. Before the harness could
   // be chosen, Chat started every chat on Coven Code.
   const chatHarness = session ? (session.harness ?? 'coven-code') : undefined;
-  const run = runOptions(preferences, chatHarness);
+  const run = useMemo(() => runOptions(preferences, chatHarness), [preferences, chatHarness]);
+  const { onResumeResearch } = props;
+  const resumeResearch = useCallback(
+    (task: ResearchAction) => onResumeResearch?.(task, run),
+    [onResumeResearch, run],
+  );
   // Only Coven Code takes attached files; the host refuses them for the others.
   const onAttach = canAttach(run, chatHarness) ? props.onAttach : undefined;
   const name = familiar?.name ?? 'Coven';
@@ -1872,8 +1877,8 @@ export function ChatLayout(props: ChatLayoutProps) {
                   onShowCard={onShowCard}
                   onDraftNextStep={composerDisabled ? undefined : draftNextStep}
                   onResumeResearch={
-                    props.ready && !props.busy && !props.loading
-                      ? props.onResumeResearch
+                    props.ready && !props.busy && !props.loading && onResumeResearch
+                      ? resumeResearch
                       : undefined
                   }
                 />

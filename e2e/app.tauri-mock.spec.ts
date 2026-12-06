@@ -621,6 +621,47 @@ test('cancellation retains the submitted draft instead of pretending success', a
   expect(await page.evaluate(() => window.__covenFixture.calls)).toContain('coven_runtime_cancel');
 });
 
+test('resumes only the saved researcher with the selected model-round limit and preserves the draft', async ({
+  page,
+}) => {
+  const recoveryId = 'a'.repeat(64);
+  await installRuntimeFixture(page, true, undefined, 1, [
+    {
+      type: 'system',
+      source: 'chat-recovery',
+      subtype: 'progress',
+      interruptionKind: 'research',
+      recoverableTasks: [{ id: recoveryId, name: 'Reading order' }],
+    },
+  ]);
+  await page.addInitScript(() => {
+    localStorage.setItem('opencoven.chat.preferences.v1', JSON.stringify({ maxTurns: 1 }));
+  });
+  await page.goto('/');
+  const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
+  await composer.fill('Original research');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Stop run', exact: true })).toBeVisible();
+  await page.evaluate(() => window.__covenFixture.finish?.());
+  const resume = page.getByRole('button', { name: 'Resume Reading order', exact: true });
+  await expect(resume).toBeEnabled();
+  await composer.fill('Unsent follow-up');
+  await resume.click();
+  await expect
+    .poll(() => page.evaluate(() => window.__covenFixture.inputs))
+    .toMatchObject([
+      { maxTurns: 1 },
+      {
+        recoveryId,
+        sessionId: 'head-fixture-familiar',
+        familiarId: 'fixture-familiar',
+        prompt: 'Resume unfinished research: Reading order',
+        maxTurns: 1,
+      },
+    ]);
+  await expect(composer).toHaveValue('Unsent follow-up');
+});
+
 test('keeps focus in the composer through the read that follows a run', async ({ page }) => {
   await page.addInitScript(() => {
     window.__fixtureReadDelayMs = 700;
