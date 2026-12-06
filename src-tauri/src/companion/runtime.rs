@@ -218,6 +218,7 @@ fn companion_run(
                 max_turns: None,
                 attachments: Vec::new(),
                 grant,
+                handoff: None,
             };
             send_local(&data, input, &cancel, &mut |event| {
                 worker_record.observe(event.clone())?;
