@@ -1,0 +1,63 @@
+name: Observe the published Intel Mac update
+on:
+  push:
+    branches: [test/539-intel-updater-observation]
+permissions:
+  contents: read
+jobs:
+  observe:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
+      - name: Verify the published DMGs and install the baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          out="$RUNNER_TEMP/observation"
+          mkdir -p "$out"
+          for version in 0.1.4 0.1.5; do
+            dir="$RUNNER_TEMP/dmg-$version"
+            mkdir -p "$dir" "$dir/mount"
+            pushd "$dir"
+            url="https://github.com/OpenCoven/chat/releases/download/v$version"
+            curl -fsSL --retry 3 "$url/SHA256SUMS" -o SHA256SUMS
+            asset="$(node "$GITHUB_WORKSPACE/scripts/release-installer.mjs" SHA256SUMS "$version" x64.dmg)"
+            curl -fsSL --retry 3 "$url/$asset" -o "$asset"
+            awk -v name="$asset" '$2 == name' SHA256SUMS > selected.sha256
+            shasum -a 256 -c selected.sha256
+            cp selected.sha256 "$out/dmg-$version.sha256"
+            hdiutil attach -readonly -nobrowse -mountpoint "$dir/mount" "$asset"
+            bundle="$(find "$dir/mount" -maxdepth 1 -name '*.app' -type d)"
+            test -n "$bundle"
+            codesign --verify --strict "$bundle"
+            shasum -a 256 "$bundle/Contents/MacOS/opencoven-chat" | cut -d' ' -f1 > "$out/exe-$version.sha256"
+            if [ "$version" = 0.1.4 ]; then
+              app="/Applications/$(basename "$bundle")"
+              test ! -e "$app"
+              ditto "$bundle" "$app"
+              echo "TEST_APP=$app/Contents/MacOS/opencoven-chat" >> "$GITHUB_ENV"
+            fi
+            hdiutil detach "$dir/mount"
+            popd
+          done
+      - name: Drive the installed Intel app and observe its restart
+        env:
+          RELEASE: v0.1.4
+          INTEL_UPDATER_OBSERVATION: '1'
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/observation"
+          swiftc -O -o "$RUNNER_TEMP/native-mac" scripts/native-acceptance/mac/NativeDriver.swift
+          node scripts/native-acceptance/run.mjs --app "$TEST_APP" --helper "$RUNNER_TEMP/native-mac" --out "$out" --lane "Intel macOS published updater"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: intel-published-updater
+          path: ${{ runner.temp }}/observation

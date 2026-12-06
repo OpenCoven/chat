@@ -350,6 +350,11 @@ async function drive() {
     }
   } else await setUp(app);
   shot('chat-open');
+  if (process.env.INTEL_UPDATER_OBSERVATION === '1') {
+    const { observeIntelUpdate } = await import('./intel-updater.mjs');
+    await observeIntelUpdate({ lane, appPath: options.app, out, attach, screen, originalPid: child.pid, familiar: FIRST, shot });
+    return;
+  }
   if (portraits) {
     facts.covenVersion = execFileSync(covenCli(), ['--version'], { encoding: 'utf8' }).trim();
     if (stage === 'before') {
