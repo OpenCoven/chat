@@ -5243,6 +5243,98 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "opt-in configured-model probe: creates one real Coven session for a handoff"]
+    fn installed_native_chat_handoff() {
+        assert_eq!(
+            std::env::var("COVEN_CHAT_MODEL_SMOKE").as_deref(),
+            Ok("1"),
+            "Set COVEN_CHAT_MODEL_SMOKE=1 to authorize the configured-model probe."
+        );
+        let receiver = std::env::var("COVEN_CHAT_SMOKE_FAMILIAR")
+            .expect("Set COVEN_CHAT_SMOKE_FAMILIAR to the receiving familiar's id.");
+        let sender = std::env::var("COVEN_CHAT_SMOKE_SENDER")
+            .expect("Set COVEN_CHAT_SMOKE_SENDER to the sending familiar's id.");
+        let harness =
+            std::env::var("COVEN_CHAT_SMOKE_HARNESS").unwrap_or_else(|_| "coven-code".into());
+        let data =
+            std::env::temp_dir().join(format!("chat-handoff-smoke-{}", uuid::Uuid::new_v4()));
+        println!("Handoff smoke storage: {}", data.display());
+        // The sender's id appears only in the line the host adds, so a reply
+        // that names it proves the line reached the engine.
+        let input = SendInput {
+            run_id: uuid::Uuid::new_v4().to_string(),
+            prompt: "Reply with exactly the familiar id that appears in parentheses on the first line of this message, nothing else. Do not use tools or access files.".into(),
+            session_id: None,
+            familiar_id: Some(receiver.clone()),
+            harness: Some(harness),
+            model: None,
+            think: false,
+            speed: None,
+            max_turns: None,
+            attachments: vec![],
+            grant: None,
+            handoff: Some(HandoffInput {
+                from_familiar_id: sender.clone(),
+                from_session_id: None,
+            }),
+        };
+        let run_id = input.run_id.clone();
+        let cancel = AtomicBool::new(false);
+        let result = send_local(&data, input, &cancel, &mut |_| Ok(()))
+            .expect("Actual configured-model handoff failed");
+        let session = result["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|event| event["type"] == "system" && event["subtype"] == "init")
+            .map(|event| event["session_id"].as_str().unwrap().to_owned())
+            .expect("The handoff turn never started a session");
+        println!("Handoff session: {session}");
+
+        let saved = handoffs::load(&data).unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].run_id, run_id);
+        assert_eq!(saved[0].from_familiar_id, sender);
+        assert_eq!(saved[0].to_familiar_id, receiver);
+        assert_eq!(saved[0].to_session_id.as_deref(), Some(session.as_str()));
+        assert_eq!(saved[0].outcome.as_deref(), Some("completed"));
+
+        let events = read_local_events(&data, &session).unwrap().unwrap();
+        let input = events
+            .iter()
+            .find(|event| is_captured_input(event))
+            .unwrap();
+        assert_eq!(input["handoff"]["from_familiar_id"], sender.as_str());
+        assert!(!input["handoff"]["from_name"].as_str().unwrap().is_empty());
+        let reply: String = events
+            .iter()
+            .filter_map(|event| match event["type"].as_str() {
+                Some("text_delta") => event["text"].as_str().map(str::to_owned),
+                Some("assistant") => event
+                    .pointer("/message/content")
+                    .and_then(Value::as_array)
+                    .map(|blocks| {
+                        blocks
+                            .iter()
+                            .filter_map(|block| block["text"].as_str())
+                            .collect::<String>()
+                    }),
+                _ => None,
+            })
+            .collect();
+        println!("Receiver replied: {reply:?}");
+        assert!(
+            reply.contains(sender.as_str()),
+            "the handoff line did not reach the engine"
+        );
+
+        let listed = handoffs::list(&data, &sender, |_| false).unwrap();
+        assert_eq!(listed["handoffs"][0]["status"], "finished");
+        assert!(listed["handoffs"][0]["events"].as_array().is_some());
+        fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[test]
     #[ignore = "read-only verification of retained real model-smoke records"]
     fn retained_model_smoke_reopens_both_turns() {
         let data = PathBuf::from(
