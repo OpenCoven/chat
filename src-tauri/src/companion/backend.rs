@@ -100,6 +100,8 @@ impl RunRecord {
                     Some(crate::chat_recovery::STALE) => crate::chat_recovery::STALE,
                     Some(crate::chat_recovery::LIMITED) => crate::chat_recovery::LIMITED,
                     Some(crate::chat_recovery::UNSUPPORTED) => crate::chat_recovery::UNSUPPORTED,
+                    Some(crate::chat_recovery::BUDGET_UNSUPPORTED) => crate::chat_recovery::BUDGET_UNSUPPORTED,
+                    Some(crate::chat_recovery::MODE_UNKNOWN) => crate::chat_recovery::MODE_UNKNOWN,
                     Some(crate::chat_recovery::STORAGE) => crate::chat_recovery::STORAGE,
                     _ => GENERIC_RUN_ERROR,
                 }),

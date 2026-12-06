@@ -1,7 +1,7 @@
 use std::{
     collections::{HashMap, HashSet},
     fs::{self, File, OpenOptions},
-    io::{Read, Seek, Write},
+    io::{Read, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
@@ -1451,6 +1451,31 @@ fn read_session(data: &Path, id: &str, budget: Budget) -> Result<Value, String> 
 }
 
 fn read_session_contents(data: &Path, selected: &Value, budget: Budget) -> Result<Value, String> {
+    let mut history = read_saved_history(data, selected, budget)?;
+    if let Some(events) = history["events"].as_array_mut() {
+        crate::chat_recovery::present_offers(events, || require_recovery_mode(selected));
+    }
+    Ok(history)
+}
+
+fn live_recovery_available(budgeted: bool) -> Result<(), String> {
+    if budgeted {
+        Err(crate::chat_recovery::BUDGET_UNSUPPORTED.into())
+    } else {
+        crate::setup::require_task_recovery()
+    }
+}
+
+fn require_recovery_mode(selected: &Value) -> Result<(), String> {
+    crate::chat_recovery::require_legacy_session(
+        string(selected, "id")?,
+        legacy_history::group(selected)?,
+        string(selected, "familiar_id")?,
+    )?;
+    crate::setup::require_task_recovery()
+}
+
+fn read_saved_history(data: &Path, selected: &Value, budget: Budget) -> Result<Value, String> {
     let deadline = Instant::now() + Duration::from_secs(60);
     if let Some((events, has_more)) = read_captured_history(data, selected, budget, get_session)? {
         return Ok(
@@ -2309,23 +2334,16 @@ fn send_turn_with_history(
         {
             return Err("Reopen the interrupted research task and choose Resume there.".into());
         }
-        crate::setup::require_task_recovery()?;
         let selected = resumed
             .as_ref()
             .ok_or("Open the saved conversation to resume this task.")?;
+        require_recovery_mode(selected)?;
         let (history, _) = read_captured_history(data, selected, Budget::BASE, get_session)?
             .ok_or(
                 "The saved task is unavailable. Review the remaining work in this conversation.",
             )?;
         args.extend(["--".into(), "Continue one unfinished research task.".into()]);
-        let (file, ticket) = crate::chat_recovery::reserve(
-            data,
-            &history,
-            id,
-            &input.run_id,
-            (crate::chat_approvals::now_ms() / 1000) as i64,
-        )?;
-        Some((file, ticket))
+        Some((history, id))
     } else {
         None
     };
@@ -2350,15 +2368,6 @@ fn send_turn_with_history(
     }
     // Opened for each attempt: a resend reads the staged message from the start.
     let input_file = || -> Result<Option<File>, String> {
-        if let Some((file, _)) = &recovery {
-            // An unobserved legacy history may retry without a turn budget. Reuse the
-            // same admission and checkpoint, even if the CLI consumed its stdin.
-            let mut copy = file
-                .try_clone()
-                .map_err(|_| crate::chat_recovery::STORAGE)?;
-            copy.rewind().map_err(|_| crate::chat_recovery::STORAGE)?;
-            return Ok(Some(copy));
-        }
         staged
             .as_ref()
             .map(|(_, path, _)| {
@@ -2396,6 +2405,11 @@ fn send_turn_with_history(
     };
     let mut observe = |mut event: Value| -> Result<(), String> {
         streamed.set(true);
+        // A protocol-1 recovery must first see Coven refuse the budgeted
+        // command before execution. No checkpoint has been spent or supplied.
+        if recovery.is_some() && budgeted.get() {
+            return Err(crate::chat_recovery::BUDGET_UNSUPPORTED.into());
+        }
         crate::chat_recovery::capture_clock(
             &mut event,
             (crate::chat_approvals::now_ms() / 1000) as i64,
@@ -2506,6 +2520,7 @@ fn send_turn_with_history(
         }
         Ok(())
     };
+    let mut admission = None;
     let mut process_report = ProcessReport::default();
     let mut run = run_process_input(
         &args,
@@ -2543,18 +2558,34 @@ fn send_turn_with_history(
         }
         budgeted.set(false);
         process_report = ProcessReport::default();
+        let retry_input = if let Some((history, id)) = &recovery {
+            if cancel.load(Ordering::SeqCst) {
+                return Err(RUN_CANCELLED.into());
+            }
+            let (frame, ticket) = crate::chat_recovery::reserve(
+                data,
+                history,
+                id,
+                &input.run_id,
+                (crate::chat_approvals::now_ms() / 1000) as i64,
+            )?;
+            admission = Some(ticket);
+            Some(frame)
+        } else {
+            input_file()?
+        };
         run = run_process_input(
             &run_budget::without_budget(&args),
             Some(&workspace),
             cancel,
             RUN_TIMEOUT,
             Some(&mut observe),
-            input_file()?,
+            retry_input,
             Some(&mut process_report),
         );
     }
     record_actions(action_reader.finish())?;
-    let run = if let Some((_, ticket)) = recovery {
+    let run = if let Some(ticket) = admission {
         let confirmed = run.is_ok()
             && input_session
                 .as_deref()
@@ -2597,13 +2628,16 @@ fn send_turn_with_history(
     {
         let progress = crate::chat_recovery::progress(&events, session);
         let actions = crate::chat_recovery::actions(&events, session);
-        let summary = json!({"type":"system","subtype":"progress","source":"chat-recovery","session_id":session,
+        let mut summary = json!({"type":"system","subtype":"progress","source":"chat-recovery","session_id":session,
             "interruptionKind":if stopped {"stopped"}else{"provider"},"workProgress":progress,"recoverableTasks":actions});
         serde_json::to_writer(&mut *file, &summary)
             .map_err(|_| "Cannot save research progress.")?;
         file.write_all(b"\n")
             .and_then(|()| file.flush())
             .map_err(|_| "Cannot save research progress.")?;
+        crate::chat_recovery::present_offers(std::slice::from_mut(&mut summary), || {
+            live_recovery_available(budgeted.get())
+        });
         events.push(summary.clone());
         on_event(summary)?;
     }
@@ -2689,8 +2723,11 @@ fn send_turn_with_history(
     let Some((file, id)) = transcript.as_mut().zip(input_session.as_deref()) else {
         return Err(run.err().unwrap_or_else(|| NO_TERMINAL_RESULT.into()));
     };
-    let (notice, message) =
+    let (mut notice, message) =
         record_run_failure(file, id, &failure, &process_report.stderr, &events)?;
+    crate::chat_recovery::present_offers(std::slice::from_mut(&mut notice), || {
+        live_recovery_available(budgeted.get())
+    });
     events.push(notice.clone());
     on_event(notice)?;
     Err(message)

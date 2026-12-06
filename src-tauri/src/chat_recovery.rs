@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs::{File, OpenOptions},
     io::{BufRead, BufReader, Read, Seek, Write},
     path::{Path, PathBuf},
@@ -16,6 +16,101 @@ pub(crate) const STORAGE: &str =
 pub(crate) const LIMITED: &str =
     "The provider limit is still active. Try again at the reset time shown in this conversation.";
 pub(crate) const UNSUPPORTED: &str = "This engine cannot resume the saved researcher. Review its progress or draft a follow-up naming only the remaining work.";
+
+pub(crate) const BUDGET_UNSUPPORTED: &str = "This engine cannot resume a saved researcher with a model-round allowance. Your saved results are available. Draft a follow-up for the remaining work.";
+pub(crate) const MODE_UNKNOWN: &str = "The Mac could not verify this conversation's recovery mode. Refresh the conversation or draft a follow-up.";
+
+pub(crate) fn require_legacy_session(id: &str, group: &str, familiar: &str) -> Result<(), String> {
+    let home = crate::coven_runtime::child_env::var_os("COVEN_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            crate::coven_runtime::home()
+                .ok()
+                .map(|home| home.join(".coven"))
+        })
+        .filter(|path| path.is_absolute())
+        .ok_or(MODE_UNKNOWN)?;
+    check_legacy_store(&home.join("coven.sqlite3"), id, group, familiar)
+}
+
+// The released CLI has no read-only command for this field. Match Coven's own
+// continuation lookup and the session it returned. Missing data is indeterminate.
+fn check_legacy_store(path: &Path, id: &str, group: &str, familiar: &str) -> Result<(), String> {
+    use rusqlite::{Connection, OpenFlags};
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|_| MODE_UNKNOWN)?;
+    let budgeted: bool = conn
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM engine_continuations WHERE engine_session_id = ?2)
+         FROM sessions WHERE id = ?1 AND COALESCE(conversation_id, id) = ?2
+         AND familiar_id = ?3 AND harness = 'coven-code'",
+            [id, group, familiar],
+            |row| row.get(0),
+        )
+        .map_err(|_| MODE_UNKNOWN)?;
+    if budgeted {
+        Err(BUDGET_UNSUPPORTED.into())
+    } else {
+        Ok(())
+    }
+}
+
+/// Hide unavailable actions on the wire without changing the saved checkpoint
+/// or removing the action a durable admission or outcome refers to.
+pub(crate) fn present_offers(events: &mut [Value], available: impl FnOnce() -> Result<(), String>) {
+    if !events.iter().any(|e| {
+        e["recoverableTasks"]
+            .as_array()
+            .is_some_and(|a| !a.is_empty())
+    }) {
+        return;
+    }
+    let admitted: HashSet<_> = events
+        .iter()
+        .filter(|e| {
+            e["type"] == "system"
+                && e["source"] == "chat-recovery"
+                && matches!(e["subtype"].as_str(), Some("admitted" | "outcome"))
+        })
+        .filter_map(|e| {
+            Some((
+                e["session_id"].as_str()?.to_owned(),
+                e["recoveryId"].as_str()?.to_owned(),
+            ))
+        })
+        .collect();
+    let status = std::cell::LazyCell::new(available);
+    for event in events {
+        let Some(session) = event["session_id"].as_str().map(str::to_owned) else {
+            continue;
+        };
+        let Some(actions) = event["recoverableTasks"].as_array_mut() else {
+            continue;
+        };
+        let pending = |a: &Value| {
+            !a["id"]
+                .as_str()
+                .is_some_and(|id| admitted.contains(&(session.clone(), id.to_owned())))
+        };
+        if !actions.iter().any(pending) {
+            continue;
+        }
+        let message = match &*status {
+            Ok(()) => "Resuming this older conversation runs without a model-round allowance.",
+            Err(reason) => {
+                actions.retain(|a| !pending(a));
+                reason.as_str()
+            }
+        };
+        let mut progress = event["workProgress"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        progress.push(json!(message));
+        event["workProgress"] = Value::Array(progress);
+    }
+}
 
 #[derive(Deserialize, Copy, Clone, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -372,6 +467,61 @@ mod tests {
         json!({"type":"provider_task","version":1,"session_id":"chat","task":{"provider_session_id":"parent","task_id":task,"run_id":run,"phase":phase,"detail":detail}})
     }
     #[test]
+    fn recovery_checks_the_exact_coven_session_and_its_continuation_without_creating_a_store() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("coven.sqlite3");
+        let check = |id, group, familiar| check_legacy_store(&path, id, group, familiar);
+        assert_eq!(
+            check("legacy", "group", "f").err().as_deref(),
+            Some(MODE_UNKNOWN)
+        );
+        assert!(!path.exists());
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute_batch("CREATE TABLE sessions (id, conversation_id, familiar_id, harness);
+            INSERT INTO sessions VALUES ('legacy','group','f','coven-code'), ('current',NULL,'f','coven-code');").unwrap();
+        assert_eq!(
+            check("legacy", "group", "f").err().as_deref(),
+            Some(MODE_UNKNOWN)
+        );
+        db.execute_batch(
+            "CREATE TABLE engine_continuations (engine_session_id);
+            INSERT INTO engine_continuations VALUES ('current');",
+        )
+        .unwrap();
+        assert!(check("legacy", "group", "f").is_ok());
+        assert_eq!(
+            check("legacy", "wrong", "f").err().as_deref(),
+            Some(MODE_UNKNOWN)
+        );
+        assert_eq!(
+            check("legacy", "group", "other").err().as_deref(),
+            Some(MODE_UNKNOWN)
+        );
+        assert_eq!(
+            check("current", "current", "f").err().as_deref(),
+            Some(BUDGET_UNSUPPORTED)
+        );
+    }
+
+    #[test]
+    fn unsupported_recovery_keeps_prior_outcomes_and_saved_progress() {
+        let mut events = vec![
+            json!({"type":"system","source":"chat-recovery","subtype":"progress","session_id":"s",
+                "workProgress":["Saved result"],"recoverableTasks":[{"id":"unspent"},{"id":"spent"}]}),
+            json!({"type":"system","source":"chat-recovery","subtype":"admitted","session_id":"s","recoveryId":"spent"}),
+        ];
+        present_offers(&mut events, || Err(BUDGET_UNSUPPORTED.into()));
+        assert_eq!(events[0]["recoverableTasks"], json!([{"id":"spent"}]));
+        assert_eq!(
+            events[0]["workProgress"],
+            json!(["Saved result", BUDGET_UNSUPPORTED])
+        );
+        present_offers(&mut events, || {
+            panic!("settled offers do not probe the engine")
+        });
+    }
+
+    #[test]
     fn completion_belongs_to_its_attempt_and_unknown_work_stays_unknown() {
         let events = [
             frame("task", "1", "started", "Check contrast"),
@@ -452,9 +602,12 @@ mod tests {
             writeln!(host, "{e}").unwrap();
         }
         drop(host);
-        assert!(reserve(data, &events, &id, "early", 49).is_err());
+        assert_eq!(
+            reserve(data, &events, &id, "early", 49).err().as_deref(),
+            Some(LIMITED)
+        );
         let start = Arc::new(Barrier::new(2));
-        let admitted = std::thread::scope(|scope| {
+        let mut results = std::thread::scope(|scope| {
             let jobs: Vec<_> = ["desktop", "phone"]
                 .into_iter()
                 .map(|device| {
@@ -463,16 +616,22 @@ mod tests {
                     let id = &id;
                     scope.spawn(move || {
                         start.wait();
-                        reserve(data, events, id, device, 50).is_ok()
+                        reserve(data, events, id, device, 50).map(|_| ())
                     })
                 })
                 .collect();
             jobs.into_iter()
-                .map(|j| usize::from(j.join().unwrap()))
-                .sum::<usize>()
+                .map(|job| job.join().unwrap())
+                .collect::<Vec<_>>()
         });
-        assert_eq!(admitted, 1);
-        assert!(reserve(data, &events, &id, "after-relaunch", 51).is_err());
+        results.sort();
+        assert_eq!(results, [Ok(()), Err(STALE.to_string())]);
+        assert_eq!(
+            reserve(data, &events, &id, "after-relaunch", 51)
+                .err()
+                .as_deref(),
+            Some(STALE)
+        );
         let history = crate::coven_runtime::read_local_events(data, "chat")
             .unwrap()
             .unwrap();
