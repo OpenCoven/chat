@@ -79,6 +79,19 @@ async function compose() {
 }
 
 describe('Missions tab', () => {
+  it('recovers the original mission after an ambiguous initial submission', async () => {
+    const api = client({ submit: vi.fn().mockResolvedValue({ kind: 'mismatch', missionId: ID }) });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    await compose();
+    fireEvent.click(screen.getByRole('button', { name: 'Send mission' }));
+    const check = await screen.findByRole('button', { name: 'Check again' });
+    expect(screen.queryByRole('button', { name: 'Send mission' })).not.toBeInTheDocument();
+    fireEvent.click(check);
+    expect(await screen.findByText('Couldn’t run')).toBeVisible();
+    expect(api.get).toHaveBeenCalledWith(ID);
+    expect(api.submit).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps every mission field out of browser storage', async () => {
     // SECURITY.md: no mission content reaches localStorage or sessionStorage.
     // This guards the whole tab: composing, reviewing, sending and showing
