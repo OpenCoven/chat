@@ -92,20 +92,17 @@ impl RunRecord {
             inner.outcome = (outcome == "unfinished").then_some("turn_budget_exhausted");
             inner.error = match outcome {
                 "unfinished" => Some("The model-round allowance was exhausted. Work is unfinished; check desktop Chat for saved continuation."),
-                "failed" => Some("The run could not finish. Check Chat on your Mac."),
-                _ => None,
-            };
-            if inner.status == "failed" {
-                // Only app-owned, actionable diagnostics may cross the pairing boundary.
-                inner.error = Some(match result.as_ref().err().map(String::as_str) {
+                // Only app-owned diagnostics may cross the pairing boundary.
+                "failed" => Some(match result.as_ref().err().map(String::as_str) {
                     Some(crate::coven_runtime::RUN_ACTIVE) => "A run is already active on your Mac. Wait for it to finish, then refresh this conversation.",
                     Some(crate::chat_recovery::STALE) => crate::chat_recovery::STALE,
                     Some(crate::chat_recovery::LIMITED) => crate::chat_recovery::LIMITED,
                     Some(crate::chat_recovery::UNSUPPORTED) => crate::chat_recovery::UNSUPPORTED,
                     Some(crate::chat_recovery::STORAGE) => crate::chat_recovery::STORAGE,
                     _ => "The run could not finish. Check Chat on your Mac.",
-                });
-            }
+                }),
+                _ => None,
+            };
         }
     }
     pub fn value(&self) -> Value {

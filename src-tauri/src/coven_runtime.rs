@@ -2328,7 +2328,9 @@ fn send_turn_with_history(
         )?;
         admission = Some(ticket);
         Some(file)
-    } else { None };
+    } else {
+        None
+    };
     if let Some((directory, _, _)) = &staged {
         args.extend([
             "--add-dir".into(),
@@ -2504,7 +2506,10 @@ fn send_turn_with_history(
         cancel,
         RUN_TIMEOUT,
         Some(&mut observe),
-        match recovery_input { Some(file) => Some(file), None => input_file()? },
+        match recovery_input {
+            Some(file) => Some(file),
+            None => input_file()?,
+        },
         Some(&mut process_report),
     );
     // Coven resumes an engine history it never saw under run-budget v1, one
@@ -2678,7 +2683,8 @@ fn send_turn_with_history(
     let Some((file, id)) = transcript.as_mut().zip(input_session.as_deref()) else {
         return Err(run.err().unwrap_or_else(|| NO_TERMINAL_RESULT.into()));
     };
-    let (notice, message) = record_run_failure(file, id, &failure, &process_report.stderr, &events)?;
+    let (notice, message) =
+        record_run_failure(file, id, &failure, &process_report.stderr, &events)?;
     events.push(notice.clone());
     on_event(notice)?;
     Err(message)

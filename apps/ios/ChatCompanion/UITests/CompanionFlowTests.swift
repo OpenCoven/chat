@@ -241,6 +241,7 @@ final class CompanionFlowTests: XCTestCase {
     // Cached and refreshed histories lay out differently. Keep the reconnect tap clear of the area Resume crosses.
     XCTAssertFalse(offlineResume.union(resume.frame).contains(tappedPoint))
     let stats = try await control.change()
+    print("Reconnect regression: offline tap \(tappedPoint), host send count \(stats.sendCount)")
     XCTAssertEqual(stats.sendCount, 0)
     XCTAssertTrue(resume.isEnabled)
   }
