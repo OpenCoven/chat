@@ -21,17 +21,32 @@ pub(crate) const BUDGET_UNSUPPORTED: &str = "This engine cannot resume a saved r
 pub(crate) const MODE_UNKNOWN: &str = "The Mac could not verify this conversation's recovery mode. Refresh the conversation or draft a follow-up.";
 
 pub(crate) fn require_legacy_session(id: &str, group: &str, familiar: &str) -> Result<(), String> {
-    let home = crate::coven_runtime::child_env::var_os("COVEN_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| {
-            crate::coven_runtime::home()
-                .ok()
-                .map(|home| home.join(".coven"))
+    let report =
+        crate::coven_runtime::cli_json(&["config", "paths", "--json"]).map_err(|_| MODE_UNKNOWN)?;
+    check_reported_store(&report, id, group, familiar)
+}
+
+fn check_reported_store(
+    report: &Value,
+    id: &str,
+    group: &str,
+    familiar: &str,
+) -> Result<(), String> {
+    if report["schema"] != "coven.config.paths" || report["version"] != 1 {
+        return Err(MODE_UNKNOWN.into());
+    }
+    let path = report["surfaces"]
+        .as_array()
+        .and_then(|surfaces| {
+            surfaces
+                .iter()
+                .find(|s| s["id"] == "store.session_ledger" && s["status"] == "resolved")
         })
+        .and_then(|surface| surface["path"].as_str())
+        .map(Path::new)
         .filter(|path| path.is_absolute())
         .ok_or(MODE_UNKNOWN)?;
-    check_legacy_store(&home.join("coven.sqlite3"), id, group, familiar)
+    check_legacy_store(path, id, group, familiar)
 }
 
 // The released CLI has no read-only command for this field. Match Coven's own
@@ -501,6 +516,35 @@ mod tests {
             check("current", "current", "f").err().as_deref(),
             Some(BUDGET_UNSUPPORTED)
         );
+    }
+
+    #[test]
+    fn recovery_uses_the_resolved_cli_ledger_even_when_another_home_holds_the_session() {
+        let other_home = tempfile::tempdir().unwrap();
+        let selected_home = tempfile::tempdir().unwrap();
+        let path = selected_home.path().join("coven.sqlite3");
+        for dir in [other_home.path(), selected_home.path()] {
+            let db = rusqlite::Connection::open(dir.join("coven.sqlite3")).unwrap();
+            db.execute_batch(
+                "CREATE TABLE sessions (id, conversation_id, familiar_id, harness);
+                INSERT INTO sessions VALUES ('s',NULL,'f','coven-code');
+                CREATE TABLE engine_continuations (engine_session_id);",
+            )
+            .unwrap();
+        }
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute("INSERT INTO engine_continuations VALUES ('s')", [])
+            .unwrap();
+        let mut report = json!({"schema":"coven.config.paths","version":1,"surfaces":[
+            {"id":"coven.home","status":"resolved","path":other_home.path()},
+            {"id":"store.session_ledger","status":"resolved","path":path}]});
+        let check = |report: &Value| check_reported_store(report, "s", "s", "f");
+        assert_eq!(check(&report).err().as_deref(), Some(BUDGET_UNSUPPORTED));
+        report["surfaces"][1]["status"] = json!("unresolved");
+        assert_eq!(check(&report).err().as_deref(), Some(MODE_UNKNOWN));
+        report["surfaces"][1]["status"] = json!("resolved");
+        report["surfaces"][1]["path"] = json!("relative/coven.sqlite3");
+        assert_eq!(check(&report).err().as_deref(), Some(MODE_UNKNOWN));
     }
 
     #[test]
