@@ -364,7 +364,8 @@ fn engine_path() -> Option<PathBuf> {
 
 pub(crate) fn require_task_recovery() -> Result<(), String> {
     let supported = engine_path()
-        .and_then(|path| probe(&path, &["--task-recovery-capabilities"]).ok())
+        .map(child_env::managed_engine_command)
+        .and_then(|command| probe(command, &["--task-recovery-capabilities"]).ok())
         .filter(|(code, _)| *code == 0)
         .and_then(|(_, s)| serde_json::from_str::<Value>(&s).ok())
         .is_some_and(|v| {
