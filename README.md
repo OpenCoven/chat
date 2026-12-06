@@ -1,6 +1,4 @@
-<p align="center"><img src="assets/brand/chat-app-icon-rounded.svg" width="96" height="96" alt="Coven Chat logo: the OpenCoven crown inside a speech bubble"></p>
-
-# Coven Chat
+<h1><picture><source media="(max-width: 600px)" srcset="assets/readme-atlas/hero-mobile.svg" /><img src="assets/readme-atlas/hero.svg" width="100%" alt="Coven Chat" /></picture></h1>
 
 Coven Chat is a desktop app for chatting with your familiars through the Coven CLI installed
 on your computer. Each familiar has one ongoing chat, and the window shows real runs as they
@@ -8,16 +6,18 @@ happen. You don't need Cave, a Cave pairing, or a separate demo build.
 
 ## Start here
 
+<p align="center"><a href="https://github.com/OpenCoven/chat/releases"><img src="assets/readme-atlas/download.svg" width="50%" alt="Download: Desktop prereleases" /></a><a href="#first-run-setup"><img src="assets/readme-atlas/setup.svg" width="50%" alt="First chat: Set up your familiar" /></a><br /><a href="#developer-setup"><img src="assets/readme-atlas/build.svg" width="50%" alt="Build from source: Local developer setup" /></a><a href="SECURITY.md"><img src="assets/readme-atlas/access.svg" width="50%" alt="Know your access: Read the security notes" /></a></p>
+
 **[Download a desktop prerelease](https://github.com/OpenCoven/chat/releases)** · [First-run setup](#first-run-setup) · [Build from source](#developer-setup) · [Contribute](CONTRIBUTING.md) · [Report a problem](https://github.com/OpenCoven/chat/issues)
 
 ### Availability
 
-The published **[v0.1.3 prerelease](https://github.com/OpenCoven/chat/releases/tag/v0.1.3)** provides the following desktop packages (verified November 23, 2026):
+The published **[v0.1.5 prerelease](https://github.com/OpenCoven/chat/releases/tag/v0.1.5)** provides the following desktop packages:
 
 | Platform | Package | Before installing |
 | --- | --- | --- |
 | macOS, Apple silicon or Intel | `.dmg` for your processor | Signed and notarized |
-| Windows, x64 | `.exe` or `.msi` | Unsigned; read the release's installation notes |
+| Windows, x64 | `.exe` or `.msi` | Authenticode-signed and timestamped |
 | Linux, x64 | `.deb` or `.AppImage` | Unsigned. Needs glibc 2.39 or newer (Ubuntu 24.04 or later, for example) and the ALSA library (`libasound2t64` on Ubuntu); on older systems such as Ubuntu 22.04 or Debian 12, setup can't finish |
 | iPhone companion | Distributed separately through TestFlight | Requires a paired, awake Mac on the same local network; [companion guide](docs/iphone-companion.md) |
 | Browser preview | Developer UI preview only | Cannot reach Coven or run chats; use the desktop app |
@@ -49,6 +49,8 @@ Chat finds a Coven CLI installed with `npm install -g @opencoven/cli` in npm's d
 macOS, Linux, and Windows), in any nvm-managed Node, or under an npm prefix on your `PATH`. It also
 looks in `~/.local/bin`, `~/.cargo/bin`, and your `PATH`, so a launch from Finder or the Start menu
 doesn't depend on your shell setup.
+
+<picture><source media="(max-width: 600px)" srcset="assets/readme-atlas/window-mobile.svg" /><img src="assets/readme-atlas/window.svg" width="100%" alt="" /></picture>
 
 ## The window
 
@@ -338,6 +340,8 @@ something only when you choose **Install Coven**, **Install the engine** or **Up
 Sign-in always happens
 in your browser, with the provider; Chat never sees your password or keys.
 
+<picture><source media="(max-width: 600px)" srcset="assets/readme-atlas/runtime-mobile.svg" /><img src="assets/readme-atlas/runtime.svg" width="100%" alt="" /></picture>
+
 ## Local runtime
 
 The desktop host owns access to Coven. The browser doesn't execute commands, receive credentials,
@@ -602,6 +606,8 @@ named `opencoven-chat`. This app doesn't read, convert, or delete that
 database, and never sends its contents to a model. The production application
 identifier is still `ai.opencoven.chat`; no demo identity replaces it.
 
+<picture><source media="(max-width: 600px)" srcset="assets/readme-atlas/developers-mobile.svg" /><img src="assets/readme-atlas/developers.svg" width="100%" alt="" /></picture>
+
 ## Developer setup
 
 You need Node.js `24.18.1`, `pnpm` `10.34.0` through Corepack, Rust `1.95.0`
@@ -701,6 +707,8 @@ Releases are cut from signed `v*` tags through
 [`.github/workflows/release.yml`](.github/workflows/release.yml). The
 [release guide](docs/releasing.md) covers platform bundles, signing,
 checksums, rehearsals, and recovery.
+
+<picture><source media="(max-width: 600px)" srcset="assets/readme-atlas/companion-mobile.svg" /><img src="assets/readme-atlas/companion.svg" width="100%" alt="" /></picture>
 
 ## iPhone companion
 
