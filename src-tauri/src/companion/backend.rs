@@ -46,6 +46,8 @@ struct RunContent {
     outcome: Option<&'static str>,
 }
 
+const GENERIC_RUN_ERROR: &str = "The run could not finish. Check Chat on your Mac.";
+
 impl RunRecord {
     pub fn new(id: String, familiar_id: String, cancel: Arc<AtomicBool>) -> Arc<Self> {
         Arc::new(Self {
@@ -99,7 +101,7 @@ impl RunRecord {
                     Some(crate::chat_recovery::LIMITED) => crate::chat_recovery::LIMITED,
                     Some(crate::chat_recovery::UNSUPPORTED) => crate::chat_recovery::UNSUPPORTED,
                     Some(crate::chat_recovery::STORAGE) => crate::chat_recovery::STORAGE,
-                    _ => "The run could not finish. Check Chat on your Mac.",
+                    _ => GENERIC_RUN_ERROR,
                 }),
                 _ => None,
             };
@@ -112,7 +114,10 @@ impl RunRecord {
             .iter()
             .any(|message| message["role"] == "interruption");
         let mut value = json!({"id":self.id,"familiarId":self.familiar_id,"status":inner.status,"messages":messages});
-        if let Some(error) = inner.error.filter(|_| !shows_interruption) {
+        if let Some(error) = inner
+            .error
+            .filter(|error| *error != GENERIC_RUN_ERROR || !shows_interruption)
+        {
             value["error"] = json!(error);
         }
         if let Some(outcome) = inner.outcome {
@@ -207,6 +212,15 @@ mod budget_tests {
             "type":"system","subtype":"run_budget","source":"chat-run-budget",
             "settled":true,"outcome":"turn_budget_exhausted"
         }]}));
+        record
+            .observe(
+                json!({"type":"system","subtype":"progress","source":"chat-recovery",
+                "session_id":"s","interruptionKind":"research"}),
+            )
+            .unwrap();
+        assert_eq!(record.value()["messages"][0]["role"], "interruption");
+        record.finish(&Err("private provider error".into()));
+        assert!(record.value().get("error").is_none());
         record.finish(&result);
         assert_eq!(record.value()["status"], "failed");
         assert_eq!(record.value()["outcome"], "turn_budget_exhausted");
