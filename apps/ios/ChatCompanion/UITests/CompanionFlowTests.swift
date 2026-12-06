@@ -167,7 +167,12 @@ final class CompanionFlowTests: XCTestCase {
     app.buttons["recovered-drafts"].tap()
     XCTAssertTrue(recoveredEditor.waitForExistence(timeout: 5))
     XCTAssertEqual(recoveredEditor.value as? String, editedRecovery)
-    app.buttons["Add to Current Draft"].tap()
+    // A cached draft can be visible before the Mac confirms its destination.
+    let addToDraft = app.buttons["Add to Current Draft"]
+    let canRestore = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "enabled == true AND hittable == true"), object: addToDraft)
+    await fulfillment(of: [canRestore], timeout: 20)
+    addToDraft.tap()
     // The sheet closes first and the composer updates after.
     waitForValue(of: composer, containing: "Draft from the previous chat", in: app)
     let afterRecovery = try await control.change()
