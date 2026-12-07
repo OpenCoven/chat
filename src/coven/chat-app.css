@@ -16,8 +16,6 @@
   --coven-rail-tab-w: 28px;
   /* The closed familiars list, folded to its avatars on the wide and medium tiers. */
   --coven-avatar-rail-w: 60px;
-  /* The surface the avatar rail sits on; the inset shell redefines it. */
-  --coven-frame-bg: var(--bg-base);
   /* The rail tabs' own fills, so each scheme can set them. */
   --coven-rail-tab-bg: rgba(27, 27, 30, 0.97);
   --coven-rail-tab-hover: #303035;
@@ -49,6 +47,69 @@
   grid-column: 3;
   grid-row: 1;
 }
+
+/* ------------------------------------------------------------ inset frame */
+
+/*
+ * The inset shell. A frame, darker than the card, fills the window; the chat
+ * and the details panel sit on it as one rounded card, inset from the top,
+ * right and bottom edges, so the frame curves round the card's corners. The
+ * familiars list, the avatar rail and the details tab sit on the frame.
+ * Every colour aliases an existing role; the compact tier folds the inset
+ * away (see "inset frame tiers").
+ */
+.coven-chat {
+  --coven-inset: 8px;
+  --coven-card-radius: 12px;
+  --coven-frame-bg: var(--bg-base);
+  --coven-card-bg: var(--bg-panel);
+  --coven-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
+  box-sizing: border-box;
+  padding: var(--coven-inset) var(--coven-inset) var(--coven-inset) 0;
+  background: var(--coven-frame-bg);
+}
+
+@media (prefers-color-scheme: light) {
+  .coven-chat {
+    --coven-frame-bg: var(--bg-sunken);
+    --coven-card-bg: var(--bg-base);
+    --coven-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  }
+}
+
+.coven-chat:not([data-tier="compact"]) .fr-sidebar {
+  border-right: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Only the fill changes: the radial highlight stays layered over it. */
+.coven-chat .fr-thread {
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--coven-card-radius);
+  background-color: var(--coven-card-bg);
+  box-shadow: var(--coven-card-shadow);
+}
+
+/* With the details panel open the two make one card; the panel keeps its divider. */
+.coven-chat[data-tier="wide"][data-inspector="open"] .fr-thread {
+  border-right: 0;
+  border-radius: var(--coven-card-radius) 0 0 var(--coven-card-radius);
+}
+
+.coven-chat[data-tier="wide"] .fr-inspector {
+  border: 1px solid var(--border-hairline);
+  border-radius: 0 var(--coven-card-radius) var(--coven-card-radius) 0;
+  background: var(--coven-card-bg);
+  box-shadow: var(--coven-card-shadow);
+}
+
+/* Closed, the panel's narrow track belongs to its tab (see the tiers below). */
+.coven-chat[data-tier="wide"][data-inspector="closed"] .fr-inspector {
+  visibility: hidden;
+}
+
+/* end inset frame */
 
 /* Tabs own grid tracks, never the transcript's or composer's scrollable edges. */
 .coven-chat .coven-rail-tab {
@@ -944,6 +1005,54 @@
 .coven-chat[data-tier="compact"] .fr-thread-familiar {
   display: none;
 }
+
+/* ------------------------------------------------------ inset frame tiers */
+
+/*
+ * On the medium tier the details panel is an overlay drawer, so the chat
+ * alone is the card and keeps all four corners. A placed grid item takes its
+ * grid area as its containing block, which the inset now shrinks; with no
+ * placement it takes the shell's padding box, so the drawer still runs to
+ * the window's edges. On the compact tier the chat runs edge to edge, as
+ * before the inset.
+ */
+.coven-chat[data-tier="medium"] .fr-inspector {
+  grid-area: auto;
+}
+
+.coven-chat[data-tier="compact"] {
+  padding: 0;
+  background: var(--bg-base);
+}
+
+.coven-chat[data-tier="compact"] .fr-thread {
+  border: 0;
+  border-radius: 0;
+  background-color: var(--bg-base);
+  box-shadow: none;
+}
+
+/*
+ * The avatar rail and the details tab sit on the frame wherever the card is
+ * inset. They reach through the inset to the window's edges, so either can be
+ * hit anywhere along the edge, as before; the tab leaves the gap beside the
+ * card instead.
+ */
+.coven-chat:not([data-tier="compact"]) .coven-avatar-rail {
+  height: auto;
+  margin-block: calc(-1 * var(--coven-inset));
+}
+
+.coven-chat:not([data-tier="compact"]) .coven-rail-tab--right {
+  --coven-rail-tab-bg: transparent;
+  width: auto;
+  height: auto;
+  margin: calc(-1 * var(--coven-inset)) calc(-1 * var(--coven-inset)) calc(-1 * var(--coven-inset))
+    var(--coven-inset);
+  border-left: 0;
+}
+
+/* end inset frame tiers */
 
 @media (prefers-reduced-motion: reduce) {
   .coven-chat :is(.fr-sidebar, .fr-inspector, .coven-scrim, .coven-rail-tab) {

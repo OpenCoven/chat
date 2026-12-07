@@ -1386,10 +1386,11 @@ test('resizes the inspector by pointer and keyboard within the room the window l
   if (!composerBox || !inspectorBox) throw new Error('Composer or inspector has no box.');
   expect(composerBox.x + composerBox.width).toBeLessThanOrEqual(inspectorBox.x);
 
-  // 1200 wide with the 300px familiars rail leaves 460 once the conversation keeps 440.
+  // 1200 wide, less the frame's 8px inset and the 300px familiars rail, leaves
+  // 452 once the conversation keeps 440.
   await page.setViewportSize({ width: 1200, height: 800 });
-  await expect.poll(width).toBe(460);
-  await expect(handle).toHaveAttribute('aria-valuemax', '460');
+  await expect.poll(width).toBe(452);
+  await expect(handle).toHaveAttribute('aria-valuemax', '452');
   await page.setViewportSize({ width: 1400, height: 800 });
   await expect.poll(width).toBe(600);
 
@@ -2002,6 +2003,9 @@ for (const viewport of [
     await expect(page.getByRole('button', { name: 'Stop run', exact: true })).toBeInViewport();
     const frame = await page.evaluate(() => {
       window.scrollTo(1000, 1000);
+      const shell = document.querySelector('.fr-shell');
+      // The chat is a card inset on the frame, so it starts the frame's inset down.
+      const inset = shell ? Number.parseFloat(getComputedStyle(shell).paddingTop) : Number.NaN;
       const elements = ['html', 'body', '#root', '.fr-shell', '.fr-thread'].map((selector) => {
         const element = document.querySelector(selector);
         if (!element) throw new Error(`Missing frame: ${selector}`);
@@ -2012,7 +2016,7 @@ for (const viewport of [
           x: element.scrollLeft,
           y: element.scrollTop,
           left: bounds.left,
-          top: bounds.top,
+          top: selector === '.fr-thread' ? bounds.top - inset : bounds.top,
           right: bounds.right,
           bottom: bounds.bottom,
         };
