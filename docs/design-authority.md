@@ -206,14 +206,33 @@ token added to the mention panel's stylesheet must also be added to that list.
 ## Chat's own tokens
 
 `src/coven/chat-app.css` declares layout tokens on `.coven-chat` (line 15):
-`--coven-rail-tab-w` and the rail tabs' three fills, which the light scheme
-redeclares (line 956), and it rebinds the shell's `--fr-sidebar-w` and
-`--fr-inspector-w` to values `chat-layout.tsx` sets inline. These size the
-chat; they do not add colour roles beyond the rail tabs, and any new one
-belongs in the shell.
+
+- `--coven-rail-tab-w`, the compact tier's 28px drawer tabs;
+- `--coven-avatar-rail-w`, the 60px avatar rail the closed familiars list
+  folds to on the wide and medium tiers;
+- the rail tabs' three fills, `--coven-rail-tab-bg`, `--coven-rail-tab-hover`
+  and `--coven-rail-tab-active`, which the light scheme redeclares (line 1225).
+
+It also rebinds the shell's `--fr-sidebar-w` and `--fr-inspector-w` to values
+`chat-layout.tsx` sets inline.
+
+The inset frame adds five more on `.coven-chat` (line 61), and the light
+scheme redeclares the frame, card and shadow values (line 72):
+
+- `--coven-inset`, the 8px gap between the window edge and the card;
+- `--coven-card-radius`, the card's 12px corner radius;
+- `--coven-frame-bg`, the frame behind the card: `--bg-base` in dark,
+  `--bg-sunken` in light;
+- `--coven-card-bg`, the chat and details card: `--bg-panel` in dark,
+  `--bg-base` in light;
+- `--coven-card-shadow`, the card's one-pixel lift.
+
+These size and place the chat. The frame and card colours alias the shell's
+existing roles rather than adding new ones, so the rail tabs' fills remain the
+only colours Chat declares itself. Any new colour role belongs in the shell.
 
 ## Disclosures
 
-Use the shared disclosure control for every expandable section. Give the entire row a clear label, visible keyboard focus, and an expanded or collapsed state. Show a short summary when it helps users decide whether to open it, such as Exact values · 2 missions. Hide browser-default triangles and prohibit icon-only disclosure triggers. Preserve native <details> semantics or use a button with aria-expanded.
+Use the shared disclosure control for every expandable section. Give the entire row a clear label, visible keyboard focus, and an expanded or collapsed state. Show a short summary when it helps users decide whether to open it, such as Exact values · 2 missions. Hide browser-default triangles and prohibit icon-only disclosure triggers. Build every disclosure with the shared `Disclosure`: its trigger is a `<button>` with `aria-expanded` and `aria-controls` pointing at the panel. Don't use `<details>` and `<summary>`.
 
 The control is `Disclosure` in `src/design/familiars-ui.tsx` (styles: `.fr-disclosure*` in `src/design/familiars-shell.css`). The rule is enforced by `src/design/disclosure-rule.test.ts`, which fails when a component outside the design system uses raw `<details>` or `<summary>`.

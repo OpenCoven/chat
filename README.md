@@ -68,10 +68,14 @@ The window title names the familiar you're viewing, such as `Astra — Coven Cha
 have ended in other chats you haven't opened yet, the title leads with a count, so a window in the
 background shows that a reply is waiting.
 
-Closed rails stay on screen as 28px full-height tabs: **Familiars** on the left and the selected
-familiar's name on the right. Click anywhere along a tab to reopen its rail. The tabs reserve their
-own space instead of covering chat content, with opaque smoky surfaces, subtle depth, and visible
-keyboard focus.
+Closed rails stay on screen. On the wide and medium tiers, the closed familiar list folds to a
+60px avatar rail on the left: a **Show familiars** button at the top, then one round avatar per
+familiar. Choose an avatar to switch to that familiar, as its row in the list would. The selected
+familiar's avatar has a ring, and an avatar with a finished run you haven't opened yet carries a
+dot. On the compact tier, the closed list is a 28px full-height **Familiars** tab that opens it as
+a drawer. The closed details panel is a tab on the right with the selected familiar's name. Click
+anywhere along a tab to reopen its rail. The rail and tabs reserve their own space instead of
+covering chat content, with visible keyboard focus.
 
 Replies and the composer share a responsive reading column up to 1200px wide (36% wider than the
 previous 880px limit), while the app frame stays still. The window can shrink to 480×520:
@@ -178,8 +182,10 @@ A run belongs to the familiar it was sent to. If you switch to another familiar 
 - the thread you're viewing doesn't claim the run.
 
 When that run ends, their row reads **New reply** (or **Run failed**) until you open them again. A
-run you stop yourself leaves no marker. While the familiar list is collapsed, its tab carries a
-count of these runs so you don't miss them.
+run you stop yourself leaves no marker. While the familiar list is collapsed, you still see them.
+On the wide and medium tiers, each such familiar's avatar in the rail carries a dot, and the
+**Show familiars** button's accessible name gives the count. On the compact tier, the
+**Familiars** tab carries the count.
 
 ## Errors and connection details
 
@@ -230,8 +236,8 @@ runs it for you: run it in a terminal, then choose **Check again**.
 
 ## Settings
 
-Open **Settings** with the gear above the familiar list or in the thread header,
-or press **Cmd/Ctrl+,**. It has seven sections:
+Open **Settings** with the settings (sliders) button above the familiar list or in the thread
+header, or press **Cmd/Ctrl+,**. It has seven sections:
 
 - **General:** text size and **Group tool calls**.
 - **Model:** what new chats run on, and the model, reasoning and speed each message asks for.
@@ -259,7 +265,7 @@ The presets include GPT-6 Astra, GPT-6.1 Sol, GPT-6.1 Terra and GPT-6 Luna, plus
 
 ### Updates
 
-Chat checks for a newer release a few seconds after it opens, and again whenever you choose **Check for updates** under **About**. When one is available, a dot appears on the gear, and **About** shows the new version and its notes. Nothing installs until you choose **Restart to update**. Chat then downloads the update, checks its signature against the key built into the app, installs it, and restarts. **Restart to update** waits while a reply is running, because restarting would end it. If a check or an install fails, **About** says so in plain words, and **Copy update details** copies the full error.
+Chat checks for a newer release a few seconds after it opens, and again whenever you choose **Check for updates** under **About**. When one is available, a dot appears on the settings (sliders) button above the familiar list, and **About** shows the new version and its notes. Nothing installs until you choose **Restart to update**. Chat then downloads the update, checks its signature against the key built into the app, installs it, and restarts. **Restart to update** waits while a reply is running, because restarting would end it. If a check or an install fails, **About** says so in plain words, and **Copy update details** copies the full error.
 
 Chat looks for updates in one place: the `updater` release on [GitHub](https://github.com/OpenCoven/chat/releases). Versions before the first release with the updater can't update themselves, so install that release by hand.
 
@@ -459,8 +465,10 @@ Wide code and tables scroll inside the message. Raw HTML is disabled, and remote
 aren't fetched automatically. Only web (`http` and `https`) links and in-page `#` links stay links;
 any other destination shows as plain text. Each reply has a **Copy** control that copies its
 Markdown source, and so do your own messages. Each fenced code block names its language and has its
-own **Copy** control for the code alone. The control reports "Copied" only after the clipboard
-accepts the text, and "Copy failed" when it doesn't.
+own **Copy** control for the code alone. Copy controls are icon buttons, named for what they copy.
+A control shows a check and reports "Copied" only after the clipboard accepts the text, and shows a
+warning and reports "Copy failed" when it doesn't. The outcome appears as the icon and its tooltip,
+and screen readers announce it.
 
 A web link in a reply never opens straight from the message. A click, a middle or modifier click,
 or Enter on a focused link first shows **Open this link?**. It names the site on its own line, shows
@@ -489,7 +497,7 @@ Reload, Save as, Print and the like) out of that menu, since they would reload o
 own window, so a right-click with no text to act on, such as on a link with nothing selected, opens
 no menu there. Chat keeps no address after the review closes.
 
-Each table in a reply has two controls above it. **Copy table Markdown** copies that table's
+Each table in a reply has two icon controls above it. **Copy table Markdown** copies that table's
 source exactly as the reply wrote it, escapes, alignment markers, links and inline code included,
 and reports "Copied" or "Copy failed" like the other Copy controls. **Expand table** opens the
 table in a sheet over the window, labeled as the table as it read when you expanded it: the reply
@@ -549,7 +557,9 @@ refuses it, and Chat asks you to review it again.
 
 When the familiar can't take a mission, the tab says why and offers **Try again**. That happens
 when Coven is too old to have missions, isn't running, or doesn't know the familiar yet. For the
-last case, the tab shows the `coven familiar-ledger register` command to run.
+last case, the tab shows the `coven familiar-ledger register` command to run. When Chat can't
+check the familiar or load its earlier missions at all, the tab shows one error card with **Try
+again**. The raw errors stay folded under **Technical details**, with a copy control.
 
 Chat keeps each mission's keys in a private folder, so it shows the mission again after a
 restart and can still learn the outcome of one it was sending when it closed (see
@@ -578,10 +588,10 @@ forwards opaque frames both ways, and reports the close. The host:
 - holds at most two screens per window.
 
 Its error messages never repeat the address, because the address may carry a token. The address
-and password live only in the viewer while it's open. Moving to another tab of the details panel
-keeps the connection, so you can come back to it. Closing the viewer (which returns the panel to
-Overview), choosing another familiar, or closing the window drops the connection, and nothing is
-written to browser storage. In the browser (`pnpm dev`), the viewer says that screen viewing needs
+and password live only in the viewer while it's open. Moving to another tab of the details panel,
+or closing the details panel, keeps the connection, so you can come back to it. Choosing another
+familiar ends it. So do **Close screen** (which returns the panel to Overview) and closing the
+window. Nothing is written to browser storage. In the browser (`pnpm dev`), the viewer says that screen viewing needs
 the desktop app.
 
 The VNC client is [noVNC](https://github.com/novnc/noVNC) 1.7.0, vendored
