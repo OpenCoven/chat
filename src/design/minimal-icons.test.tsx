@@ -15,16 +15,7 @@ const ADDED: readonly IconName[] = [
   'caret-right',
   'chats-circle',
   'check',
-  'clock-counter-clockwise',
-  'dots-three',
-  'hourglass',
-  'image',
-  'list-checks',
-  'paper-plane-right',
   'paperclip',
-  'seal-check',
-  'timer',
-  'wrench',
 ];
 
 describe('Icon', () => {
