@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { watchNavigation } from '../test/watch-navigation';
+import { projectEvents } from './events';
 import {
   FormattedMessage,
   REVEAL_EVENT,
@@ -362,6 +363,32 @@ test("an author's link title never stands in for the destination", () => {
   const review = screen.getByRole('dialog', { name: 'Open this link?' });
   expect(within(review).getByText('evil.example')).toBeInTheDocument();
   expect(review).not.toHaveTextContent('good.example');
+});
+
+test('names a call whose runtime name is only whitespace "Tool" instead of throwing', () => {
+  const { messages } = projectEvents([
+    {
+      type: 'assistant',
+      message: {
+        content: [
+          { type: 'tool_use', id: 'toolu_blank', name: '   ', input: { command: 'ls' } },
+          { type: 'tool_use', id: 'toolu_tab', name: '\t', input: { path: 'a.ts' } },
+        ],
+      },
+    },
+  ]);
+  const rows = messages.flatMap((message) =>
+    message.tool ? [{ name: message.tool.name, args: message.tool.args }] : [],
+  );
+  expect(rows.map((row) => row.name)).toEqual(['   ', '\t']);
+  // One row on its own, then the grouped summary over both.
+  const single = render(<ToolActivity rows={rows.slice(0, 1)} />, ungrouped);
+  expect(screen.getByRole('button', { name: 'Tool tool arguments: Tool' })).toBeVisible();
+  single.unmount();
+  render(<ToolActivity rows={rows} />);
+  const summary = screen.getByRole('button', { name: /^Called Tool/ });
+  fireEvent.click(summary);
+  expect(screen.getAllByRole('button', { name: 'Tool tool arguments: Tool' }).length).toBe(2);
 });
 
 describe('grouped tool calls', () => {

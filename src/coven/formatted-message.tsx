@@ -7,7 +7,7 @@ import { LinkReviewScope, ReviewLink } from './external-link-review';
 import './formatted-message.css';
 import { MarkdownTable, ProseSourceContext } from './markdown-table';
 import { usePreferences } from './preferences';
-import { segmentToolCalls, toolGroupSummary, toolKind } from './tool-activity';
+import { segmentToolCalls, toolGroupSummary, toolKind, toolLabel } from './tool-activity';
 
 /**
  * The shape of the syntax-tree node react-markdown hands a component. Typed
@@ -154,7 +154,7 @@ export function ToolActivity({ rows }: { rows: readonly ToolRow[] }) {
   const failed = rows.filter((row) => row.isError).length;
   const running = rows.find((row) => row.running);
   const pips = rows.slice(-TOOL_PIPS);
-  const summary = toolGroupSummary(rows.map((row) => row.name));
+  const summary = toolGroupSummary(rows.map((row) => toolLabel(row.name)));
   return (
     <div
       ref={group}
@@ -187,7 +187,7 @@ export function ToolActivity({ rows }: { rows: readonly ToolRow[] }) {
             </span>
             {running ? (
               <span className="coven-tool-state coven-tool-state--running">
-                Running {running.name}
+                Running {toolLabel(running.name)}
               </span>
             ) : null}
             {failed ? <span className="coven-tool-state">{failed} failed</span> : null}
@@ -203,6 +203,7 @@ export function ToolActivity({ rows }: { rows: readonly ToolRow[] }) {
 }
 
 function ToolRowItem({ row }: { row: ToolRow }) {
+  const name = toolLabel(row.name);
   return (
     <li
       className="coven-tool"
@@ -211,9 +212,9 @@ function ToolRowItem({ row }: { row: ToolRow }) {
       data-running={row.running || undefined}
     >
       <Disclosure
-        label={row.name}
+        label={name}
         summary={row.args}
-        aria-label={`${row.name} tool arguments`}
+        aria-label={`${name} tool arguments`}
         className="coven-tool-details"
         trailing={
           <>
@@ -229,20 +230,20 @@ function ToolRowItem({ row }: { row: ToolRow }) {
           </>
         }
       >
-        <section aria-label={`${row.name} raw arguments`}>
+        <section aria-label={`${name} raw arguments`}>
           <div className="coven-tool-section-bar">
             <span className="coven-tool-section-label">Input</span>
-            <CopyButton text={row.raw ?? row.args} label={`Copy ${row.name} input`} />
+            <CopyButton text={row.raw ?? row.args} label={`Copy ${name} input`} />
           </div>
           <pre className="coven-tool-raw">
             <code>{row.raw ?? row.args}</code>
           </pre>
         </section>
         {row.result !== undefined ? (
-          <section className="coven-tool-result" aria-label={`${row.name} result`}>
+          <section className="coven-tool-result" aria-label={`${name} result`}>
             <div className="coven-tool-section-bar">
               <span className="coven-tool-section-label">Result</span>
-              <CopyButton text={row.result} label={`Copy ${row.name} result`} />
+              <CopyButton text={row.result} label={`Copy ${name} result`} />
             </div>
             <pre className="coven-tool-raw">
               <code>{row.result}</code>
