@@ -1260,7 +1260,7 @@ test('dismisses inline mentions and keeps literal hashes and email addresses as 
   expect(await page.evaluate(() => window.__covenFixture.inputs?.length)).toBe(0);
 });
 
-test('reserves full-height clickable rail tabs and widens the shared chat column', async ({
+test('reserves the avatar rail and a full-height inspector tab and widens the shared chat column', async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1800, height: 900 });
@@ -1276,7 +1276,13 @@ test('reserves full-height clickable rail tabs and widens the shared chat column
   await field.press('Control+Shift+Backslash');
   const left = page.getByRole('button', { name: 'Show familiars', exact: true });
   const right = page.getByRole('button', { name: 'Show inspector', exact: true });
-  await expect(left).toHaveText(/Familiars/);
+  // Wide: the closed list folds to its avatar rail, headed by the toggle.
+  const rail = page.getByRole('navigation', { name: 'Familiars' });
+  await expect(rail.getByRole('button', { name: 'Show familiars', exact: true })).toBeVisible();
+  await expect(rail.getByRole('button', { name: 'Local familiar', exact: true })).toHaveAttribute(
+    'aria-current',
+    'true',
+  );
   await expect(right).toHaveText(/Local familiar/);
   const geometry = await page.evaluate(() => {
     const bounds = (selector: string) => {
@@ -1286,7 +1292,7 @@ test('reserves full-height clickable rail tabs and widens the shared chat column
       return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, right: rect.right };
     };
     return {
-      left: bounds('.coven-rail-tab--left'),
+      left: bounds('.coven-avatar-rail'),
       right: bounds('.coven-rail-tab--right'),
       column: bounds('.fr-column'),
       composer: bounds('.fr-composer-inner'),
@@ -1294,7 +1300,7 @@ test('reserves full-height clickable rail tabs and widens the shared chat column
       assistant: bounds('.fr-familiar'),
     };
   });
-  expect(geometry.left).toMatchObject({ x: 0, y: 0, width: 28, height: 900 });
+  expect(geometry.left).toMatchObject({ x: 0, y: 0, width: 60, height: 900 });
   expect(geometry.right).toMatchObject({ right: 1800, y: 0, width: 28, height: 900 });
   expect(geometry.thread.x).toBeGreaterThanOrEqual(geometry.left.right);
   expect(geometry.thread.right).toBeLessThanOrEqual(geometry.right.x);
@@ -1306,8 +1312,12 @@ test('reserves full-height clickable rail tabs and widens the shared chat column
     path: testInfo.outputPath('luxe-tabs-wide.png'),
     animations: 'disabled',
   });
+  // An avatar chooses its familiar and leaves the list folded; the toggle opens it.
+  await rail.getByRole('button', { name: 'Local familiar', exact: true }).click();
+  await expect(page.locator('.coven-chat')).toHaveAttribute('data-sidebar', 'closed');
+  await expect(field).toBeFocused();
   for (const y of [5, 450, 895]) {
-    await left.click({ position: { x: 14, y } });
+    await left.click();
     await expect(page.locator('.coven-chat')).toHaveAttribute('data-sidebar', 'open');
     await page.getByRole('button', { name: 'Hide familiars', exact: true }).click();
     await right.click({ position: { x: 14, y } });

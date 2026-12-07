@@ -14,6 +14,10 @@
 
 .coven-chat {
   --coven-rail-tab-w: 28px;
+  /* The closed familiars list, folded to its avatars on the wide and medium tiers. */
+  --coven-avatar-rail-w: 60px;
+  /* The surface the avatar rail sits on; the inset shell redefines it. */
+  --coven-frame-bg: var(--bg-base);
   /* The rail tabs' own fills, so each scheme can set them. */
   --coven-rail-tab-bg: rgba(27, 27, 30, 0.97);
   --coven-rail-tab-hover: #303035;
@@ -134,6 +138,128 @@
   outline: 2px solid var(--ring-focus);
   outline-offset: -3px;
   color: var(--text-primary);
+}
+
+/*
+ * The closed familiars list on the wide and medium tiers: a toggle that
+ * reopens it, then one avatar per familiar. The rail paints no surface of its
+ * own; it sits on the frame, so the folded list behind it is hidden.
+ */
+.coven-chat:not([data-tier="compact"])[data-sidebar="closed"] .fr-sidebar {
+  visibility: hidden;
+}
+
+.coven-chat .coven-avatar-rail {
+  grid-column: 1;
+  grid-row: 1;
+  z-index: 51;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: var(--coven-avatar-rail-w);
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  padding-top: 10px;
+  overflow: hidden;
+  background: transparent;
+}
+
+.coven-chat .coven-avatar-rail[hidden] {
+  display: none;
+}
+
+.coven-avatar-rail-toggle {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.coven-avatar-rail-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+/* Only the avatars scroll; the toggle stays at the top. */
+.coven-avatar-rail-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 6px 0 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  scrollbar-width: none;
+}
+
+.coven-avatar-rail-list::-webkit-scrollbar {
+  display: none;
+}
+
+.coven-avatar-rail-item {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.coven-avatar-rail-item:hover {
+  background: var(--bg-hover);
+}
+
+.coven-avatar-rail-item:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.coven-avatar-rail-item .fr-avatar {
+  transition: box-shadow 120ms var(--ease-standard);
+}
+
+.coven-avatar-rail-item[aria-current="true"] .fr-avatar {
+  box-shadow:
+    0 0 0 2px var(--coven-frame-bg),
+    0 0 0 4px var(--accent-presence);
+}
+
+/* A run that ended here and has not been seen. */
+.coven-avatar-rail-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  box-sizing: content-box;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--coven-frame-bg);
+  border-radius: 999px;
+  background: var(--accent-presence);
+  pointer-events: none;
+}
+
+:is(.coven-avatar-rail-toggle, .coven-avatar-rail-item):focus-visible {
+  outline: var(--ring-width) solid var(--ring-focus);
+  outline-offset: var(--ring-offset);
 }
 
 .coven-chat .fr-column,

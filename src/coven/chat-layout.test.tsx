@@ -349,19 +349,22 @@ describe('production Familiars layout', () => {
     const left = screen.getByRole('button', { name: 'Show familiars' });
     const right = screen.getByRole('button', { name: 'Show inspector' });
     const shell = container.querySelector<HTMLElement>('.coven-chat');
-    expect(left).toHaveTextContent('Familiars');
+    // On the wide tier the closed list folds to the avatar rail, which the
+    // toggle heads; the rail carries the list's name.
+    const rail = screen.getByRole('navigation', { name: 'Familiars' });
+    expect(rail).toContainElement(left);
     expect(right).toHaveTextContent('Nova');
-    for (const [button, variable] of [
-      [left, '--coven-sidebar-w'],
-      [right, '--coven-inspector-w'],
+    for (const [button, container, variable, width] of [
+      [left, rail, '--coven-sidebar-w', 'var(--coven-avatar-rail-w)'],
+      [right, right, '--coven-inspector-w', 'var(--coven-rail-tab-w)'],
     ] as const) {
-      expect(button.parentElement).toBe(shell);
+      expect(container.parentElement).toBe(shell);
       expect(button.closest('[inert], [aria-hidden="true"]')).toBeNull();
       expect(button).toHaveAttribute('aria-expanded', 'false');
       expect(document.getElementById(button.getAttribute('aria-controls') ?? '')).toHaveAttribute(
         'inert',
       );
-      expect(shell?.style.getPropertyValue(variable)).toBe('var(--coven-rail-tab-w)');
+      expect(shell?.style.getPropertyValue(variable)).toBe(width);
     }
     expect(container.querySelector('.fr-thread .fr-rail-handle')).not.toBeInTheDocument();
     rerender(<ChatLayout {...props} familiars={[{ id: 'nova', name: 'Renamed familiar' }]} />);
@@ -934,6 +937,87 @@ describe('compact viewports', () => {
         'aria-hidden',
       );
       expect(container.querySelector('.fr-inspector')).toHaveAttribute('aria-hidden', 'true');
+    } finally {
+      restore();
+    }
+  });
+
+  it('closing the sidebar on the wide tier shows the avatar rail; the compact tier still shows the "Show familiars" tab', () => {
+    const props = {
+      ...layoutProps(),
+      ready: true,
+      connected: true,
+      familiars: [
+        { id: 'a', name: 'Astra' },
+        { id: 'b', name: 'Bram' },
+      ],
+      familiarId: 'a',
+      finished: { b: 'reply' as const },
+    };
+    const wide = render(<ChatLayout {...props} />);
+    let shell = wide.container.querySelector<HTMLElement>('.coven-chat');
+    expect(shell).toHaveAttribute('data-tier', 'wide');
+    expect(screen.queryByRole('navigation', { name: 'Familiars' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide familiars' }));
+    let rail = screen.getByRole('navigation', { name: 'Familiars' });
+    expect(rail).toHaveClass('coven-avatar-rail');
+    expect(rail.parentElement).toBe(shell);
+    expect(rail.closest('[inert], [aria-hidden="true"]')).toBeNull();
+    expect(wide.container.querySelector('.coven-rail-tab--left')).not.toBeInTheDocument();
+    expect(shell?.style.getPropertyValue('--coven-sidebar-w')).toBe('var(--coven-avatar-rail-w)');
+    expect(within(rail).getByRole('button', { name: 'Astra' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    // An avatar chooses its familiar exactly as the row in the open list does.
+    fireEvent.click(within(rail).getByRole('button', { name: 'Bram, 1 finished run' }));
+    expect(props.onFamiliar).toHaveBeenCalledWith('b');
+    expect(shell).toHaveAttribute('data-sidebar', 'closed');
+    wide.rerender(<ChatLayout {...props} familiarId="b" finished={{}} />);
+    expect(screen.getByRole('textbox', { name: 'Message Bram' })).toHaveFocus();
+    expect(within(rail).getByRole('button', { name: 'Bram' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    fireEvent.click(within(rail).getByRole('button', { name: 'Show familiars' }));
+    expect(shell).toHaveAttribute('data-sidebar', 'open');
+    expect(screen.queryByRole('navigation', { name: 'Familiars' })).not.toBeInTheDocument();
+    expect(shell?.style.getPropertyValue('--coven-sidebar-w')).toBe('300px');
+    wide.unmount();
+
+    // Medium: the rail too; the inspector drawer's scrim owns the surface.
+    let restore = mockViewport(900);
+    try {
+      const medium = render(<ChatLayout {...props} />);
+      shell = medium.container.querySelector<HTMLElement>('.coven-chat');
+      expect(shell).toHaveAttribute('data-tier', 'medium');
+      fireEvent.click(screen.getByRole('button', { name: 'Hide familiars' }));
+      rail = screen.getByRole('navigation', { name: 'Familiars' });
+      expect(rail).toBeVisible();
+      expect(shell?.style.getPropertyValue('--coven-sidebar-w')).toBe('var(--coven-avatar-rail-w)');
+      fireEvent.click(screen.getByRole('button', { name: 'Show inspector' }));
+      expect(screen.getByRole('button', { name: 'Close panels' })).toBeInTheDocument();
+      expect(rail).not.toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Close panels' }));
+      expect(rail).toBeVisible();
+      medium.unmount();
+    } finally {
+      restore();
+    }
+
+    // Compact: the tab and its drawer, as before.
+    restore = mockViewport(390);
+    try {
+      const compact = render(<ChatLayout {...props} />);
+      shell = compact.container.querySelector<HTMLElement>('.coven-chat');
+      expect(shell).toHaveAttribute('data-tier', 'compact');
+      expect(screen.queryByRole('navigation', { name: 'Familiars' })).not.toBeInTheDocument();
+      const tab = screen.getByRole('button', { name: 'Show familiars (1 finished run)' });
+      expect(tab).toHaveClass('coven-rail-tab--left');
+      expect(tab).toHaveTextContent('Familiars');
+      expect(shell?.style.getPropertyValue('--coven-sidebar-w')).toBe('var(--coven-rail-tab-w)');
+      fireEvent.click(tab);
+      expect(shell).toHaveAttribute('data-sidebar', 'open');
     } finally {
       restore();
     }
@@ -2183,18 +2267,60 @@ describe('collapsed list badge and transcript focus', () => {
   });
 
   it('counts finished runs on the collapsed familiar tab, ignoring a live one', () => {
+    // The compact tier keeps the tab and its count badge.
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: (query: string) =>
+        ({
+          matches: 390 <= Number(/max-width:\s*(\d+)px/.exec(query)?.[1] ?? Number.NaN),
+          media: query,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        }) as unknown as MediaQueryList,
+    });
+    try {
+      const { container, rerender } = render(
+        <ChatLayout {...props()} finished={{ a: 'reply', b: 'error' }} />,
+      );
+      expect(container.querySelector('.coven-chat')).toHaveAttribute('data-tier', 'compact');
+      const tab = screen.getByRole('button', { name: 'Show familiars (2 finished runs)' });
+      expect(tab).toHaveTextContent('2');
+      rerender(
+        <ChatLayout {...props()} finished={{ a: 'reply', b: 'error' }} busy runFamiliarId="a" />,
+      );
+      expect(
+        screen.getByRole('button', { name: 'Show familiars (1 finished run)' }),
+      ).toBeInTheDocument();
+      rerender(<ChatLayout {...props()} />);
+      expect(screen.getByRole('button', { name: 'Show familiars' })).not.toHaveTextContent(/\d/);
+    } finally {
+      Reflect.deleteProperty(window, 'matchMedia');
+    }
+  });
+
+  it('marks finished runs on the avatar rail, ignoring a live one', () => {
     const { rerender } = render(<ChatLayout {...props()} finished={{ a: 'reply', b: 'error' }} />);
     fireEvent.click(screen.getByRole('button', { name: 'Hide familiars' }));
-    const tab = screen.getByRole('button', { name: 'Show familiars (2 finished runs)' });
-    expect(tab).toHaveTextContent('2');
+    const rail = screen.getByRole('navigation', { name: 'Familiars' });
+    expect(
+      within(rail).getByRole('button', { name: 'Show familiars (2 finished runs)' }),
+    ).toBeInTheDocument();
+    expect(within(rail).getByRole('button', { name: 'Astra, 1 finished run' })).toBeInTheDocument();
+    expect(within(rail).getByRole('button', { name: 'Bram, 1 finished run' })).toBeInTheDocument();
+    expect(within(rail).getByRole('button', { name: 'Cass' })).toBeInTheDocument();
+    expect(rail.querySelectorAll('.coven-avatar-rail-dot')).toHaveLength(2);
     rerender(
       <ChatLayout {...props()} finished={{ a: 'reply', b: 'error' }} busy runFamiliarId="a" />,
     );
     expect(
-      screen.getByRole('button', { name: 'Show familiars (1 finished run)' }),
+      within(rail).getByRole('button', { name: 'Show familiars (1 finished run)' }),
     ).toBeInTheDocument();
+    expect(within(rail).getByRole('button', { name: 'Astra' })).toBeInTheDocument();
+    expect(rail.querySelectorAll('.coven-avatar-rail-dot')).toHaveLength(1);
     rerender(<ChatLayout {...props()} />);
-    expect(screen.getByRole('button', { name: 'Show familiars' })).not.toHaveTextContent(/\d/);
+    expect(within(rail).getByRole('button', { name: 'Show familiars' })).toBeInTheDocument();
+    expect(rail.querySelectorAll('.coven-avatar-rail-dot')).toHaveLength(0);
   });
 
   it('lets the keyboard into the transcript', () => {
@@ -3322,7 +3448,7 @@ describe('inspector resizing', () => {
     fireEvent.keyDown(separator, { key: 'ArrowLeft' });
     expect(inspectorWidth(container)).toBe('460px');
     expect(stored()?.inspectorWidth).toBe(600);
-    // Closing the familiars rail leaves its 28px tab: room for the full preference.
+    // Closing the familiars rail leaves its 60px avatar rail: room for the full preference.
     fireEvent.click(screen.getByRole('button', { name: 'Hide familiars' }));
     expect(inspectorWidth(container)).toBe('600px');
     fireEvent.click(screen.getByRole('button', { name: 'Show familiars' }));

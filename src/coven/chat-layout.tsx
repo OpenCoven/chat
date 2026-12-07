@@ -44,6 +44,7 @@ import {
   type ChatAttachment,
   formatAttachmentSize,
 } from './attachments';
+import { AvatarRail } from './avatar-rail';
 import { ChatLifecycleActions, ChatLifecycleControls } from './chat-lifecycle';
 import { CompanionPanel } from './companion-panel';
 import { ContextPicker } from './context-picker';
@@ -747,7 +748,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   const [previewWidth, setPreviewWidth] = useState<number | null>(null);
   const resizable = inspector && !inspectorOverlay;
   // The same widths the shell's CSS variables name below.
-  const leftTrack = sidebar && !drawers ? 300 : 28;
+  const leftTrack = drawers ? 28 : sidebar ? 300 : 60;
   const room = inspectorRoom(shellWidth, leftTrack);
   const inspectorWidth = settleInspectorWidth(previewWidth ?? preferences.inspectorWidth, room);
   const direction =
@@ -1196,13 +1197,12 @@ export function ChatLayout(props: ChatLayoutProps) {
     props.sessions.find((session) => session.familiarId === familiarId);
   // Most recent activity first; familiars without a dated thread keep the
   // CLI's own order after them.
-  const agents = props.familiars
-    .filter(
-      (item) =>
-        matchesFamiliar(item, query) &&
-        Boolean(headOf(item.id)?.archived) === Boolean(props.archivedFilter),
-    )
+  // The list's familiars in its order. The folded avatar rail shows them all:
+  // a search typed into the hidden list does not thin it.
+  const listed = props.familiars
+    .filter((item) => Boolean(headOf(item.id)?.archived) === Boolean(props.archivedFilter))
     .sort((a, b) => activityTime(headOf(b.id)?.updatedAt) - activityTime(headOf(a.id)?.updatedAt));
+  const agents = listed.filter((item) => matchesFamiliar(item, query));
   const listRef = useRef<HTMLDivElement>(null);
   // Cmd/Ctrl+[ and ] walk the list as it is shown: same filter, same order.
   useStepShortcut((direction) => {
@@ -1241,7 +1241,11 @@ export function ChatLayout(props: ChatLayoutProps) {
         style={
           {
             '--coven-text-scale': TEXT_SCALE[preferences.textSize],
-            '--coven-sidebar-w': sidebar && !drawers ? '300px' : 'var(--coven-rail-tab-w)',
+            '--coven-sidebar-w': drawers
+              ? 'var(--coven-rail-tab-w)'
+              : sidebar
+                ? '300px'
+                : 'var(--coven-avatar-rail-w)',
             '--coven-inspector-w': resizable ? `${inspectorWidth}px` : 'var(--coven-rail-tab-w)',
           } as CSSProperties
         }
@@ -1255,34 +1259,51 @@ export function ChatLayout(props: ChatLayoutProps) {
             onClick={closeDrawers}
           />
         ) : null}
-        <button
-          type="button"
-          className="coven-rail-tab coven-rail-tab--left"
-          // While the scrim is up it owns the surface; a reserved tab sitting
-          // over it would swallow the dismiss click.
-          hidden={sidebar || scrim}
-          aria-label={
-            pendingRuns
-              ? `Show familiars (${pendingRuns} finished ${pendingRuns === 1 ? 'run' : 'runs'})`
-              : 'Show familiars'
-          }
-          aria-controls="coven-familiars-sidebar"
-          aria-expanded={false}
-          aria-keyshortcuts={LEFT_RAIL_SHORTCUT}
-          title={LEFT_RAIL_HINT}
-          data-opens="sidebar"
-          onClick={openSidebar}
-        >
-          {pendingRuns ? (
-            <span className="coven-rail-tab-badge" aria-hidden="true">
-              {pendingRuns}
+        {drawers ? (
+          <button
+            type="button"
+            className="coven-rail-tab coven-rail-tab--left"
+            // While the scrim is up it owns the surface; a reserved tab sitting
+            // over it would swallow the dismiss click.
+            hidden={sidebar || scrim}
+            aria-label={
+              pendingRuns
+                ? `Show familiars (${pendingRuns} finished ${pendingRuns === 1 ? 'run' : 'runs'})`
+                : 'Show familiars'
+            }
+            aria-controls="coven-familiars-sidebar"
+            aria-expanded={false}
+            aria-keyshortcuts={LEFT_RAIL_SHORTCUT}
+            title={LEFT_RAIL_HINT}
+            data-opens="sidebar"
+            onClick={openSidebar}
+          >
+            {pendingRuns ? (
+              <span className="coven-rail-tab-badge" aria-hidden="true">
+                {pendingRuns}
+              </span>
+            ) : null}
+            <span className="coven-rail-tab-label">Familiars</span>
+            <span className="coven-rail-tab-cue" aria-hidden="true">
+              <Icon name="caret-right" size={14} />
             </span>
-          ) : null}
-          <span className="coven-rail-tab-label">Familiars</span>
-          <span className="coven-rail-tab-cue" aria-hidden="true">
-            <Icon name="caret-right" size={14} />
-          </span>
-        </button>
+          </button>
+        ) : sidebar ? null : (
+          // Wide and medium: the closed list folds to its avatars. While the
+          // inspector drawer's scrim is up it owns the surface, as for the tab.
+          <AvatarRail
+            familiars={listed}
+            selectedId={props.familiarId || undefined}
+            finished={props.finished ?? {}}
+            runFamiliarId={runFamiliarId || undefined}
+            onSelect={chooseFamiliar}
+            onOpen={openSidebar}
+            shortcut={LEFT_RAIL_SHORTCUT}
+            hint={LEFT_RAIL_HINT}
+            disabled={props.lifecycleBusy}
+            hidden={scrim}
+          />
+        )}
         <button
           type="button"
           className="coven-rail-tab coven-rail-tab--right"
