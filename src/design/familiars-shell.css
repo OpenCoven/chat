@@ -3980,3 +3980,67 @@
   background: rgba(255, 255, 255, 0.12);
   color: #f0eff4;
 }
+
+/* Disclosure: the shared expandable row (docs/design-authority.md#disclosures). */
+.fr-disclosure-trigger {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+
+.fr-disclosure-trigger:hover {
+  background: var(--bg-hover, transparent);
+}
+
+.fr-disclosure-trigger:focus-visible {
+  outline: var(--ring-width) solid var(--ring-focus);
+  outline-offset: var(--ring-offset);
+}
+
+.fr-disclosure-label {
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.fr-disclosure-summary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fr-disclosure-trailing {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-muted);
+}
+
+.fr-disclosure-chevron {
+  display: inline-flex;
+  color: var(--text-muted);
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.fr-disclosure-trigger[aria-expanded="true"] .fr-disclosure-chevron {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fr-disclosure-chevron {
+    transition: none;
+  }
+}

@@ -211,3 +211,9 @@ redeclares (line 956), and it rebinds the shell's `--fr-sidebar-w` and
 `--fr-inspector-w` to values `chat-layout.tsx` sets inline. These size the
 chat; they do not add colour roles beyond the rail tabs, and any new one
 belongs in the shell.
+
+## Disclosures
+
+Use the shared disclosure control for every expandable section. Give the entire row a clear label, visible keyboard focus, and an expanded or collapsed state. Show a short summary when it helps users decide whether to open it, such as Exact values · 2 missions. Hide browser-default triangles and prohibit icon-only disclosure triggers. Preserve native <details> semantics or use a button with aria-expanded.
+
+The control is `Disclosure` in `src/design/familiars-ui.tsx` (styles: `.fr-disclosure*` in `src/design/familiars-shell.css`). The rule is enforced by `src/design/disclosure-rule.test.ts`, which fails when a component outside the design system uses raw `<details>` or `<summary>`.

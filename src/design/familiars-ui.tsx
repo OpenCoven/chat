@@ -1,4 +1,10 @@
-import type { ButtonHTMLAttributes, CSSProperties } from 'react';
+import {
+  type ButtonHTMLAttributes,
+  type CSSProperties,
+  type ReactNode,
+  useId,
+  useState,
+} from 'react';
 
 import { Icon, type IconName } from './minimal-icons';
 
@@ -204,5 +210,82 @@ export function ThinkingIndicator({ label }: { label: string }) {
       </span>
       <span>{label}</span>
     </output>
+  );
+}
+
+export type DisclosureProps = Readonly<{
+  /** Visible, non-empty text naming the section. */
+  label: string;
+  /** A short hint that helps the reader decide to open it, e.g. "Exact values · 2 missions". */
+  summary?: string;
+  /** Status chips shown before the chevron. */
+  trailing?: ReactNode;
+  /** Controlled state. */
+  open?: boolean;
+  /** Uncontrolled initial state. */
+  defaultOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  className?: string;
+  triggerClassName?: string;
+  /** Only to add context, e.g. "Bash tool arguments". */
+  'aria-label'?: string;
+  children: ReactNode;
+}>;
+
+/**
+ * The one control for every expandable section (docs/design-authority.md#disclosures).
+ * The whole row is a native button with `aria-expanded`, so Enter and Space work
+ * and focus is visible on the full row.
+ */
+export function Disclosure({
+  label,
+  summary,
+  trailing,
+  open,
+  defaultOpen = false,
+  onOpenChange,
+  className,
+  triggerClassName,
+  'aria-label': ariaLabel,
+  children,
+}: DisclosureProps) {
+  const panelId = useId();
+  const [inner, setInner] = useState(defaultOpen);
+  if (label.trim() === '') {
+    throw new Error('Disclosure needs a non-empty visible label.');
+  }
+  const isOpen = open ?? inner;
+  const toggle = () => {
+    const next = !isOpen;
+    if (open === undefined) setInner(next);
+    onOpenChange?.(next);
+  };
+
+  return (
+    <div className={cx('fr-disclosure', className)} data-open={isOpen ? 'true' : 'false'}>
+      <button
+        type="button"
+        className={cx('fr-disclosure-trigger', triggerClassName)}
+        aria-expanded={isOpen}
+        aria-controls={panelId}
+        aria-label={ariaLabel ? `${ariaLabel}: ${label}` : undefined}
+        onClick={toggle}
+      >
+        <span className="fr-disclosure-label">{label}</span>
+        {summary ? (
+          <>
+            {' '}
+            <span className="fr-disclosure-summary">{summary}</span>
+          </>
+        ) : null}
+        {trailing ? <span className="fr-disclosure-trailing">{trailing}</span> : null}
+        <span className="fr-disclosure-chevron" aria-hidden="true">
+          <Icon name="caret-right" size={14} />
+        </span>
+      </button>
+      <div id={panelId} className="fr-disclosure-panel" hidden={!isOpen}>
+        {children}
+      </div>
+    </div>
   );
 }
