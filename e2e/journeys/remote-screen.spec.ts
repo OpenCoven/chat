@@ -56,9 +56,7 @@ test('remote screen: a refused connect, a connected desktop, and closing drops i
 
   await test.step('The second try connects, view only', async () => {
     await connect.click();
-    // The status should name the desktop the server reported; it names the
-    // familiar instead: https://github.com/OpenCoven/chat/issues/791, pinned below.
-    await expect(viewer).toContainText(/Connected to .+ · view only/);
+    await expect(viewer).toContainText('Connected to sandbox:1 · view only');
     await expect(viewer.getByRole('checkbox', { name: 'View only' })).toBeChecked();
     await expect(field).toBeDisabled();
     await viewer.getByRole('checkbox', { name: 'View only' }).uncheck();
@@ -103,11 +101,9 @@ test('remote screen: a refused connect, a connected desktop, and closing drops i
   );
 });
 
-// Known defect https://github.com/OpenCoven/chat/issues/791: noVNC reports the
-// desktop name before it reports the connection, and the viewer drops it.
-// Remove `test.fail()` when that issue is fixed; this test then guards it.
+// noVNC reports the desktop name before it reports the connection; the status
+// still names it (https://github.com/OpenCoven/chat/issues/791).
 test('remote screen: the status names the desktop the server reports', async ({ page }) => {
-  test.fail(true, 'https://github.com/OpenCoven/chat/issues/791');
   await installRuntimeFixture(page, { screen: { rfb: { desktopName: 'sandbox:1' } } });
   await page.goto('/');
   await expect(page.getByRole('textbox', { name: 'Message Local familiar' })).toBeEnabled();

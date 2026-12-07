@@ -48,8 +48,8 @@ test('losing the runtime: Coven disappears mid-session, the window says so, then
     const step = page.getByRole('region', { name: 'Install the Coven CLI' });
     await expect(step.getByText('npm install -g @opencoven/cli')).toBeVisible();
     await expect(step.getByRole('button', { name: 'Copy command' })).toBeVisible();
-    // The thread and the list ask for no familiar choice that can't be made. The
-    // inspector still does: https://github.com/OpenCoven/chat/issues/790, pinned below.
+    // The thread and the list ask for no familiar choice that can't be made; the
+    // inspector is checked in its own test below.
     await expect(page.getByRole('main').getByText(/Select a familiar/)).toHaveCount(0);
     await expect(
       page.getByRole('complementary', { name: 'Familiars sidebar' }).getByText(/Select a familiar/),
@@ -94,11 +94,9 @@ test('losing the runtime: Coven disappears mid-session, the window says so, then
   await endJourney(page, problems, ['Note the deadline', 'Still here?']);
 });
 
-// Known defect https://github.com/OpenCoven/chat/issues/790: the inspector's
-// Overview asks for a familiar choice while Coven is disconnected. Remove
-// `test.fail()` when that issue is fixed; this test then guards it.
+// The inspector's Overview agrees that Coven is missing, rather than asking
+// for a familiar choice (https://github.com/OpenCoven/chat/issues/790).
 test('losing the runtime: the inspector agrees that Coven is missing', async ({ page }) => {
-  test.fail(true, 'https://github.com/OpenCoven/chat/issues/790');
   await page.setViewportSize({ width: 1440, height: 900 });
   await installRuntimeFixture(page);
   await page.goto('/');
