@@ -67,8 +67,7 @@ Every open PR not named above.
 
 | PR | Draft | For | Waiting on |
 | --- | --- | --- | --- |
-| [#794](https://github.com/OpenCoven/chat/pull/794), [#795](https://github.com/OpenCoven/chat/pull/795) | no | [#790](https://github.com/OpenCoven/chat/issues/790), [#791](https://github.com/OpenCoven/chat/issues/791) | Required CI, then review. Once both are on `main`, #792 drops its two `test.fail()` markers |
-| [#792](https://github.com/OpenCoven/chat/pull/792) | no | [#789](https://github.com/OpenCoven/chat/issues/789) | Review. The user-journey tests; `ci:full` |
+| [#792](https://github.com/OpenCoven/chat/pull/792) | no | [#789](https://github.com/OpenCoven/chat/issues/789) | Review. The user-journey tests; `ci:full`. Its #790 and #791 checks run as ordinary tests since [#794](https://github.com/OpenCoven/chat/pull/794) and [#795](https://github.com/OpenCoven/chat/pull/795) merged |
 | [#781](https://github.com/OpenCoven/chat/pull/781) | no | [#780](https://github.com/OpenCoven/chat/issues/780) | Review |
 | [#787](https://github.com/OpenCoven/chat/pull/787) | no | [#782](https://github.com/OpenCoven/chat/issues/782) | Conflicts with `main`; #782 also waits on a decision and a person |
 | [#788](https://github.com/OpenCoven/chat/pull/788) | no | (none) | A README update: rebase its visual changes on `main` and keep the published v0.1.6 link ([review](https://github.com/OpenCoven/chat/pull/788)) |
