@@ -1,23 +1,93 @@
 import type { Page } from '@playwright/test';
 
+/** A command the window sent to the host, with its arguments (channels left out). */
+export type FixtureRequest = { command: string; args: Record<string, unknown> };
+
 declare global {
   interface Window {
     __covenFixture: {
       calls: string[];
       inputs?: unknown[];
       finish?: (nextSessionId?: string) => void;
+      /** Mission, screen and lifecycle requests in order, for journeys to read back. */
+      requests?: FixtureRequest[];
+      /** Sends an answer down every open `mission_watch` channel, as Coven would. */
+      pushMission?: (answer: unknown) => void;
     };
     /** Overrides the first familiar's name, for layout tests with long names. */
     __fixtureFamiliarName?: string;
     __fixtureReadDelayMs?: number;
     /** Addresses the window asked the host to open, in order. */
     __openedLinks?: unknown[];
+    /**
+     * Whether the Coven CLI answers right now. Unset, it follows the fixture's
+     * `available` option and what first-run setup installed. A journey sets it
+     * to take Coven away (or bring it back) while the window is open.
+     */
+    __fixtureCovenAvailable?: boolean;
   }
 }
 
+/**
+ * Coven's answers to the mission commands, in the order the window asks.
+ * Each list's last answer repeats once the list runs out. The shapes are the
+ * ones `src/lib/missions.ts` checks; anything else would be dropped there.
+ */
+export type MissionScript = {
+  prepare: Record<string, unknown>[];
+  submit?: Record<string, unknown>[];
+  get?: Record<string, unknown>[];
+  cancel?: Record<string, unknown>[];
+  list?: Record<string, unknown>[];
+};
+
+/**
+ * What the screen server behind `coven_screen_connect` does. `rfb` speaks the
+ * RFB 3.8 handshake with no authentication (RFC 6143) and names its desktop;
+ * `refuse` is a host-reported failure, given as the host's own message.
+ */
+export type ScreenScript = { rfb: { desktopName: string } } | { refuse: string };
+
+export type RuntimeFixtureOptions = {
+  /** Whether the Coven CLI answers. Default true. */
+  available?: boolean;
+  reply?: string;
+  /** How many familiars Coven already knows. Default 1. */
+  population?: number;
+  /** When set, these frames replace the single assistant reply. */
+  stream?: Record<string, unknown>[];
+  observerFailure?: boolean;
+  /** First-run setup's own answer. Defaults to `available`. */
+  setupComplete?: boolean;
+  /** Requests the host says are open. Allowing one holds its turn open until Stop. */
+  approvals?: Record<string, unknown>[];
+  missions?: MissionScript;
+  /** One server for every connect, or one per connect in order, the last repeating. */
+  screen?: ScreenScript | ScreenScript[];
+};
+
+/**
+ * Stands in for the desktop host at the Tauri IPC boundary, so the real
+ * window runs against host answers instead of stubbed React state. Either
+ * pass an options object, or the original positional arguments.
+ */
 export async function installRuntimeFixture(
   page: Page,
-  available = true,
+  options?: RuntimeFixtureOptions,
+): Promise<void>;
+export async function installRuntimeFixture(
+  page: Page,
+  available?: boolean,
+  reply?: string,
+  population?: number,
+  stream?: Record<string, unknown>[],
+  observerFailure?: boolean,
+  setupComplete?: boolean,
+  approvals?: Record<string, unknown>[],
+): Promise<void>;
+export async function installRuntimeFixture(
+  page: Page,
+  first: boolean | RuntimeFixtureOptions = true,
   reply = 'Streamed through the Coven boundary.',
   population = 1,
   // When set, these frames replace the single assistant reply so a test can
@@ -26,12 +96,35 @@ export async function installRuntimeFixture(
   observerFailure = false,
   // First-run setup's own answer. It normally follows `available`; a test of
   // the chat's disconnected state sets it so Coven goes missing after setup.
-  setupComplete = available,
+  setupComplete?: boolean,
   // Requests the host says are open. Allowing one holds its turn open until Stop.
   approvals: Record<string, unknown>[] = [],
 ) {
+  const options: RuntimeFixtureOptions =
+    typeof first === 'object'
+      ? first
+      : {
+          available: first,
+          reply,
+          population,
+          observerFailure,
+          approvals,
+          ...(stream ? { stream } : {}),
+          ...(setupComplete === undefined ? {} : { setupComplete }),
+        };
+  const available = options.available ?? true;
   await page.addInitScript(
-    ({ ready, reply, population, stream, observerFailure, setupComplete, approvals }) => {
+    ({
+      ready,
+      reply,
+      population,
+      stream,
+      observerFailure,
+      setupComplete,
+      approvals,
+      missions,
+      screen,
+    }) => {
       const portrait = document.createElement('canvas');
       portrait.width = 2;
       portrait.height = 2;
@@ -42,9 +135,9 @@ export async function installRuntimeFixture(
       const avatarUrl = portrait.toDataURL('image/png');
       const callbacks = new Map<number, (data: unknown) => void>();
       let callbackId = 0;
-      // What first-run setup has installed during this page's life.
-      const installed = { coven: false, engine: false };
       let rejectRun: ((error: Error) => void) | undefined;
+      // Whether a run is open: the host refuses lifecycle changes until it ends.
+      let running = false;
       type FixtureHead = {
         session: {
           id: string;
@@ -54,17 +147,151 @@ export async function installRuntimeFixture(
           familiarId: string;
           updatedAt: string;
           projectRoot: string;
+          archived?: boolean;
         };
         events: Record<string, unknown>[];
       };
       const saved = localStorage.getItem('coven-browser-fixture');
+      // This key is the test harness's stand-in for the host's own storage,
+      // which in the desktop app lives outside the webview. It is not the
+      // window's storage, and the journeys' privacy checks leave it out.
       const state: {
         heads: Record<string, FixtureHead>;
         calls: string[];
         inputs: unknown[];
+        /** Session ids deleted from Chat; never listed or read again. */
+        tombstones?: string[];
+        /** What first-run setup has done, kept across reloads like a real install. */
+        setup?: { coven: boolean; engine: boolean; signedIn: boolean };
+        created?: { id: string; displayName: string }[];
+        /** Per-familiar count of chats started, so a new chat gets a new id. */
+        started?: Record<string, number>;
+        /** Chat's saved copies of sent files, by `<session>:<slot>`. */
+        retained?: Record<string, string>;
       } = saved ? JSON.parse(saved) : { heads: {}, calls: [], inputs: [] };
+      state.tombstones ??= [];
+      state.setup ??= { coven: false, engine: false, signedIn: false };
+      state.created ??= [];
+      state.started ??= {};
+      state.retained ??= {};
+      const setup = state.setup;
       const persist = () => localStorage.setItem('coven-browser-fixture', JSON.stringify(state));
-      window.__covenFixture = { calls: state.calls, inputs: state.inputs };
+      const requests: { command: string; args: Record<string, unknown> }[] = [];
+      window.__covenFixture = { calls: state.calls, inputs: state.inputs, requests };
+      const record = (command: string, args: Record<string, unknown>) => {
+        const plain: Record<string, unknown> = {};
+        for (const [key, value] of Object.entries(args)) {
+          if (key !== 'onEvent' && key !== 'onFrame') plain[key] = value;
+        }
+        requests.push({ command, args: plain });
+      };
+      const covenAnswers = () =>
+        window.__fixtureCovenAvailable ?? (ready || (setup.coven && setup.engine));
+      const channelCallback = (channel: unknown) => {
+        if (
+          typeof channel !== 'object' ||
+          !channel ||
+          !('id' in channel) ||
+          typeof channel.id !== 'number'
+        )
+          throw new Error('Invalid channel.');
+        const callback = callbacks.get(channel.id);
+        if (!callback) throw new Error('Channel callback not registered.');
+        return callback;
+      };
+
+      // Missions: Coven's scripted answers, in order, the last one repeating.
+      const missionScript = missions ?? undefined;
+      const answered: Record<string, number> = {};
+      const nextAnswer = (kind: string, list: Record<string, unknown>[] | undefined) => {
+        if (!list?.length) throw new Error(`Unexpected mission command: ${kind}`);
+        const at = answered[kind] ?? 0;
+        answered[kind] = at + 1;
+        return list[Math.min(at, list.length - 1)];
+      };
+      const watchers: { send: (answer: unknown) => void; end: () => void }[] = [];
+      window.__covenFixture.pushMission = (answer) => {
+        for (const watcher of watchers) watcher.send(answer);
+      };
+
+      // Screens: one relay per connect, speaking the script's server.
+      type Relay = { send: (bytes: number[]) => void; close: () => void };
+      const relays = new Map<string, Relay>();
+      let relayCount = 0;
+      const screens = screen ? (Array.isArray(screen) ? screen : [screen]) : [];
+      let connects = 0;
+      const openRelay = (channel: unknown, desktopName: string): string => {
+        const callback = channelCallback(channel);
+        let index = 0;
+        // The host answers after a network round trip, never inside the call
+        // that asked; the index keeps the frames in order.
+        const frame = (tag: number, payload: number[] = []) => {
+          const at = index++;
+          const message = new Uint8Array([tag, ...payload]).buffer;
+          setTimeout(() => callback({ index: at, message }), 0);
+        };
+        const ascii = (text: string) => Array.from(text, (char) => char.charCodeAt(0));
+        const u16 = (value: number) => [(value >> 8) & 255, value & 255];
+        const u32 = (value: number) => [
+          (value >>> 24) & 255,
+          (value >>> 16) & 255,
+          (value >>> 8) & 255,
+          value & 255,
+        ];
+        // RFB 3.8 (RFC 6143 §7.1–7.3): version, security type None, result, ServerInit.
+        let stage: 'version' | 'security' | 'init' | 'normal' = 'version';
+        let pending: number[] = [];
+        const need = { version: 12, security: 1, init: 1, normal: Number.POSITIVE_INFINITY };
+        const id = `screen-${++relayCount}`;
+        frame(1);
+        frame(0, ascii('RFB 003.008\n'));
+        relays.set(id, {
+          send(bytes) {
+            pending = [...pending, ...bytes];
+            while (stage !== 'normal' && pending.length >= need[stage]) {
+              pending = pending.slice(need[stage]);
+              if (stage === 'version') {
+                frame(0, [1, 1]);
+                stage = 'security';
+              } else if (stage === 'security') {
+                frame(0, u32(0));
+                stage = 'init';
+              } else {
+                const name = ascii(desktopName);
+                frame(0, [
+                  ...u16(64),
+                  ...u16(48),
+                  // 32 bpp, depth 24, little-endian, true colour, 255 maxima, shifts 16/8/0.
+                  32,
+                  24,
+                  0,
+                  1,
+                  ...u16(255),
+                  ...u16(255),
+                  ...u16(255),
+                  16,
+                  8,
+                  0,
+                  0,
+                  0,
+                  0,
+                  ...u32(name.length),
+                  ...name,
+                ]);
+                stage = 'normal';
+              }
+            }
+            // After the handshake the client's requests need no answer here.
+            if (stage === 'normal') pending = [];
+          },
+          close() {
+            frame(2, u16(1000));
+            relays.delete(id);
+          },
+        });
+        return id;
+      };
+
       Object.defineProperty(window, '__TAURI_EVENT_PLUGIN_INTERNALS__', {
         value: { unregisterListener() {} },
       });
@@ -89,25 +316,25 @@ export async function installRuntimeFixture(
               case 'plugin:event|unlisten':
               case 'companion_active_run':
                 return null;
-              case 'setup_check':
+              case 'setup_check': {
+                const familiars = setupComplete ? 1 : (state.created?.length ?? 0);
                 return {
                   platform: { ok: true, os: 'macos' },
                   coven:
-                    setupComplete || installed.coven
-                      ? { ok: true, version: 'fixture' }
-                      : { ok: false },
-                  engine: { ok: setupComplete || installed.engine },
+                    setupComplete || setup.coven ? { ok: true, version: 'fixture' } : { ok: false },
+                  engine: { ok: setupComplete || setup.engine },
                   signIn: {
-                    ok: setupComplete,
+                    ok: setupComplete || setup.signedIn,
                     engine: setupComplete ? 'signed-in' : 'missing',
                     claude: 'missing',
-                    chatgpt: 'missing',
+                    chatgpt: setup.signedIn ? 'signed-in' : 'missing',
                     claudeInstaller: 'curl -fsSL https://claude.ai/install.sh | bash',
                   },
-                  familiar: { ok: setupComplete, count: setupComplete ? 1 : 0 },
+                  familiar: { ok: familiars > 0, count: familiars },
                 };
+              }
               case 'coven_runtime_status':
-                return ready
+                return covenAnswers()
                   ? {
                       available: true,
                       version: 'fixture',
@@ -120,40 +347,55 @@ export async function installRuntimeFixture(
                       setup: 'install-cli',
                     };
               case 'coven_runtime_familiars':
-                return Array.from({ length: population }, (_, index) => ({
-                  id: index ? `fixture-familiar-${index}` : 'fixture-familiar',
-                  name: index
-                    ? `Familiar ${index}`
-                    : (window.__fixtureFamiliarName ?? 'Local familiar'),
-                  displayName: index
-                    ? `Familiar ${index}`
-                    : (window.__fixtureFamiliarName ?? 'Local familiar'),
-                  role: index ? 'Research' : 'Design steward',
-                  workspace: `/fixture/familiars/${index}/workspace`,
-                  projectAccess: index
-                    ? [{ name: 'private', path: `/fixture/private/${index}`, access: 'read' }]
-                    : [
-                        {
-                          name: 'workspace',
-                          path: '/fixture/familiars/0/workspace',
-                          access: 'write',
-                        },
-                        {
-                          name: 'workspace',
-                          path: '/fixture/projects/library/workspace',
-                          access: 'read',
-                        },
-                        { name: 'workspace', path: '/fixture/workspace', access: 'write' },
-                      ],
-                  description:
-                    population > 1
-                      ? 'A detailed familiar purpose. '.repeat(100)
-                      : 'Native-boundary browser fixture',
-                  avatarUrl,
-                }));
+                return [
+                  ...Array.from({ length: population }, (_, index) => ({
+                    id: index ? `fixture-familiar-${index}` : 'fixture-familiar',
+                    name: index
+                      ? `Familiar ${index}`
+                      : (window.__fixtureFamiliarName ?? 'Local familiar'),
+                    displayName: index
+                      ? `Familiar ${index}`
+                      : (window.__fixtureFamiliarName ?? 'Local familiar'),
+                    role: index ? 'Research' : 'Design steward',
+                    workspace: `/fixture/familiars/${index}/workspace`,
+                    projectAccess: index
+                      ? [{ name: 'private', path: `/fixture/private/${index}`, access: 'read' }]
+                      : [
+                          {
+                            name: 'workspace',
+                            path: '/fixture/familiars/0/workspace',
+                            access: 'write',
+                          },
+                          {
+                            name: 'workspace',
+                            path: '/fixture/projects/library/workspace',
+                            access: 'read',
+                          },
+                          { name: 'workspace', path: '/fixture/workspace', access: 'write' },
+                        ],
+                    description:
+                      population > 1
+                        ? 'A detailed familiar purpose. '.repeat(100)
+                        : 'Native-boundary browser fixture',
+                    avatarUrl,
+                  })),
+                  // Familiars first-run setup created, with the workspace Coven makes.
+                  ...(state.created ?? []).map((familiar) => ({
+                    id: familiar.id,
+                    name: familiar.displayName,
+                    displayName: familiar.displayName,
+                    workspace: `/fixture/familiars/${familiar.id}/workspace`,
+                    projectAccess: [],
+                    description: 'Created during first-run setup',
+                  })),
+                ];
               case 'coven_runtime_sessions':
                 return Object.values(state.heads).map((head) => head.session);
               case 'coven_runtime_read': {
+                if (typeof args.id === 'string' && state.tombstones?.includes(args.id))
+                  throw new Error(
+                    'This chat was deleted from Chat. Original CLI/Cave history is untouched.',
+                  );
                 const selected = Object.values(state.heads).find(
                   (head) => head.session.id === args.id,
                 );
@@ -167,20 +409,42 @@ export async function installRuntimeFixture(
                 }
                 return selected;
               }
+              case 'coven_runtime_read_attachment': {
+                record(command, args);
+                const copy = state.retained?.[`${String(args.source)}:${String(args.index)}`];
+                if (copy === undefined)
+                  throw new Error('Chat no longer has a saved copy of this file.');
+                return copy;
+              }
+              case 'coven_runtime_chat_lifecycle': {
+                record(command, args);
+                if (running)
+                  throw new Error(
+                    'Wait for the active Coven run and cancellation cleanup before changing chats.',
+                  );
+                const head = Object.values(state.heads).find(
+                  (candidate) => candidate.session.id === args.id,
+                );
+                if (!head) throw new Error('This conversation is no longer this familiar’s chat.');
+                if (args.lifecycle === 'deleted') {
+                  state.tombstones?.push(head.session.id);
+                  delete state.heads[head.session.familiarId];
+                } else if (args.lifecycle === 'archived' || args.lifecycle === 'active') {
+                  head.session = { ...head.session, archived: args.lifecycle === 'archived' };
+                } else throw new Error('Unknown chat lifecycle.');
+                persist();
+                return null;
+              }
               case 'setup_run': {
-                const channel = args.onEvent;
                 const step = args.step;
                 if (
                   typeof args.runId !== 'string' ||
-                  (step !== 'install_coven' && step !== 'install_engine') ||
-                  typeof channel !== 'object' ||
-                  !channel ||
-                  !('id' in channel) ||
-                  typeof channel.id !== 'number'
+                  (step !== 'install_coven' &&
+                    step !== 'install_engine' &&
+                    step !== 'sign_in_chatgpt')
                 )
                   throw new Error('Invalid setup boundary.');
-                const callback = callbacks.get(channel.id);
-                if (!callback) throw new Error('Setup callback not registered.');
+                const callback = channelCallback(args.onEvent);
                 const events =
                   step === 'install_coven'
                     ? [
@@ -189,17 +453,37 @@ export async function installRuntimeFixture(
                         { type: 'progress', stage: 'download', received: 100, total: 100 },
                         { type: 'progress', stage: 'install' },
                       ]
-                    : [
-                        { type: 'line', text: 'Downloading coven-code 0.8.0' },
-                        { type: 'line', text: 'Engine ready' },
-                      ];
+                    : step === 'install_engine'
+                      ? [
+                          { type: 'line', text: 'Downloading coven-code 0.8.0' },
+                          { type: 'line', text: 'Engine ready' },
+                        ]
+                      : [{ type: 'line', text: 'Signed in to ChatGPT.' }];
                 events.forEach((message, index) => {
                   callback({ index, message });
                 });
                 callback({ index: events.length, end: true });
-                if (step === 'install_coven') installed.coven = true;
-                else installed.engine = true;
-                return step === 'install_coven' ? { version: 'fixture' } : { installed: true };
+                if (step === 'install_coven') setup.coven = true;
+                else if (step === 'install_engine') setup.engine = true;
+                else setup.signedIn = true;
+                persist();
+                return step === 'install_coven'
+                  ? { version: 'fixture' }
+                  : step === 'install_engine'
+                    ? { installed: true }
+                    : null;
+              }
+              case 'setup_create_familiar': {
+                const name = String(args.name ?? '').trim();
+                const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+                if (!/[a-z0-9]/.test(id))
+                  throw new Error('A familiar name needs at least one letter or number.');
+                if (state.created?.some((familiar) => familiar.id === id))
+                  throw new Error(`A familiar named ${name} already exists.`);
+                const familiar = { id, displayName: name };
+                state.created?.push(familiar);
+                persist();
+                return familiar;
               }
               case 'coven_runtime_send': {
                 const input = args.input;
@@ -229,10 +513,19 @@ export async function installRuntimeFixture(
                   (!current && 'sessionId' in input && input.sessionId)
                 )
                   throw new Error('Send must resume this familiar canonical head.');
+                if (current?.session.archived)
+                  throw new Error('Restore this archived chat before sending a message.');
+                // A familiar's first chat keeps the id earlier tests know; a chat
+                // started after a delete gets a new one, as the CLI would.
+                const started = state.started?.[familiarId] ?? 0;
+                if (!current && state.started) state.started[familiarId] = started + 1;
                 const session = current?.session ?? {
-                  id: `head-${input.familiarId}`,
+                  id: started ? `head-${familiarId}-${started + 1}` : `head-${familiarId}`,
                   title: 'A real runtime boundary fixture',
-                  harness: 'coven-code',
+                  harness:
+                    'harness' in input && typeof input.harness === 'string'
+                      ? input.harness
+                      : 'coven-code',
                   status: 'completed',
                   familiarId: input.familiarId,
                   updatedAt: '2026-09-15T00:00:00Z',
@@ -242,6 +535,9 @@ export async function installRuntimeFixture(
                   { type: 'system', subtype: 'init', session_id: session.id },
                   {
                     type: 'user',
+                    // The host marks what the person typed, which is what lets a
+                    // sent file's card open Chat's saved copy.
+                    source: 'chat-input',
                     session_id: session.id,
                     attachments:
                       'attachments' in input && Array.isArray(input.attachments)
@@ -268,13 +564,26 @@ export async function installRuntimeFixture(
                   session,
                   events: [...(current?.events ?? []), ...events],
                 };
+                if ('attachments' in input && Array.isArray(input.attachments)) {
+                  input.attachments.forEach((file: { bytes: number[] }, slot: number) => {
+                    if (state.retained)
+                      state.retained[`${session.id}:${slot}`] = new TextDecoder().decode(
+                        new Uint8Array(file.bytes),
+                      );
+                  });
+                }
                 persist();
                 events.forEach((message, index) => {
                   callback({ index, message });
                 });
+                running = true;
                 return new Promise((resolve, reject) => {
-                  rejectRun = reject;
+                  rejectRun = (error) => {
+                    running = false;
+                    reject(error);
+                  };
                   window.__covenFixture.finish = (nextSessionId) => {
+                    running = false;
                     events.push({ type: 'result', session_id: session.id, is_error: false });
                     const completedSession = nextSessionId
                       ? { ...session, id: nextSessionId }
@@ -311,9 +620,64 @@ export async function installRuntimeFixture(
                 return approvals;
               case 'coven_runtime_allow':
                 approvals.length = 0;
+                running = true;
                 return new Promise((_, reject) => {
-                  rejectRun = reject;
+                  rejectRun = (error) => {
+                    running = false;
+                    reject(error);
+                  };
                 });
+              case 'mission_prepare':
+                record(command, args);
+                return nextAnswer('prepare', missionScript?.prepare);
+              case 'mission_list':
+                record(command, args);
+                return missionScript?.list ?? [];
+              case 'mission_submit':
+                record(command, args);
+                return nextAnswer('submit', missionScript?.submit);
+              case 'mission_get':
+                record(command, args);
+                return nextAnswer('get', missionScript?.get);
+              case 'mission_cancel':
+                record(command, args);
+                return nextAnswer('cancel', missionScript?.cancel);
+              case 'mission_watch': {
+                record(command, args);
+                const callback = channelCallback(args.onEvent);
+                let index = 0;
+                // Coven keeps the watch open until the window stops it.
+                return new Promise<null>((resolve) => {
+                  watchers.push({
+                    send: (answer) => callback({ index: index++, message: answer }),
+                    end: () => resolve(null),
+                  });
+                });
+              }
+              case 'mission_watch_stop':
+                record(command, args);
+                for (const watcher of watchers.splice(0)) watcher.end();
+                return null;
+              case 'mission_remove':
+                record(command, args);
+                return null;
+              case 'coven_screen_connect': {
+                record(command, args);
+                const server = screens[Math.min(connects++, screens.length - 1)];
+                if (!server) throw new Error('Unexpected native command: coven_screen_connect');
+                if ('refuse' in server) throw new Error(server.refuse);
+                return openRelay(args.onFrame, server.rfb.desktopName);
+              }
+              case 'coven_screen_send': {
+                const relay = relays.get(String(args.id));
+                if (!relay) throw new Error('This screen is no longer connected.');
+                relay.send(Array.isArray(args.bytes) ? (args.bytes as number[]) : []);
+                return null;
+              }
+              case 'coven_screen_disconnect':
+                record(command, args);
+                relays.get(String(args.id))?.close();
+                return null;
               // The host would hand the address to the system; the fixture records it.
               case 'open_reviewed_link':
                 window.__openedLinks = [...(window.__openedLinks ?? []), args.address];
@@ -329,6 +693,16 @@ export async function installRuntimeFixture(
         },
       });
     },
-    { ready: available, reply, population, stream, observerFailure, setupComplete, approvals },
+    {
+      ready: available,
+      reply: options.reply ?? 'Streamed through the Coven boundary.',
+      population: options.population ?? 1,
+      stream: options.stream,
+      observerFailure: options.observerFailure ?? false,
+      setupComplete: options.setupComplete ?? available,
+      approvals: options.approvals ?? [],
+      missions: options.missions ?? null,
+      screen: options.screen ?? null,
+    },
   );
 }
