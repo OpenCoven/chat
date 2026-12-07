@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { installRuntimeFixture } from '../fixtures/runtime';
-import { endJourney, hostCalls, sends, watchConsole } from './journey';
+import { endJourney, hostCalls, sends, settingsClosed, watchConsole } from './journey';
 
 const cancels = async (page: Page) =>
   (await hostCalls(page)).filter((call) => call === 'coven_runtime_cancel').length;
@@ -73,7 +73,7 @@ test('steering a run: allow a request, then stop runs from every control', async
     await page.getByRole('button', { name: 'Open settings' }).click();
     await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
+    await settingsClosed(page);
     await expect(stop).toBeVisible();
     expect(await cancels(page)).toBe(2);
   });

@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { installRuntimeFixture } from '../fixtures/runtime';
-import { endJourney, sends, tab, watchConsole } from './journey';
+import { endJourney, sends, settingsClosed, tab, watchConsole } from './journey';
 
 /**
  * Whether the control Tab reached shows focus: its outline or ring (or, for a
@@ -105,7 +105,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
       const settings = page.getByRole('dialog', { name: 'Settings' });
       await expect(settings).toBeVisible();
       await page.keyboard.press('Escape');
-      await expect(settings).toHaveCount(0);
+      await settingsClosed(page);
       await expect(composer).toBeFocused();
       // Escape in the dialog closed the dialog and nothing else.
       await expect(composer).toHaveValue('Draft kept through shortcuts');

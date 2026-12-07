@@ -1,6 +1,14 @@
 import { expect, type Page, test } from '@playwright/test';
 import { installRuntimeFixture } from '../fixtures/runtime';
-import { endJourney, sends, watchConsole } from './journey';
+import { endJourney, sends, settingsClosed, watchConsole } from './journey';
+
+async function closeSettings(page: Page) {
+  await page
+    .getByRole('dialog', { name: 'Settings' })
+    .getByRole('button', { name: 'Close settings' })
+    .click();
+  await settingsClosed(page);
+}
 
 async function lastSend(page: Page, count: number) {
   await expect.poll(async () => (await sends(page)).length).toBe(count);
@@ -50,8 +58,7 @@ test('settings mid-project: change engine, model and project access around an op
     // This chat already runs on Coven Code, so the model list is that engine's.
     await expect(settings).toContainText('This chat uses Coven Code');
     await model.selectOption('claude-sonnet-5-5');
-    await settings.getByRole('button', { name: 'Close settings' }).click();
-    await expect(settings).toHaveCount(0);
+    await closeSettings(page);
     await expect(composer).toHaveValue(draft);
     await expect(details).toContainText('claude-sonnet-5-5');
   });
@@ -86,7 +93,7 @@ test('settings mid-project: change engine, model and project access around an op
     await settings.getByRole('button', { name: 'Access', exact: true }).click();
     await settings.getByRole('button', { name: 'Refresh project access' }).click();
     await expect(settings.getByText('research', { exact: true })).toBeVisible();
-    await settings.getByRole('button', { name: 'Close settings' }).click();
+    await closeSettings(page);
     await expect(composer).toHaveValue(draft);
     // The new grant is what # now offers.
     await composer.press('End');
@@ -120,7 +127,7 @@ test('settings mid-project: change engine, model and project access around an op
     await page.getByRole('button', { name: 'Model settings' }).click();
     await expect(settings).toContainText('This chat uses Codex');
     await model.selectOption('gpt-6.1-sol');
-    await settings.getByRole('button', { name: 'Close settings' }).click();
+    await closeSettings(page);
     await otherComposer.fill('Start the research');
     await send.click();
     expect(await lastSend(page, 3)).toMatchObject({

@@ -131,3 +131,14 @@ export async function endJourney(
     problems.filter((problem) => !expectedErrors.some((expected) => expected.test(problem))),
   ).toEqual([]);
 }
+
+/**
+ * Waits until Settings has really closed. `dialog.close()` hides the dialog at
+ * once, so a role query finds nothing straight away, but the dialog's `close`
+ * event, a task later, is what hands focus back to the control that opened it
+ * and removes the dialog. Keys sent before then can land on that control: a
+ * space presses it and Settings opens again.
+ */
+export async function settingsClosed(page: Page) {
+  await expect(page.getByRole('dialog', { name: 'Settings', includeHidden: true })).toHaveCount(0);
+}

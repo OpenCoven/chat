@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { installRuntimeFixture } from '../fixtures/runtime';
-import { endJourney, sends, watchConsole } from './journey';
+import { endJourney, sends, settingsClosed, watchConsole } from './journey';
 
 /** Turns the archived view on or off in Settings › Chats, then closes Settings. */
 async function showArchived(page: Page, on: boolean) {
@@ -9,7 +9,7 @@ async function showArchived(page: Page, on: boolean) {
   await settings.getByRole('button', { name: 'Chats', exact: true }).click();
   await settings.getByRole('checkbox', { name: 'Show archived chats' }).setChecked(on);
   await page.keyboard.press('Escape');
-  await expect(settings).toHaveCount(0);
+  await settingsClosed(page);
 }
 
 /** The archive, restore and delete requests the window sent since it loaded. */
