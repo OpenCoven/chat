@@ -12,6 +12,7 @@ import {
   lastRunText,
   liveRowText,
   matchesFamiliar,
+  missionsEmptyText,
   overviewEmptyText,
   PROMPT_LIMIT_BYTES,
   RUNNING_PLACEHOLDER,
@@ -2450,6 +2451,69 @@ describe('inspector overview with no familiar', () => {
           'No familiars are configured',
         ]) {
           expect(overview.includes(obstacle)).toBe(transcript.includes(obstacle));
+        }
+      }
+    }
+  });
+});
+
+describe('inspector missions with no familiar', () => {
+  const missions = () => {
+    const inspector = within(screen.getByRole('complementary', { name: 'Familiar inspector' }));
+    fireEvent.click(inspector.getByRole('button', { name: 'Missions' }));
+    return within(inspector.getByRole('region', { name: 'Missions' }));
+  };
+
+  it('says to connect while Coven is disconnected, whether or not familiars are listed', () => {
+    expect(missionsEmptyText(false, false)).toBe(
+      'Connect to your local Coven CLI, then choose Refresh local data to send a familiar a mission.',
+    );
+    expect(missionsEmptyText(false, true)).toBe(missionsEmptyText(false, false));
+    const { unmount } = render(<ChatLayout {...layoutProps()} />);
+    let panel = missions();
+    expect(panel.getByText(missionsEmptyText(false, false))).toBeInTheDocument();
+    expect(panel.queryByText(/Select a familiar/)).not.toBeInTheDocument();
+    expect(panel.getByRole('button', { name: 'Refresh local data' })).toBeEnabled();
+    unmount();
+    render(<ChatLayout {...layoutProps()} familiars={[{ id: 'f', name: 'Astra' }]} />);
+    panel = missions();
+    expect(panel.getByText(missionsEmptyText(false, true))).toBeInTheDocument();
+    expect(panel.queryByText(/Select a familiar/)).not.toBeInTheDocument();
+  });
+
+  it('says to configure a familiar and refresh when Coven is connected with none', () => {
+    expect(missionsEmptyText(true, false)).toBe(
+      'No familiars are configured in Coven yet. Configure one, then choose Refresh local data to send it a mission.',
+    );
+    const props = { ...layoutProps(), connected: true };
+    render(<ChatLayout {...props} />);
+    const panel = missions();
+    expect(panel.getByText(missionsEmptyText(true, false))).toBeInTheDocument();
+    expect(panel.queryByText(/Select a familiar/)).not.toBeInTheDocument();
+    fireEvent.click(panel.getByRole('button', { name: 'Refresh local data' }));
+    expect(props.onRefresh).toHaveBeenCalled();
+  });
+
+  it('asks for a selection only when there is a familiar to select', () => {
+    expect(missionsEmptyText(true, true)).toBe('Select a familiar to send it a mission.');
+    render(<ChatLayout {...layoutProps()} familiars={[{ id: 'f', name: 'Astra' }]} connected />);
+    const panel = missions();
+    expect(panel.getByText(missionsEmptyText(true, true))).toBeInTheDocument();
+    // The familiar list is the control here, so there is nothing to refresh.
+    expect(panel.queryByRole('button', { name: 'Refresh local data' })).not.toBeInTheDocument();
+  });
+
+  it('names the same obstacle as the Overview card in each state', () => {
+    for (const connected of [true, false]) {
+      for (const anyFamiliars of [true, false]) {
+        const overview = overviewEmptyText(connected, anyFamiliars);
+        const text = missionsEmptyText(connected, anyFamiliars);
+        for (const obstacle of [
+          'Connect to your local Coven CLI',
+          'Select a familiar',
+          'No familiars are configured',
+        ]) {
+          expect(text.includes(obstacle)).toBe(overview.includes(obstacle));
         }
       }
     }

@@ -281,6 +281,20 @@ export function overviewEmptyText(connected: boolean, anyFamiliars: boolean) {
 }
 
 /**
+ * The inspector's Missions copy while no familiar is selected, in the same
+ * three states as `overviewEmptyText` so the two tabs never disagree about
+ * what is in the way. The two states a refresh can clear name the "Refresh
+ * local data" control shown under the line.
+ */
+export function missionsEmptyText(connected: boolean, anyFamiliars: boolean) {
+  if (!connected)
+    return 'Connect to your local Coven CLI, then choose Refresh local data to send a familiar a mission.';
+  return anyFamiliars
+    ? 'Select a familiar to send it a mission.'
+    : 'No familiars are configured in Coven yet. Configure one, then choose Refresh local data to send it a mission.';
+}
+
+/**
  * Composer copy, decided the same way as `emptyThreadText` so the two cannot
  * disagree: a missing CLI is not fixed by choosing a familiar, and choosing one
  * is not fixed by reconnecting.
@@ -2317,7 +2331,16 @@ export function ChatLayout(props: ChatLayoutProps) {
                   <MissionPanel key={familiar.id} familiar={familiar} name={name} />
                 ) : (
                   <div className="coven-details fr-card fr-card--lift">
-                    <p>Select a familiar to send it a mission.</p>
+                    <p>{missionsEmptyText(props.connected, props.familiars.length > 0)}</p>
+                    {props.connected && props.familiars.length > 0 ? null : (
+                      <FamButton
+                        size="sm"
+                        onClick={props.onRefresh}
+                        disabled={props.busy || props.loading}
+                      >
+                        Refresh local data
+                      </FamButton>
+                    )}
                   </div>
                 )
               ) : null}
