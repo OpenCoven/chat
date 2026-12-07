@@ -9,14 +9,26 @@ import {
 
 const now = Date.parse('2026-09-20T12:00:00Z');
 
+// Local wall-clock times, whatever timezone the tests run in. Just after
+// midnight and just before it, one of the two falls on a different UTC day
+// anywhere but UTC itself, so these catch a date formatted in UTC.
+const local = (...parts: [number, number, number, number, number]) =>
+  new Date(...parts).toISOString();
+const localNow = new Date(2026, 8, 20, 12, 0).getTime();
+
 describe('formatRelativeTime', () => {
-  it('scales from seconds to days and then names the date', () => {
+  it('scales from seconds to days', () => {
     expect(formatRelativeTime('2026-09-20T11:59:40Z', now)).toBe('now');
     expect(formatRelativeTime('2026-09-20T11:35:00Z', now)).toBe('25m');
     expect(formatRelativeTime('2026-09-20T09:00:00Z', now)).toBe('3h');
     expect(formatRelativeTime('2026-09-18T12:00:00Z', now)).toBe('2d');
-    expect(formatRelativeTime('2026-09-01T12:00:00Z', now)).toBe('Sep 1');
-    expect(formatRelativeTime('2025-12-31T12:00:00Z', now)).toBe('2025');
+  });
+
+  it('names the local calendar date and year, as the inspector does', () => {
+    expect(formatRelativeTime(local(2026, 8, 1, 0, 30), localNow)).toBe('Sep 1');
+    expect(formatRelativeTime(local(2026, 8, 1, 23, 30), localNow)).toBe('Sep 1');
+    expect(formatRelativeTime(local(2026, 0, 1, 0, 30), localNow)).toBe('Jan 1');
+    expect(formatRelativeTime(local(2025, 11, 31, 23, 30), localNow)).toBe('2025');
   });
 
   it('treats a date-only value as the CLI reports it', () => {
@@ -35,6 +47,12 @@ describe('formatRelativeTime', () => {
 });
 
 describe('formatAbsoluteTime', () => {
+  it('names the same local day as the list and header', () => {
+    const late = local(2026, 8, 1, 23, 30);
+    expect(formatAbsoluteTime(late)).toMatch(/^Sep 1, 2026/);
+    expect(formatAbsoluteTime(local(2026, 8, 1, 0, 30))).toMatch(/^Sep 1, 2026/);
+  });
+
   it('gives a full timestamp only for a real date', () => {
     expect(formatAbsoluteTime('2026-09-14T08:30:00Z')).toMatch(/2026/);
     expect(formatAbsoluteTime('today')).toBe('');
@@ -55,8 +73,12 @@ describe('formatUpdatedCaption', () => {
     expect(formatUpdatedCaption('2026-09-20T11:35:00Z', now)).toBe('Updated 25m ago');
     expect(formatUpdatedCaption('2026-09-20T09:00:00Z', now)).toBe('Updated 3h ago');
     expect(formatUpdatedCaption('2026-09-18T12:00:00Z', now)).toBe('Updated 2d ago');
-    expect(formatUpdatedCaption('2026-09-01T12:00:00Z', now)).toBe('Updated Sep 1');
-    expect(formatUpdatedCaption('2025-12-31T12:00:00Z', now)).toBe('Updated in 2025');
+  });
+
+  it('names the local calendar date and year, as the inspector does', () => {
+    expect(formatUpdatedCaption(local(2026, 8, 1, 0, 30), localNow)).toBe('Updated Sep 1');
+    expect(formatUpdatedCaption(local(2026, 8, 1, 23, 30), localNow)).toBe('Updated Sep 1');
+    expect(formatUpdatedCaption(local(2025, 11, 31, 23, 30), localNow)).toBe('Updated in 2025');
   });
 
   it('shows nothing for a value that is not a date', () => {
