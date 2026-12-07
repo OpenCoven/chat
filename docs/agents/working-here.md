@@ -135,6 +135,11 @@ When you change a behavior a journey walks through, update that journey.
   `runs_one_at_a_time_then_archive_restore_and_delete_for_good` (`coven_runtime.rs`).
 - A focus check needs to wait for CSS transitions to finish before it reads computed
   styles. The search box's ring fades in, and an early read fails only under load.
+- After closing Settings, call `settingsClosed(page)` before typing. `dialog.close()` hides
+  the dialog at once, but its `close` event, a task later, moves focus back to whatever
+  opened Settings. Keys sent in that gap land on that control: a space presses it and
+  Settings opens again. A role query alone can't tell, because it stops finding the dialog
+  as soon as it is hidden.
 
 ## Local checks that fail without your change (verified 2026-11-20)
 
