@@ -178,6 +178,24 @@ for (const colorScheme of ['dark', 'light'] as const) {
     await expect(page.getByRole('textbox', { name: 'Message Lifecycle familiar' })).toBeEnabled();
     const found: string[] = [];
     await expect(page.getByRole('button', { name: 'Archive chat' })).toBeVisible();
+    // Delete chat wears the danger colour; Archive chat keeps the plain text colour.
+    const colours = await page.getByRole('button', { name: 'Delete chat' }).evaluate((button) => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--color-danger)';
+      button.parentElement?.append(probe);
+      const danger = getComputedStyle(probe).color;
+      probe.remove();
+      const archive = [...document.querySelectorAll('button')].find(
+        (node) => node.textContent?.trim() === 'Archive chat',
+      );
+      return {
+        delete: getComputedStyle(button).color,
+        danger,
+        archive: archive ? getComputedStyle(archive).color : '',
+      };
+    });
+    expect(colours.delete).toBe(colours.danger);
+    expect(colours.archive).not.toBe(colours.danger);
     for (const failure of await contrastFailures(page)) found.push(`actions: ${failure}`);
     await page.getByRole('button', { name: 'Delete chat' }).click();
     const dialog = page.getByRole('dialog', { name: 'Delete chat from this app?' });

@@ -37,7 +37,9 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-.coven-lifecycle-danger {
+/* Two classes, so the danger colour wins over .fr-btn--secondary, which has
+   the same single-class weight and loads later. */
+.fr-btn.coven-lifecycle-danger {
   color: var(--color-danger);
 }
 .coven-lifecycle-filter {
