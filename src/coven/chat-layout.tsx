@@ -44,7 +44,7 @@ import {
   type ChatAttachment,
   formatAttachmentSize,
 } from './attachments';
-import { ChatLifecycleControls } from './chat-lifecycle';
+import { ChatLifecycleActions, ChatLifecycleControls } from './chat-lifecycle';
 import { CompanionPanel } from './companion-panel';
 import { ContextPicker } from './context-picker';
 import { CopyButton } from './copy-button';
@@ -2210,6 +2210,24 @@ export function ChatLayout(props: ChatLayoutProps) {
                       </div>
                     </div>
                   ) : null}
+                  {session && props.onLifecycle && (
+                    <ChatLifecycleActions
+                      key={session.id}
+                      id={session.id}
+                      title={session.title}
+                      archived={Boolean(props.selectedArchived)}
+                      disabled={
+                        props.busy ||
+                        props.loading ||
+                        Boolean(props.attaching) ||
+                        Boolean(props.lifecycleBusy) ||
+                        Boolean(props.lifecycleLocked)
+                      }
+                      pending={Boolean(props.lifecycleBusy)}
+                      error={props.error}
+                      onChange={props.onLifecycle}
+                    />
+                  )}
                   <FamButton
                     size="sm"
                     onClick={props.onRefresh}

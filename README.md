@@ -183,8 +183,8 @@ count of these runs so you don't miss them.
 
 ## Errors and connection details
 
-Connection diagnostics stay collapsed during normal use. The collapsed connection details have a
-**Copy** control, for a bug report.
+When Coven is ready, Chat shows no connection details in the transcript. When it isn't, a **Coven
+setup required** section shows the status and is open by default.
 
 Error notices have **Copy** and dismiss controls. A notice also clears on your next send, when you
 switch familiars, or when you refresh. When a chat's history couldn't be read, its notice offers
@@ -398,8 +398,9 @@ Claude Code and Codex threads continue from the harness's own session store. Cov
 
 When a Coven Code message exhausts its model-round allowance, Chat keeps partial output and marks the work unfinished. **Continue saved work** appears only after the native runtime settles and confirms saved backing history; it starts another finite allowance on the same engine conversation. Stop, provider and authentication failures remain separate outcomes.
 
-The chat's actions live behind the **Chat actions** control, the ⋯ in the thread header. Focus
-returns there after the delete dialog closes. **Archive chat** keeps the saved history and removes
+**Archive chat** and **Delete chat** sit at the bottom of the details panel's **Overview**, and
+only once the familiar has a chat. Focus returns to **Delete chat** after its dialog closes.
+**Archive chat** keeps the saved history and removes
 the familiar from the familiar list. An archived chat shows **Restore chat** in the header itself,
 since restoring is what lets you send again. The familiar list shows active chats; turn on **Show
 archived chats** in **Settings › Chats** to list archived ones instead. Archived history is

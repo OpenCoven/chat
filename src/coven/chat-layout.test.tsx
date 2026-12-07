@@ -395,6 +395,29 @@ describe('production Familiars layout', () => {
     expect(screen.getByRole('button', { name: 'Stop run' })).toBeEnabled();
   });
 
+  it('puts Archive and Delete in the details panel, only once a chat exists', () => {
+    const base = {
+      ...layoutProps(),
+      ready: true,
+      familiarId: 'nova',
+      familiars: [{ id: 'nova', name: 'Nova' }],
+      onLifecycle: () => {},
+    };
+    const { rerender } = render(
+      <ChatLayout
+        {...base}
+        sessionId="chat"
+        sessions={[{ id: 'chat', title: 'Chat', projectRoot: '/p' }]}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Chat actions' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Archive chat' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete chat' })).toBeInTheDocument();
+    rerender(<ChatLayout {...base} sessionId="" sessions={[]} />);
+    expect(screen.queryByRole('button', { name: 'Archive chat' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete chat' })).toBeNull();
+  });
+
   it('opens the setup disclosure with the status when Coven is not ready', () => {
     render(<ChatLayout {...layoutProps()} ready={false} status="Coven is not installed" />);
     const trigger = screen.getByRole('button', { name: 'Coven setup required' });

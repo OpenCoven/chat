@@ -22,6 +22,21 @@
 .coven-lifecycle {
   min-width: 0;
 }
+.coven-lifecycle-actions {
+  margin-top: 4px;
+}
+.coven-lifecycle-actions button {
+  min-height: 36px;
+}
+.coven-lifecycle-actions button:focus-visible {
+  outline: var(--ring-width) solid var(--ring-focus);
+  outline-offset: var(--ring-offset);
+}
+.coven-lifecycle-buttons {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 .coven-lifecycle-danger {
   color: var(--color-danger);
 }
