@@ -91,6 +91,34 @@ reference.
 - **Why icon-only is allowed here:** Expand opens a dialog, so it is not a
   disclosure, and the icon-only ban on disclosure triggers does not apply.
 
+### Composer surface
+
+- **The problem:** the composer's fill is
+  `color-mix(in oklch, var(--bg-raised) 88%, var(--bg-base))`, a tone that
+  matches no other surface. It reads as off-colour in dark mode.
+- **The fix:** it uses `--bg-raised`, the same fill as the other raised
+  cards (message bubbles and the details panel's cards), with the
+  `--border-hairline` edge at rest. The focus ring is unchanged.
+
+### Mission errors
+
+- **The problem:** when Chat can't check whether Coven can take missions,
+  the Missions tab shows the raw error inside a sentence ("Chat couldn't
+  check whether Coven can take missions. <raw error>"). A failure to list
+  missions adds a second raw error line in another style underneath.
+- **One card:** both failures render as one error card.
+  - **Heading:** a plain-language heading, "Missions aren't available right
+    now", or "Chat couldn't load earlier missions" when only the list
+    failed.
+  - **Explanation:** one sentence saying what the reader can do.
+  - **Try again:** retries both the check and the list.
+  - **The raw error:** behind a `Disclosure` labelled "Technical details",
+    with the copy button inside.
+- **When both fail:** the card shows once, and the raw texts are listed
+  under the one disclosure.
+- **Unavailable reasons:** the copy for those (`unavailableText`) is
+  unchanged.
+
 ### Connection details
 
 - **The status disclosure:** remove "Connection details", the status

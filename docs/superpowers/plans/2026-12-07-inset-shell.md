@@ -456,7 +456,73 @@ The icon swap stays behind the existing `Icon` API in `src/design/minimal-icons.
 
 - [ ] **Step 5: Commit** `feat(chat): make copy and expand icon buttons`
 
-### Task 10: Whole-branch verification
+### Task 10: Composer surface
+
+**Files:**
+- Modify: `src/coven/chat-app.css:1126-1137` (`.coven-chat .coven-compact-composer`). The background becomes `var(--bg-raised)` and the resting border becomes `var(--border-hairline)`. Drop the `color-mix` fill. Keep the focus-within ring and the shadows.
+- Test: `src/coven/chat-app.css.test.ts`. Task 7 creates it; extend it.
+
+- [ ] **Step 1: Add a failing test**
+
+  The `.coven-compact-composer` block declares `background: var(--bg-raised)` and contains no `color-mix(`.
+
+- [ ] **Step 2: Run it and watch it fail**
+
+  Run: `corepack pnpm exec vitest run src/coven/chat-app.css.test.ts`
+
+  Expected: FAIL.
+
+- [ ] **Step 3: Change the CSS**
+
+- [ ] **Step 4: Run the tests**
+
+  Run: the same command, plus `src/design/familiars-shell.css.test.ts`.
+
+  Expected: PASS.
+
+- [ ] **Step 5: Commit** `fix(chat): put the composer on the raised card surface`
+
+### Task 11: One clean error card for missions
+
+**Files:**
+- Modify: `src/coven/mission-panel.tsx`:
+  - the `loadError` block at `:355-361`;
+  - the `notice` paragraph at `:504-508`;
+  - the list `.catch` at about `:238`, which sets `notice`;
+  - its CSS in `src/coven/mission-panel.css`.
+- Test: `src/coven/mission-panel.test.tsx`.
+
+**Interfaces:**
+- Consumes: `Disclosure` from `src/design/familiars-ui.tsx`, and `CopyButton` from `src/coven/copy-button.tsx`.
+- **The card:** a `MissionErrorCard({ heading, detail: string[], onRetry })` local to `mission-panel.tsx`, with `role="alert"`.
+  - **Heading:** "Missions aren't available right now" when the check fails, or "Chat couldn't load earlier missions" when only the list fails.
+  - **Body:** "Check that Coven is running, then choose Try again."
+  - **Try again:** the button retries both loads by bumping `attempt`, which the list effect must also depend on.
+  - **Details:** a `Disclosure` labelled "Technical details", holding each raw message in a `<pre>` and a `CopyButton` labelled "Copy technical details".
+
+- [ ] **Step 1: Write failing tests in `mission-panel.test.tsx`**
+  - `prepare fails: one alert with the heading, raw text hidden behind "Technical details"`. The raw text is not visible until the disclosure is opened.
+  - `prepare and list both fail: exactly one alert, both raw messages under one disclosure`.
+  - `only list fails: heading "Chat couldn't load earlier missions"`.
+  - `Try again re-runs prepare and list`. Count the calls on the fake.
+
+- [ ] **Step 2: Run them and watch them fail**
+
+  Run: `corepack pnpm exec vitest run src/coven/mission-panel.test.tsx`
+
+  Expected: FAIL.
+
+- [ ] **Step 3: Implement the card**
+
+- [ ] **Step 4: Run the tests**
+
+  Run: the same command, plus `src/design/disclosure-rule.test.ts`.
+
+  Expected: PASS.
+
+- [ ] **Step 5: Commit** `feat(missions): show one clear error card with technical details tucked away`
+
+### Task 12: Whole-branch verification
 
 - [ ] **Step 1: Run the checks**
 
