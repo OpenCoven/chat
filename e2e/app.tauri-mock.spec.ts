@@ -27,6 +27,105 @@ const observationCommands = [
   'companion_active_run',
 ];
 
+test('folds a long mission error into one card that wraps inside the panel and keeps focus on retry', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 820 });
+  await installRuntimeFixture(page);
+  // The first check and list fail with a long, spaceless, multi-line error;
+  // the retry succeeds.
+  await page.addInitScript(() => {
+    const internals = (window as unknown as { __TAURI_INTERNALS__: Record<string, unknown> })
+      .__TAURI_INTERNALS__;
+    const invoke = internals.invoke as (command: string, args?: unknown) => Promise<unknown>;
+    const failed = new Set<string>();
+    internals.invoke = async (command: string, args?: Record<string, unknown>) => {
+      if (command === 'mission_prepare' || command === 'mission_list') {
+        if (!failed.has(command)) {
+          failed.add(command);
+          throw new Error(
+            [
+              `${command}:/Users/fixture/${'nested-folder/'.repeat(30)}coven.sock`,
+              `    at ${'Frame.'.repeat(60)}call (/fixture/${'x'.repeat(200)}.js:1:1)`,
+              `    at ${'Other.'.repeat(60)}call (/fixture/${'y'.repeat(200)}.js:2:2)`,
+            ].join('\n'),
+          );
+        }
+        if (command === 'mission_list') return [];
+        return {
+          status: 'ready',
+          familiarId: String(args?.familiarId ?? ''),
+          rootId: `familiar:${'a'.repeat(32)}`,
+          revisionId: `familiar-revision:${'a'.repeat(32)}:1`,
+          envelopeId: 'r0-read.1',
+          envelopeDigest: 'b'.repeat(64),
+        };
+      }
+      return invoke(command, args);
+    };
+  });
+  await page.goto('/');
+  const show = page.getByRole('button', { name: 'Show inspector', exact: true });
+  if (await show.isVisible()) await show.click();
+  const inspector = page.getByRole('complementary', { name: 'Familiar inspector' });
+  await inspector.getByRole('button', { name: 'Missions', exact: true }).click();
+
+  const card = inspector.getByRole('alert');
+  await expect(card).toHaveCount(1);
+  await expect(card).toContainText('Missions aren’t available right now');
+  await expect(card).toContainText('Check that Coven is running, then choose Try again.');
+  await expect(card.locator('pre').first()).toBeHidden();
+  await card.getByRole('button', { name: 'Technical details' }).click();
+  await expect(card.locator('pre')).toHaveCount(2);
+  await expect(card.getByRole('button', { name: 'Copy technical details' })).toBeVisible();
+
+  // Every raw line wraps inside its box, and nothing reaches past the panel's
+  // visible width. (WebKit counts a scrolling panel's padding in scrollWidth,
+  // so the edges are compared instead.)
+  const fit = await page.evaluate(() => {
+    const panel = document.querySelector('.fr-inspector-panel') as HTMLElement;
+    const alert = panel.querySelector('[role="alert"]') as HTMLElement;
+    const inner = panel.getBoundingClientRect().left + panel.clientLeft + panel.clientWidth;
+    return {
+      cardPastPanel: alert.getBoundingClientRect().right - inner,
+      pres: [...alert.querySelectorAll('pre')].map((pre) => {
+        const box = pre.getBoundingClientRect();
+        const text = document.createRange();
+        text.selectNodeContents(pre);
+        const lines = [...text.getClientRects()].map((line) => line.right);
+        const contentRight =
+          box.left +
+          pre.clientLeft +
+          pre.clientWidth -
+          Number.parseFloat(getComputedStyle(pre).paddingRight);
+        return {
+          lines: lines.length,
+          sideways: pre.scrollWidth - pre.clientWidth,
+          textPastBox: Math.max(...lines) - contentRight,
+          pastPanel: box.right - inner,
+        };
+      }),
+      page: document.documentElement.scrollWidth - window.innerWidth,
+    };
+  });
+  expect(fit.cardPastPanel).toBeLessThanOrEqual(0);
+  for (const pre of fit.pres) {
+    expect(pre.lines).toBeGreaterThan(3);
+    expect(pre.sideways).toBeLessThanOrEqual(0);
+    expect(pre.textPastBox).toBeLessThanOrEqual(0.5);
+    expect(pre.pastPanel).toBeLessThanOrEqual(0);
+  }
+  expect(fit.page).toBeLessThanOrEqual(0);
+
+  // A retry that succeeds takes the card away and leaves focus in the panel.
+  const retry = card.getByRole('button', { name: 'Try again' });
+  await retry.focus();
+  await page.keyboard.press('Enter');
+  await expect(inspector.getByLabel('Title')).toBeVisible();
+  await expect(inspector.getByRole('alert')).toHaveCount(0);
+  await expect(inspector.locator('.coven-missions-intro')).toBeFocused();
+});
+
 test('keeps the familiar list and inspector scrollable inside a short window', async ({ page }) => {
   await page.setViewportSize({ width: 820, height: 390 });
   await installRuntimeFixture(page, true, undefined, 40);
