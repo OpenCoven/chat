@@ -248,6 +248,11 @@
   padding: 2px 0 4px;
 }
 
+.coven-tools-fold-disclosure {
+  flex: 1;
+  min-width: 0;
+}
+
 .coven-tool {
   min-width: 0;
   border: 1px solid var(--border-hairline);
