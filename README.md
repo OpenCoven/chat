@@ -563,7 +563,7 @@ WebSocket address of a VNC server that speaks the noVNC transport (for example, 
 endpoint of a Daytona sandbox, with its access token in the query string) and an optional password,
 then choose **Connect**. The desktop appears scaled to fit and starts in **view only** mode; clear
 that toggle to send mouse and keyboard input. The status line names the desktop the server
-reports. A failure names the reason the host saw: an HTTP status instead of a WebSocket upgrade, a
+reports, or the familiar when the server names none. A failure names the reason the host saw: an HTTP status instead of a WebSocket upgrade, a
 refused or timed-out connection, a handshake that didn't complete, or a server that rejected the
 password.
 
