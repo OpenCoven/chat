@@ -361,10 +361,6 @@
   font-size: 11px;
 }
 
-.coven-connection .coven-status-copy {
-  margin: 2px 0 4px;
-}
-
 .coven-composer-context {
   min-width: 0;
   overflow: hidden;
@@ -626,6 +622,23 @@
   letter-spacing: 0.01em;
   text-align: left;
   text-wrap: balance;
+}
+
+/* The status line and its copy button share one row; the button sits at the end. */
+.coven-connection .coven-status-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 2px 0 4px;
+}
+
+.coven-connection .coven-status-row .coven-status {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  /* Centre a one-line status on the 24px button. */
+  padding-block: 4px;
+  line-height: 16px;
 }
 
 .coven-error {

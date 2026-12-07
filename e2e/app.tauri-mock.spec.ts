@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import { contrastFailures } from './contrast';
 import { installRuntimeFixture } from './fixtures/runtime';
 
@@ -1101,6 +1101,42 @@ test('Install Coven installs Coven and then its engine from the setup screen', a
   );
   expect(calls.filter((command) => command === 'setup_run')).toHaveLength(2);
   expect(calls).not.toContain('coven_runtime_send');
+});
+
+test('setup disclosures line their text up with the label, and the setup copy button ends the status line', async ({
+  page,
+}) => {
+  const box = async (locator: Locator) => {
+    const found = await locator.boundingBox();
+    if (!found) throw new Error('no box');
+    return found;
+  };
+  await installRuntimeFixture(page, false, undefined, 1, undefined, false, true);
+  await page.goto('/');
+  const trigger = page.getByRole('button', { name: 'Coven setup required' });
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  const label = await box(trigger.locator('.fr-disclosure-label'));
+  const chevron = await box(trigger.locator('.fr-disclosure-chevron'));
+  const status = await box(page.locator('.coven-connection output.coven-status'));
+  const copy = await box(page.getByRole('button', { name: 'Copy setup details' }));
+  // The status text starts where the label does.
+  expect(Math.abs(status.x - label.x)).toBeLessThanOrEqual(0.5);
+  // The copy button shares the status line and ends where the chevron does.
+  expect(copy.y).toBeLessThan(status.y + status.height);
+  expect(copy.y + copy.height).toBeGreaterThan(status.y);
+  expect(copy.x).toBeGreaterThanOrEqual(status.x + status.width);
+  expect(Math.abs(copy.x + copy.width - (chevron.x + chevron.width))).toBeLessThanOrEqual(0.5);
+
+  // First-run setup's terminal routes use the same disclosure and line up the same way.
+  const setup = await page.context().newPage();
+  await installRuntimeFixture(setup, false);
+  await setup.goto('/');
+  const coven = setup.getByRole('region', { name: 'Coven' });
+  const terminal = coven.getByRole('button', { name: 'Install it in a terminal instead' });
+  await terminal.click();
+  const body = await box(coven.getByText('This way needs Node.js.'));
+  const terminalLabel = await box(terminal.locator('.fr-disclosure-label'));
+  expect(Math.abs(body.x - terminalLabel.x)).toBeLessThanOrEqual(0.5);
 });
 
 test('the chat still names the missing CLI when Coven goes away after setup', async ({ page }) => {

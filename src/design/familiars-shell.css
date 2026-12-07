@@ -4007,6 +4007,11 @@
   outline: none;
 }
 
+/* The panel's text starts where the trigger's label does. */
+.fr-disclosure-panel {
+  padding-inline: 8px;
+}
+
 .fr-disclosure-trigger:hover {
   background: var(--bg-hover, transparent);
 }

@@ -1665,12 +1665,14 @@ export function ChatLayout(props: ChatLayoutProps) {
             <div className="fr-column">
               {props.status && !props.ready ? (
                 <Disclosure label="Coven setup required" defaultOpen className="coven-connection">
-                  <output className="coven-status">{props.status}</output>
-                  <CopyButton
-                    className="coven-status-copy"
-                    text={props.status}
-                    label="Copy setup details"
-                  />
+                  <div className="coven-status-row">
+                    <output className="coven-status">{props.status}</output>
+                    <CopyButton
+                      className="coven-status-copy"
+                      text={props.status}
+                      label="Copy setup details"
+                    />
+                  </div>
                 </Disclosure>
               ) : null}
               {props.partialHistory ? (

@@ -288,6 +288,13 @@
   overflow-wrap: anywhere;
 }
 
+/* Tool panels hold their own padded sections and nested cards, so they add no inset. */
+.coven-tool .fr-disclosure-panel,
+.coven-tool-group-disclosure > .fr-disclosure-panel,
+.coven-tools-fold-disclosure > .fr-disclosure-panel {
+  padding-inline: 0;
+}
+
 /* The row's own trigger is the shared control; these keep the row's type and status cues. */
 .coven-tool .fr-disclosure-trigger {
   padding: 6px 10px;
