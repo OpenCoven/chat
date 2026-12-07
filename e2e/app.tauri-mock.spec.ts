@@ -1834,6 +1834,11 @@ test('puts the chevron at the right edge of a tool group and of a tool row', asy
   const fold = page.getByRole('button', { name: /earlier tool calls/ });
   await expect(fold).toBeVisible();
   expect(await chevronGap(fold)).toBeLessThan(12);
+  // The trigger fills its row, so it is not merely as wide as its own content.
+  const rowBox = await page.locator('.coven-tools-fold').boundingBox();
+  const foldBox = await fold.boundingBox();
+  if (!rowBox || !foldBox) throw new Error('fold is not laid out');
+  expect(rowBox.x + rowBox.width - (foldBox.x + foldBox.width)).toBeLessThan(2);
 });
 
 test('separates CLI tool summaries from prose and reveals their exact arguments', async ({
