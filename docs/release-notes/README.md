@@ -13,7 +13,7 @@ Newest first. Every release so far is a pre-release, because the major version i
 
 | Release | Published | What changed | Verification record |
 | --- | --- | --- | --- |
-| [v0.1.6](v0.1.6.md) | not yet published | ChatGPT familiars retry a refused connection and say why a send failed (engine 0.9.4); familiar portraits in the picker and inspector | pending |
+| [v0.1.6](v0.1.6.md) | 2026-12-06 | ChatGPT familiars retry a refused connection and say why a send failed (engine 0.9.4); familiar portraits in the picker and inspector | [Published installer verification](../verification/2026-12-06-release-v0.1.6.md) |
 | [v0.1.5](v0.1.5.md) | 2026-11-30 | Continue an older conversation after upgrading | [Published installer results](https://github.com/OpenCoven/chat/issues/747#issuecomment-7289413321) |
 | [v0.1.4](v0.1.4.md) | 2026-11-30 | Coven Code chats get a model-round allowance and continue from saved work (Coven 0.5.2, engine 0.9.3); signed Windows installers | [2026-11-30](../verification/2026-11-30-release-v0.1.4.md) |
 | [v0.1.3](v0.1.3.md) | 2026-11-22 | Updates itself; full access for chats signed in with a Claude subscription (Coven engine 0.9.1) | [2026-11-22](../verification/2026-11-22-release-v0.1.3.md) |
