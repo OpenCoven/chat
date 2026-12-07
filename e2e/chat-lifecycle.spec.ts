@@ -109,7 +109,11 @@ test('archives and restores across reload through the archived view', async ({ p
     0,
   );
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Refresh Coven' })).toBeEnabled();
+  await expect(
+    page
+      .getByRole('complementary', { name: 'Familiar inspector' })
+      .getByRole('button', { name: 'Refresh local data' }),
+  ).toBeEnabled();
   await expect(archived).not.toBeVisible();
   await expect(page.getByRole('button', { name: 'Lifecycle familiar', exact: true })).toHaveCount(
     0,
@@ -151,7 +155,11 @@ test('confirms app-local delete and never lists tombstones', async ({ page }) =>
   await expect(page.getByText('Retained local history.')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('fixture-lifecycle'))).toBe('deleted');
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Refresh Coven' })).toBeEnabled();
+  await expect(
+    page
+      .getByRole('complementary', { name: 'Familiar inspector' })
+      .getByRole('button', { name: 'Refresh local data' }),
+  ).toBeEnabled();
   await expect(page.getByText('Retained local history.')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Lifecycle familiar', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Delete chat' })).toHaveCount(0);

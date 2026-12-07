@@ -535,6 +535,13 @@
   cursor: pointer;
 }
 
+/* The details panel holds four tabs at its 280px least; with 10px padding
+   their labels overflow it, so they sit tighter there. At the default width
+   the options still share the row equally. */
+.fr-tabs .fr-segmented-option {
+  padding: 0 6px;
+}
+
 .fr-segmented-option:hover {
   color: var(--text-primary);
 }

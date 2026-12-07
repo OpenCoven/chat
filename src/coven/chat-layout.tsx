@@ -695,7 +695,15 @@ export function ChatLayout(props: ChatLayoutProps) {
   const [inspector, setInspector] = useState(() => tier === 'wide');
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<InspectorTab>('overview');
-  const [screenOpen, setScreenOpen] = useState(false);
+  // The familiar whose Screen tab has been opened. Its viewer stays mounted,
+  // hidden, while another tab shows, so the connection survives the switch.
+  // Another familiar never inherits it: the viewer's teardown closes the host
+  // connection and forgets the address.
+  const [screenFor, setScreenFor] = useState<string | null>(null);
+  const keptScreen =
+    tab === 'screen' ? props.familiarId : screenFor === props.familiarId ? screenFor : null;
+  if (keptScreen !== screenFor) setScreenFor(keptScreen);
+  const screenOpen = keptScreen !== null;
   const [preferences, setPreferences] = useStoredPreferences();
   // The open Settings section, or null while Settings is closed.
   const [settings, setSettings] = useState<SettingsSection | null>(null);
@@ -793,6 +801,13 @@ export function ChatLayout(props: ChatLayoutProps) {
   function showFamiliarCard() {
     setTab('overview');
     openInspector();
+  }
+  // Closing the viewer ends its connection and returns the panel to Overview.
+  // The Close button leaves the page, so focus moves to the Overview tab.
+  function closeScreen() {
+    setScreenFor(null);
+    setTab('overview');
+    inspectorRef.current?.querySelector<HTMLButtonElement>('.fr-tabs button')?.focus();
   }
   showCard.current = showFamiliarCard;
   useRailShortcuts(
@@ -1573,16 +1588,6 @@ export function ChatLayout(props: ChatLayoutProps) {
             )}
             <div className="fr-thread-header-actions">
               <FamIconButton
-                icon="monitor"
-                label={screenOpen ? 'Hide screen' : 'Show screen'}
-                title={screenOpen ? 'Hide the remote screen' : 'View a remote screen over VNC'}
-                aria-pressed={screenOpen}
-                // The viewer is only in the page while open; a reference to a missing
-                // id is invalid and cannot be followed.
-                aria-controls={screenOpen ? 'coven-screen-viewer' : undefined}
-                onClick={() => setScreenOpen((open) => !open)}
-              />
-              <FamIconButton
                 icon="sliders-horizontal"
                 label="Open settings"
                 title={SETTINGS_HINT}
@@ -1590,31 +1595,11 @@ export function ChatLayout(props: ChatLayoutProps) {
                 aria-haspopup="dialog"
                 onClick={(event) => openSettings('general', event.currentTarget)}
               />
-              <FamIconButton
-                icon="arrow-clockwise"
-                label="Refresh Coven"
-                className={props.loading ? 'coven-refreshing' : undefined}
-                disabled={props.busy || props.loading || props.lifecycleBusy}
-                onClick={props.onRefresh}
-              />
             </div>
           </header>
           {/* Optional panels share one grid row, so opening them can never push
             the transcript or the composer out of their tracks. */}
           <div className="coven-thread-panels">
-            {screenOpen ? (
-              <div id="coven-screen-viewer">
-                {/* Keyed by familiar: switching threads unmounts the pane, and its
-                  teardown closes the host connection and forgets the address. */}
-                <ScreenViewer
-                  key={props.familiarId}
-                  relay={props.screen}
-                  familiarName={familiar?.name}
-                  onClose={() => setScreenOpen(false)}
-                  {...(props.screenLoadRfb ? { loadRfb: props.screenLoadRfb } : {})}
-                />
-              </div>
-            ) : null}
             {findOpen ? (
               <search className="coven-find" aria-label="Find in conversation">
                 <input
@@ -2253,8 +2238,10 @@ export function ChatLayout(props: ChatLayoutProps) {
                   )}
                   <FamButton
                     size="sm"
+                    leadingIcon="arrow-clockwise"
+                    className={props.loading ? 'coven-refreshing' : undefined}
                     onClick={props.onRefresh}
-                    disabled={props.busy || props.loading}
+                    disabled={props.busy || props.loading || props.lifecycleBusy}
                   >
                     Refresh local data
                   </FamButton>
@@ -2345,6 +2332,19 @@ export function ChatLayout(props: ChatLayoutProps) {
                     <p>Select a familiar to send it a mission.</p>
                   </div>
                 )
+              ) : null}
+              {screenOpen ? (
+                <div id="coven-screen-viewer" hidden={tab !== 'screen'}>
+                  {/* Keyed by familiar: switching threads unmounts the viewer, and its
+                    teardown closes the host connection and forgets the address. */}
+                  <ScreenViewer
+                    key={props.familiarId}
+                    relay={props.screen}
+                    familiarName={familiar?.name}
+                    onClose={closeScreen}
+                    {...(props.screenLoadRfb ? { loadRfb: props.screenLoadRfb } : {})}
+                  />
+                </div>
               ) : null}
             </section>
           </div>

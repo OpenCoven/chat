@@ -1720,6 +1720,26 @@ export async function inspectorRow(lane, familiar, frames) {
   });
 }
 
+/** The details panel, where Refresh local data lives. Settings has a button of the same name. */
+export const DETAILS_PANEL = ['complementary', 'Familiar inspector'];
+
+/**
+ * Press the details panel's Refresh local data, which replaced the header's
+ * Refresh Coven. A closed panel is opened for the press and closed again, so
+ * a narrow window's drawer does not cover the next step. A panel on another
+ * tab is moved to Overview first.
+ */
+export async function refreshLocalData(app) {
+  const closed = (await app.count('button', 'Show inspector')) > 0;
+  if (closed) await app.click(await app.one('button', 'Show inspector'));
+  if (!(await app.count('button', 'Refresh local data', { within: DETAILS_PANEL }))) {
+    await app.click(await app.one('button', 'Overview', { within: DETAILS_PANEL }));
+  }
+  await app.click(await app.one('button', 'Refresh local data', { within: DETAILS_PANEL }));
+  if (closed)
+    await app.click(await app.one('button', 'Close inspector', { within: DETAILS_PANEL }));
+}
+
 /** Unfolds the familiars rail if a narrow window left it folded. */
 export async function showFamiliars(lane, row) {
   const show = (await lane.app.all('button')).find((node) => /^Show familiars/.test(node.name));

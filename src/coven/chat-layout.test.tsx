@@ -87,7 +87,7 @@ describe('empty transcript copy', () => {
         sessionId="s"
         connected
         ready={false}
-        error="Coven couldn't load this chat. Refresh Coven to try again."
+        error="Coven couldn't load this chat. Refresh local data in the details panel to try again."
       />,
     );
     expect(screen.getByRole('alert')).toHaveTextContent("Coven couldn't load this chat");
@@ -104,7 +104,7 @@ describe('empty transcript copy', () => {
         familiars={[{ id: 'f', name: 'Wren' }]}
         familiarId="f"
         connected
-        error="Coven couldn't load this chat. Refresh Coven to try again."
+        error="Coven couldn't load this chat. Refresh local data in the details panel to try again."
       />,
     );
     const alert = screen.getByRole('alert');
@@ -1433,7 +1433,10 @@ describe('inspector detail rows', () => {
   it('tells the reader the screen viewer exists instead of calling it unavailable', () => {
     render(<ChatLayout {...props()} familiarId="a" sessionId="s-a" />);
     const devices = openSettingsAt('Devices');
-    expect(devices).toHaveTextContent('Show screen');
+    expect(devices).toHaveTextContent(
+      "The Screen tab in a familiar's details panel opens a remote desktop over VNC. It starts view only.",
+    );
+    expect(devices).not.toHaveTextContent('Show screen');
     expect(devices).not.toHaveTextContent('Screen sharing');
   });
 });
@@ -1518,7 +1521,7 @@ describe('screen viewer pane', () => {
       screenLoadRfb: async () => FakeRfb as unknown as RfbClass,
     };
     const view = render(<ChatLayout {...props} familiarId="a" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Show screen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Screen' }));
     fireEvent.change(screen.getByLabelText('Screen address'), {
       target: { value: 'wss://sandbox/websockify' },
     });
@@ -1558,7 +1561,8 @@ describe('choosing a familiar', () => {
     // Its composer never turns on, so focus stayed on the familiar's button and
     // Orca said only "Wren push button." (#592). The alert says why, and takes
     // focus itself: Orca says nothing when a paragraph is focused.
-    const unreadable = "Coven couldn't load this chat. Refresh Coven to try again.";
+    const unreadable =
+      "Coven couldn't load this chat. Refresh local data in the details panel to try again.";
     const sessions = [
       ...props().sessions,
       { id: 's-b', familiarId: 'b', title: 'b', unavailable: true },
@@ -1593,7 +1597,8 @@ describe('choosing a familiar', () => {
       .spyOn(window.navigator, 'userAgent', 'get')
       .mockReturnValue('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)');
     try {
-      const unreadable = "Coven couldn't load this chat. Refresh Coven to try again.";
+      const unreadable =
+        "Coven couldn't load this chat. Refresh local data in the details panel to try again.";
       const sessions = [
         ...props().sessions,
         { id: 's-b', familiarId: 'b', title: 'b', unavailable: true },
@@ -2081,14 +2086,26 @@ describe('last run, engine output and the refresh control', () => {
   });
 
   it('turns the refresh control while loading', () => {
+    const refresh = () =>
+      within(screen.getByRole('complementary', { name: 'Familiar inspector' })).getByRole(
+        'button',
+        { name: 'Refresh local data' },
+      );
     const { rerender } = render(<ChatLayout {...base()} />);
-    expect(screen.getByRole('button', { name: 'Refresh Coven' })).not.toHaveClass(
-      'coven-refreshing',
-    );
+    expect(refresh()).not.toHaveClass('coven-refreshing');
     rerender(<ChatLayout {...base()} loading />);
-    const refresh = screen.getByRole('button', { name: 'Refresh Coven' });
-    expect(refresh).toHaveClass('coven-refreshing');
-    expect(refresh).toBeDisabled();
+    expect(refresh()).toHaveClass('coven-refreshing');
+    expect(refresh()).toBeDisabled();
+  });
+
+  it('holds the refresh while a chat is being archived or deleted', () => {
+    render(<ChatLayout {...base()} lifecycleBusy />);
+    expect(
+      within(screen.getByRole('complementary', { name: 'Familiar inspector' })).getByRole(
+        'button',
+        { name: 'Refresh local data' },
+      ),
+    ).toBeDisabled();
   });
 });
 
@@ -3030,23 +3047,91 @@ describe('loading earlier turns', () => {
   });
 });
 
-describe('screen toggle', () => {
-  it('names the viewer it controls only while the viewer is in the page', () => {
-    render(
-      <ChatLayout
-        {...layoutProps()}
-        connected
-        ready
-        familiars={[{ id: 'a', name: 'Astra' }]}
-        familiarId="a"
-      />,
+describe('the Screen tab', () => {
+  const props = () => ({
+    ...layoutProps(),
+    connected: true,
+    ready: true,
+    familiars: [
+      { id: 'a', name: 'Astra' },
+      { id: 'b', name: 'Birch' },
+    ],
+  });
+  const tabs = () => within(screen.getByRole('group', { name: 'Familiar details' }));
+
+  it('leaves the header with settings only', () => {
+    const { container } = render(<ChatLayout {...props()} familiarId="a" />);
+    const header = container.querySelector('.fr-thread-header') as HTMLElement;
+    for (const name of ['Refresh Coven', 'Show screen', 'Hide screen'])
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(
+      within(header)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label') ?? button.textContent),
+    ).toEqual(["Open Astra's familiar card", 'Open settings']);
+  });
+
+  it('comes after Overview, Activity and Missions and shows the viewer', () => {
+    render(<ChatLayout {...props()} familiarId="a" />);
+    expect(
+      tabs()
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Overview', 'Activity', 'Missions', 'Screen']);
+    expect(document.getElementById('coven-screen-viewer')).toBeNull();
+    fireEvent.click(tabs().getByRole('button', { name: 'Screen' }));
+    expect(tabs().getByRole('button', { name: 'Screen' })).toHaveAttribute('aria-pressed', 'true');
+    const panel = screen.getByRole('region', { name: 'Screen' });
+    const viewer = document.getElementById('coven-screen-viewer');
+    expect(viewer).not.toBeNull();
+    expect(panel).toContainElement(viewer);
+    expect(viewer).toBeVisible();
+    expect(within(panel).getByRole('region', { name: 'Screen viewer' })).toBeVisible();
+  });
+
+  it('keeps the same viewer while another tab shows, so the connection is kept', () => {
+    render(<ChatLayout {...props()} familiarId="a" />);
+    fireEvent.click(tabs().getByRole('button', { name: 'Screen' }));
+    const viewer = document.getElementById('coven-screen-viewer');
+    fireEvent.click(tabs().getByRole('button', { name: 'Overview' }));
+    expect(document.getElementById('coven-screen-viewer')).toBe(viewer);
+    expect(viewer).not.toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Screen viewer' })).toBeNull();
+    fireEvent.click(tabs().getByRole('button', { name: 'Activity' }));
+    expect(document.getElementById('coven-screen-viewer')).toBe(viewer);
+    fireEvent.click(tabs().getByRole('button', { name: 'Screen' }));
+    expect(document.getElementById('coven-screen-viewer')).toBe(viewer);
+    expect(viewer).toBeVisible();
+  });
+
+  it('unmounts the viewer when the familiar changes', () => {
+    const view = render(<ChatLayout {...props()} familiarId="a" />);
+    fireEvent.click(tabs().getByRole('button', { name: 'Screen' }));
+    const shown = document.getElementById('coven-screen-viewer')?.firstElementChild;
+    view.rerender(<ChatLayout {...props()} familiarId="b" />);
+    expect(shown?.isConnected).toBe(false);
+    // Still on the Screen tab: Birch gets a fresh viewer of its own.
+    expect(document.getElementById('coven-screen-viewer')).toBeVisible();
+
+    fireEvent.click(tabs().getByRole('button', { name: 'Overview' }));
+    const hidden = document.getElementById('coven-screen-viewer');
+    expect(hidden).not.toBeNull();
+    view.rerender(<ChatLayout {...props()} familiarId="a" />);
+    expect(hidden?.isConnected).toBe(false);
+    expect(document.getElementById('coven-screen-viewer')).toBeNull();
+  });
+
+  it('returns to Overview when the viewer is closed', () => {
+    render(<ChatLayout {...props()} familiarId="a" />);
+    fireEvent.click(tabs().getByRole('button', { name: 'Screen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close screen' }));
+    expect(document.getElementById('coven-screen-viewer')).toBeNull();
+    expect(tabs().getByRole('button', { name: 'Overview' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
     );
-    const toggle = screen.getByRole('button', { name: 'Show screen' });
-    expect(toggle).not.toHaveAttribute('aria-controls');
-    fireEvent.click(toggle);
-    const open = screen.getByRole('button', { name: 'Hide screen' });
-    expect(open).toHaveAttribute('aria-controls', 'coven-screen-viewer');
-    expect(document.getElementById('coven-screen-viewer')).not.toBeNull();
+    expect(tabs().getByRole('button', { name: 'Overview' })).toHaveFocus();
+    expect(screen.getByRole('region', { name: 'Overview' })).toBeVisible();
   });
 });
 

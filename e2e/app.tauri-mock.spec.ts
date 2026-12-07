@@ -8,6 +8,18 @@ async function tabThroughControls(page: Page) {
   await page.keyboard.press(webkit ? 'Alt+Tab' : 'Tab');
 }
 
+/** The details panel's Screen tab, with the panel shown first if it is folded away. */
+async function openScreenTab(page: Page) {
+  const show = page.getByRole('button', { name: 'Show inspector', exact: true });
+  if (await show.isVisible()) await show.click();
+  const tab = page
+    .getByRole('complementary', { name: 'Familiar inspector' })
+    .getByRole('button', { name: 'Screen', exact: true });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#coven-screen-viewer')).toBeVisible();
+}
+
 const observationCommands = [
   'plugin:window|set_title',
   'plugin:event|listen',
@@ -119,7 +131,12 @@ test('keeps the transcript and composer in their tracks with the screen and find
   await page.goto('/');
   const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
   await expect(composer).toBeEnabled();
-  await page.getByRole('button', { name: 'Show screen' }).click();
+  // At this width the details panel is a drawer: open the Screen tab, then
+  // put the drawer away. The viewer stays mounted with its connection.
+  await openScreenTab(page);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.coven-chat')).toHaveAttribute('data-inspector', 'closed');
+  await expect(page.locator('#coven-screen-viewer')).toBeAttached();
   await page.getByRole('log', { name: 'Messages' }).focus();
   await page.keyboard.press('Control+f');
   await expect(page.getByRole('searchbox', { name: 'Find in conversation' })).toBeVisible();
@@ -183,10 +200,12 @@ for (const colorScheme of ['dark', 'light'] as const) {
     await measure('find bar');
     await page.keyboard.press('Escape');
 
-    await page.getByRole('button', { name: 'Show screen' }).click();
-    await expect(page.locator('#coven-screen-viewer')).toBeVisible();
+    await openScreenTab(page);
     await measure('screen viewer');
-    await page.getByRole('button', { name: 'Hide screen' }).click();
+    await page
+      .getByRole('complementary', { name: 'Familiar inspector' })
+      .getByRole('button', { name: 'Overview', exact: true })
+      .click();
 
     const transfer = await page.evaluateHandle(() => {
       const data = new DataTransfer();
@@ -2066,7 +2085,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
     await composer.fill('');
     // The screen viewer and find bar render only when open; open both so
     // their fields are in the sweep.
-    await page.getByRole('button', { name: 'Show screen' }).click();
+    await openScreenTab(page);
     await expect(page.locator('.coven-screen-input').first()).toBeEnabled();
     await page.getByRole('log', { name: 'Messages' }).focus();
     await page.keyboard.press('Control+f');
@@ -2194,71 +2213,77 @@ for (const size of [
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Copy reply' })).toBeVisible();
     await expect(composer).toBeEnabled();
-    await page.getByRole('button', { name: 'Show screen' }).click();
+    const sweep = () =>
+      page.evaluate(() => {
+        const selector =
+          'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="option"], [role="checkbox"], [role="switch"], [tabindex]:not([tabindex="-1"])';
+        const targets = [...document.querySelectorAll<HTMLElement>(selector)].filter((element) => {
+          if (element.closest('[inert], [aria-hidden="true"], .coven-sr-only')) return false;
+          if (element.matches(':disabled, [aria-disabled="true"]')) return false;
+          if (element.closest('details:not([open])') && !element.closest('summary')) return false;
+          const style = getComputedStyle(element);
+          if (style.visibility === 'hidden' || style.pointerEvents === 'none') return false;
+          const rect = element.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) return false;
+          // A link in a sentence is exempt (inline).
+          if (
+            style.display === 'inline' &&
+            element.parentElement?.textContent !== element.textContent
+          )
+            return false;
+          // A target inside another target is part of it.
+          return !element.parentElement?.closest(selector);
+        });
+        // A checkbox or radio inside its label is clicked through the label.
+        const boxes = targets.map((element) => ({
+          element,
+          rect: (element.matches('[type="checkbox"], [type="radio"]')
+            ? (element.closest('label') ?? element)
+            : element
+          ).getBoundingClientRect(),
+        }));
+        const small = (rect: DOMRect) => rect.width < 23.5 || rect.height < 23.5;
+        const centre = (rect: DOMRect): [number, number] => [
+          rect.left + rect.width / 2,
+          rect.top + rect.height / 2,
+        ];
+        const circleHitsRect = ([x, y]: [number, number], rect: DOMRect) => {
+          const dx = Math.max(rect.left - x, 0, x - rect.right);
+          const dy = Math.max(rect.top - y, 0, y - rect.bottom);
+          return dx * dx + dy * dy < 12 * 12;
+        };
+        const found: string[] = [];
+        for (const { element, rect } of boxes) {
+          if (!small(rect)) continue;
+          const c = centre(rect);
+          const crowded = boxes.some(({ element: other, rect: box }) => {
+            if (other === element) return false;
+            if (circleHitsRect(c, box)) return true;
+            if (!small(box)) return false;
+            const [ox, oy] = centre(box);
+            return Math.hypot(c[0] - ox, c[1] - oy) < 24;
+          });
+          if (crowded) {
+            const label =
+              element.getAttribute('aria-label') ||
+              (element as HTMLInputElement).labels?.[0]?.textContent?.trim() ||
+              element.textContent?.trim().slice(0, 30) ||
+              element.outerHTML.slice(0, 60);
+            found.push(`${label}: ${Math.round(rect.width)}x${Math.round(rect.height)}`);
+          }
+        }
+        return found;
+      });
+    // The Screen tab first: at 480px the details panel is a drawer whose scrim
+    // covers the thread, so it is measured, then put away, before the find bar.
+    await openScreenTab(page);
+    const failures = await sweep();
+    if (await page.locator('.coven-scrim').isVisible()) await page.keyboard.press('Escape');
     await page.getByRole('log', { name: 'Messages' }).focus();
     await page.keyboard.press('Control+f');
     await expect(page.getByRole('searchbox', { name: 'Find in conversation' })).toBeVisible();
-    const failures = await page.evaluate(() => {
-      const selector =
-        'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="option"], [role="checkbox"], [role="switch"], [tabindex]:not([tabindex="-1"])';
-      const targets = [...document.querySelectorAll<HTMLElement>(selector)].filter((element) => {
-        if (element.closest('[inert], [aria-hidden="true"], .coven-sr-only')) return false;
-        if (element.matches(':disabled, [aria-disabled="true"]')) return false;
-        if (element.closest('details:not([open])') && !element.closest('summary')) return false;
-        const style = getComputedStyle(element);
-        if (style.visibility === 'hidden' || style.pointerEvents === 'none') return false;
-        const rect = element.getBoundingClientRect();
-        if (rect.width === 0 || rect.height === 0) return false;
-        // A link in a sentence is exempt (inline).
-        if (
-          style.display === 'inline' &&
-          element.parentElement?.textContent !== element.textContent
-        )
-          return false;
-        // A target inside another target is part of it.
-        return !element.parentElement?.closest(selector);
-      });
-      // A checkbox or radio inside its label is clicked through the label.
-      const boxes = targets.map((element) => ({
-        element,
-        rect: (element.matches('[type="checkbox"], [type="radio"]')
-          ? (element.closest('label') ?? element)
-          : element
-        ).getBoundingClientRect(),
-      }));
-      const small = (rect: DOMRect) => rect.width < 23.5 || rect.height < 23.5;
-      const centre = (rect: DOMRect): [number, number] => [
-        rect.left + rect.width / 2,
-        rect.top + rect.height / 2,
-      ];
-      const circleHitsRect = ([x, y]: [number, number], rect: DOMRect) => {
-        const dx = Math.max(rect.left - x, 0, x - rect.right);
-        const dy = Math.max(rect.top - y, 0, y - rect.bottom);
-        return dx * dx + dy * dy < 12 * 12;
-      };
-      const found: string[] = [];
-      for (const { element, rect } of boxes) {
-        if (!small(rect)) continue;
-        const c = centre(rect);
-        const crowded = boxes.some(({ element: other, rect: box }) => {
-          if (other === element) return false;
-          if (circleHitsRect(c, box)) return true;
-          if (!small(box)) return false;
-          const [ox, oy] = centre(box);
-          return Math.hypot(c[0] - ox, c[1] - oy) < 24;
-        });
-        if (crowded) {
-          const label =
-            element.getAttribute('aria-label') ||
-            (element as HTMLInputElement).labels?.[0]?.textContent?.trim() ||
-            element.textContent?.trim().slice(0, 30) ||
-            element.outerHTML.slice(0, 60);
-          found.push(`${label}: ${Math.round(rect.width)}x${Math.round(rect.height)}`);
-        }
-      }
-      return found;
-    });
-    expect(failures).toEqual([]);
+    failures.push(...(await sweep()));
+    expect([...new Set(failures)]).toEqual([]);
   });
 }
 

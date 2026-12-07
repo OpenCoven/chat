@@ -140,7 +140,7 @@ uses. Chat doesn't infer them from familiar directories or chat history. Read-on
 are labeled separately, and only the selected familiar's granted projects appear. Chat reads this
 local metadata without needing Cave to run, and it doesn't import conversations or modify
 permissions. Without a configured registry and grants, Chat assumes no project access. Choose
-**Refresh Coven** after you change grants.
+**Refresh local data** at the bottom of the details panel's **Overview** after you change grants.
 
 The composer is one framed box: the message field, then a toolbar with attach (**+**, in Coven
 Code chats) and **Add context** on the left and **Send** on the right, then a details row. The details row shows what
@@ -379,6 +379,11 @@ The inspector's Overview shows:
 - whether their chat is active, archived, or not yet started;
 - the chat's last activity.
 
+**Refresh local data**, at the bottom of the Overview, reloads the familiars and chats from Coven.
+**Settings › About** has the same button. The thread header has no refresh button: it holds just
+the settings button and, for an archived chat, **Restore chat**. A message that asks you to
+refresh names the details panel's button.
+
 Activity reports the run state, and how the most recent run in this window ended and how long it
 took. It also counts the messages you sent, the replies, and the tool calls (with failures and a
 breakdown by tool) in the loaded transcript. This CLI integration doesn't report tokens, cost, or
@@ -555,7 +560,7 @@ storage.
 
 ## Remote screen (VNC)
 
-The **Show screen** button in the thread header opens a viewer pane above the transcript. Enter the
+The details panel's **Screen** tab, after Overview, Activity and Missions, opens the viewer. Enter the
 WebSocket address of a VNC server that speaks the noVNC transport (for example, the `websockify`
 endpoint of a Daytona sandbox, with its access token in the query string) and an optional password,
 then choose **Connect**. The desktop appears scaled to fit and starts in **view only** mode; clear
@@ -573,9 +578,11 @@ forwards opaque frames both ways, and reports the close. The host:
 - holds at most two screens per window.
 
 Its error messages never repeat the address, because the address may carry a token. The address
-and password live only in the pane while it's open. Closing the pane, switching away, or closing
-the window drops the connection, and nothing is written to browser storage. In the browser
-(`pnpm dev`), the pane says that screen viewing needs the desktop app.
+and password live only in the viewer while it's open. Moving to another tab of the details panel
+keeps the connection, so you can come back to it. Closing the viewer (which returns the panel to
+Overview), choosing another familiar, or closing the window drops the connection, and nothing is
+written to browser storage. In the browser (`pnpm dev`), the viewer says that screen viewing needs
+the desktop app.
 
 The VNC client is [noVNC](https://github.com/novnc/noVNC) 1.7.0, vendored
 under `src/vendor/novnc` (MPL-2.0); see its `README.md` for provenance.
