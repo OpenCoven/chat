@@ -104,8 +104,8 @@ async function browserStorage(page: Page): Promise<string> {
 /**
  * The end-of-journey checks. `conversation` is every piece of text the
  * journey typed, attached or received; none of it may sit in browser storage.
- * `expectedErrors` names console errors the journey itself provokes, each
- * matched exactly once or more; any other error fails the journey.
+ * `expectedErrors` names console errors the journey itself provokes; each
+ * must appear at least once, and any other error fails the journey.
  */
 export async function endJourney(
   page: Page,
