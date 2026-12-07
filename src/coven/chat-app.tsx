@@ -917,6 +917,14 @@ export function ChatApp({
         ),
       );
       setEvents([]);
+      // Restoring is how a chat becomes sendable again (README → Chats), and an
+      // archived chat can only be restored from the archived view. Leave that
+      // view, so the restored familiar is still eligible and stays selected
+      // instead of the selection falling to another archived familiar or none.
+      if (next === 'active' && archivedRef.current) {
+        archivedRef.current = false;
+        setArchived(false);
+      }
       navigate(
         selectCanonical({ ...latest, drafts }, familiars, nextSessions, archivedRef.current),
       );

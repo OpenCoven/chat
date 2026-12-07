@@ -406,8 +406,9 @@ The chat's actions live behind the **Chat actions** control, the ⋯ in the thre
 returns there after the delete dialog closes. **Archive chat** keeps the saved history and removes
 the familiar from the familiar list. An archived chat shows **Restore chat** in the header itself,
 since restoring is what lets you send again. The familiar list shows active chats; turn on **Show
-archived chats** in **Settings › Chats** to list archived ones instead. Archived history is
-preserved, and archive state survives refreshes and app restarts.
+archived chats** in **Settings › Chats** to list archived ones instead. Restoring a chat from that
+list turns the archived view off and keeps the restored familiar selected, ready for a message.
+Archived history is preserved, and archive state survives refreshes and app restarts.
 
 **Delete chat** asks for confirmation and is strictly app-local. It removes every saved transcript
 the chat is made of (Chat saves one per message you send), the attachments sent in the chat, and
