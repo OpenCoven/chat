@@ -216,6 +216,15 @@ describe('table controls in a message', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('renders Expand as an icon-only button that keeps its name', () => {
+    render(<FormattedMessage text={TABLE} />);
+    const [expand] = expandButtons();
+    expect(expand).toHaveAccessibleName('Expand table');
+    expect(expand).toHaveAttribute('title', 'Expand table');
+    expect(expand?.textContent).toBe('');
+    expect(expand?.querySelector('[data-icon="arrows-out"]')).not.toBeNull();
+  });
+
   it('copies the exact source of the table that was pressed, escapes and links included', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     stubClipboard(writeText);

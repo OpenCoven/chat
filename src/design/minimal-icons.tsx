@@ -3,6 +3,7 @@ import {
   ArrowClockwise,
   ArrowCounterClockwise,
   ArrowFatUp,
+  ArrowsOut,
   ArrowUp,
   Books,
   Brain,
@@ -74,6 +75,7 @@ export type IconName =
   | 'archive'
   | 'arrow-clockwise'
   | 'arrow-counter-clockwise'
+  | 'arrows-out'
   | 'arrow-up'
   | 'arrow-up-bold'
   | 'books'
@@ -138,6 +140,7 @@ const COMPONENTS: Record<IconName, PhosphorIcon> = {
   archive: Archive,
   'arrow-clockwise': ArrowClockwise,
   'arrow-counter-clockwise': ArrowCounterClockwise,
+  'arrows-out': ArrowsOut,
   'arrow-up': ArrowUp,
   'arrow-up-bold': ArrowFatUp,
   books: Books,

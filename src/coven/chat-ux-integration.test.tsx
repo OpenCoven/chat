@@ -96,6 +96,19 @@ function select(text: string, root: Node) {
   });
 }
 
+/** Selects everything inside one element, as a drag across an icon-only control would. */
+function selectContents(element: Element) {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  const selection = document.getSelection();
+  if (!selection) throw new Error('No selection');
+  selection.removeAllRanges();
+  selection.addRange(range);
+  act(() => {
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+}
+
 const quoteButton = () => screen.queryByRole('button', { name: 'Quote selection' });
 const review = () => screen.queryByRole('dialog', { name: 'Open this link?' });
 const sheet = () => screen.queryByRole('dialog', { name: 'Expanded table' });
@@ -123,7 +136,7 @@ describe('quote selection beside the link review and the table controls', () => 
     expect(review()).toBeNull();
 
     // The Expand and Copy controls above the table are chrome, not a passage.
-    select('Expand', log());
+    selectContents(screen.getByRole('button', { name: 'Expand table' }));
     expect(quoteButton()).toBeNull();
   });
 
