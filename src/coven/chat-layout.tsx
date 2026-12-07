@@ -1322,7 +1322,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                 <Icon name="sidebar-simple" size={15} />
               </button>
               <FamIconButton
-                icon="gear-six"
+                icon="sliders-horizontal"
                 size="sm"
                 label={update.kind === 'available' ? 'Settings, update available' : 'Settings'}
                 title={SETTINGS_HINT}
@@ -1560,7 +1560,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                 onClick={() => setScreenOpen((open) => !open)}
               />
               <FamIconButton
-                icon="gear-six"
+                icon="sliders-horizontal"
                 label="Open settings"
                 title={SETTINGS_HINT}
                 aria-keyshortcuts={SETTINGS_SHORTCUT}

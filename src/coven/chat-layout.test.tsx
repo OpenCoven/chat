@@ -2899,6 +2899,15 @@ describe('screen toggle', () => {
   });
 });
 
+describe('settings entry points', () => {
+  it('draw the sliders icon, not a cog', () => {
+    const { container } = render(<ChatLayout {...layoutProps()} ready />);
+    const open = screen.getByRole('button', { name: 'Open settings' });
+    expect(open.querySelector('[data-icon="sliders-horizontal"]')).not.toBeNull();
+    expect(container.querySelector('[data-icon="gear-six"]')).toBeNull();
+  });
+});
+
 describe('settings', () => {
   afterEach(() => localStorage.clear());
 
