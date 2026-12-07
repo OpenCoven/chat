@@ -1,6 +1,6 @@
 # Roadmap
 
-> **Status (2026-12-05).** Each issue’s latest owner update takes precedence over this roadmap. Refresh the release section when the candidate or its publication status changes.
+> **Status (2026-12-07).** Each issue’s latest owner update takes precedence over this roadmap. Refresh the release section when the candidate or its publication status changes.
 
 This page is for maintainers and agents. It is the plan: what has shipped, what the next
 release is, and what each open item is waiting on. It links each issue instead of copying
@@ -15,32 +15,24 @@ Published Chat v0.1.5 reopened the original attachment on macOS, Windows and Ubu
 
 ## Shipped
 
-The latest release is **v0.1.5** (2026-11-30): older conversations that showed "Could not
-resume session" after the v0.1.4 update can receive a new message again, and setup checks
-the same engine sign-in that chats use. **v0.1.4** shipped the same day: Coven Code chats
-get a model-round allowance and continue from saved work (Coven 0.5.2, engine 0.9.3), and
-the Windows installers are signed from that release on. Every release is listed, with what
-changed and its verification record, in [`release-notes/README.md`](release-notes/README.md).
+The latest release is **v0.1.6** (2026-12-06). ChatGPT familiars retry a refused connection
+and say why a send failed, using Coven Code engine 0.9.4, which setup installs by version and
+digest ([#760](https://github.com/OpenCoven/chat/pull/760)). Familiar portraits appear in the
+**Add context** picker and the inspector, Windows included
+([#761](https://github.com/OpenCoven/chat/pull/761), [#762](https://github.com/OpenCoven/chat/pull/762)).
+[#766](https://github.com/OpenCoven/chat/issues/766) closed on 2026-12-07 with the published
+release, updater manifest and installer receipts verified at `43fb2c1c`
+([verification record](verification/2026-12-06-release-v0.1.6.md)). Coven 0.5.2 still pins
+engine 0.9.3, so setup asks for 0.9.4 by version until
+[coven#1890](https://github.com/OpenCoven/coven/issues/1890) lands Coven's own pin.
 
-## Next release: v0.1.6
+**v0.1.5** and **v0.1.4** shipped on 2026-11-30. Every release is listed, with what changed and
+its verification record, in [`release-notes/README.md`](release-notes/README.md).
 
-Val approved the v0.1.6 scope, including cookie 0.18.3. Val owns the signed tag and publication. [Release handoff](https://github.com/OpenCoven/chat/issues/766#issuecomment-7432994911)
+## Next release
 
-What it ships, already on `main`:
-
-- **Engine 0.9.4.** Chat requires and installs Coven Code 0.9.4 by version and digest
-  ([#760](https://github.com/OpenCoven/chat/pull/760)). 0.9.4 retries a refused ChatGPT
-  connection before the request is delivered and names the cause of a failed send, and the
-  failure notice still names chatgpt.com ([#755](https://github.com/OpenCoven/chat/pull/755)).
-  Coven 0.5.2 still pins 0.9.3, so setup asks for 0.9.4 by version. Coven's own pin waits on
-  [coven#1890](https://github.com/OpenCoven/coven/issues/1890) (an expired bump token).
-- **Familiar portraits** in the **Add context** picker and the inspector
-  ([#761](https://github.com/OpenCoven/chat/pull/761)), and on Windows too
-  ([#762](https://github.com/OpenCoven/chat/pull/762)).
-
-Val approved the rehearsed scope on [#766](https://github.com/OpenCoven/chat/issues/766). The Windows autofill fix and tagged release notes landed in #753 and #765. [#770](https://github.com/OpenCoven/chat/pull/770) integrated Stop recovery and the retained-profile engine update at `4146a420`. [#759](https://github.com/OpenCoven/chat/pull/759) then updated the cookie dependency to 0.18.3 at `08c39841`.
-
-The [v0.1.6 release preparation](https://github.com/OpenCoven/chat/pull/768) landed at `95856874` with the corrected Debian reopening instructions. Its tree matches the tested release candidate. The [conformance repin](https://github.com/OpenCoven/chat/pull/774) pins that merge. Verify Web checks on the repin merge before tagging. Val verifies that the eSigner balance covers at least 12 signings and follows the [release procedure](releasing.md) for installer and publication checks.
+Not scoped yet: no release issue is open after v0.1.6. Work that would ship in it is under
+**Open pull requests** below. When a release issue opens, its scope and owner go here.
 
 ## Waiting on a decision from Val
 
@@ -48,7 +40,7 @@ Each issue here states its question in its State block or newest comment.
 
 | Issue | The decision |
 | --- | --- |
-| [#640](https://github.com/OpenCoven/chat/issues/640) | Was closing #645 on 2026-12-03 deliberate? [#741](https://github.com/OpenCoven/chat/pull/741) lets it merge without a TestFlight upload |
+| [#640](https://github.com/OpenCoven/chat/issues/640) | Was closing #645 on 2026-12-03 deliberate? [#741](https://github.com/OpenCoven/chat/pull/741), merged, lets it merge without a TestFlight upload |
 | [#573](https://github.com/OpenCoven/chat/issues/573) | Go-ahead for the switched-on qualification of asking. It waited for v0.1.4's engine, which shipped |
 | [#533](https://github.com/OpenCoven/chat/issues/533) | Prose width, supporting text and spacing (findings 2, 4 and 5): adopt draft [#746](https://github.com/OpenCoven/chat/pull/746)'s treatment or keep today's |
 | [#154](https://github.com/OpenCoven/chat/issues/154), [#155](https://github.com/OpenCoven/chat/issues/155) | Missions: the remote-execution staging window is NO-GO until a build is authorized, a rollback operator is named and a window is budgeted |
@@ -75,7 +67,12 @@ Every open PR not named above.
 
 | PR | Draft | For | Waiting on |
 | --- | --- | --- | --- |
-| [#744](https://github.com/OpenCoven/chat/pull/744) | no | [#742](https://github.com/OpenCoven/chat/issues/742) | Val reviews [#773](https://github.com/OpenCoven/chat/pull/773) against #744 first. It updates four iPhone entries after the successful #678 main run and preserves the open investigations on #665 and #640. |
+| [#794](https://github.com/OpenCoven/chat/pull/794), [#795](https://github.com/OpenCoven/chat/pull/795) | no | [#790](https://github.com/OpenCoven/chat/issues/790), [#791](https://github.com/OpenCoven/chat/issues/791) | Required CI, then review. Once both are on `main`, #792 drops its two `test.fail()` markers |
+| [#792](https://github.com/OpenCoven/chat/pull/792) | no | [#789](https://github.com/OpenCoven/chat/issues/789) | Review. The user-journey tests; `ci:full` |
+| [#781](https://github.com/OpenCoven/chat/pull/781) | no | [#780](https://github.com/OpenCoven/chat/issues/780) | Review |
+| [#787](https://github.com/OpenCoven/chat/pull/787) | no | [#782](https://github.com/OpenCoven/chat/issues/782) | Conflicts with `main`; #782 also waits on a decision and a person |
+| [#788](https://github.com/OpenCoven/chat/pull/788) | no | (none) | A README update: rebase its visual changes on `main` and keep the published v0.1.6 link ([review](https://github.com/OpenCoven/chat/pull/788)) |
+| [#778](https://github.com/OpenCoven/chat/pull/778), [#786](https://github.com/OpenCoven/chat/pull/786) | yes | [#776](https://github.com/OpenCoven/chat/issues/776), [#783](https://github.com/OpenCoven/chat/issues/783) (both closed) | Their owners finish them under a new issue or close them |
 | [#707](https://github.com/OpenCoven/chat/pull/707), [#743](https://github.com/OpenCoven/chat/pull/743) | yes | [#692](https://github.com/OpenCoven/chat/issues/692) | The #707 owner resolves five conflicts with main. The #743 owner then reapplies the reconnect fix and reruns both iPhone UI flows with the #678 waits. #692 still needs the engine change from coven-code#631 and physical-device evidence. [Failed run and owner handoff](https://github.com/OpenCoven/chat/pull/743#issuecomment-7438143667) |
 | [#730](https://github.com/OpenCoven/chat/pull/730), [#733](https://github.com/OpenCoven/chat/pull/733) | yes | [#155](https://github.com/OpenCoven/chat/issues/155) | The producer's local-inference runtime and installed qualification |
 

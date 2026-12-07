@@ -105,7 +105,7 @@ gh api -X POST repos/OpenCoven/chat/actions/runs/<run-id>/rerun-failed-jobs
 - Chromium drops focus as soon as a field is disabled; WebKit does it later. Focus logic that
   passes in one engine can fail in the other.
 
-## Local checks that fail without your change (verified 2026-11-20)
+## Local checks that fail without your change (verified 2026-12-07)
 
 Compare against an unchanged worktree before diagnosing a local failure. The runner writes prerequisite notices to stderr. For a detailed per-test report, pass `--reporter=default` to the single-file Vitest command below.
 
@@ -116,9 +116,9 @@ Compare against an unchanged worktree before diagnosing a local failure. The run
 - **A single heavy file** needs the heavy config, because the default config excludes it:
   `corepack pnpm exec vitest run --config vitest.heavy.config.ts src/phase1-conformance.test.ts`.
 - **`cargo` may not be rustup's.** `rust-toolchain.toml` pins 1.95.0, but only rustup reads it.
-  On the Mac in use on 2026-11-20, `/opt/homebrew/bin/cargo` (1.99.1) comes before
-  `~/.cargo/bin` on PATH. The CLAUDE.md cargo commands then pass on 1.99.1 (374 tests, clippy
-  clean) while CI builds with 1.95.0. Check `cargo --version`; prefix
+  On the Mac in use on 2026-12-07, `/opt/homebrew/bin/cargo` (1.100.1) comes before
+  `~/.cargo/bin` on PATH, so the CLAUDE.md cargo commands build with Homebrew's Rust while CI
+  builds with 1.95.0. Check `cargo --version`; prefix
   `PATH="$HOME/.cargo/bin:$PATH"` to get the pinned toolchain.
 - **Port 4173 may be taken.** `pnpm dev` and `app:dev` bind it with `strictPort`, and another
   worktree's dev server or an unrelated local server may hold it: on 2026-11-20 a week-old static
@@ -130,6 +130,14 @@ Compare against an unchanged worktree before diagnosing a local failure. The run
   home directory, not `$HOME`, so a dev run writes `~/Library/WebKit/opencoven-chat` and
   `~/Library/Caches/opencoven-chat` even when `HOME` and `COVEN_HOME` point at scratch. Coven state
   does follow `COVEN_HOME`. Say so when your task requires a scratch home.
+- **The e2e preview port.** `playwright.config.ts` serves the build on 4174, or on
+  `COVEN_E2E_PORT` when another worktree's run holds it. WebKit refuses some ports outright:
+  with 4190 every WebKit test times out in `page.goto` ("Not allowed to use restricted network
+  port"). 4184 and 4391 work.
+- **A loaded machine times out spawned checks.** On 2026-12-07, `corepack pnpm test` run beside a
+  4-worker Playwright capture failed one case in `src/phase1-schema-v2-evidence.test.ts`
+  ("bounds shared-subtree traversal…") with `spawnSync … ETIMEDOUT`. The file passed twice alone.
+  Rerun the file by itself before treating it as yours.
 - **Playwright WebKit** skips buttons on Tab (Safari's default keyboard setting), so the cross-browser suite uses Option+Tab in WebKit. Its clipboard permissions and RTL Range geometry checks remain Chromium-only, with explicit WebKit skips. The e2e suite runs Chromium and WebKit, and rendered captures provide the text-position check.
 - `e2e/design-review/` is a capture harness for rendered design checks. Run it with
   `--config e2e/design-review/playwright.config.ts`.
