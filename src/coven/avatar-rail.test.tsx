@@ -113,6 +113,15 @@ describe('AvatarRail', () => {
     ).toBeInTheDocument();
   });
 
+  it('names the toggle with the count it is given over the familiars it shows', () => {
+    // A finish on a familiar outside the rail (here, d) still counts.
+    render(<AvatarRail {...railProps({ finished: { b: 'reply', d: 'reply' }, pending: 2 })} />);
+    expect(
+      screen.getByRole('button', { name: 'Show familiars (2 finished runs)' }),
+    ).toBeInTheDocument();
+    expect(document.querySelectorAll('.coven-avatar-rail-dot')).toHaveLength(1);
+  });
+
   it('falls back to initials when avatarUrl is missing or invalid', () => {
     render(
       <AvatarRail

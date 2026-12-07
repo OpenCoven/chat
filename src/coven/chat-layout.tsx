@@ -836,7 +836,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   const runName =
     props.familiars.find((item) => item.id === runFamiliarId)?.name ?? 'Another familiar';
   // Runs that ended elsewhere and have not been looked at; the collapsed
-  // familiar tab counts them, since the rows that say so are out of sight.
+  // familiar tab, the avatar rail's toggle and the window title count them,
+  // since the rows that say so are out of sight.
   const pendingRuns = Object.keys(props.finished ?? {}).filter(
     (id) => id !== runFamiliarId && props.familiars.some((item) => item.id === id),
   ).length;
@@ -1195,10 +1196,10 @@ export function ChatLayout(props: ChatLayoutProps) {
       : '';
   const headOf = (familiarId: string) =>
     props.sessions.find((session) => session.familiarId === familiarId);
-  // Most recent activity first; familiars without a dated thread keep the
-  // CLI's own order after them.
-  // The list's familiars in its order. The folded avatar rail shows them all:
-  // a search typed into the hidden list does not thin it.
+  // The list's familiars in its order: most recent activity first; familiars
+  // without a dated thread keep the CLI's own order after them. The folded
+  // avatar rail shows them all: a search typed into the hidden list does not
+  // thin it.
   const listed = props.familiars
     .filter((item) => Boolean(headOf(item.id)?.archived) === Boolean(props.archivedFilter))
     .sort((a, b) => activityTime(headOf(b.id)?.updatedAt) - activityTime(headOf(a.id)?.updatedAt));
@@ -1296,6 +1297,7 @@ export function ChatLayout(props: ChatLayoutProps) {
             selectedId={props.familiarId || undefined}
             finished={props.finished ?? {}}
             runFamiliarId={runFamiliarId || undefined}
+            pending={pendingRuns}
             onSelect={chooseFamiliar}
             onOpen={openSidebar}
             shortcut={LEFT_RAIL_SHORTCUT}

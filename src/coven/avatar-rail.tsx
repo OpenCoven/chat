@@ -9,6 +9,12 @@ export type AvatarRailProps = {
   finished: Readonly<Record<string, 'reply' | 'error' | 'unfinished'>>;
   /** The familiar with a run in progress: its finish isn't "unseen". */
   runFamiliarId: string | undefined;
+  /**
+   * Unseen finishes for the toggle's name, counted over every familiar as the
+   * window title counts them, not only those in this rail. Defaults to the
+   * rail's own.
+   */
+  pending?: number | undefined;
   onSelect: (id: string) => void;
   onOpen: () => void;
   shortcut: string;
@@ -24,7 +30,7 @@ export type AvatarRailProps = {
  */
 export function AvatarRail(props: AvatarRailProps) {
   const unseen = (id: string) => Boolean(props.finished[id]) && id !== props.runFamiliarId;
-  const pending = props.familiars.filter((item) => unseen(item.id)).length;
+  const pending = props.pending ?? props.familiars.filter((item) => unseen(item.id)).length;
   function moveFocus(event: ReactKeyboardEvent<HTMLButtonElement>) {
     const list = event.currentTarget.closest('ul');
     const buttons = [...(list?.querySelectorAll<HTMLButtonElement>('button') ?? [])];

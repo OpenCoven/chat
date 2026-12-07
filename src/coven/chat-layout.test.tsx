@@ -2299,6 +2299,31 @@ describe('collapsed list badge and transcript focus', () => {
     }
   });
 
+  it('counts every unseen finish on the avatar rail toggle, as the window title does, while archived chats are listed', () => {
+    const onWindowTitle = vi.fn();
+    render(
+      <ChatLayout
+        {...props()}
+        familiarId="a"
+        sessions={[{ id: 's-a', familiarId: 'a', title: 'Old', archived: true }]}
+        archivedFilter
+        onArchivedFilter={() => {}}
+        finished={{ b: 'reply' }}
+        onWindowTitle={onWindowTitle}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Hide familiars' }));
+    const rail = screen.getByRole('navigation', { name: 'Familiars' });
+    // The rail follows the list: only the archived familiar is in it.
+    expect(within(rail).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(rail).getByRole('button', { name: 'Astra' })).toBeInTheDocument();
+    // Bram's finish is out of the list, but the toggle still says so.
+    expect(
+      within(rail).getByRole('button', { name: 'Show familiars (1 finished run)' }),
+    ).toBeInTheDocument();
+    expect(onWindowTitle).toHaveBeenLastCalledWith(expect.stringMatching(/^\(1\) /));
+  });
+
   it('marks finished runs on the avatar rail, ignoring a live one', () => {
     const { rerender } = render(<ChatLayout {...props()} finished={{ a: 'reply', b: 'error' }} />);
     fireEvent.click(screen.getByRole('button', { name: 'Hide familiars' }));
