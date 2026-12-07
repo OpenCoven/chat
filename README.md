@@ -178,7 +178,8 @@ A run belongs to the familiar it was sent to. If you switch to another familiar 
 - the thread you're viewing doesn't claim the run.
 
 When that run ends, their row reads **New reply** (or **Run failed**) until you open them again. A
-run you stop yourself leaves no marker. While the familiar list is collapsed, its tab carries a
+run you stop yourself leaves no marker. During a familiar's first message, before Coven lists its chat,
+its row reads **Starting your conversation** and the inspector's Chat row reads **Starting**. While the familiar list is collapsed, its tab carries a
 count of these runs so you don't miss them.
 
 ## Errors and connection details
