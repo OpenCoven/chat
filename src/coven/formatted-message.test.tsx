@@ -153,22 +153,24 @@ test('crossed-tools calls have concise, independently expandable native argument
     ungrouped,
   );
   expect(screen.getAllByRole('listitem')).toHaveLength(2);
-  const summary = screen.getByLabelText('Bash tool arguments');
-  const details = summary.parentElement;
-  expect(summary.tagName).toBe('SUMMARY');
-  expect(details?.tagName).toBe('DETAILS');
-  expect(details).not.toHaveAttribute('open');
-  expect(summary.querySelector('.coven-tool-args')?.textContent).toBe(args);
+  const summary = screen.getByRole('button', { name: 'Bash tool arguments: Bash' });
+  expect(summary.tagName).toBe('BUTTON');
+  expect(summary).toHaveAttribute('type', 'button');
+  expect(summary).toHaveAttribute('aria-expanded', 'false');
+  expect(summary.querySelector('.fr-disclosure-summary')?.textContent).toBe(args);
   expect(screen.getByLabelText('Bash raw arguments').querySelector('pre')?.textContent).toBe(args);
   expect(screen.getByLabelText('Bash raw arguments')).not.toBeVisible();
 
   fireEvent.click(summary);
-  expect(details).toHaveAttribute('open');
+  expect(summary).toHaveAttribute('aria-expanded', 'true');
   expect(screen.getByLabelText('Bash raw arguments')).toBeVisible();
-  expect(screen.getByLabelText('Read tool arguments').parentElement).not.toHaveAttribute('open');
+  expect(screen.getByRole('button', { name: 'Read tool arguments: Read' })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
   expect(container.querySelector('script, a')).toBeNull();
   fireEvent.click(summary);
-  expect(details).not.toHaveAttribute('open');
+  expect(summary).toHaveAttribute('aria-expanded', 'false');
   expect(Array.from(container.querySelectorAll('p'), (node) => node.textContent)).toEqual([
     'Before.',
     'After.',
@@ -193,7 +195,7 @@ test('keeps crossed-tools examples inside fenced code out of activity rows', () 
     '⚒ Bash(echo "example")',
   );
   expect(screen.getAllByRole('listitem')).toHaveLength(1);
-  expect(screen.getByLabelText('Read tool arguments')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Read tool arguments: Read' })).toBeInTheDocument();
 });
 
 test('structured rows show the full input and the result once reported, and mark failures', () => {
@@ -212,14 +214,18 @@ test('structured rows show the full input and the result once reported, and mark
   );
   expect(screen.getAllByRole('listitem')).toHaveLength(3);
   expect(screen.getByLabelText('Bash raw arguments').querySelector('pre')?.textContent).toBe(raw);
-  expect(screen.getByRole('button', { name: 'Copy Bash input' })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Copy Bash result' })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Copy Read result' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Copy Bash input', hidden: true })).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Copy Bash result', hidden: true }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Copy Read result', hidden: true }),
+  ).toBeInTheDocument();
   expect(screen.getByLabelText('Read result')).toHaveTextContent(/^Result/);
   expect(screen.queryByLabelText('Bash result')).toBeNull();
   expect(screen.getByLabelText('Read result')).toHaveTextContent('file body');
   expect(screen.getByLabelText('Read result')).not.toBeVisible();
-  fireEvent.click(screen.getByLabelText('Read tool arguments'));
+  fireEvent.click(screen.getByRole('button', { name: 'Read tool arguments: Read' }));
   expect(screen.getByLabelText('Read result')).toBeVisible();
   const failed = container.querySelectorAll('.coven-tool[data-error]');
   expect(failed).toHaveLength(1);
@@ -351,10 +357,12 @@ describe('grouped tool calls', () => {
     const summary = screen.getByRole('button', { name: /Ran 2 commands and read 1 file/ });
     expect(summary).toHaveAttribute('aria-expanded', 'false');
     expect(summary).toHaveTextContent('1 failed');
-    expect(screen.getByLabelText('Read tool arguments')).not.toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Read tool arguments: Read', hidden: true }),
+    ).not.toBeVisible();
     fireEvent.click(summary);
     expect(summary).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByLabelText('Read tool arguments')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Read tool arguments: Read' })).toBeVisible();
   });
 
   test('name the live call on the folded line', () => {
@@ -365,7 +373,7 @@ describe('grouped tool calls', () => {
   test('leave a single call as its own row', () => {
     render(<ToolActivity rows={[lint]} />);
     expect(screen.queryByRole('button', { expanded: false, name: /Ran/ })).toBeNull();
-    expect(screen.getByLabelText('Bash tool arguments')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Bash tool arguments: Bash' })).toBeVisible();
   });
 
   test('unfold when find asks for a call inside', () => {
@@ -381,5 +389,20 @@ describe('grouped tool calls', () => {
       'aria-expanded',
       'true',
     );
+  });
+
+  test('a tool group reveals its rows when REVEAL_EVENT targets a folded row', () => {
+    const { container } = render(
+      <ToolActivity rows={rows.map((row, index) => ({ ...row, id: `c${index}` }))} />,
+    );
+    const trigger = screen.getByRole('button', { name: /Ran 2 commands/ });
+    const row = container.querySelector('[data-find-id="c1"]') as HTMLElement;
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(row).not.toBeVisible();
+    act(() => {
+      row.dispatchEvent(new Event(REVEAL_EVENT, { bubbles: true }));
+    });
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(row).toBeVisible();
   });
 });

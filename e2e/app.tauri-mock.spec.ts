@@ -927,7 +927,18 @@ test('a new install opens on first-run setup, which names each missing step', as
   const coven = page.getByRole('region', { name: 'Coven' });
   await expect(coven.getByRole('button', { name: 'Install Coven' })).toBeEnabled();
   // The terminal route stays one click away for people who prefer it.
-  await coven.getByText('Install it in a terminal instead').click();
+  const terminal = coven.getByRole('button', { name: 'Install it in a terminal instead' });
+  await expect(terminal).toHaveAttribute('type', 'button');
+  await expect(terminal).toHaveAttribute('aria-expanded', 'false');
+  // Real keyboard activation: Enter opens it, Space closes it.
+  await terminal.focus();
+  await page.keyboard.press('Enter');
+  await expect(terminal).toHaveAttribute('aria-expanded', 'true');
+  await expect(coven.getByText('npm install -g @opencoven/cli')).toBeVisible();
+  await page.keyboard.press('Space');
+  await expect(terminal).toHaveAttribute('aria-expanded', 'false');
+  await expect(coven.getByText('npm install -g @opencoven/cli')).toBeHidden();
+  await terminal.click();
   await expect(coven.getByText('npm install -g @opencoven/cli')).toBeVisible();
   await expect(coven.getByRole('button', { name: 'Copy command' })).toBeVisible();
   await expect(
@@ -1812,16 +1823,17 @@ test('separates CLI tool summaries from prose and reveals their exact arguments'
   await expect(page.locator('.coven-formatted p').first()).toHaveText(
     'Let me inspect the project.',
   );
-  await page.locator('.coven-tool summary').click();
-  await expect(page.locator('.coven-tool details')).toHaveAttribute('open', '');
+  const toolTrigger = page.locator('.coven-tool .fr-disclosure-trigger');
+  await toolTrigger.click();
+  await expect(toolTrigger).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('.coven-tool pre')).toContainText(args);
   await expect(page.locator('.coven-tool')).toHaveCount(1);
   await expect(page.locator('.coven-formatted p code')).toHaveText('⚒ Read(not executed)');
-  await page.locator('.coven-tool summary').focus();
+  await toolTrigger.focus();
   await page.keyboard.press('Space');
-  await expect(page.locator('.coven-tool details')).not.toHaveAttribute('open');
+  await expect(toolTrigger).toHaveAttribute('aria-expanded', 'false');
   await page.keyboard.press('Enter');
-  await expect(page.locator('.coven-tool details')).toHaveAttribute('open', '');
+  await expect(toolTrigger).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByRole('button', { name: 'Stop run' })).toBeInViewport();
   await page.screenshot({
     path: testInfo.outputPath('tool-details-small.png'),
@@ -1865,8 +1877,8 @@ test('renders runtime-reported tool calls as rows with input, result and a runni
   await expect(page.locator('.coven-formatted p').nth(0)).toHaveText('Let me look.');
   await expect(page.locator('.coven-formatted p').nth(1)).toHaveText('Now the file.');
   const bash = page.locator('.coven-tool').first();
-  await expect(bash.locator('.coven-tool-args')).toHaveText(command);
-  await bash.locator('summary').click();
+  await expect(bash.locator('.fr-disclosure-summary')).toHaveText(command);
+  await bash.locator('.fr-disclosure-trigger').click();
   // Exact labels: each block also carries a "Copy <name> result" control,
   // and the block's own text starts with its caption.
   await expect(bash.getByLabel('Bash raw arguments', { exact: true })).toContainText(

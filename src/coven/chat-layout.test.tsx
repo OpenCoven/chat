@@ -2930,7 +2930,7 @@ describe('settings', () => {
     const general = openSettingsAt('General');
     fireEvent.click(within(general).getByRole('checkbox', { name: 'Group tool calls' }));
     expect(screen.queryByRole('button', { name: /Ran 1 command/ })).toBeNull();
-    expect(screen.getByLabelText('Read tool arguments')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Read tool arguments: Read' })).toBeVisible();
   });
 
   it('leaves storage untouched until a preference changes', () => {

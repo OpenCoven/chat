@@ -1,7 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import chatIconUrl from '../../assets/brand/chat-app-icon-rounded.svg';
 import { CopyButton } from '../coven/copy-button';
-import { FamButton } from '../design/familiars-ui';
+import { Disclosure, FamButton } from '../design/familiars-ui';
 import { Icon } from '../design/minimal-icons';
 import {
   chatReachable,
@@ -322,11 +322,10 @@ function CovenStep({ report, runner }: { report: SetupReport; runner: Runner }) 
         ) : runner.available ? (
           <>
             <RunControls step="install_coven" label="Update Coven" runner={runner} />
-            <details className="coven-onboarding-manual">
-              <summary>Update it in a terminal instead</summary>
+            <Disclosure className="coven-onboarding-manual" label="Update it in a terminal instead">
               <p>This way needs Node.js.</p>
               <Command command="npm install -g @opencoven/cli" />
-            </details>
+            </Disclosure>
           </>
         ) : (
           <>
@@ -345,11 +344,10 @@ function CovenStep({ report, runner }: { report: SetupReport; runner: Runner }) 
         <>
           <p>Coven runs your familiars on this computer. Chat installs it, then its engine.</p>
           <RunControls step="install_coven" label="Install Coven" runner={runner} />
-          <details className="coven-onboarding-manual">
-            <summary>Install it in a terminal instead</summary>
+          <Disclosure className="coven-onboarding-manual" label="Install it in a terminal instead">
             <p>This way needs Node.js.</p>
             <Command command="npm install -g @opencoven/cli" />
-          </details>
+          </Disclosure>
         </>
       ) : (
         <>
@@ -395,10 +393,9 @@ function EngineStep({ report, runner }: { report: SetupReport; runner: Runner })
         ) : runner.available ? (
           <>
             <RunControls step="install_engine" label="Update the engine" runner={runner} />
-            <details className="coven-onboarding-manual">
-              <summary>Update it in a terminal instead</summary>
+            <Disclosure className="coven-onboarding-manual" label="Update it in a terminal instead">
               <Command command={command} />
-            </details>
+            </Disclosure>
           </>
         ) : (
           <>
@@ -417,10 +414,9 @@ function EngineStep({ report, runner }: { report: SetupReport; runner: Runner })
         <>
           <p>The engine is what answers your messages.</p>
           <RunControls step="install_engine" label="Install the engine" runner={runner} />
-          <details className="coven-onboarding-manual">
-            <summary>Install it in a terminal instead</summary>
+          <Disclosure className="coven-onboarding-manual" label="Install it in a terminal instead">
             <Command command={command} />
-          </details>
+          </Disclosure>
         </>
       ) : report.coven.ok ? (
         <>
@@ -462,10 +458,9 @@ function SignInStep({ report, runner }: { report: SetupReport; runner: Runner })
       ) : runner.available ? (
         <>
           <RunControls step="sign_in_claude" label="Sign in with Claude" runner={runner} />
-          <details className="coven-onboarding-manual">
-            <summary>Sign in in a terminal instead</summary>
+          <Disclosure className="coven-onboarding-manual" label="Sign in in a terminal instead">
             <Command command="claude auth login" />
-          </details>
+          </Disclosure>
         </>
       ) : (
         <>

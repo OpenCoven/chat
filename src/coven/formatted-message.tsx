@@ -1,6 +1,7 @@
-import { memo, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { memo, type ReactNode, useEffect, useRef, useState } from 'react';
 import Markdown, { type Components, defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { Disclosure } from '../design/familiars-ui';
 import { CopyButton } from './copy-button';
 import { LinkReviewScope, ReviewLink } from './external-link-review';
 import './formatted-message.css';
@@ -140,7 +141,6 @@ const TOOL_PIPS = 12;
 export function ToolActivity({ rows }: { rows: readonly ToolRow[] }) {
   const { groupTools } = usePreferences();
   const [open, setOpen] = useState(false);
-  const listId = useId();
   const group = useRef<HTMLDivElement>(null);
   // Find in the conversation asks a folded group to show the call it landed on.
   useEffect(() => {
@@ -163,44 +163,41 @@ export function ToolActivity({ rows }: { rows: readonly ToolRow[] }) {
       data-running={running ? true : undefined}
       data-error={failed ? true : undefined}
     >
-      <button
-        type="button"
-        className="coven-tool-group-summary"
-        aria-expanded={open}
-        aria-controls={listId}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <span className="coven-tool-group-pips" aria-hidden="true">
-          {rows.length > TOOL_PIPS ? (
-            <span className="coven-tool-group-more">+{rows.length - TOOL_PIPS}</span>
-          ) : null}
-          {pips.map((row, index) => (
-            <span
-              key={`${index}-${row.name}`}
-              className="coven-tool-pip"
-              data-kind={toolKind(row.name)}
-              data-error={row.isError || undefined}
-              data-running={row.running || undefined}
-            />
-          ))}
-        </span>
-        <span className="coven-tool-group-text">{summary}</span>
-        <span className="coven-tool-group-tail">
-          {running ? (
-            <span className="coven-tool-state coven-tool-state--running">
-              Running {running.name}
-            </span>
-          ) : null}
-          {failed ? <span className="coven-tool-state">{failed} failed</span> : null}
-          <span className="coven-tool-chevron" aria-hidden="true">
-            &#8250;
-          </span>
-        </span>
-      </button>
       {/* Folded rows stay in the page, hidden, so find can still reach them. */}
-      <div id={listId} className="coven-tool-group-rows" hidden={!open}>
-        <ToolRows rows={rows} />
-      </div>
+      <Disclosure
+        label={summary}
+        open={open}
+        onOpenChange={setOpen}
+        className="coven-tool-group-disclosure"
+        trailing={
+          <>
+            <span className="coven-tool-group-pips" aria-hidden="true">
+              {rows.length > TOOL_PIPS ? (
+                <span className="coven-tool-group-more">+{rows.length - TOOL_PIPS}</span>
+              ) : null}
+              {pips.map((row, index) => (
+                <span
+                  key={`${index}-${row.name}`}
+                  className="coven-tool-pip"
+                  data-kind={toolKind(row.name)}
+                  data-error={row.isError || undefined}
+                  data-running={row.running || undefined}
+                />
+              ))}
+            </span>
+            {running ? (
+              <span className="coven-tool-state coven-tool-state--running">
+                Running {running.name}
+              </span>
+            ) : null}
+            {failed ? <span className="coven-tool-state">{failed} failed</span> : null}
+          </>
+        }
+      >
+        <div className="coven-tool-group-rows">
+          <ToolRows rows={rows} />
+        </div>
+      </Disclosure>
     </div>
   );
 }
@@ -234,12 +231,13 @@ function ToolRows({ rows }: { rows: readonly ToolRow[] }) {
             data-error={row.isError || undefined}
             data-running={row.running || undefined}
           >
-            <details className="coven-tool-details">
-              <summary className="coven-tool-summary" aria-label={`${row.name} tool arguments`}>
-                <span className="coven-tool-glyph" aria-hidden="true" />
-                <code className="coven-tool-name">{row.name}</code>
-                <span className="coven-tool-args">{row.args}</span>
-                <span className="coven-tool-tail">
+            <Disclosure
+              label={row.name}
+              summary={row.args}
+              aria-label={`${row.name} tool arguments`}
+              className="coven-tool-details"
+              trailing={
+                <>
                   {row.running ? (
                     <span className="coven-tool-state coven-tool-state--running">running</span>
                   ) : row.isError ? (
@@ -248,11 +246,9 @@ function ToolRows({ rows }: { rows: readonly ToolRow[] }) {
                   {!row.running && row.result !== undefined ? (
                     <span className="coven-tool-size">{resultSize(row.result)}</span>
                   ) : null}
-                  <span className="coven-tool-chevron" aria-hidden="true">
-                    &#8250;
-                  </span>
-                </span>
-              </summary>
+                </>
+              }
+            >
               <section aria-label={`${row.name} raw arguments`}>
                 <div className="coven-tool-section-bar">
                   <span className="coven-tool-section-label">Input</span>
@@ -273,7 +269,7 @@ function ToolRows({ rows }: { rows: readonly ToolRow[] }) {
                   </pre>
                 </section>
               ) : null}
-            </details>
+            </Disclosure>
           </li>
         );
       })}
