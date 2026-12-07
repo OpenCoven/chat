@@ -234,6 +234,10 @@ engine isn't installed, the empty thread also shows the one command that install
 (`npm install -g @opencoven/cli` or `coven engine install`) with a **Copy** control. Chat never
 runs it for you: run it in a terminal, then choose **Check again**.
 
+The inspector's Overview follows the same states while no familiar is selected. Without a connected
+CLI it says to connect, and with none configured it says to configure one; both point at **Refresh
+local data** just below. It asks you to select a familiar only when there is one to select.
+
 ## Settings
 
 Open **Settings** with the settings (sliders) button above the familiar list or in the thread
@@ -575,7 +579,7 @@ WebSocket address of a VNC server that speaks the noVNC transport (for example, 
 endpoint of a Daytona sandbox, with its access token in the query string) and an optional password,
 then choose **Connect**. The desktop appears scaled to fit and starts in **view only** mode; clear
 that toggle to send mouse and keyboard input. The status line names the desktop the server
-reports. A failure names the reason the host saw: an HTTP status instead of a WebSocket upgrade, a
+reports, or the familiar when the server names none. A failure names the reason the host saw: an HTTP status instead of a WebSocket upgrade, a
 refused or timed-out connection, a handshake that didn't complete, or a server that rejected the
 password.
 

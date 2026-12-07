@@ -266,6 +266,23 @@ export function emptyThreadText(connected: boolean, familiarName?: string, anyFa
 }
 
 /**
+ * The inspector's Overview copy while no familiar is selected, decided the same
+ * way as `emptyThreadText` so the card cannot ask for a choice that can't be
+ * made. Each state names the "Refresh local data" control under the card,
+ * because that is what the reader presses once the obstacle is gone.
+ *
+ * A disconnected runtime wins over a familiar list left from before it went
+ * away: nothing in that list can be chatted with until Coven answers again.
+ */
+export function overviewEmptyText(connected: boolean, anyFamiliars: boolean) {
+  if (!connected)
+    return 'Connect to your local Coven CLI, then choose Refresh local data to see your familiars.';
+  return anyFamiliars
+    ? 'Select a familiar to chat with your local Coven CLI. Every message is sent on its behalf.'
+    : 'No familiars are configured in Coven yet. Configure one, then choose Refresh local data.';
+}
+
+/**
  * Composer copy, decided the same way as `emptyThreadText` so the two cannot
  * disagree: a missing CLI is not fixed by choosing a familiar, and choosing one
  * is not fixed by reconnecting.
@@ -2129,8 +2146,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                     <div className="fr-card fr-card--lift fr-overview-purpose">
                       <span className="fr-eyebrow">Overview</span>
                       <span className="fr-purpose">
-                        Select a familiar to chat with your local Coven CLI. Every message is sent
-                        on its behalf.
+                        {overviewEmptyText(props.connected, props.familiars.length > 0)}
                       </span>
                     </div>
                   )}

@@ -12,6 +12,7 @@ import {
   lastRunText,
   liveRowText,
   matchesFamiliar,
+  overviewEmptyText,
   PROMPT_LIMIT_BYTES,
   RUNNING_PLACEHOLDER,
   runStatusText,
@@ -2553,7 +2554,10 @@ describe('no familiars yet, and oversize drafts', () => {
     expect(emptyThreadText(true, undefined, false)).toContain('No familiars are configured');
     expect(composerCopy(true, undefined, false).placeholder).toContain('Configure a familiar');
     render(<ChatLayout {...layoutProps()} connected />);
-    expect(screen.getByText(/No familiars are configured in Coven yet/)).toBeInTheDocument();
+    // The exact transcript sentence: the inspector's Overview opens the same way.
+    expect(
+      screen.getByText('No familiars are configured in Coven yet. Configure one, then refresh.'),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/Select a familiar from the sidebar/)).not.toBeInTheDocument();
     expect(
       screen.getByPlaceholderText(
@@ -2582,6 +2586,72 @@ describe('no familiars yet, and oversize drafts', () => {
     expect(
       screen.getByText(/Message is 32,770 bytes; Coven accepts up to 32,768/),
     ).toBeInTheDocument();
+  });
+});
+
+describe('inspector overview with no familiar', () => {
+  const overviewCard = () =>
+    within(screen.getByRole('complementary', { name: 'Familiar inspector' })).getByRole('region', {
+      name: 'Overview',
+    });
+
+  it('says to connect while Coven is disconnected, whether or not familiars are listed', () => {
+    expect(overviewEmptyText(false, false)).toBe(
+      'Connect to your local Coven CLI, then choose Refresh local data to see your familiars.',
+    );
+    expect(overviewEmptyText(false, true)).toBe(overviewEmptyText(false, false));
+    const { rerender } = render(<ChatLayout {...layoutProps()} />);
+    expect(overviewCard()).toHaveTextContent(overviewEmptyText(false, false));
+    expect(within(overviewCard()).queryByText(/Select a familiar/)).not.toBeInTheDocument();
+    // A list left over from before Coven went away still can't be chosen from.
+    rerender(<ChatLayout {...layoutProps()} familiars={[{ id: 'f', name: 'Astra' }]} />);
+    expect(overviewCard()).toHaveTextContent(overviewEmptyText(false, true));
+    expect(within(overviewCard()).queryByText(/Select a familiar/)).not.toBeInTheDocument();
+    expect(
+      within(overviewCard()).getByRole('button', { name: 'Refresh local data' }),
+    ).toBeEnabled();
+  });
+
+  it('says to configure a familiar and refresh when Coven is connected with none', () => {
+    expect(overviewEmptyText(true, false)).toBe(
+      'No familiars are configured in Coven yet. Configure one, then choose Refresh local data.',
+    );
+    render(<ChatLayout {...layoutProps()} connected />);
+    expect(overviewCard()).toHaveTextContent(overviewEmptyText(true, false));
+    expect(within(overviewCard()).queryByText(/Select a familiar/)).not.toBeInTheDocument();
+    expect(
+      within(overviewCard()).queryByText(/Connect to your local Coven CLI/),
+    ).not.toBeInTheDocument();
+    expect(
+      within(overviewCard()).getByRole('button', { name: 'Refresh local data' }),
+    ).toBeEnabled();
+  });
+
+  it('asks for a selection only when there is a familiar to select', () => {
+    expect(overviewEmptyText(true, true)).toBe(
+      'Select a familiar to chat with your local Coven CLI. Every message is sent on its behalf.',
+    );
+    render(<ChatLayout {...layoutProps()} familiars={[{ id: 'f', name: 'Astra' }]} connected />);
+    expect(overviewCard()).toHaveTextContent(overviewEmptyText(true, true));
+    expect(
+      within(overviewCard()).queryByText(/No familiars are configured/),
+    ).not.toBeInTheDocument();
+  });
+
+  it('names the same obstacle as the transcript in each state', () => {
+    for (const connected of [true, false]) {
+      for (const anyFamiliars of [true, false]) {
+        const transcript = emptyThreadText(connected, undefined, anyFamiliars);
+        const overview = overviewEmptyText(connected, anyFamiliars);
+        for (const obstacle of [
+          'Connect to your local Coven CLI',
+          'Select a familiar',
+          'No familiars are configured',
+        ]) {
+          expect(overview.includes(obstacle)).toBe(transcript.includes(obstacle));
+        }
+      }
+    }
   });
 });
 
