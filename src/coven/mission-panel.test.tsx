@@ -328,6 +328,26 @@ describe('Missions tab errors', () => {
   const HEADING_LIST = 'Chat couldn’t load earlier missions';
   const BODY = 'Check that Coven is running, then choose Try again.';
 
+  /**
+   * The card is a group named by its heading; only the heading and body are
+   * the alert, so controls and raw details never re-announce it.
+   */
+  async function errorCard() {
+    const alert = await screen.findByRole('alert');
+    const card = alert.closest('[role="group"]') as HTMLElement;
+    expect(card).not.toBeNull();
+    expect(screen.getAllByRole('group').filter((group) => group === card)).toHaveLength(1);
+    return { alert, card };
+  }
+
+  function expectControlsOutsideAlert(alert: HTMLElement, card: HTMLElement) {
+    for (const name of ['Technical details', 'Copy technical details', /Try again|Trying again/]) {
+      const control = within(card).getByRole('button', { name });
+      expect(alert).not.toContainElement(control);
+    }
+    for (const pre of card.querySelectorAll('pre')) expect(alert).not.toContainElement(pre);
+  }
+
   function deferred<T>() {
     let resolve: (value: T) => void = () => {};
     const promise = new Promise<T>((done) => {
@@ -339,20 +359,24 @@ describe('Missions tab errors', () => {
   it('prepare fails: one alert with the heading, raw text hidden behind "Technical details"', async () => {
     const api = client({ prepare: vi.fn().mockRejectedValue(new Error(PREPARE_RAW)) });
     render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
-    const alert = await screen.findByRole('alert');
+    const { alert, card } = await errorCard();
     expect(within(alert).getByText(HEADING_DOWN)).toBeVisible();
     expect(within(alert).getByText(BODY)).toBeVisible();
     expect(screen.queryByText(/Chat couldn’t check whether Coven can take missions/)).toBeNull();
     // The raw error waits behind the disclosure.
-    const raw = within(alert).getByText(PREPARE_RAW);
+    const raw = within(card).getByText(PREPARE_RAW);
     expect(raw).not.toBeVisible();
-    const details = within(alert).getByRole('button', { name: 'Technical details' });
+    const details = within(card).getByRole('button', { name: 'Technical details' });
     expect(details).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(details);
     expect(details).toHaveAttribute('aria-expanded', 'true');
     expect(raw).toBeVisible();
     expect(raw.tagName).toBe('PRE');
-    expect(within(alert).getByRole('button', { name: 'Copy technical details' })).toBeVisible();
+    expect(within(card).getByRole('button', { name: 'Copy technical details' })).toBeVisible();
+    expect(screen.getByRole('group', { name: HEADING_DOWN })).toBe(card);
+    expectControlsOutsideAlert(alert, card);
+    // The alert is the heading and body alone.
+    expect(alert).toHaveTextContent(`${HEADING_DOWN}${BODY}`, { normalizeWhitespace: true });
     // No form while Coven can't take missions.
     expect(screen.queryByLabelText('Title')).toBeNull();
   });
@@ -363,29 +387,31 @@ describe('Missions tab errors', () => {
       list: vi.fn().mockRejectedValue(new Error(LIST_RAW)),
     });
     render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
-    const alert = await screen.findByRole('alert');
-    await waitFor(() => expect(within(alert).getByText(LIST_RAW, { exact: true })).toBeTruthy());
+    const { alert, card } = await errorCard();
+    await waitFor(() => expect(within(card).getByText(LIST_RAW, { exact: true })).toBeTruthy());
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(within(alert).getByText(HEADING_DOWN)).toBeVisible();
-    expect(within(alert).getAllByRole('button', { name: 'Technical details' })).toHaveLength(1);
-    fireEvent.click(within(alert).getByRole('button', { name: 'Technical details' }));
-    const panel = within(alert).getByText(PREPARE_RAW).closest('.fr-disclosure-panel');
+    expect(within(card).getAllByRole('button', { name: 'Technical details' })).toHaveLength(1);
+    fireEvent.click(within(card).getByRole('button', { name: 'Technical details' }));
+    const panel = within(card).getByText(PREPARE_RAW).closest('.fr-disclosure-panel');
     expect(panel).not.toBeNull();
-    expect(panel).toContainElement(within(alert).getByText(LIST_RAW));
-    expect(within(alert).getByText(PREPARE_RAW)).toBeVisible();
-    expect(within(alert).getByText(LIST_RAW)).toBeVisible();
+    expect(panel).toContainElement(within(card).getByText(LIST_RAW));
+    expect(within(card).getByText(PREPARE_RAW)).toBeVisible();
+    expect(within(card).getByText(LIST_RAW)).toBeVisible();
     // No second raw line in another style.
     expect(document.querySelector('.coven-missions-notice')).toBeNull();
+    expectControlsOutsideAlert(alert, card);
   });
 
   it('only list fails: heading "Chat couldn’t load earlier missions"', async () => {
     const api = client({ list: vi.fn().mockRejectedValue(new Error(LIST_RAW)) });
     render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
-    const alert = await screen.findByRole('alert');
+    const { alert, card } = await errorCard();
     expect(within(alert).getByText(HEADING_LIST)).toBeVisible();
     expect(within(alert).getByText(BODY)).toBeVisible();
     expect(within(alert).queryByText(HEADING_DOWN)).toBeNull();
-    expect(within(alert).getByText(LIST_RAW)).not.toBeVisible();
+    expect(screen.getByRole('group', { name: HEADING_LIST })).toBe(card);
+    expect(within(card).getByText(LIST_RAW)).not.toBeVisible();
     // Coven can still take a mission, so the form stays.
     expect(await screen.findByLabelText('Title')).toBeVisible();
     expect(screen.getAllByRole('alert')).toHaveLength(1);
@@ -397,11 +423,11 @@ describe('Missions tab errors', () => {
       list: vi.fn().mockRejectedValue(new Error(LIST_RAW)),
     });
     render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
-    const alert = await screen.findByRole('alert');
-    await waitFor(() => expect(within(alert).getByText(LIST_RAW)).toBeTruthy());
+    const { card } = await errorCard();
+    await waitFor(() => expect(within(card).getByText(LIST_RAW)).toBeTruthy());
     expect(api.prepare).toHaveBeenCalledTimes(1);
     expect(api.list).toHaveBeenCalledTimes(1);
-    fireEvent.click(within(alert).getByRole('button', { name: /Try again/ }));
+    fireEvent.click(within(card).getByRole('button', { name: /Try again/ }));
     await waitFor(() => expect(api.prepare).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
     // Both still fail: the card stays, once.
@@ -422,8 +448,8 @@ describe('Missions tab errors', () => {
       .mockReturnValueOnce(pending.promise);
     const api = client({ prepare });
     render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
-    const alert = await screen.findByRole('alert');
-    const retry = within(alert).getByRole('button', { name: /Try again/ });
+    const { alert, card } = await errorCard();
+    const retry = within(card).getByRole('button', { name: /Try again/ });
     fireEvent.click(retry);
     await waitFor(() => expect(prepare).toHaveBeenCalledTimes(2));
     // The card stays while the retry runs, and says so without dropping focus.
@@ -444,9 +470,9 @@ describe('Missions tab errors', () => {
       list: vi.fn().mockRejectedValueOnce(new Error(LIST_RAW)).mockResolvedValue([]),
     });
     render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
-    const alert = await screen.findByRole('alert');
-    await waitFor(() => expect(within(alert).getByText(LIST_RAW)).toBeTruthy());
-    const retry = within(alert).getByRole('button', { name: 'Try again' });
+    const { card } = await errorCard();
+    await waitFor(() => expect(within(card).getByText(LIST_RAW)).toBeTruthy());
+    const retry = within(card).getByRole('button', { name: 'Try again' });
     retry.focus();
     expect(retry).toHaveFocus();
     fireEvent.click(retry);
@@ -467,8 +493,8 @@ describe('Missions tab errors', () => {
         <MissionPanel familiar={familiar} name="Sage" missions={api} />
       </>,
     );
-    const alert = await screen.findByRole('alert');
-    const retry = within(alert).getByRole('button', { name: 'Try again' });
+    const { card } = await errorCard();
+    const retry = within(card).getByRole('button', { name: 'Try again' });
     fireEvent.click(retry);
     const outside = screen.getByRole('button', { name: 'Outside' });
     outside.focus();

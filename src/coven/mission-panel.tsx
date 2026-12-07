@@ -581,6 +581,7 @@ function MissionErrorCard({
   onFocusLost: () => void;
 }) {
   const card = useRef<HTMLElement>(null);
+  const headingId = useId();
   const focusLost = useRef(onFocusLost);
   focusLost.current = onFocusLost;
   // When a retry succeeds the card unmounts under the focused Try again.
@@ -593,12 +594,23 @@ function MissionErrorCard({
     };
   }, []);
   return (
-    <section ref={card} className="coven-missions-error fr-card" role="alert">
+    // Only the heading and body are the alert. The busy label, the copy
+    // outcome and the opened details change inside the card, and inside an
+    // (atomic, assertive) alert each change would re-read all of it.
+    // biome-ignore lint/a11y/useSemanticElements: a labelled card, not a form fieldset; a fieldset's min-content width would also stop the raw details wrapping.
+    <section
+      ref={card}
+      className="coven-missions-error fr-card"
+      role="group"
+      aria-labelledby={headingId}
+    >
       <span className="coven-missions-error-icon" aria-hidden="true">
         <Icon name="warning-circle-fill" size={16} />
       </span>
-      <div className="coven-missions-error-copy">
-        <p className="coven-missions-error-title">{heading}</p>
+      <div className="coven-missions-error-copy" role="alert">
+        <p id={headingId} className="coven-missions-error-title">
+          {heading}
+        </p>
         <p className="coven-missions-error-body">
           Check that Coven is running, then choose Try again.
         </p>

@@ -70,13 +70,20 @@ test('folds a long mission error into one card that wraps inside the panel and k
   const inspector = page.getByRole('complementary', { name: 'Familiar inspector' });
   await inspector.getByRole('button', { name: 'Missions', exact: true }).click();
 
-  const card = inspector.getByRole('alert');
+  // One card, named by its heading; only the heading and body are the alert.
+  const alert = inspector.getByRole('alert');
+  await expect(alert).toHaveCount(1);
+  // The two paragraphs and nothing else: no controls, no raw text.
+  await expect(alert).toHaveText(
+    'Missions aren’t available right nowCheck that Coven is running, then choose Try again.',
+  );
+  const card = inspector.getByRole('group', { name: 'Missions aren’t available right now' });
   await expect(card).toHaveCount(1);
-  await expect(card).toContainText('Missions aren’t available right now');
-  await expect(card).toContainText('Check that Coven is running, then choose Try again.');
+  await expect(alert.getByRole('button')).toHaveCount(0);
   await expect(card.locator('pre').first()).toBeHidden();
   await card.getByRole('button', { name: 'Technical details' }).click();
   await expect(card.locator('pre')).toHaveCount(2);
+  await expect(alert.locator('pre')).toHaveCount(0);
   await expect(card.getByRole('button', { name: 'Copy technical details' })).toBeVisible();
 
   // Every raw line wraps inside its box, and nothing reaches past the panel's
@@ -84,7 +91,7 @@ test('folds a long mission error into one card that wraps inside the panel and k
   // so the edges are compared instead.)
   const fit = await page.evaluate(() => {
     const panel = document.querySelector('.fr-inspector-panel') as HTMLElement;
-    const alert = panel.querySelector('[role="alert"]') as HTMLElement;
+    const alert = panel.querySelector('.coven-missions-error') as HTMLElement;
     const inner = panel.getBoundingClientRect().left + panel.clientLeft + panel.clientWidth;
     return {
       cardPastPanel: alert.getBoundingClientRect().right - inner,
@@ -123,6 +130,7 @@ test('folds a long mission error into one card that wraps inside the panel and k
   await page.keyboard.press('Enter');
   await expect(inspector.getByLabel('Title')).toBeVisible();
   await expect(inspector.getByRole('alert')).toHaveCount(0);
+  await expect(card).toHaveCount(0);
   await expect(inspector.locator('.coven-missions-intro')).toBeFocused();
 });
 
