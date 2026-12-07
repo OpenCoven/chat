@@ -178,7 +178,10 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
   // dropped (M-11 b).
   const current = useRef(familiarId);
   current.current = familiarId;
-  const watched = useRef(new Set<string>());
+  // Each open watch, keyed by mission, with a token for that one watch. A watch
+  // the list effect stopped can settle after a retry has followed the same
+  // mission again; the token keeps it from removing the newer entry.
+  const watched = useRef(new Map<string, symbol>());
 
   const record = useCallback((missionId: string, answer: MissionAnswer) => {
     const view = viewOf(answer);
@@ -195,7 +198,8 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
   const follow = useCallback(
     (missionId: string) => {
       if (watched.current.has(missionId)) return;
-      watched.current.add(missionId);
+      const token = Symbol(missionId);
+      watched.current.set(missionId, token);
       const owner = current.current;
       void missions
         .watch(missionId, (answer) => {
@@ -204,7 +208,9 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
         .catch((reason: unknown) => {
           if (current.current === owner) setNotice(message(reason));
         })
-        .finally(() => watched.current.delete(missionId));
+        .finally(() => {
+          if (watched.current.get(missionId) === token) watched.current.delete(missionId);
+        });
     },
     [missions, record],
   );
@@ -263,7 +269,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
     const following = watched.current;
     return () => {
       alive = false;
-      for (const missionId of following) void missions.stopWatch(missionId).catch(() => {});
+      for (const missionId of following.keys()) void missions.stopWatch(missionId).catch(() => {});
       following.clear();
     };
   }, [familiarId, missions, record, follow, attempt]);

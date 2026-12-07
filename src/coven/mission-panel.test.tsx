@@ -224,6 +224,35 @@ describe('Missions tab', () => {
     expect(api.stopWatch).toHaveBeenCalledWith(ID);
   });
 
+  it('keeps following a mission a retry re-followed after the old watch settles', async () => {
+    const watches: Array<() => void> = [];
+    const api = client({
+      prepare: vi.fn().mockRejectedValue(new Error('Coven is not running')),
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'committed' }]),
+      get: vi.fn().mockResolvedValue({ kind: 'view', mission: queued() }),
+      watch: vi.fn(
+        () =>
+          new Promise<void>((done) => {
+            watches.push(done);
+          }),
+      ),
+    });
+    const { unmount } = render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    await waitFor(() => expect(api.watch).toHaveBeenCalledTimes(1));
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    await waitFor(() => expect(retry).not.toHaveAttribute('aria-disabled', 'true'));
+    fireEvent.click(retry);
+    // The retry stops the first watch and follows the mission again.
+    await waitFor(() => expect(api.watch).toHaveBeenCalledTimes(2));
+    expect(api.stopWatch).toHaveBeenCalledTimes(1);
+    // The stopped watch settles only now, after the new one started.
+    await act(async () => watches[0]?.());
+    unmount();
+    // The newer watch is still tracked, so leaving the panel stops it too.
+    expect(api.stopWatch).toHaveBeenCalledTimes(2);
+    expect(api.stopWatch).toHaveBeenLastCalledWith(ID);
+  });
+
   it('shows missions kept from before a restart and removes a finished one', async () => {
     const api = client({
       list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
