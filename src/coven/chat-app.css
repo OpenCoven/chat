@@ -1357,9 +1357,9 @@
      focus forces layout, moving a pressed toolbar button before release. */
   display: flex;
   flex-direction: column;
-  border-color: var(--border-strong);
+  border-color: var(--border-hairline);
   border-radius: 16px;
-  background: color-mix(in oklch, var(--bg-raised) 88%, var(--bg-base));
+  background: var(--bg-raised);
   box-shadow:
     0 12px 32px color-mix(in oklch, var(--bg-panel) 52%, transparent),
     inset 0 1px 0 rgba(255, 255, 255, 0.05);

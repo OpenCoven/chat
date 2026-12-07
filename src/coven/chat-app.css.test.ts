@@ -170,3 +170,16 @@ describe('the inset frame tiers', () => {
     );
   });
 });
+
+describe('the composer surface', () => {
+  const composer = declarations(stylesheet, '.coven-chat .coven-compact-composer');
+
+  it('uses the raised card fill with a hairline edge', () => {
+    expect(composer.get('background')).toBe('var(--bg-raised)');
+    expect(composer.get('border-color')).toBe('var(--border-hairline)');
+  });
+
+  it('has no color-mix in the resting fill', () => {
+    expect(composer.get('background')).not.toContain('color-mix(');
+  });
+});
