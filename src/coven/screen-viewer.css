@@ -1,35 +1,35 @@
 /*
- * The screen viewer. A pane above the transcript: one bar for the address,
- * password and controls, a status line, then the remote desktop scaled to
- * fit. It never claims more than half the thread so the conversation stays
- * in view underneath.
+ * The screen viewer, the details panel's Screen tab. The panel is narrow
+ * (280px at its least), so the address and password fields each take a full
+ * line, the controls wrap under them, then a status line and the remote
+ * desktop scaled to fit the panel's width.
  */
 .coven-screen {
   display: grid;
-  grid-template-rows: auto auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto;
   gap: 6px;
-  min-height: 0;
-  max-height: min(52dvh, 620px);
-  margin: 10px 12px 0;
+  min-width: 0;
   padding: 8px 10px 10px;
   border: 1px solid var(--border-hairline);
-  border-radius: 10px;
-  background: var(--bg-panel);
+  border-radius: 8px;
+  background: var(--bg-raised);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
 .coven-screen-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
   min-width: 0;
 }
 
 .coven-screen-form {
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   min-width: 0;
 }
 
@@ -51,8 +51,9 @@
   font-size: 12px;
 }
 
-.coven-screen-input--password {
-  flex: 0 1 120px;
+/* Each field takes the line under its label. */
+.coven-screen-form .coven-screen-input {
+  flex: 1 1 100%;
 }
 
 .coven-screen-input:focus-visible {
@@ -71,6 +72,9 @@
   align-items: center;
   gap: 6px;
   color: var(--text-secondary);
+  /* A full pointer target (WCAG 2.5.8) now that it sits under the form. */
+  min-height: 24px;
+  margin-inline-end: auto;
   font-size: 12px;
   white-space: nowrap;
 }
@@ -101,7 +105,7 @@
 
 .coven-screen-surface {
   position: relative;
-  min-height: 220px;
+  aspect-ratio: 4 / 3;
   overflow: hidden;
   border-radius: 8px;
   background: var(--bg-sunken);
@@ -115,12 +119,4 @@
 .coven-screen-surface > div {
   width: 100% !important;
   height: 100% !important;
-}
-
-.coven-chat[data-tier="compact"] .coven-screen {
-  margin: 8px 10px 0;
-}
-
-.coven-chat[data-tier="compact"] .coven-screen-form {
-  flex-wrap: wrap;
 }

@@ -37,7 +37,10 @@ describe('UpdatesPanel', () => {
     await s.check();
     render(<UpdatesPanel runActive={false} store={s} />);
     expect(screen.getByText('Version 0.0.6 is available')).toBeTruthy();
-    expect(screen.getByText("What's new")).toBeTruthy();
+    const notes = screen.getByRole('button', { name: "What's new" });
+    expect(notes.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(notes);
+    expect(notes.getAttribute('aria-expanded')).toBe('true');
     expect(updater.install).not.toHaveBeenCalled();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Restart to update' }));

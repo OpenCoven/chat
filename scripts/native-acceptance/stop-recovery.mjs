@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { PLATFORM, until } from './driver.mjs';
-import { Row, showFamiliars } from './rows.mjs';
+import { Row, refreshLocalData, showFamiliars } from './rows.mjs';
 import { chatDataDir, idOf } from './unavailable-row.mjs';
 
 const command = (file, args) => execFileSync(file, args, { encoding: 'utf8', timeout: 30_000 });
@@ -117,7 +117,7 @@ export async function stopRecoveryRow(lane, { first, relaunch, log }) {
     const familiarId = idOf(ledger(lane.cli, ['familiars']), name);
     if (!familiarId) throw new Error(`Coven lists no familiar named ${name}`);
     await showFamiliars(lane);
-    await lane.app.click(await lane.app.one('button', 'Refresh Coven'));
+    await refreshLocalData(lane.app);
     await select(lane, name);
     const remember = () => lane.send(name, `[[remember]] ${marker}`, 'heading', 'Marker saved');
     const recall = () =>

@@ -4,7 +4,7 @@ The iPhone companion, **Coven Chat** on your home screen (source in `apps/ios/Ch
 
 ## Connect
 
-1. In Chat on the Mac, open **Settings** (the gear icon, or **Cmd+,**), choose
+1. In Chat on the Mac, open **Settings** (the sliders button, or **Cmd+,**), choose
    **Devices**, then **iPhone companion**.
 2. Choose **Turn on companion**. If macOS asks, allow Chat to accept incoming
    connections. Chat listens only on the selected private LAN address.

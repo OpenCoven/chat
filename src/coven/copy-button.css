@@ -1,19 +1,21 @@
 /*
- * The copy control. Quiet until pointed at; the label carries the outcome so
- * a reader who cannot see the icon change still knows whether it worked.
+ * The icon-only copy and expand controls. Quiet until pointed at; the icon and tooltip carry the
+ * outcome, and a hidden live region announces it to a reader who cannot see
+ * the icon change.
  */
 .coven-copy {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  min-height: 22px;
-  padding: 2px 7px;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
   border: 1px solid transparent;
   border-radius: 5px;
   background: transparent;
   color: var(--text-muted);
   font: inherit;
-  font-size: 11px;
   line-height: 1;
   cursor: pointer;
   transition:
@@ -29,8 +31,8 @@
 }
 
 .coven-copy:focus-visible {
-  outline: 2px solid var(--ring-focus);
-  outline-offset: 1px;
+  outline: var(--ring-width) solid var(--ring-focus);
+  outline-offset: var(--ring-offset);
   color: var(--text-primary);
 }
 
