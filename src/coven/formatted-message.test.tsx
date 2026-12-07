@@ -285,18 +285,38 @@ test('folds a long run of calls to its newest, naming what it hides and how much
   const calls = () =>
     screen.getAllByRole('listitem').filter((item) => item.classList.contains('coven-tool'));
   expect(calls()).toHaveLength(TOOL_FOLD_KEEP);
-  // Each call's args appear in its summary and its raw block, so count matches.
-  expect(screen.queryAllByText('step 0')).toHaveLength(0);
+  // The earlier calls stay in the page but hidden until the fold opens.
+  for (const node of screen.getAllByText('step 0')) expect(node).not.toBeVisible();
   expect(screen.getAllByText('step 13').length).toBeGreaterThan(0);
   const fold = screen.getByRole('button', { name: 'Show 8 earlier tool calls (2 failed)' });
   expect(fold).toHaveAttribute('aria-expanded', 'false');
   fireEvent.click(fold);
   expect(calls()).toHaveLength(14);
   expect(screen.getAllByText('step 0').length).toBeGreaterThan(0);
+  // The label stays put; aria-expanded carries the state.
   expect(
-    screen.getByRole('button', { name: `Show only the latest ${TOOL_FOLD_KEEP}` }),
+    screen.getByRole('button', { name: 'Show 8 earlier tool calls (2 failed)' }),
   ).toHaveAttribute('aria-expanded', 'true');
   expect(toolFoldLabel(1, 0)).toBe('Show 1 earlier tool call');
+});
+
+test('a folded run opens when find asks for one of its earlier calls', () => {
+  const rows = Array.from({ length: 14 }, (_, index) => ({
+    id: `c${index}`,
+    name: 'Bash',
+    args: `step ${index}`,
+  }));
+  const { container } = render(<ToolActivity rows={rows} />, ungrouped);
+  const row = container.querySelector('[data-find-id="c0"]') as HTMLElement;
+  expect(row).not.toBeVisible();
+  act(() => {
+    row.dispatchEvent(new Event(REVEAL_EVENT, { bubbles: true }));
+  });
+  expect(screen.getByRole('button', { name: /earlier tool calls/ })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+  expect(row).toBeVisible();
 });
 
 test('does not fold a short run of calls', () => {

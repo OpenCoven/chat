@@ -202,77 +202,95 @@ export function ToolActivity({ rows }: { rows: readonly ToolRow[] }) {
   );
 }
 
+function ToolRowItem({ row }: { row: ToolRow }) {
+  return (
+    <li
+      className="coven-tool"
+      data-find-id={row.id}
+      data-error={row.isError || undefined}
+      data-running={row.running || undefined}
+    >
+      <Disclosure
+        label={row.name}
+        summary={row.args}
+        aria-label={`${row.name} tool arguments`}
+        className="coven-tool-details"
+        trailing={
+          <>
+            <span className="coven-tool-glyph" aria-hidden="true" />
+            {row.running ? (
+              <span className="coven-tool-state coven-tool-state--running">running</span>
+            ) : row.isError ? (
+              <span className="coven-tool-state">failed</span>
+            ) : null}
+            {!row.running && row.result !== undefined ? (
+              <span className="coven-tool-size">{resultSize(row.result)}</span>
+            ) : null}
+          </>
+        }
+      >
+        <section aria-label={`${row.name} raw arguments`}>
+          <div className="coven-tool-section-bar">
+            <span className="coven-tool-section-label">Input</span>
+            <CopyButton text={row.raw ?? row.args} label={`Copy ${row.name} input`} />
+          </div>
+          <pre className="coven-tool-raw">
+            <code>{row.raw ?? row.args}</code>
+          </pre>
+        </section>
+        {row.result !== undefined ? (
+          <section className="coven-tool-result" aria-label={`${row.name} result`}>
+            <div className="coven-tool-section-bar">
+              <span className="coven-tool-section-label">Result</span>
+              <CopyButton text={row.result} label={`Copy ${row.name} result`} />
+            </div>
+            <pre className="coven-tool-raw">
+              <code>{row.result}</code>
+            </pre>
+          </section>
+        ) : null}
+      </Disclosure>
+    </li>
+  );
+}
+
 function ToolRows({ rows }: { rows: readonly ToolRow[] }) {
-  const [expanded, setExpanded] = useState(false);
-  const folded = !expanded && rows.length > TOOL_FOLD_AT;
-  const first = folded ? rows.length - TOOL_FOLD_KEEP : 0;
-  const hiddenFailed = folded ? rows.slice(0, first).filter((row) => row.isError).length : 0;
+  const [open, setOpen] = useState(false);
+  const earlier = useRef<HTMLDivElement>(null);
+  // Find in the conversation asks a folded run to show the call it landed on.
+  useEffect(() => {
+    const node = earlier.current;
+    if (!node) return;
+    const reveal = () => setOpen(true);
+    node.addEventListener(REVEAL_EVENT, reveal);
+    return () => node.removeEventListener(REVEAL_EVENT, reveal);
+  });
+  const folds = rows.length > TOOL_FOLD_AT;
+  const first = folds ? rows.length - TOOL_FOLD_KEEP : 0;
+  const hiddenFailed = rows.slice(0, first).filter((row) => row.isError).length;
   return (
     <ul className="coven-tools" aria-label="Tool activity">
-      {rows.length > TOOL_FOLD_AT ? (
+      {folds ? (
         <li className="coven-tools-fold">
-          <button
-            type="button"
-            className="coven-tools-fold-button"
-            aria-expanded={expanded}
-            onClick={() => setExpanded((open) => !open)}
+          <Disclosure
+            label={toolFoldLabel(first, hiddenFailed)}
+            open={open}
+            onOpenChange={setOpen}
+            className="coven-tools-fold-disclosure"
           >
-            {folded ? toolFoldLabel(first, hiddenFailed) : `Show only the latest ${TOOL_FOLD_KEEP}`}
-          </button>
+            <div ref={earlier}>
+              <ul className="coven-tools" aria-label="Earlier tool activity">
+                {rows.slice(0, first).map((row, index) => (
+                  <ToolRowItem key={`${index}-${row.name}`} row={row} />
+                ))}
+              </ul>
+            </div>
+          </Disclosure>
         </li>
       ) : null}
-      {rows.slice(first).map((row, offset) => {
-        const index = first + offset;
-        return (
-          <li
-            className="coven-tool"
-            key={`${index}-${row.name}`}
-            data-find-id={row.id}
-            data-error={row.isError || undefined}
-            data-running={row.running || undefined}
-          >
-            <Disclosure
-              label={row.name}
-              summary={row.args}
-              aria-label={`${row.name} tool arguments`}
-              className="coven-tool-details"
-              trailing={
-                <>
-                  {row.running ? (
-                    <span className="coven-tool-state coven-tool-state--running">running</span>
-                  ) : row.isError ? (
-                    <span className="coven-tool-state">failed</span>
-                  ) : null}
-                  {!row.running && row.result !== undefined ? (
-                    <span className="coven-tool-size">{resultSize(row.result)}</span>
-                  ) : null}
-                </>
-              }
-            >
-              <section aria-label={`${row.name} raw arguments`}>
-                <div className="coven-tool-section-bar">
-                  <span className="coven-tool-section-label">Input</span>
-                  <CopyButton text={row.raw ?? row.args} label={`Copy ${row.name} input`} />
-                </div>
-                <pre className="coven-tool-raw">
-                  <code>{row.raw ?? row.args}</code>
-                </pre>
-              </section>
-              {row.result !== undefined ? (
-                <section className="coven-tool-result" aria-label={`${row.name} result`}>
-                  <div className="coven-tool-section-bar">
-                    <span className="coven-tool-section-label">Result</span>
-                    <CopyButton text={row.result} label={`Copy ${row.name} result`} />
-                  </div>
-                  <pre className="coven-tool-raw">
-                    <code>{row.result}</code>
-                  </pre>
-                </section>
-              ) : null}
-            </Disclosure>
-          </li>
-        );
-      })}
+      {rows.slice(first).map((row, offset) => (
+        <ToolRowItem key={`${first + offset}-${row.name}`} row={row} />
+      ))}
     </ul>
   );
 }

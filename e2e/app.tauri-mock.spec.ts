@@ -1806,6 +1806,26 @@ test('expands a table into a snapshot sheet and copies its exact source', async 
   expect(context.pages()).toHaveLength(1);
 });
 
+test('puts the chevron at the right edge of a tool group and of a tool row', async ({ page }) => {
+  await installRuntimeFixture(page, true, 'Looking.⚒ Bash(ls -la)⚒\uFE0F Read(src/app.ts)Done.');
+  await page.goto('/');
+  await page.getByRole('textbox', { name: 'Message Local familiar' }).fill('Inspect the project');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  const group = page.getByRole('button', { name: /Ran 1 command and read 1 file/ });
+  await expect(group).toBeVisible();
+  const chevronGap = async (trigger: typeof group) => {
+    const box = await trigger.boundingBox();
+    const chevron = await trigger.locator('.fr-disclosure-chevron').boundingBox();
+    if (!box || !chevron) throw new Error('trigger or chevron is not laid out');
+    return box.x + box.width - (chevron.x + chevron.width);
+  };
+  expect(await chevronGap(group)).toBeLessThan(16);
+  await group.click();
+  const row = page.locator('.coven-tool .fr-disclosure-trigger').first();
+  await expect(row).toBeVisible();
+  expect(await chevronGap(row)).toBeLessThan(16);
+});
+
 test('separates CLI tool summaries from prose and reveals their exact arguments', async ({
   page,
 }, testInfo) => {

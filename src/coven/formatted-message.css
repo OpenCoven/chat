@@ -248,27 +248,6 @@
   padding: 2px 0 4px;
 }
 
-.coven-tools-fold-button {
-  padding: 3px 9px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 12px;
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.coven-tools-fold-button:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.coven-tools-fold-button:focus-visible {
-  outline: 2px solid var(--ring-focus);
-  outline-offset: 1px;
-}
-
 .coven-tool {
   min-width: 0;
   border: 1px solid var(--border-hairline);
@@ -302,6 +281,61 @@
   margin: 0 10px 10px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* The row's own trigger is the shared control; these keep the row's type and status cues. */
+.coven-tool .fr-disclosure-trigger {
+  padding: 6px 10px;
+  font-size: inherit;
+}
+
+.coven-tool .fr-disclosure-label {
+  color: var(--text-primary);
+  font-family: var(--font-jetbrains-mono);
+  font-size: inherit;
+}
+
+.coven-tool .fr-disclosure-summary {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.coven-tool-glyph {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-presence);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent-presence) 18%, transparent);
+}
+
+.coven-tool[data-error] .coven-tool-glyph {
+  background: var(--color-danger);
+}
+
+.coven-tool[data-running] .coven-tool-glyph {
+  animation: coven-tool-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes coven-tool-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent-presence) 18%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in oklch, var(--accent-presence) 30%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .coven-tool[data-running] .coven-tool-glyph {
+    animation: none;
+  }
 }
 
 .coven-tool + .coven-tool {
