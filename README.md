@@ -228,6 +228,10 @@ engine isn't installed, the empty thread also shows the one command that install
 (`npm install -g @opencoven/cli` or `coven engine install`) with a **Copy** control. Chat never
 runs it for you: run it in a terminal, then choose **Check again**.
 
+The inspector's Overview follows the same states while no familiar is selected. Without a connected
+CLI it says to connect, and with none configured it says to configure one; both point at **Refresh
+local data** just below. It asks you to select a familiar only when there is one to select.
+
 ## Settings
 
 Open **Settings** with the gear above the familiar list or in the thread header,
