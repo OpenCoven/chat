@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatLayout, type ChatLayoutProps } from './chat-layout';
@@ -122,7 +122,7 @@ afterEach(() => {
 });
 
 describe('quote selection beside the link review and the table controls', () => {
-  it('quotes a table cell and a link text from the reply, but never the table controls', () => {
+  it('quotes a table cell and a link text from the reply, but never the table controls', async () => {
     render(<Harness {...props()} />);
     select('alpha', log());
     expect(quoteButton()).toBeInTheDocument();
@@ -136,7 +136,28 @@ describe('quote selection beside the link review and the table controls', () => 
     expect(review()).toBeNull();
 
     // The Expand and Copy controls above the table are chrome, not a passage.
-    selectContents(screen.getByRole('button', { name: 'Expand table' }));
+    // Expand is icon-only: it holds no text a reader could select.
+    const expand = screen.getByRole('button', { name: 'Expand table' });
+    expect(expand.textContent).toBe('');
+    selectContents(expand);
+    expect(quoteButton()).toBeNull();
+
+    // Copy holds text once it reports an outcome. Dragging from that text on into
+    // the table must quote nothing, because the start sits in the control.
+    const copy = screen.getByRole('button', { name: 'Copy table Markdown' });
+    fireEvent.click(copy);
+    await waitFor(() => expect(copy.textContent).toMatch(/^(Copied|Copy failed)$/));
+    const outcome = textNode(copy, copy.textContent ?? '');
+    const cell = textNode(log(), 'alpha');
+    const range = document.createRange();
+    range.setStart(outcome, 0);
+    range.setEnd(cell, cell.data.length);
+    const selection = document.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    act(() => {
+      document.dispatchEvent(new Event('selectionchange'));
+    });
     expect(quoteButton()).toBeNull();
   });
 
