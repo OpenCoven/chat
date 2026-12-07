@@ -1490,10 +1490,8 @@ test('keeps reading position, workspace and run controls clear on large and smal
   await page.goto('/');
   const field = page.getByRole('textbox', { name: 'Message Local familiar' });
   await expect(page.getByText('Familiar workspace: /fixture/familiars/0/workspace')).toBeVisible();
-  await expect(page.locator('.coven-status')).not.toBeVisible();
-  await page.getByText('Connection details', { exact: true }).click();
-  await expect(page.locator('.coven-status')).toBeVisible();
-  await page.getByText('Connection details', { exact: true }).click();
+  await expect(page.locator('.coven-status')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Connection details/ })).toHaveCount(0);
   await field.fill('Explain this project');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByText('Local familiar is responding…')).toBeInViewport();

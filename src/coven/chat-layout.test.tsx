@@ -375,7 +375,7 @@ describe('production Familiars layout', () => {
     expect(left).not.toBeVisible();
   });
 
-  it('shows the observed workspace and keeps connection diagnostics collapsed', () => {
+  it('shows the observed workspace and renders no connection disclosure when ready', () => {
     render(
       <ChatLayout
         {...layoutProps()}
@@ -389,10 +389,18 @@ describe('production Familiars layout', () => {
       />,
     );
     expect(screen.getByText('Chat project: /projects/chat')).toBeVisible();
-    expect(screen.getByText('Coven runtime version details')).not.toBeVisible();
-    expect(screen.getByText('Connection details').closest('details')).not.toHaveAttribute('open');
+    expect(screen.queryByText('Coven runtime version details')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Connection details/ })).toBeNull();
     expect(screen.getByText('Nova is responding…')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Stop run' })).toBeEnabled();
+  });
+
+  it('opens the setup disclosure with the status when Coven is not ready', () => {
+    render(<ChatLayout {...layoutProps()} ready={false} status="Coven is not installed" />);
+    const trigger = screen.getByRole('button', { name: 'Coven setup required' });
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Coven is not installed')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Copy setup details' })).toBeVisible();
   });
 
   it('toggles both rails with keyboard shortcuts without changing the draft', () => {
@@ -2466,9 +2474,9 @@ describe('reload after a failed read, and copying connection details', () => {
     expect(screen.queryByRole('button', { name: 'Reload chat' })).toBeNull();
   });
 
-  it('lets the connection details be copied', () => {
+  it('lets the setup details be copied', () => {
     render(<ChatLayout {...layoutProps()} status="Coven 0.7.0 · local sessions" />);
-    expect(screen.getByRole('button', { name: 'Copy connection details' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy setup details' })).toBeInTheDocument();
   });
 });
 

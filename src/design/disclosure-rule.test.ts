@@ -21,8 +21,7 @@ function offenders(): string[] {
 }
 
 describe('disclosure rule', () => {
-  // Remove `.fails` once the last <details> is migrated (Task 3).
-  it.fails('no component uses raw <details> or <summary>', () => {
+  it('no component uses raw <details> or <summary>', () => {
     const files = offenders();
     expect(
       files,

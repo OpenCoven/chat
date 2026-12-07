@@ -14,6 +14,7 @@ import {
   useState,
 } from 'react';
 import {
+  Disclosure,
   FamButton,
   FamIconButton,
   INSPECTOR_TABS,
@@ -1654,16 +1655,15 @@ export function ChatLayout(props: ChatLayoutProps) {
             }}
           >
             <div className="fr-column">
-              {props.status ? (
-                <details className="coven-connection" open={!props.ready}>
-                  <summary>{props.ready ? 'Connection details' : 'Coven setup required'}</summary>
+              {props.status && !props.ready ? (
+                <Disclosure label="Coven setup required" defaultOpen className="coven-connection">
                   <output className="coven-status">{props.status}</output>
                   <CopyButton
                     className="coven-status-copy"
                     text={props.status}
-                    label="Copy connection details"
+                    label="Copy setup details"
                   />
-                </details>
+                </Disclosure>
               ) : null}
               {props.partialHistory ? (
                 <div className="coven-notice coven-history-notice" role="note">

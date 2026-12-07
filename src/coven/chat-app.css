@@ -178,12 +178,6 @@
   margin: 2px 0 4px;
 }
 
-.coven-connection summary {
-  cursor: pointer;
-  width: fit-content;
-  padding: 4px 0;
-}
-
 .coven-composer-context {
   min-width: 0;
   overflow: hidden;

@@ -111,9 +111,15 @@ export async function verifyCompletionFocus(app, row, platform = PLATFORM) {
   );
   if (platform === 'windows' && focused?.role === 'document') {
     // UIA reports document for the noninteractive focused log. Prove native
-    // keyboard position using its unique first control instead of accepting
-    // arbitrary document focus as a successful Messages-focus measurement.
-    await app.one('button', 'Connection details', { within: ['group', 'Messages'] });
+    // keyboard position using the transcript's first button, whatever its
+    // name, instead of accepting arbitrary document focus as a successful
+    // Messages-focus measurement.
+    const firstButton = (await app.all('button', undefined, { within: ['group', 'Messages'] }))[0];
+    if (!firstButton?.name)
+      throw new Error(
+        'Completion focus check found no button in the Messages transcript to anchor on',
+      );
+    const anchor = firstButton.name;
     row.note(
       'completion focus measurement',
       'UIA reports document; native keyboard navigation must resume at the first transcript control',
@@ -122,7 +128,7 @@ export async function verifyCompletionFocus(app, row, platform = PLATFORM) {
     row.expect(
       'Tab from completion reaches first transcript control',
       await app.focusedName(),
-      'Connection details',
+      anchor,
     );
     await app.key('tab', ['shift']);
     row.expect(
@@ -131,11 +137,7 @@ export async function verifyCompletionFocus(app, row, platform = PLATFORM) {
       'document',
     );
     await app.key('tab');
-    row.expect(
-      'Tab again reaches first transcript control',
-      await app.focusedName(),
-      'Connection details',
-    );
+    row.expect('Tab again reaches first transcript control', await app.focusedName(), anchor);
     return;
   }
   row.expect('completion invalidation returns focus to Messages', focused?.name, 'Messages');
