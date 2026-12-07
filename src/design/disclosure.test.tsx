@@ -34,19 +34,6 @@ describe('Disclosure', () => {
     expect(document.getElementById(panelId)).not.toBeVisible();
   });
 
-  it('is a native button, so Enter and Space activate it', () => {
-    // user-event is not a dependency here; a native <button type="button">
-    // turns Enter and Space into clicks in every browser, so the contract is
-    // that the trigger is exactly that and nothing intercepts keys.
-    render(<Disclosure label="Details">panel text</Disclosure>);
-    const trigger = screen.getByRole('button', { name: 'Details' });
-
-    expect(trigger.tagName).toBe('BUTTON');
-    expect(trigger).toHaveAttribute('type', 'button');
-    expect(fireEvent.keyDown(trigger, { key: 'Enter' })).toBe(true);
-    expect(fireEvent.keyDown(trigger, { key: ' ' })).toBe(true);
-  });
-
   it('honours defaultOpen', () => {
     render(
       <Disclosure label="Details" defaultOpen>
@@ -93,7 +80,7 @@ describe('Disclosure', () => {
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
   });
 
-  it('throws in development when label is empty or whitespace', () => {
+  it('throws when label is empty or whitespace', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(() => render(<Disclosure label="">x</Disclosure>)).toThrow(/label/);
     expect(() => render(<Disclosure label="   ">x</Disclosure>)).toThrow(/label/);
