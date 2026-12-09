@@ -2,6 +2,15 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 import { contrastFailures } from './contrast';
 import { installRuntimeFixture } from './fixtures/runtime';
 
+/**
+ * Rests the pointer where it hovers nothing: the frame's top-right corner. The
+ * top-left corner is the familiar avatars, which reveal the list for a mouse.
+ */
+async function parkPointer(page: Page) {
+  const width = page.viewportSize()?.width ?? 1280;
+  await page.mouse.move(width - 2, 2);
+}
+
 // Safari's default Tab model skips buttons; Option+Tab reaches all controls.
 async function tabThroughControls(page: Page) {
   const webkit = page.context().browser()?.browserType().name() === 'webkit';
@@ -147,7 +156,7 @@ test('keeps the familiar list and inspector scrollable inside a short window', a
   ).toBe(true);
   const lastFamiliar = page.getByRole('button', { name: 'Familiar 39', exact: true });
   await expect(lastFamiliar).toBeInViewport();
-  await lastFamiliar.click();
+  await lastFamiliar.locator('.coven-agent-face').click();
   await page.getByRole('button', { name: "Open Familiar 39's familiar card" }).click();
   expect(
     await page.locator('.fr-inspector-panel').evaluate((element) => {
@@ -268,7 +277,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Copy message' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Copy reply' })).toBeVisible();
-    await page.mouse.move(2, 2);
+    await parkPointer(page);
     expect(await contrastFailures(page)).toEqual([]);
     await page.locator('.familiar-portrait--overview').hover();
     await expect(page.locator('.familiar-portrait--overview .familiar-portrait-panel')).toHaveCSS(
@@ -295,9 +304,12 @@ for (const colorScheme of ['dark', 'light'] as const) {
       for (const failure of await contrastFailures(page)) found.push(`${state}: ${failure}`);
     };
 
-    await page.getByRole('button', { name: 'Local familiar', exact: true }).hover();
+    await page
+      .getByRole('button', { name: 'Local familiar', exact: true })
+      .locator('.coven-agent-face')
+      .hover();
     await measure('hovered sidebar row');
-    await page.mouse.move(2, 2);
+    await parkPointer(page);
 
     await page.getByRole('log', { name: 'Messages' }).focus();
     await page.keyboard.press('Control+f');
@@ -659,7 +671,10 @@ test('resumes one durable head per familiar and isolates drafts when switching',
     await expect(first).toHaveValue('');
   }
   await first.fill('Unsent first familiar draft');
-  await page.getByRole('button', { name: 'Familiar 1', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Familiar 1', exact: true })
+    .locator('.coven-agent-face')
+    .click();
   await expect(second).toHaveValue('');
   await expect(page.getByText('First request', { exact: true })).toHaveCount(0);
   await second.fill('Other familiar request');
@@ -668,7 +683,10 @@ test('resumes one durable head per familiar and isolates drafts when switching',
   await page.evaluate(() => window.__covenFixture.finish?.());
   await expect(second).toHaveValue('');
   await second.fill('Unsent second familiar draft');
-  await page.getByRole('button', { name: 'Local familiar', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Local familiar', exact: true })
+    .locator('.coven-agent-face')
+    .click();
   await expect(first).toHaveValue('Unsent first familiar draft');
   await expect(page.getByText('First request', { exact: true })).toBeVisible();
   await expect(page.getByText('Second request', { exact: true })).toBeVisible();
@@ -678,7 +696,10 @@ test('resumes one durable head per familiar and isolates drafts when switching',
   await expect(page.getByRole('button', { name: 'Stop run' })).toBeVisible();
   await page.evaluate(() => window.__covenFixture.finish?.());
   await expect(first).toHaveValue('');
-  await page.getByRole('button', { name: 'Familiar 1', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Familiar 1', exact: true })
+    .locator('.coven-agent-face')
+    .click();
   await expect(second).toHaveValue('Unsent second familiar draft');
   await page.reload();
   await expect(second).toBeEnabled();
@@ -690,7 +711,10 @@ test('resumes one durable head per familiar and isolates drafts when switching',
   );
   expect(stored).not.toContain('Unsent');
   await expect(page.getByText('Other familiar request', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Local familiar', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Local familiar', exact: true })
+    .locator('.coven-agent-face')
+    .click();
   await expect(page.getByText('Third request on original head', { exact: true })).toBeVisible();
   const inputs = await page.evaluate(() => window.__covenFixture.inputs);
   expect(inputs).toHaveLength(4);
@@ -854,7 +878,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
     const stop = page.getByRole('button', { name: 'Stop run', exact: true });
     await expect(stop).toBeVisible();
     await expect(details).toContainText('Local familiar · Full access');
-    await page.mouse.move(2, 2);
+    await parkPointer(page);
     // Retried: with motion off nothing tells the helper the first paint has settled, and a
     // backdrop caught mid-repaint reads every text at about 1:1. A real failure still fails.
     await expect.poll(() => contrastFailures(page), { timeout: 15_000 }).toEqual([]);
@@ -894,7 +918,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
       ),
     ).toBeLessThan(2);
     expect((row?.y ?? 0) + 1).toBeGreaterThan((send?.y ?? 0) + (send?.height ?? 0));
-    await page.mouse.move(2, 2);
+    await parkPointer(page);
     await page.locator('.fr-composer-inner').screenshot({
       path: testInfo.outputPath(`composer-idle-${colorScheme}.png`),
       animations: 'disabled',
@@ -903,7 +927,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
     await composer.fill('Show me the running composer');
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Stop run', exact: true })).toBeVisible();
-    await page.mouse.move(2, 2);
+    await parkPointer(page);
     expect(await contrastFailures(page)).toEqual([]);
     await page.locator('.fr-composer-inner').screenshot({
       path: testInfo.outputPath(`composer-running-${colorScheme}.png`),
@@ -954,11 +978,17 @@ test('keeps cancellation available after switching to another familiar', async (
   await composer.fill('Keep the running familiar draft');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Stop run', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Familiar 1', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Familiar 1', exact: true })
+    .locator('.coven-agent-face')
+    .click();
   await expect(page.getByRole('textbox', { name: 'Message Familiar 1' })).toHaveValue('');
   await page.getByRole('button', { name: 'Stop run', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Stop run', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Local familiar', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Local familiar', exact: true })
+    .locator('.coven-agent-face')
+    .click();
   await expect(composer).toHaveValue('Keep the running familiar draft');
   await expect(page.getByRole('alert')).toContainText('cancelled');
   expect(await page.evaluate(() => window.__covenFixture.calls)).toContain('coven_runtime_cancel');
@@ -1228,6 +1258,8 @@ test('reveals familiar card details on hover and keyboard focus without moving t
   await page.getByRole('button', { name: 'Activity', exact: true }).click();
   await page.getByRole('button', { name: 'Close inspector' }).click();
   await page.getByRole('button', { name: "Show Local familiar's familiar card" }).first().click();
+  // On the wide tier the details panel opens under the pointer that opened it.
+  await parkPointer(page);
   const overview = page.getByRole('region', { name: 'Overview' });
   const portrait = overview.locator('.familiar-portrait');
   const purpose = overview.getByRole('region', { name: 'Purpose' });
@@ -1342,7 +1374,10 @@ test('prefills only the selected familiar’s configured read and write projects
   await expect(page.getByRole('option', { name: 'workspace /fixture/workspace' })).toContainText(
     'Write access',
   );
-  await page.getByRole('button', { name: 'Familiar 1', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Familiar 1', exact: true })
+    .locator('.coven-agent-face')
+    .click();
   const second = page.getByRole('textbox', { name: 'Message Familiar 1' });
   await second.fill('#');
   await expect(page.getByRole('option')).toHaveCount(1);
@@ -1422,7 +1457,7 @@ test('dismisses inline mentions and keeps literal hashes and email addresses as 
   expect(await page.evaluate(() => window.__covenFixture.inputs?.length)).toBe(0);
 });
 
-test('reserves the avatar rail and a full-height inspector tab and widens the shared chat column', async ({
+test('keeps every avatar in view, opens details from the header and widens the shared chat column', async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1800, height: 900 });
@@ -1434,18 +1469,19 @@ test('reserves the avatar rail and a full-height inspector tab and widens the sh
   await expect(page.getByRole('button', { name: 'Stop run' })).toBeVisible();
   await page.evaluate(() => window.__covenFixture.finish?.());
   await expect(field).toHaveValue('');
-  await field.press('Control+Backslash');
   await field.press('Control+Shift+Backslash');
+  const shell = page.locator('.coven-chat');
+  await expect(shell).toHaveAttribute('data-sidebar', 'closed');
+  await expect(shell).toHaveAttribute('data-inspector', 'closed');
   const left = page.getByRole('button', { name: 'Show familiars', exact: true });
   const right = page.getByRole('button', { name: 'Show inspector', exact: true });
-  // Wide: the closed list folds to its avatar rail, headed by the toggle.
-  const rail = page.getByRole('navigation', { name: 'Familiars' });
-  await expect(rail.getByRole('button', { name: 'Show familiars', exact: true })).toBeVisible();
-  await expect(rail.getByRole('button', { name: 'Local familiar', exact: true })).toHaveAttribute(
-    'aria-current',
-    'true',
-  );
-  await expect(right).toHaveText(/Local familiar/);
+  // Wide: the list folds to its avatars, still the list itself; no edge tabs.
+  const row = page.getByRole('button', { name: 'Local familiar', exact: true });
+  await expect(row).toHaveAttribute('aria-current', 'true');
+  await expect(left).toBeHidden();
+  await expect(right).toHaveCount(1);
+  await expect(right).toBeVisible();
+  await expect.poll(async () => (await page.locator('.fr-thread').boundingBox())?.x).toBe(60);
   const geometry = await page.evaluate(() => {
     const bounds = (selector: string) => {
       const element = document.querySelector(selector);
@@ -1454,18 +1490,17 @@ test('reserves the avatar rail and a full-height inspector tab and widens the sh
       return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, right: rect.right };
     };
     return {
-      left: bounds('.coven-avatar-rail'),
-      right: bounds('.coven-rail-tab--right'),
+      face: bounds('.coven-agent-face'),
+      details: bounds('.coven-details-toggle'),
       column: bounds('.fr-column'),
       composer: bounds('.fr-composer-inner'),
       thread: bounds('.fr-thread'),
       assistant: bounds('.fr-familiar'),
     };
   });
-  expect(geometry.left).toMatchObject({ x: 0, y: 0, width: 60, height: 900 });
-  expect(geometry.right).toMatchObject({ right: 1800, y: 0, width: 28, height: 900 });
-  expect(geometry.thread.x).toBeGreaterThanOrEqual(geometry.left.right);
-  expect(geometry.thread.right).toBeLessThanOrEqual(geometry.right.x);
+  expect(geometry.face.x + geometry.face.width / 2).toBe(30);
+  expect(geometry.thread.right).toBe(1792);
+  expect(geometry.details.x).toBeGreaterThan(geometry.thread.x);
   expect(geometry.composer.width).toBe(1200);
   expect(geometry.column.width).toBe(geometry.composer.width);
   expect(geometry.column.x).toBe(geometry.composer.x);
@@ -1474,18 +1509,14 @@ test('reserves the avatar rail and a full-height inspector tab and widens the sh
     path: testInfo.outputPath('luxe-tabs-wide.png'),
     animations: 'disabled',
   });
-  // An avatar chooses its familiar and leaves the list folded; the toggle opens it.
-  await rail.getByRole('button', { name: 'Local familiar', exact: true }).click();
-  await expect(page.locator('.coven-chat')).toHaveAttribute('data-sidebar', 'closed');
+  // An avatar chooses its familiar and leaves the list folded.
+  await row.locator('.coven-agent-face').click();
+  await expect(shell).toHaveAttribute('data-sidebar', 'closed');
   await expect(field).toBeFocused();
-  for (const y of [5, 450, 895]) {
-    await left.click();
-    await expect(page.locator('.coven-chat')).toHaveAttribute('data-sidebar', 'open');
-    await page.getByRole('button', { name: 'Hide familiars', exact: true }).click();
-    await right.click({ position: { x: 14, y } });
-    await expect(page.locator('.coven-chat')).toHaveAttribute('data-inspector', 'open');
-    await page.getByRole('button', { name: 'Close inspector', exact: true }).click();
-  }
+  await right.click();
+  await expect(shell).toHaveAttribute('data-inspector', 'open');
+  await page.getByRole('button', { name: 'Close inspector', exact: true }).click();
+  await expect(shell).toHaveAttribute('data-inspector', 'closed');
   await page.setViewportSize({ width: 360, height: 520 });
   await expect(page.locator('.coven-chat')).toHaveAttribute('data-tier', 'compact');
   await expect(page.locator('.coven-chat')).toHaveAttribute('data-sidebar', 'closed');
@@ -1523,36 +1554,46 @@ test('resizes the inspector by pointer and keyboard within the room the window l
   await expect.poll(width).toBe(360);
   await expect(handle).toHaveAttribute('aria-valuenow', '360');
 
-  // Dragging the edge 100px toward the conversation widens the rail by 100px.
+  // Dragging the edge 100px toward the conversation widens the panel by 100px.
   const box = await handle.boundingBox();
   if (!box) throw new Error('The resize handle has no box.');
   const x = box.x + box.width / 2;
   const y = box.y + 300;
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(x - 100, y, { steps: 5 });
+  await page.mouse.move(x + 100, y, { steps: 5 });
   await expect(page.locator('.coven-chat')).toHaveAttribute('data-resizing', 'inspector');
   await page.mouse.up();
   await expect(page.locator('.coven-chat')).not.toHaveAttribute('data-resizing', /./);
   await expect.poll(width).toBe(460);
 
   await handle.focus();
-  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowLeft');
   await expect.poll(width).toBe(444);
   await page.keyboard.press('End');
   await expect.poll(width).toBe(600);
   await expect(handle).toHaveAttribute('aria-valuenow', '600');
-  // The composer stays in its column, left of the rail.
+  // The composer stays in its column, right of the panel the card tucks over.
   const composerBox = await composer.boundingBox();
   const inspectorBox = await inspector.boundingBox();
   if (!composerBox || !inspectorBox) throw new Error('Composer or inspector has no box.');
-  expect(composerBox.x + composerBox.width).toBeLessThanOrEqual(inspectorBox.x);
+  expect(composerBox.x).toBeGreaterThanOrEqual(inspectorBox.x + inspectorBox.width - 12);
 
-  // 1200 wide, less the frame's 8px inset and the 300px familiars rail, leaves
-  // 452 once the conversation keeps 440.
+  // 1200 wide leaves room beside the folded 60px avatars. Pinned, the list's
+  // 272px leaves 480 once the conversation keeps 440, and unpinning gives it back.
   await page.setViewportSize({ width: 1200, height: 800 });
-  await expect.poll(width).toBe(452);
-  await expect(handle).toHaveAttribute('aria-valuemax', '452');
+  await expect.poll(width).toBe(600);
+  await page
+    .getByRole('button', { name: 'Pin familiars', exact: true })
+    .locator('.coven-rail-pin-icon')
+    .click();
+  await expect.poll(width).toBe(480);
+  await expect(handle).toHaveAttribute('aria-valuemax', '480');
+  await page
+    .getByRole('button', { name: 'Unpin familiars', exact: true })
+    .locator('.coven-rail-pin-icon')
+    .click();
+  await expect.poll(width).toBe(600);
   await page.setViewportSize({ width: 1400, height: 800 });
   await expect.poll(width).toBe(600);
 
@@ -1596,10 +1637,13 @@ test('toggles rails by keyboard while preserving composer focus and text', async
   await expect(field).toBeEnabled();
   await field.fill('Keep the current context');
   const shell = page.locator('.coven-chat');
-  await field.press('Control+Backslash');
+  // Off the compact tier the shortcut pins and unpins the folded list.
   await expect(shell).toHaveAttribute('data-sidebar', 'closed');
-  await field.press('Meta+Backslash');
+  await field.press('Control+Backslash');
   await expect(shell).toHaveAttribute('data-sidebar', 'open');
+  await expect(page.getByRole('button', { name: 'Unpin familiars', exact: true })).toBeVisible();
+  await field.press('Meta+Backslash');
+  await expect(shell).toHaveAttribute('data-sidebar', 'closed');
   await field.press('Control+Shift+Backslash');
   await expect(shell).toHaveAttribute('data-inspector', 'closed');
   await expect(
@@ -2139,7 +2183,16 @@ for (const viewport of [
       .toEqual(viewport);
     await expect(page.locator('.fr-shell')).toHaveAttribute('data-inspector', 'closed');
     if (viewport.width > 760) {
-      await page.getByRole('button', { name: 'Hide familiars', exact: true }).click();
+      // The list stays folded to its avatars; pinning it open and closing it moves nothing.
+      await page
+        .getByRole('button', { name: 'Pin familiars', exact: true })
+        .locator('.coven-rail-pin-icon')
+        .click();
+      await page
+        .getByRole('button', { name: 'Unpin familiars', exact: true })
+        .locator('.coven-rail-pin-icon')
+        .click();
+      await expect(page.locator('.fr-shell')).toHaveAttribute('data-sidebar', 'closed');
     } else {
       await expect(page.locator('.fr-shell')).toHaveAttribute('data-sidebar', 'closed');
       await page.getByRole('button', { name: 'Show familiars', exact: true }).click();
@@ -2238,7 +2291,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
     // that frame lets the late focus land in the unfocused capture, so the
     // field's ring shows in both pictures and measures as no change.
     await expect(find).toBeFocused();
-    await page.mouse.move(2, 2);
+    await parkPointer(page);
     await page.addStyleTag({ content: '* { caret-color: transparent !important; }' });
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     // Blurring starts the same brief transitions the focused captures wait out

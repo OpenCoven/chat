@@ -86,15 +86,17 @@ for (const colorScheme of ['dark', 'light'] as const) {
       await expect(page.getByText('Hello there', { exact: true }).last()).toBeVisible();
     });
 
-    await test.step('Rail shortcuts hide and show the lists without losing the draft', async () => {
+    await test.step('Rail shortcuts pin the list and toggle the inspector without losing the draft', async () => {
       await page.keyboard.type('Draft kept through shortcuts');
-      await page.keyboard.press('ControlOrMeta+Backslash');
+      // The familiar list starts folded to its avatars; Cmd+\ pins it open.
       await expect(shell).toHaveAttribute('data-sidebar', 'closed');
+      await page.keyboard.press('ControlOrMeta+Backslash');
+      await expect(shell).toHaveAttribute('data-sidebar', 'open');
       await page.keyboard.press('ControlOrMeta+Shift+Backslash');
       await expect(shell).toHaveAttribute('data-inspector', 'closed');
       await page.keyboard.press('ControlOrMeta+Backslash');
+      await expect(shell).toHaveAttribute('data-sidebar', 'closed');
       await page.keyboard.press('ControlOrMeta+Shift+Backslash');
-      await expect(shell).toHaveAttribute('data-sidebar', 'open');
       await expect(shell).toHaveAttribute('data-inspector', 'open');
       await expect(composer).toBeFocused();
       await expect(composer).toHaveValue('Draft kept through shortcuts');

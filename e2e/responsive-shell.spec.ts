@@ -79,7 +79,7 @@ test.describe('responsive shell', () => {
     await expect(page.getByRole('button', { name: 'Close panels' })).toHaveCount(0);
   });
 
-  test('medium screens keep the familiars rail in the grid and overlay the inspector', async ({
+  test('medium screens keep the avatar column in the grid and open the inspector beside it', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 900, height: 780 });
@@ -89,10 +89,12 @@ test.describe('responsive shell', () => {
     await expect(page.locator('.fr-inspector')).toBeHidden();
     await page.getByRole('button', { name: 'Show inspector', exact: true }).first().click();
     await expect(page.locator('.fr-inspector')).toBeVisible();
-    await expect.poll(async () => (await shellMetrics(page)).inspector?.right).toBe(900);
+    // The drawer opens beside the 60px avatar column, inside the frame's 8px inset.
+    await expect.poll(async () => (await shellMetrics(page)).inspector?.left).toBe(68);
     const metrics = await shellMetrics(page);
-    // The rail stays in place beneath the overlay rather than being pushed.
+    // The column stays in place beside the drawer rather than being pushed.
     expect(metrics.sidebar?.left).toBe(0);
+    expect(metrics.inspector?.right ?? 0).toBeLessThanOrEqual(900 - 8);
     expect(metrics.pageWidth).toBeLessThanOrEqual(900);
   });
 });

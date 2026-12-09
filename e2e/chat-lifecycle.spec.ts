@@ -122,12 +122,18 @@ test('archives and restores across reload through the archived view', async ({ p
 
   // The archived view is the only route back to an archived chat.
   await showArchived(page, true);
-  await page.getByRole('button', { name: 'Lifecycle familiar', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Lifecycle familiar', exact: true })
+    .locator('.coven-agent-face')
+    .click();
   await expect(page.getByRole('textbox', { name: /^Message Lifecycle familiar/ })).toBeDisabled();
   await expect(page.getByText('Retained local history.')).toBeVisible();
   await page.getByRole('button', { name: 'Restore chat' }).click();
   await showArchived(page, false);
-  await page.getByRole('button', { name: 'Lifecycle familiar', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Lifecycle familiar', exact: true })
+    .locator('.coven-agent-face')
+    .click();
   await page.reload();
   await expect(page.getByRole('textbox', { name: /^Message Lifecycle familiar/ })).toBeEnabled();
   await expect(page.getByText('Retained local history.')).toBeVisible();
@@ -178,6 +184,16 @@ for (const colorScheme of ['dark', 'light'] as const) {
     await expect(page.getByRole('textbox', { name: 'Message Lifecycle familiar' })).toBeEnabled();
     const found: string[] = [];
     await expect(page.getByRole('button', { name: 'Archive chat' })).toBeVisible();
+    // The scheme just changed and buttons ease their colour over 160ms: let it settle.
+    await page.waitForFunction(() =>
+      document
+        .getAnimations()
+        .every(
+          (animation) =>
+            animation.playState !== 'running' ||
+            animation.effect?.getTiming().iterations === Number.POSITIVE_INFINITY,
+        ),
+    );
     // Delete chat wears the danger colour; Archive chat keeps the plain text colour.
     const colours = await page.getByRole('button', { name: 'Delete chat' }).evaluate((button) => {
       const probe = document.createElement('span');
