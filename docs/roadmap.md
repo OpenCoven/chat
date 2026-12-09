@@ -75,6 +75,8 @@ Every open PR not named above.
 | [#805](https://github.com/OpenCoven/chat/pull/805) | no | [#796](https://github.com/OpenCoven/chat/issues/796) | Review. The Missions tab follows the connection state |
 | [#807](https://github.com/OpenCoven/chat/pull/807) | no | [#806](https://github.com/OpenCoven/chat/issues/806) | Review. Restore chat keeps the restored familiar selected |
 | [#814](https://github.com/OpenCoven/chat/pull/814) | no | [#810](https://github.com/OpenCoven/chat/issues/810) | Review. The contrast tests read colours once transitions settle |
+| [#815](https://github.com/OpenCoven/chat/pull/815) | no | [#809](https://github.com/OpenCoven/chat/issues/809) | Review; `ci:full`. Plainer delete, Missions and screen-address wording |
+| [#816](https://github.com/OpenCoven/chat/pull/816) | no | [#808](https://github.com/OpenCoven/chat/issues/808) | Review. Familiar rows tell screen readers which familiar is responding or holds a draft |
 | [#781](https://github.com/OpenCoven/chat/pull/781) | no | [#780](https://github.com/OpenCoven/chat/issues/780) | Review |
 | [#787](https://github.com/OpenCoven/chat/pull/787) | no | [#782](https://github.com/OpenCoven/chat/issues/782) | Conflicts with `main`; #782 also waits on a decision and a person |
 | [#788](https://github.com/OpenCoven/chat/pull/788) | no | (none) | A README update: rebase its visual changes on `main` and keep the published v0.1.6 link ([review](https://github.com/OpenCoven/chat/pull/788)) |
