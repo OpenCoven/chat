@@ -15,6 +15,13 @@
 //!
 //! The VNC protocol itself (noVNC) runs in the webview; the host never
 //! interprets the frames it carries.
+//!
+//! A `vnc://` address takes the other path, in [`direct`]: a plain TCP
+//! connection to a Mac on the owner's tailnet, where the host checks the
+//! route and reads just enough of the RFB handshake to allow only Apple
+//! Remote Desktop sign-in.
+
+mod direct;
 
 use std::{
     collections::HashMap,
@@ -82,12 +89,14 @@ pub(crate) fn upgrade_target(input: &str) -> Result<url::Url, String> {
     if input.len() > MAX_URL_LEN {
         return Err("The screen address is too long.".into());
     }
-    let mut target = url::Url::parse(input.trim())
-        .map_err(|_| "Enter a WebSocket address such as wss://host/websockify.".to_string())?;
+    let mut target = url::Url::parse(input.trim()).map_err(|_| {
+        "Enter a screen address such as vnc://mac.your-tailnet.ts.net or wss://host/websockify."
+            .to_string()
+    })?;
     let scheme = match target.scheme() {
         "ws" => "http",
         "wss" => "https",
-        _ => return Err("The screen address must start with ws:// or wss://.".into()),
+        _ => return Err("The screen address must start with vnc://, ws:// or wss://.".into()),
     };
     if target.host_str().is_none_or(str::is_empty) {
         return Err("The screen address needs a host.".into());
@@ -99,6 +108,26 @@ pub(crate) fn upgrade_target(input: &str) -> Result<url::Url, String> {
         .set_scheme(scheme)
         .map_err(|()| "The screen address could not be prepared.".to_string())?;
     Ok(target)
+}
+
+/// Where a screen address leads.
+enum Target {
+    WebSocket(url::Url),
+    Direct(direct::DirectTarget),
+}
+
+fn parse_target(input: &str) -> Result<Target, String> {
+    if direct::is_direct(input) {
+        direct::direct_target(input).map(Target::Direct)
+    } else {
+        upgrade_target(input).map(Target::WebSocket)
+    }
+}
+
+/// An opened connection, before its pump starts.
+enum Opened {
+    WebSocket(reqwest::Upgraded),
+    Direct(tokio::net::TcpStream),
 }
 
 /// SHA-1, needed only for the RFC 6455 `Sec-WebSocket-Accept` check. The
@@ -494,7 +523,7 @@ pub(crate) async fn coven_screen_connect(
     url: String,
     on_frame: Channel<InvokeResponseBody>,
 ) -> Result<String, String> {
-    let target = upgrade_target(&url)?;
+    let target = parse_target(&url)?;
     let sessions = Arc::clone(&state.sessions);
     {
         let held = sessions
@@ -506,7 +535,12 @@ pub(crate) async fn coven_screen_connect(
             ));
         }
     }
-    let upgraded = open_socket(target).await?;
+    let opened = match target {
+        Target::WebSocket(target) => Opened::WebSocket(open_socket(target).await?),
+        Target::Direct(target) => {
+            Opened::Direct(direct::open_direct(&target, direct::TAILNET).await?)
+        }
+    };
     let id = uuid::Uuid::new_v4().to_string();
     let (sender, receiver) = mpsc::unbounded_channel();
     {
@@ -526,7 +560,20 @@ pub(crate) async fn coven_screen_connect(
         }
         return Err("The screen viewer went away before the connection opened.".into());
     }
-    tauri::async_runtime::spawn(pump(id.clone(), upgraded, receiver, on_frame, sessions));
+    match opened {
+        Opened::WebSocket(upgraded) => {
+            tauri::async_runtime::spawn(pump(id.clone(), upgraded, receiver, on_frame, sessions));
+        }
+        Opened::Direct(stream) => {
+            tauri::async_runtime::spawn(direct::pump_direct(
+                id.clone(),
+                stream,
+                receiver,
+                on_frame,
+                sessions,
+            ));
+        }
+    }
     Ok(id)
 }
 
