@@ -1,6 +1,6 @@
 # Roadmap
 
-> **Status (2026-12-07).** Each issue’s latest owner update takes precedence over this roadmap. Refresh the release section when the candidate or its publication status changes.
+> **Status (2026-12-09).** Each issue’s latest owner update takes precedence over this roadmap. Refresh the release section when the candidate or its publication status changes.
 
 This page is for maintainers and agents. It is the plan: what has shipped, what the next
 release is, and what each open item is waiting on. It links each issue instead of copying
@@ -67,7 +67,11 @@ Every open PR not named above.
 
 | PR | Draft | For | Waiting on |
 | --- | --- | --- | --- |
-| [#792](https://github.com/OpenCoven/chat/pull/792) | no | [#789](https://github.com/OpenCoven/chat/issues/789) | Review. The user-journey tests; `ci:full`. Its #790 and #791 checks run as ordinary tests since [#794](https://github.com/OpenCoven/chat/pull/794) and [#795](https://github.com/OpenCoven/chat/pull/795) merged |
+| [#792](https://github.com/OpenCoven/chat/pull/792) | no | [#789](https://github.com/OpenCoven/chat/issues/789) | Review. The user-journey tests; `ci:full`. Ported to the inset shell ([#804](https://github.com/OpenCoven/chat/pull/804)); its #790 and #791 checks run as ordinary tests |
+| [#801](https://github.com/OpenCoven/chat/pull/801) | no | [#797](https://github.com/OpenCoven/chat/issues/797) | Review. Chat dates in local time everywhere |
+| [#802](https://github.com/OpenCoven/chat/pull/802) | no | [#798](https://github.com/OpenCoven/chat/issues/798) | Review. A familiar's first chat says it is starting while it answers |
+| [#805](https://github.com/OpenCoven/chat/pull/805) | no | [#796](https://github.com/OpenCoven/chat/issues/796) | Review. The Missions tab follows the connection state |
+| [#807](https://github.com/OpenCoven/chat/pull/807) | no | [#806](https://github.com/OpenCoven/chat/issues/806) | Review. Restore chat keeps the restored familiar selected |
 | [#781](https://github.com/OpenCoven/chat/pull/781) | no | [#780](https://github.com/OpenCoven/chat/issues/780) | Review |
 | [#787](https://github.com/OpenCoven/chat/pull/787) | no | [#782](https://github.com/OpenCoven/chat/issues/782) | Conflicts with `main`; #782 also waits on a decision and a person |
 | [#788](https://github.com/OpenCoven/chat/pull/788) | no | (none) | A README update: rebase its visual changes on `main` and keep the published v0.1.6 link ([review](https://github.com/OpenCoven/chat/pull/788)) |
