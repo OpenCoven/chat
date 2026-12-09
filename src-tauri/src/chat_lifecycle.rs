@@ -68,9 +68,9 @@ pub(crate) fn require_active(data: &Path, id: &str) -> Result<(), String> {
     match state(data, id)? {
         Lifecycle::Active => Ok(()),
         Lifecycle::Archived => Err("Restore this archived chat before sending a message.".into()),
-        Lifecycle::Deleted => {
-            Err("This chat was deleted from Chat. Coven keeps its own record of the session.".into())
-        }
+        Lifecycle::Deleted => Err(
+            "This chat was deleted from Chat. Coven keeps its own record of the session.".into(),
+        ),
     }
 }
 
