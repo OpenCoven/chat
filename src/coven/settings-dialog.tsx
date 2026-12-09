@@ -883,8 +883,8 @@ function DevicesSection({ companion }: SettingsDialogProps) {
       </Group>
       <Group title="Remote screen">
         <Row
-          label="Show screen"
-          hint="The screen button in a chat's header opens a remote desktop over VNC. It starts view only."
+          label="Screen tab"
+          hint="The Screen tab in a familiar's details panel opens a remote desktop over VNC. It starts view only."
           control={null}
         />
       </Group>

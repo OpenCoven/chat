@@ -1,9 +1,12 @@
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 
 const path = '../scripts/native-acceptance/unavailable-row.mjs';
 const { alertOutline, chatDataDir, idOf, textOfAlert, withUnreadableChat, withoutUnreadableChat } =
   await import(path);
+const rows = '../scripts/native-acceptance/rows.mjs';
+const { refreshLocalData } = await import(rows);
 
 test('the row stages an unreadable chat only for a familiar with no record', () => {
   const heads = { astra: 'one', sage: null };
@@ -50,7 +53,9 @@ test("an alert's text is read from AT-SPI's container text as well as named chil
       {
         role: 'text',
         name: '',
-        raw: { text: "Coven couldn't load this chat. Refresh Coven to try again." },
+        raw: {
+          text: "Coven couldn't load this chat. Refresh local data in the details panel to try again.",
+        },
         children: [],
       },
       { role: 'button', name: 'Copy error', raw: {}, children: [] },
@@ -74,4 +79,94 @@ test('an alert the row cannot read is recorded node by node', () => {
     children: [{ role: 'button', name: 'Copy error', raw: { role: 'push button' }, children: [] }],
   };
   expect(alertOutline(alert)).toEqual(['notification', 'push button "Copy error"']);
+});
+
+/** A window that answers role/name lookups from a fixed list of controls. */
+function fakeApp(controls: { role: string; name: string; within?: [string, string] }[]) {
+  const clicked: string[] = [];
+  const lookups: unknown[] = [];
+  const matching = (role: string, name: string, options?: { within?: [string, string] }) =>
+    controls.filter(
+      (control) =>
+        control.role === role &&
+        control.name === name &&
+        (!options?.within ||
+          (control.within?.[0] === options.within[0] && control.within?.[1] === options.within[1])),
+    );
+  const app = {
+    count: async (role: string, name: string, options?: { within?: [string, string] }) =>
+      matching(role, name, options).length,
+    one: async (role: string, name: string, options?: { within?: [string, string] }) => {
+      lookups.push([role, name, options]);
+      const found = matching(role, name, options);
+      if (found.length !== 1) throw new Error(`one ${role} "${name}" (found ${found.length})`);
+      return found[0];
+    },
+    click: async (node: { name: string; within?: [string, string] }) => {
+      clicked.push(node.within ? `${node.name} in ${node.within[1]}` : node.name);
+      if (node.name === 'Show inspector') {
+        controls.splice(controls.indexOf(node as never), 1);
+        for (const name of ['Refresh local data', 'Close inspector'])
+          controls.push({ role: 'button', name, within: ['complementary', 'Familiar inspector'] });
+      }
+    },
+  };
+  return { app, clicked, lookups };
+}
+
+test("refreshing presses the details panel's Refresh local data, not the one in Settings", async () => {
+  const { app, clicked, lookups } = fakeApp([
+    { role: 'button', name: 'Refresh local data', within: ['dialog', 'Settings'] },
+    { role: 'button', name: 'Refresh local data', within: ['complementary', 'Familiar inspector'] },
+  ]);
+  await refreshLocalData(app);
+  expect(clicked).toEqual(['Refresh local data in Familiar inspector']);
+  expect(lookups).toContainEqual([
+    'button',
+    'Refresh local data',
+    expect.objectContaining({ within: ['complementary', 'Familiar inspector'] }),
+  ]);
+});
+
+test('refreshing opens a closed details panel for the press and closes it again', async () => {
+  const { app, clicked } = fakeApp([{ role: 'button', name: 'Show inspector' }]);
+  await refreshLocalData(app);
+  expect(clicked).toEqual([
+    'Show inspector',
+    'Refresh local data in Familiar inspector',
+    'Close inspector in Familiar inspector',
+  ]);
+});
+
+test('refreshing moves the details panel to Overview when another tab shows', async () => {
+  const controls = [
+    { role: 'button', name: 'Overview', within: ['complementary', 'Familiar inspector'] },
+  ] as { role: string; name: string; within?: [string, string] }[];
+  const { app, clicked } = fakeApp(controls);
+  const click = app.click;
+  app.click = async (node) => {
+    await click(node);
+    if (node.name === 'Overview')
+      controls.push({
+        role: 'button',
+        name: 'Refresh local data',
+        within: ['complementary', 'Familiar inspector'],
+      });
+  };
+  await refreshLocalData(app);
+  expect(clicked).toEqual([
+    'Overview in Familiar inspector',
+    'Refresh local data in Familiar inspector',
+  ]);
+});
+
+test('no native row presses the removed header refresh', () => {
+  for (const script of ['run', 'portraits', 'stop-recovery', 'unavailable-row']) {
+    const source = readFileSync(
+      join(process.cwd(), 'scripts', 'native-acceptance', `${script}.mjs`),
+      'utf8',
+    );
+    expect(source, script).not.toContain('Refresh Coven');
+    expect(source, script).toContain('refreshLocalData(');
+  }
 });

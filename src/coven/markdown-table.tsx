@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { Icon } from '../design/minimal-icons';
 import { CopyButton } from './copy-button';
 import { LinkReviewContext, LinkReviewScope } from './external-link-review';
 import './markdown-table.css';
@@ -209,7 +210,7 @@ export function MarkdownTable({
               title="Expand table"
               onClick={(event) => expand(event.currentTarget)}
             >
-              Expand
+              <Icon name="arrows-out" size={14} />
             </button>
             <CopyButton text={source.source} label="Copy table Markdown" />
           </>

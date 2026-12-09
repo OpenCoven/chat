@@ -123,13 +123,20 @@ export function ScreenViewer({
     rfb.viewOnly = viewOnly;
     rfb.scaleViewport = true;
     rfb.background = 'transparent';
+    // noVNC names the desktop while it reads ServerInit, before it reports the
+    // connection, so the name is kept here until `connect` can show it. It
+    // belongs to this attempt alone: the next connect starts without one. A
+    // server that sends an empty name is shown as the familiar's screen.
+    let desktopName = '';
+    const shownName = () => desktopName || (familiarName ?? 'screen');
     rfb.addEventListener('connect', () => {
-      if (live()) setPhase({ kind: 'connected', name: familiarName ?? 'screen' });
+      if (live()) setPhase({ kind: 'connected', name: shownName() });
     });
     rfb.addEventListener('desktopname', (event) => {
-      const { name } = (event as RfbDesktopNameEvent).detail;
-      if (live())
-        setPhase((current) => (current.kind === 'connected' ? { ...current, name } : current));
+      if (!live()) return;
+      desktopName = (event as RfbDesktopNameEvent).detail.name;
+      const name = shownName();
+      setPhase((current) => (current.kind === 'connected' ? { ...current, name } : current));
     });
     rfb.addEventListener('credentialsrequired', (event) => {
       const { types } = (event as RfbCredentialsRequiredEvent).detail;
