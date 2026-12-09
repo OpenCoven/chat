@@ -23,7 +23,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
-import { sleep, until } from './driver.mjs';
+import { familiarRow, sleep, until } from './driver.mjs';
 import { Lane, Row, showFamiliars } from './rows.mjs';
 import { browserFiles, containing, sqlitePlaces } from './storage.mjs';
 import { installedAt, installPaths } from './windows/installed-exe.mjs';
@@ -176,7 +176,7 @@ export async function autofillUpgradeRow({
     if (screen === 'setup') throw new Error('v0.0.8 opened setup, not the chat');
     if (screen !== `Message ${first}`) {
       await showFamiliars(lane, row);
-      await lane.app.click(await lane.app.one('button', first));
+      await lane.app.click(await lane.app.one('button', familiarRow(first)));
       await lane.composer(first);
     }
 
@@ -209,7 +209,7 @@ export async function autofillUpgradeRow({
     let left = first;
     if (second) {
       await showFamiliars(lane, row);
-      await lane.app.click(await lane.app.one('button', second));
+      await lane.app.click(await lane.app.one('button', familiarRow(second)));
       await lane.composer(second);
       left = second;
       // Local storage reaches disk a few seconds after a change.

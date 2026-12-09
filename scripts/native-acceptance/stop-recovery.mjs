@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
-import { PLATFORM, until } from './driver.mjs';
+import { familiarRow, PLATFORM, until } from './driver.mjs';
 import { Row, refreshLocalData, showFamiliars } from './rows.mjs';
 import { chatDataDir, idOf } from './unavailable-row.mjs';
 
@@ -48,7 +48,7 @@ function conversation(cli, familiarId) {
 
 async function select(lane, name) {
   await showFamiliars(lane);
-  await lane.app.click(await lane.app.one('button', name, { timeout: 30_000 }));
+  await lane.app.click(await lane.app.one('button', familiarRow(name), { timeout: 30_000 }));
   await lane.composer(name);
   await lane.idle();
 }

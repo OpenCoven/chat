@@ -887,10 +887,10 @@ export async function switchRow(s, first, second) {
     chat: (await s.all('textbox', `Message ${second}`)).length ? second : first,
   });
   try {
-    await s.click(await s.one('button', second));
+    await s.click(await s.familiar(second));
     const typed = await (await typeDraft(s, second, 'Draft kept for later')).property('value');
     row.note(`${second}'s draft as the composer showed it after typing`, typed);
-    await s.click(await s.one('button', first));
+    await s.click(await s.familiar(first));
     const probe = await typeDraft(s, first, 'Probe');
     row.note(`${first}'s composer after typing "Probe"`, await probe.property('value'));
     await clearComposer(s, probe);
@@ -910,7 +910,7 @@ export async function switchRow(s, first, second) {
 
     // The rail: each click first closes one open layer, then the next switches.
     const target = await s.execute(
-      `const row = [...document.querySelectorAll('button.coven-agent-row')].find((b) => b.getAttribute('aria-label') === arguments[0]);
+      `const row = [...document.querySelectorAll('button.coven-agent-row')].find((b) => { const label = b.getAttribute('aria-label') ?? ''; return label === arguments[0] || (label.startsWith(arguments[0]) && /^ \\([^()]+\\)$/.test(label.slice(arguments[0].length))); });
       const box = row.getBoundingClientRect();
       return { x: box.left + box.width / 2, y: box.top + box.height / 2 };`,
       second,
@@ -949,7 +949,7 @@ export async function switchRow(s, first, second) {
     row.error = error.message;
     await snapshot(row.id);
     await reset(s);
-    await s.click(await s.one('button', first)).catch(() => undefined);
+    await s.click(await s.familiar(first)).catch(() => undefined);
   }
   return row;
 }
@@ -1030,7 +1030,7 @@ export async function approvalRow(s, familiar) {
   const bodyHas = (text) =>
     s.execute('return document.body.innerText.includes(arguments[0]);', text);
   try {
-    await s.click(await s.one('button', familiar));
+    await s.click(await s.familiar(familiar));
     await composerOf(s, familiar);
     const folder = await familiarFolder(s);
     row.note("the familiar's folder", folder);
@@ -1138,7 +1138,7 @@ export async function defaultAccessRow(s, familiar, fullAccess) {
   };
   let proofDirectory;
   try {
-    await s.click(await s.one('button', familiar));
+    await s.click(await s.familiar(familiar));
     await composerOf(s, familiar);
     const workspace = await familiarFolder(s);
     proofDirectory = fullAccess ? mkdtempSync(join(tmpdir(), 'chat-full-access-')) : undefined;
@@ -1241,7 +1241,7 @@ export async function runBudgetRow(s, familiar) {
   let folder;
   let narrowed = false;
   try {
-    await s.click(await s.one('button', familiar));
+    await s.click(await s.familiar(familiar));
     await composerOf(s, familiar);
     folder = mkdtempSync(join(tmpdir(), 'chat-run-budget-'));
     const proof = resolve(join(folder, 'one-round.txt'));
@@ -1291,7 +1291,7 @@ export async function rightClickRow(s, familiar, opened) {
   const row = new Row('504-1-context', 'Right-click on a link (partial)');
   try {
     const before = opened.received().length;
-    await s.click(await s.one('button', familiar));
+    await s.click(await s.familiar(familiar));
     await conversationLoaded(s, row, 'three steps');
     const link = (await s.all('link', 'Handoff check')).at(-1);
     await link.evaluate(`window.__linkEvents = [];

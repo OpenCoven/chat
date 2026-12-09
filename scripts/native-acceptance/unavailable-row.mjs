@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { PLATFORM, sleep, until, walk } from './driver.mjs';
+import { familiarRow, PLATFORM, sleep, until, walk } from './driver.mjs';
 import { listen, Row, refreshLocalData, showFamiliars, shownText } from './rows.mjs';
 
 export const THIRD = 'Wren';
@@ -180,7 +180,7 @@ export async function unavailableRow(lane, familiar) {
       lane.shot('unavailable-chat');
 
       await showFamiliars(lane);
-      await app.click(await app.one('button', familiar));
+      await app.click(await app.one('button', familiarRow(familiar)));
       const open = await until(
         `${familiar}'s composer to be enabled`,
         async () => {
