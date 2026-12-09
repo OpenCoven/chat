@@ -296,6 +296,80 @@ mod tests {
         cleanup(&data, &["old", "selected", "unrelated", "fresh"]);
     }
 
+    /// Like `captured`, for a named familiar.
+    fn owned_by(data: &Path, familiar: &str, id: &str, date: &str) -> Value {
+        let mut session = captured(data, id, date);
+        session["familiarId"] = json!(familiar);
+        session
+    }
+
+    // The host half of two user journeys (e2e/journeys/first-run.spec.ts and
+    // several-familiars.spec.ts): a familiar's first message starts its one
+    // chat, later messages resume only that chat, and two familiars never
+    // share or take over each other's.
+    #[test]
+    fn each_familiar_starts_one_chat_and_resumes_only_its_own() {
+        let data = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let changed = "This familiar's chat has changed since the run started";
+        for familiar in ["astra", "sol"] {
+            ensure_empty(&data, familiar).unwrap();
+            assert_eq!(head(&data, familiar).unwrap(), None);
+        }
+
+        // First messages: nothing to resume, so each run's session becomes the head.
+        let astra = owned_by(&data, "astra", "astra-first", "2026-12-01");
+        let sol = owned_by(&data, "sol", "sol-first", "2026-12-02");
+        advance(&data, "astra", None, "astra-first").unwrap();
+        advance(&data, "sol", None, "sol-first").unwrap();
+        assert_eq!(
+            head(&data, "astra").unwrap().as_deref(),
+            Some("astra-first")
+        );
+        assert_eq!(head(&data, "sol").unwrap().as_deref(), Some("sol-first"));
+        assert_eq!(require_current(&data, "astra-first").unwrap(), "astra");
+        assert_eq!(require_current(&data, "sol-first").unwrap(), "sol");
+
+        // A run that started from no chat, or from the other familiar's, can't save here.
+        owned_by(&data, "astra", "astra-second", "2026-12-03");
+        assert!(advance(&data, "astra", None, "astra-second")
+            .unwrap_err()
+            .contains(changed));
+        assert!(advance(&data, "astra", Some("sol-first"), "astra-second")
+            .unwrap_err()
+            .contains(changed));
+        // Only history Chat wrote can become a head.
+        assert_eq!(
+            advance(&data, "sol", Some("sol-first"), "from-the-cli").unwrap_err(),
+            "This session was not created in Chat. Only app-owned familiar threads can be opened."
+        );
+        assert_eq!(head(&data, "sol").unwrap().as_deref(), Some("sol-first"));
+
+        // The list shows each familiar's one chat.
+        let listed = project(&data, &[astra.clone(), sol.clone()], |_| None).unwrap();
+        let mut pairs: Vec<(&str, &str)> = listed
+            .iter()
+            .map(|session| {
+                (
+                    session["familiarId"].as_str().unwrap(),
+                    session["id"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        pairs.sort_unstable();
+        assert_eq!(pairs, [("astra", "astra-first"), ("sol", "sol-first")]);
+        assert!(listed.iter().all(|session| session["archived"] == false));
+
+        // The next message resumes Astra's chat; Sol's stays as it was.
+        advance(&data, "astra", Some("astra-first"), "astra-second").unwrap();
+        assert_eq!(
+            require_current(&data, "astra-first").unwrap_err(),
+            "This conversation is no longer this familiar's current chat. Reopen the familiar from the sidebar to continue."
+        );
+        assert_eq!(require_current(&data, "astra-second").unwrap(), "astra");
+        assert_eq!(head(&data, "sol").unwrap().as_deref(), Some("sol-first"));
+        cleanup(&data, &["astra-first", "astra-second", "sol-first"]);
+    }
+
     #[test]
     fn invalid_full_or_corrupt_mapping_is_not_replaced() {
         let data = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
