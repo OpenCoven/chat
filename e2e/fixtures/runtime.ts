@@ -394,7 +394,7 @@ export async function installRuntimeFixture(
               case 'coven_runtime_read': {
                 if (typeof args.id === 'string' && state.tombstones?.includes(args.id))
                   throw new Error(
-                    'This chat was deleted from Chat. Original CLI/Cave history is untouched.',
+                    'This chat was deleted from Chat. Coven keeps its own record of the session.',
                   );
                 const selected = Object.values(state.heads).find(
                   (head) => head.session.id === args.id,

@@ -111,7 +111,7 @@ test('tidying up: archive, restore, and delete a chat across reloads', async ({ 
     await expect(page.getByText('Scratch work to delete', { exact: true })).toBeVisible();
     await chatAction(page, 'Delete chat');
     const dialog = page.getByRole('dialog', { name: 'Delete chat from this app?' });
-    await expect(dialog).toContainText(/Original CLI.*history is untouched/);
+    await expect(dialog).toContainText(/Coven keeps its own record of the session\./);
     await expect(dialog.getByRole('button', { name: 'Keep chat' })).toBeFocused();
     await dialog.getByRole('button', { name: 'Keep chat' }).click();
     await expect(dialog).toBeHidden();
