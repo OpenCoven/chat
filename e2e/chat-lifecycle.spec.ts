@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
-import { contrastFailures } from './contrast';
+import { contrastFailures, stylesSettled } from './contrast';
 
 /** Turns the archived view on or off in Settings, then closes Settings. */
 async function showArchived(page: Page, on: boolean) {
@@ -178,6 +178,8 @@ for (const colorScheme of ['dark', 'light'] as const) {
     await expect(page.getByRole('textbox', { name: 'Message Lifecycle familiar' })).toBeEnabled();
     const found: string[] = [];
     await expect(page.getByRole('button', { name: 'Archive chat' })).toBeVisible();
+    // The scheme change above eases every themed colour; read them once settled (#810).
+    await stylesSettled(page);
     // Delete chat wears the danger colour; Archive chat keeps the plain text colour.
     const colours = await page.getByRole('button', { name: 'Delete chat' }).evaluate((button) => {
       const probe = document.createElement('span');
