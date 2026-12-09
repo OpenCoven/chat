@@ -14,7 +14,7 @@ test('losing the runtime: Coven disappears mid-session, the window says so, then
   await installRuntimeFixture(page);
   const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
   const disconnected = page.getByRole('textbox', { name: 'Message', exact: true });
-  const refresh = page.getByRole('button', { name: 'Refresh Coven' });
+  const refresh = page.getByRole('button', { name: 'Refresh local data' });
 
   await test.step('A working chat', async () => {
     await page.goto('/');
@@ -104,7 +104,7 @@ test('losing the runtime: the inspector agrees that Coven is missing', async ({ 
   await page.evaluate(() => {
     window.__fixtureCovenAvailable = false;
   });
-  await page.getByRole('button', { name: 'Refresh Coven' }).click();
+  await page.getByRole('button', { name: 'Refresh local data' }).click();
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeDisabled();
   const inspector = page.getByRole('complementary', { name: 'Familiar inspector' });
   await expect(inspector.getByText(/Select a familiar/)).toHaveCount(0, { timeout: 2_000 });

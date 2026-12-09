@@ -19,9 +19,9 @@ async function lifecycleRequests(page: Page) {
     .map((request) => request.args);
 }
 
+/** Archive chat and Delete chat sit at the bottom of the details panel's Overview. */
 async function chatAction(page: Page, name: 'Archive chat' | 'Delete chat') {
-  await page.getByRole('button', { name: 'Chat actions' }).click();
-  await page.getByRole('menuitem', { name }).click();
+  await page.getByRole('button', { name, exact: true }).click();
 }
 
 // Journey 6: tidy up after some work. Archive a chat, find it again, restore
@@ -54,13 +54,16 @@ test('tidying up: archive, restore, and delete a chat across reloads', async ({ 
   });
 
   await test.step('Chat actions wait while a run is going', async () => {
+    const actions = ['Archive chat', 'Delete chat'].map((name) =>
+      page.getByRole('button', { name, exact: true }),
+    );
     await otherComposer.fill('One more thing');
     await send.click();
     await expect(stop).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Chat actions' })).toBeDisabled();
+    for (const action of actions) await expect(action).toBeDisabled();
     await stop.click();
     await expect(stop).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Chat actions' })).toBeEnabled();
+    for (const action of actions) await expect(action).toBeEnabled();
   });
 
   await test.step('Archive keeps the history and takes the familiar off the list', async () => {
@@ -112,7 +115,7 @@ test('tidying up: archive, restore, and delete a chat across reloads', async ({ 
     await expect(dialog.getByRole('button', { name: 'Keep chat' })).toBeFocused();
     await dialog.getByRole('button', { name: 'Keep chat' }).click();
     await expect(dialog).toBeHidden();
-    await expect(page.getByRole('button', { name: 'Chat actions' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Delete chat', exact: true })).toBeFocused();
     await expect(page.getByText('Scratch work to delete', { exact: true })).toBeVisible();
   });
 
@@ -130,7 +133,9 @@ test('tidying up: archive, restore, and delete a chat across reloads', async ({ 
     await other.click();
     await expect(otherComposer).toBeEnabled();
     await expect(page.getByText('Scratch work to delete', { exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Chat actions' })).toHaveCount(0);
+    // No chat yet, so nothing to archive or delete.
+    await expect(page.getByRole('button', { name: 'Delete chat', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Archive chat', exact: true })).toHaveCount(0);
     await showArchived(page, true);
     await expect(other).toHaveCount(0);
     await showArchived(page, false);

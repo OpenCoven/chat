@@ -94,7 +94,7 @@ test('files and formatted replies: drop, send, inspect the tool, table and link,
     const tools = page.getByRole('list', { name: 'Tool activity' });
     await expect(tools).toBeVisible();
     const read = page.locator('.coven-tool').first();
-    await read.locator('summary').click();
+    await read.locator('.fr-disclosure-trigger').first().click();
     await expect(read.getByLabel('Read raw arguments', { exact: true })).toContainText(
       '/fixture/workspace/agenda.md',
     );

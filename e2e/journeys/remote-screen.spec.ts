@@ -19,6 +19,17 @@ async function screenRequests(page: Page, command: string) {
 // handshake with no authentication, so noVNC runs unmodified; it sends no
 // framebuffer, so pixels on screen are out of scope here.
 // README: "Remote screen (VNC)".
+/** The details panel's Screen tab, with the panel shown first if it is folded away. */
+async function openScreenTab(page: import('@playwright/test').Page) {
+  const show = page.getByRole('button', { name: 'Show inspector', exact: true });
+  if (await show.isVisible()) await show.click();
+  const tab = page
+    .getByRole('complementary', { name: 'Familiar inspector' })
+    .getByRole('button', { name: 'Screen', exact: true });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-pressed', 'true');
+}
+
 test('remote screen: a refused connect, a connected desktop, and closing drops it', async ({
   page,
 }) => {
@@ -33,10 +44,10 @@ test('remote screen: a refused connect, a connected desktop, and closing drops i
   const field = viewer.getByLabel('Screen address');
   const connect = viewer.getByRole('button', { name: 'Connect' });
 
-  await test.step('Show screen opens the viewer, which needs an address first', async () => {
+  await test.step('The Screen tab opens the viewer, which needs an address first', async () => {
     await page.goto('/');
     await expect(page.getByRole('textbox', { name: 'Message Local familiar' })).toBeEnabled();
-    await page.getByRole('button', { name: 'Show screen' }).click();
+    await openScreenTab(page);
     await expect(viewer).toBeVisible();
     await expect(viewer).toContainText('Not connected.');
     await expect(connect).toBeDisabled();
@@ -70,18 +81,23 @@ test('remote screen: a refused connect, a connected desktop, and closing drops i
     expect(await screenRequests(page, 'coven_screen_disconnect')).toHaveLength(1);
   });
 
-  await test.step('Closing the pane while connected drops that connection too', async () => {
+  await test.step('Close screen while connected drops that connection too, back on Overview', async () => {
     await connect.click();
     await expect(viewer).toContainText('Connected to');
-    await page.getByRole('button', { name: 'Hide screen' }).click();
+    await page.getByRole('button', { name: 'Close screen', exact: true }).click();
     await expect(viewer).toHaveCount(0);
+    await expect(
+      page
+        .getByRole('complementary', { name: 'Familiar inspector' })
+        .getByRole('button', { name: 'Overview', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
     await expect
       .poll(async () => (await screenRequests(page, 'coven_screen_disconnect')).length)
       .toBe(2);
   });
 
   await test.step('Reopened, the pane remembers neither the address nor the connection', async () => {
-    await page.getByRole('button', { name: 'Show screen' }).click();
+    await openScreenTab(page);
     await expect(viewer).toContainText('Not connected.');
     await expect(field).toHaveValue('');
   });
@@ -107,7 +123,7 @@ test('remote screen: the status names the desktop the server reports', async ({ 
   await installRuntimeFixture(page, { screen: { rfb: { desktopName: 'sandbox:1' } } });
   await page.goto('/');
   await expect(page.getByRole('textbox', { name: 'Message Local familiar' })).toBeEnabled();
-  await page.getByRole('button', { name: 'Show screen' }).click();
+  await openScreenTab(page);
   const viewer = page.getByRole('region', { name: 'Screen viewer' });
   await viewer.getByLabel('Screen address').fill(address);
   await viewer.getByRole('button', { name: 'Connect' }).click();
