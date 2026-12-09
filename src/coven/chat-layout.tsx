@@ -14,6 +14,7 @@ import {
   useState,
 } from 'react';
 import {
+  Disclosure,
   FamButton,
   FamIconButton,
   INSPECTOR_TABS,
@@ -44,7 +45,8 @@ import {
   type ChatAttachment,
   formatAttachmentSize,
 } from './attachments';
-import { ChatLifecycleControls } from './chat-lifecycle';
+import { AvatarRail } from './avatar-rail';
+import { ChatLifecycleActions, ChatLifecycleControls } from './chat-lifecycle';
 import { CompanionPanel } from './companion-panel';
 import { ContextPicker } from './context-picker';
 import { CopyButton } from './copy-button';
@@ -269,6 +271,23 @@ export function emptyThreadText(connected: boolean, familiarName?: string, anyFa
       ? 'Select a familiar from the sidebar to start a conversation.'
       : 'No familiars are configured in Coven yet. Configure one, then refresh.';
   return `This is the start of your conversation with ${familiarName}. Send the first message below.`;
+}
+
+/**
+ * The inspector's Overview copy while no familiar is selected, decided the same
+ * way as `emptyThreadText` so the card cannot ask for a choice that can't be
+ * made. Each state names the "Refresh local data" control under the card,
+ * because that is what the reader presses once the obstacle is gone.
+ *
+ * A disconnected runtime wins over a familiar list left from before it went
+ * away: nothing in that list can be chatted with until Coven answers again.
+ */
+export function overviewEmptyText(connected: boolean, anyFamiliars: boolean) {
+  if (!connected)
+    return 'Connect to your local Coven CLI, then choose Refresh local data to see your familiars.';
+  return anyFamiliars
+    ? 'Select a familiar to chat with your local Coven CLI. Every message is sent on its behalf.'
+    : 'No familiars are configured in Coven yet. Configure one, then choose Refresh local data.';
 }
 
 /**
@@ -722,7 +741,15 @@ export function ChatLayout(props: ChatLayoutProps) {
   const [inspector, setInspector] = useState(() => tier === 'wide');
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<InspectorTab>('overview');
-  const [screenOpen, setScreenOpen] = useState(false);
+  // The familiar whose Screen tab has been opened. Its viewer stays mounted,
+  // hidden, while another tab shows, so the connection survives the switch.
+  // Another familiar never inherits it: the viewer's teardown closes the host
+  // connection and forgets the address.
+  const [screenFor, setScreenFor] = useState<string | null>(null);
+  const keptScreen =
+    tab === 'screen' ? props.familiarId : screenFor === props.familiarId ? screenFor : null;
+  if (keptScreen !== screenFor) setScreenFor(keptScreen);
+  const screenOpen = keptScreen !== null;
   const [preferences, setPreferences] = useStoredPreferences();
   // The open Settings section, or null while Settings is closed.
   const [settings, setSettings] = useState<SettingsSection | null>(null);
@@ -775,7 +802,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   const [previewWidth, setPreviewWidth] = useState<number | null>(null);
   const resizable = inspector && !inspectorOverlay;
   // The same widths the shell's CSS variables name below.
-  const leftTrack = sidebar && !drawers ? 300 : 28;
+  const leftTrack = drawers ? 28 : sidebar ? 300 : 60;
   const room = inspectorRoom(shellWidth, leftTrack);
   const inspectorWidth = settleInspectorWidth(previewWidth ?? preferences.inspectorWidth, room);
   const direction =
@@ -825,6 +852,13 @@ export function ChatLayout(props: ChatLayoutProps) {
     setTab('overview');
     openInspector();
   }
+  // Closing the viewer ends its connection and returns the panel to Overview.
+  // The Close button leaves the page, so focus moves to the Overview tab.
+  function closeScreen() {
+    setScreenFor(null);
+    setTab('overview');
+    inspectorRef.current?.querySelector<HTMLButtonElement>('.fr-tabs button')?.focus();
+  }
   showCard.current = showFamiliarCard;
   useRailShortcuts(
     () => (sidebar ? setSidebar(false) : openSidebar()),
@@ -867,7 +901,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   const runName =
     props.familiars.find((item) => item.id === runFamiliarId)?.name ?? 'Another familiar';
   // Runs that ended elsewhere and have not been looked at; the collapsed
-  // familiar tab counts them, since the rows that say so are out of sight.
+  // familiar tab, the avatar rail's toggle and the window title count them,
+  // since the rows that say so are out of sight.
   const pendingRuns = Object.keys(props.finished ?? {}).filter(
     (id) => id !== runFamiliarId && props.familiars.some((item) => item.id === id),
   ).length;
@@ -1226,15 +1261,14 @@ export function ChatLayout(props: ChatLayoutProps) {
       : '';
   const headOf = (familiarId: string) =>
     props.sessions.find((session) => session.familiarId === familiarId);
-  // Most recent activity first; familiars without a dated thread keep the
-  // CLI's own order after them.
-  const agents = props.familiars
-    .filter(
-      (item) =>
-        matchesFamiliar(item, query) &&
-        Boolean(headOf(item.id)?.archived) === Boolean(props.archivedFilter),
-    )
+  // The list's familiars in its order: most recent activity first; familiars
+  // without a dated thread keep the CLI's own order after them. The folded
+  // avatar rail shows them all: a search typed into the hidden list does not
+  // thin it.
+  const listed = props.familiars
+    .filter((item) => Boolean(headOf(item.id)?.archived) === Boolean(props.archivedFilter))
     .sort((a, b) => activityTime(headOf(b.id)?.updatedAt) - activityTime(headOf(a.id)?.updatedAt));
+  const agents = listed.filter((item) => matchesFamiliar(item, query));
   const listRef = useRef<HTMLDivElement>(null);
   // Cmd/Ctrl+[ and ] walk the list as it is shown: same filter, same order.
   useStepShortcut((direction) => {
@@ -1273,7 +1307,11 @@ export function ChatLayout(props: ChatLayoutProps) {
         style={
           {
             '--coven-text-scale': TEXT_SCALE[preferences.textSize],
-            '--coven-sidebar-w': sidebar && !drawers ? '300px' : 'var(--coven-rail-tab-w)',
+            '--coven-sidebar-w': drawers
+              ? 'var(--coven-rail-tab-w)'
+              : sidebar
+                ? '300px'
+                : 'var(--coven-avatar-rail-w)',
             '--coven-inspector-w': resizable ? `${inspectorWidth}px` : 'var(--coven-rail-tab-w)',
           } as CSSProperties
         }
@@ -1287,34 +1325,52 @@ export function ChatLayout(props: ChatLayoutProps) {
             onClick={closeDrawers}
           />
         ) : null}
-        <button
-          type="button"
-          className="coven-rail-tab coven-rail-tab--left"
-          // While the scrim is up it owns the surface; a reserved tab sitting
-          // over it would swallow the dismiss click.
-          hidden={sidebar || scrim}
-          aria-label={
-            pendingRuns
-              ? `Show familiars (${pendingRuns} finished ${pendingRuns === 1 ? 'run' : 'runs'})`
-              : 'Show familiars'
-          }
-          aria-controls="coven-familiars-sidebar"
-          aria-expanded={false}
-          aria-keyshortcuts={LEFT_RAIL_SHORTCUT}
-          title={LEFT_RAIL_HINT}
-          data-opens="sidebar"
-          onClick={openSidebar}
-        >
-          {pendingRuns ? (
-            <span className="coven-rail-tab-badge" aria-hidden="true">
-              {pendingRuns}
+        {drawers ? (
+          <button
+            type="button"
+            className="coven-rail-tab coven-rail-tab--left"
+            // While the scrim is up it owns the surface; a reserved tab sitting
+            // over it would swallow the dismiss click.
+            hidden={sidebar || scrim}
+            aria-label={
+              pendingRuns
+                ? `Show familiars (${pendingRuns} finished ${pendingRuns === 1 ? 'run' : 'runs'})`
+                : 'Show familiars'
+            }
+            aria-controls="coven-familiars-sidebar"
+            aria-expanded={false}
+            aria-keyshortcuts={LEFT_RAIL_SHORTCUT}
+            title={LEFT_RAIL_HINT}
+            data-opens="sidebar"
+            onClick={openSidebar}
+          >
+            {pendingRuns ? (
+              <span className="coven-rail-tab-badge" aria-hidden="true">
+                {pendingRuns}
+              </span>
+            ) : null}
+            <span className="coven-rail-tab-label">Familiars</span>
+            <span className="coven-rail-tab-cue" aria-hidden="true">
+              <Icon name="caret-right" size={14} />
             </span>
-          ) : null}
-          <span className="coven-rail-tab-label">Familiars</span>
-          <span className="coven-rail-tab-cue" aria-hidden="true">
-            <Icon name="caret-right" size={14} />
-          </span>
-        </button>
+          </button>
+        ) : sidebar ? null : (
+          // Wide and medium: the closed list folds to its avatars. While the
+          // inspector drawer's scrim is up it owns the surface, as for the tab.
+          <AvatarRail
+            familiars={listed}
+            selectedId={props.familiarId || undefined}
+            finished={props.finished ?? {}}
+            runFamiliarId={runFamiliarId || undefined}
+            pending={pendingRuns}
+            onSelect={chooseFamiliar}
+            onOpen={openSidebar}
+            shortcut={LEFT_RAIL_SHORTCUT}
+            hint={LEFT_RAIL_HINT}
+            disabled={props.lifecycleBusy}
+            hidden={scrim}
+          />
+        )}
         <button
           type="button"
           className="coven-rail-tab coven-rail-tab--right"
@@ -1354,7 +1410,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                 <Icon name="sidebar-simple" size={15} />
               </button>
               <FamIconButton
-                icon="gear-six"
+                icon="sliders-horizontal"
                 size="sm"
                 label={update.kind === 'available' ? 'Settings, update available' : 'Settings'}
                 title={SETTINGS_HINT}
@@ -1582,48 +1638,18 @@ export function ChatLayout(props: ChatLayoutProps) {
             )}
             <div className="fr-thread-header-actions">
               <FamIconButton
-                icon="monitor"
-                label={screenOpen ? 'Hide screen' : 'Show screen'}
-                title={screenOpen ? 'Hide the remote screen' : 'View a remote screen over VNC'}
-                aria-pressed={screenOpen}
-                // The viewer is only in the page while open; a reference to a missing
-                // id is invalid and cannot be followed.
-                aria-controls={screenOpen ? 'coven-screen-viewer' : undefined}
-                onClick={() => setScreenOpen((open) => !open)}
-              />
-              <FamIconButton
-                icon="gear-six"
+                icon="sliders-horizontal"
                 label="Open settings"
                 title={SETTINGS_HINT}
                 aria-keyshortcuts={SETTINGS_SHORTCUT}
                 aria-haspopup="dialog"
                 onClick={(event) => openSettings('general', event.currentTarget)}
               />
-              <FamIconButton
-                icon="arrow-clockwise"
-                label="Refresh Coven"
-                className={props.loading ? 'coven-refreshing' : undefined}
-                disabled={props.busy || props.loading || props.lifecycleBusy}
-                onClick={props.onRefresh}
-              />
             </div>
           </header>
           {/* Optional panels share one grid row, so opening them can never push
             the transcript or the composer out of their tracks. */}
           <div className="coven-thread-panels">
-            {screenOpen ? (
-              <div id="coven-screen-viewer">
-                {/* Keyed by familiar: switching threads unmounts the pane, and its
-                  teardown closes the host connection and forgets the address. */}
-                <ScreenViewer
-                  key={props.familiarId}
-                  relay={props.screen}
-                  familiarName={familiar?.name}
-                  onClose={() => setScreenOpen(false)}
-                  {...(props.screenLoadRfb ? { loadRfb: props.screenLoadRfb } : {})}
-                />
-              </div>
-            ) : null}
             {findOpen ? (
               <search className="coven-find" aria-label="Find in conversation">
                 <input
@@ -1687,16 +1713,17 @@ export function ChatLayout(props: ChatLayoutProps) {
             }}
           >
             <div className="fr-column">
-              {props.status ? (
-                <details className="coven-connection" open={!props.ready}>
-                  <summary>{props.ready ? 'Connection details' : 'Coven setup required'}</summary>
-                  <output className="coven-status">{props.status}</output>
-                  <CopyButton
-                    className="coven-status-copy"
-                    text={props.status}
-                    label="Copy connection details"
-                  />
-                </details>
+              {props.status && !props.ready ? (
+                <Disclosure label="Coven setup required" defaultOpen className="coven-connection">
+                  <div className="coven-status-row">
+                    <output className="coven-status">{props.status}</output>
+                    <CopyButton
+                      className="coven-status-copy"
+                      text={props.status}
+                      label="Copy setup details"
+                    />
+                  </div>
+                </Disclosure>
               ) : null}
               {props.partialHistory ? (
                 <div className="coven-notice coven-history-notice" role="note">
@@ -2165,8 +2192,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                     <div className="fr-card fr-card--lift fr-overview-purpose">
                       <span className="fr-eyebrow">Overview</span>
                       <span className="fr-purpose">
-                        Select a familiar to chat with your local Coven CLI. Every message is sent
-                        on its behalf.
+                        {overviewEmptyText(props.connected, props.familiars.length > 0)}
                       </span>
                     </div>
                   )}
@@ -2256,10 +2282,30 @@ export function ChatLayout(props: ChatLayoutProps) {
                       </div>
                     </div>
                   ) : null}
+                  {session && props.onLifecycle && (
+                    <ChatLifecycleActions
+                      key={session.id}
+                      id={session.id}
+                      title={session.title}
+                      archived={Boolean(props.selectedArchived)}
+                      disabled={
+                        props.busy ||
+                        props.loading ||
+                        Boolean(props.attaching) ||
+                        Boolean(props.lifecycleBusy) ||
+                        Boolean(props.lifecycleLocked)
+                      }
+                      pending={Boolean(props.lifecycleBusy)}
+                      error={props.error}
+                      onChange={props.onLifecycle}
+                    />
+                  )}
                   <FamButton
                     size="sm"
+                    leadingIcon="arrow-clockwise"
+                    className={props.loading ? 'coven-refreshing' : undefined}
                     onClick={props.onRefresh}
-                    disabled={props.busy || props.loading}
+                    disabled={props.busy || props.loading || props.lifecycleBusy}
                   >
                     Refresh local data
                   </FamButton>
@@ -2378,6 +2424,19 @@ export function ChatLayout(props: ChatLayoutProps) {
                     <p>Select a familiar to send it a mission.</p>
                   </div>
                 )
+              ) : null}
+              {screenOpen ? (
+                <div id="coven-screen-viewer" hidden={tab !== 'screen'}>
+                  {/* Keyed by familiar: switching threads unmounts the viewer, and its
+                    teardown closes the host connection and forgets the address. */}
+                  <ScreenViewer
+                    key={props.familiarId}
+                    relay={props.screen}
+                    familiarName={familiar?.name}
+                    onClose={closeScreen}
+                    {...(props.screenLoadRfb ? { loadRfb: props.screenLoadRfb } : {})}
+                  />
+                </div>
               ) : null}
             </section>
           </div>

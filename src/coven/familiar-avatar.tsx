@@ -4,7 +4,7 @@ import { cx } from '../design/familiars-ui';
 export type FamiliarAvatarProps = {
   name: string;
   avatarUrl?: string | undefined;
-  size: 18 | 22 | 24 | 28 | 36 | 128;
+  size: 18 | 22 | 24 | 28 | 32 | 36 | 128;
   ring?: boolean;
 };
 

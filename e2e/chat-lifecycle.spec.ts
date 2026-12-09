@@ -104,13 +104,16 @@ test('archives and restores across reload through the archived view', async ({ p
   // The control lives in Settings, which starts closed.
   await expect(archived).not.toBeVisible();
   await expect(page.getByRole('button', { name: /^(Active|Archived)$/ })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Chat actions' }).click();
-  await page.getByRole('menuitem', { name: 'Archive chat' }).click();
+  await page.getByRole('button', { name: 'Archive chat' }).click();
   await expect(page.getByRole('button', { name: 'Lifecycle familiar', exact: true })).toHaveCount(
     0,
   );
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Refresh Coven' })).toBeEnabled();
+  await expect(
+    page
+      .getByRole('complementary', { name: 'Familiar inspector' })
+      .getByRole('button', { name: 'Refresh local data' }),
+  ).toBeEnabled();
   await expect(archived).not.toBeVisible();
   await expect(page.getByRole('button', { name: 'Lifecycle familiar', exact: true })).toHaveCount(
     0,
@@ -134,8 +137,7 @@ test('confirms app-local delete and never lists tombstones', async ({ page }) =>
   await expect(page.getByRole('textbox', { name: 'Message Lifecycle familiar' })).toBeEnabled();
   await expect(page.getByText('Retained local history.')).toBeVisible();
   const openDelete = async () => {
-    await page.getByRole('button', { name: 'Chat actions' }).click();
-    await page.getByRole('menuitem', { name: 'Delete chat' }).click();
+    await page.getByRole('button', { name: 'Delete chat' }).click();
   };
   await openDelete();
   const dialog = page.getByRole('dialog', { name: 'Delete chat from this app?' });
@@ -146,17 +148,22 @@ test('confirms app-local delete and never lists tombstones', async ({ page }) =>
   await expect(dialog.getByRole('button', { name: 'Delete from Chat' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(dialog).not.toBeVisible();
-  await expect(page.getByRole('button', { name: 'Chat actions' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Delete chat' })).toBeFocused();
   expect(await page.evaluate(() => localStorage.getItem('fixture-lifecycle'))).toBeNull();
   await openDelete();
   await dialog.getByRole('button', { name: 'Delete from Chat' }).click();
   await expect(page.getByText('Retained local history.')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('fixture-lifecycle'))).toBe('deleted');
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Refresh Coven' })).toBeEnabled();
+  await expect(
+    page
+      .getByRole('complementary', { name: 'Familiar inspector' })
+      .getByRole('button', { name: 'Refresh local data' }),
+  ).toBeEnabled();
   await expect(page.getByText('Retained local history.')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Lifecycle familiar', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Chat actions' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Delete chat' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Archive chat' })).toHaveCount(0);
   const archived = page.getByRole('checkbox', { name: 'Show archived chats' });
   await expect(archived).not.toBeVisible();
   await showArchived(page, true);
@@ -164,18 +171,33 @@ test('confirms app-local delete and never lists tombstones', async ({ page }) =>
 });
 
 for (const colorScheme of ['dark', 'light'] as const) {
-  test(`keeps the chat actions menu, delete dialog, context picker and mentions at WCAG AA contrast (${colorScheme})`, async ({
+  test(`keeps the details-panel actions, delete dialog, context picker and mentions at WCAG AA contrast (${colorScheme})`, async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme });
     await expect(page.getByRole('textbox', { name: 'Message Lifecycle familiar' })).toBeEnabled();
     const found: string[] = [];
-    await page.getByRole('button', { name: 'Chat actions' }).click();
-    await expect(page.getByRole('menu')).toBeVisible();
-    await page.keyboard.press('ArrowDown');
-    await expect(page.getByRole('menuitem').first()).toBeVisible();
-    for (const failure of await contrastFailures(page)) found.push(`menu: ${failure}`);
-    await page.getByRole('menuitem', { name: 'Delete chat' }).click();
+    await expect(page.getByRole('button', { name: 'Archive chat' })).toBeVisible();
+    // Delete chat wears the danger colour; Archive chat keeps the plain text colour.
+    const colours = await page.getByRole('button', { name: 'Delete chat' }).evaluate((button) => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--color-danger)';
+      button.parentElement?.append(probe);
+      const danger = getComputedStyle(probe).color;
+      probe.remove();
+      const archive = [...document.querySelectorAll('button')].find(
+        (node) => node.textContent?.trim() === 'Archive chat',
+      );
+      return {
+        delete: getComputedStyle(button).color,
+        danger,
+        archive: archive ? getComputedStyle(archive).color : '',
+      };
+    });
+    expect(colours.delete).toBe(colours.danger);
+    expect(colours.archive).not.toBe(colours.danger);
+    for (const failure of await contrastFailures(page)) found.push(`actions: ${failure}`);
+    await page.getByRole('button', { name: 'Delete chat' }).click();
     const dialog = page.getByRole('dialog', { name: 'Delete chat from this app?' });
     await expect(dialog).toBeVisible();
     for (const failure of await contrastFailures(page, { minimum: 3 }))
