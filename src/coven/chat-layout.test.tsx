@@ -3141,13 +3141,13 @@ describe('the Screen tab', () => {
     ).toEqual(["Open Astra's familiar card", 'Open settings']);
   });
 
-  it('comes after Overview, Activity and Missions and shows the viewer', () => {
+  it('comes after Overview, Activity, Handoffs and Missions and shows the viewer', () => {
     render(<ChatLayout {...props()} familiarId="a" />);
     expect(
       tabs()
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['Overview', 'Activity', 'Missions', 'Screen']);
+    ).toEqual(['Overview', 'Activity', 'Handoffs', 'Missions', 'Screen']);
     expect(document.getElementById('coven-screen-viewer')).toBeNull();
     fireEvent.click(tabs().getByRole('button', { name: 'Screen' }));
     expect(tabs().getByRole('button', { name: 'Screen' })).toHaveAttribute('aria-pressed', 'true');
