@@ -146,13 +146,7 @@
   color: var(--color-danger, var(--text-primary));
 }
 
-.coven-onboarding-manual summary {
-  cursor: pointer;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.coven-onboarding-manual[open] {
+.coven-onboarding-manual .fr-disclosure-panel:not([hidden]) {
   display: grid;
   gap: 6px;
 }
