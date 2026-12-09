@@ -410,10 +410,11 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
       ) : preparation.status === 'unavailable' ? (
         <div className="coven-missions-gate fr-card fr-card--lift">
           <p>{unavailableText(preparation, familiar, name)}</p>
-          {preparation.detail ? <TechnicalDetails detail={[preparation.detail]} /> : null}
           <FamButton size="sm" onClick={retry}>
             Try again
           </FamButton>
+          {/* Last, as in the error card: the plain words and the fix come first. */}
+          {preparation.detail ? <TechnicalDetails detail={[preparation.detail]} /> : null}
         </div>
       ) : reviewing ? (
         <section
