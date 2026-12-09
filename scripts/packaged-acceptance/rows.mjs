@@ -651,7 +651,7 @@ export async function tableRow(s, familiar) {
 
     const copy = await s.one('button', 'Copy table Markdown', { within: sheet });
     await copy.click();
-    await until('Copied', async () => /Copied/.test(await copy.text()));
+    await until('Copied', async () => (await copy.attribute('data-state')) === 'copied');
     row.expect('system clipboard after Copy table Markdown in the sheet', readClipboard(), TABLE);
 
     const link = await s.one('link', 'Guide', { within: sheet });
@@ -689,7 +689,7 @@ export async function tableRow(s, familiar) {
 
     const inline = (await s.all('button', 'Copy table Markdown')).at(-1);
     await inline.click();
-    await until('Copied', async () => /Copied/.test(await inline.text()));
+    await until('Copied', async () => (await inline.attribute('data-state')) === 'copied');
     row.expect('system clipboard after Copy table Markdown in the reply', readClipboard(), TABLE);
 
     const composer = await composerOf(s, familiar);

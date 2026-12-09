@@ -76,6 +76,11 @@ const accessibleText = (root) =>
   [...walk(root)]
     .map((node) => [node.name, node.value, node.raw.text].filter(Boolean).join(' '))
     .join('\n');
+// Archive and Delete sit at the bottom of the details panel's Overview.
+async function showInspector() {
+  if (await app.count('button', 'Show inspector')) await press('button', 'Show inspector');
+}
+
 async function press(role, name) {
   const target = await app.one(role, name, { timeout: 45000 });
   await app.click(target);
@@ -305,8 +310,8 @@ try {
       if (!launch) await close();
     }
     await select(0);
-    await press('button', 'Chat actions');
-    await press('menuitem', 'Archive chat');
+    await showInspector();
+    await press('button', 'Archive chat');
     await toggleArchived();
     await select(0);
     await preview(0, 'Return');
@@ -323,8 +328,8 @@ try {
     await preview(1);
     const survivingFile = files.find((path) => existsSync(path));
     assert.ok(survivingFile && readFileSync(survivingFile, 'utf8') === contents[1]);
-    await press('button', 'Chat actions');
-    await press('menuitem', 'Delete chat');
+    await showInspector();
+    await press('button', 'Delete chat');
     await press('button', 'Delete from Chat');
     await until('deleted chat removed its retained bytes', () => !existsSync(survivingFile));
     await close();

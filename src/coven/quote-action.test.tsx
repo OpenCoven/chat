@@ -208,14 +208,6 @@ describe('quoting a selected passage', () => {
       },
     ],
     [
-      'takes in the Copy control',
-      (log: HTMLElement) => {
-        const copy = log.querySelector('[data-block-id="2"] .coven-message-copy');
-        if (!copy) throw new Error('No Copy');
-        selectRange(textNode(copy, 'Copy'), 0, textNode(log, 'three steps'), 5);
-      },
-    ],
-    [
       "spans a code block's language and Copy bar",
       (log: HTMLElement) => selectText('Run this', 'const answer', log),
     ],
@@ -265,6 +257,20 @@ describe('quoting a selected passage', () => {
     ];
     render(<Harness {...props} messages={messages} />);
     select(screen.getByRole('log'));
+    expect(quoteButton()).not.toBeInTheDocument();
+    expect(document.querySelector('.coven-quote')).toBeNull();
+  });
+
+  it("offers nothing for a selection that takes in the Copy control's outcome", async () => {
+    const props = quoteProps();
+    render(<Harness {...props} messages={[question, reply]} />);
+    const copy = document.querySelector('[data-block-id="2"] .coven-message-copy');
+    if (!copy) throw new Error('No Copy');
+    // The control is icon-only; its outcome text is the only text it holds.
+    fireEvent.click(copy);
+    await screen.findByText(/^Copied$|^Copy failed$/);
+    const log = screen.getByRole('log');
+    selectRange(textNode(copy, copy.textContent ?? ''), 0, textNode(log, 'three steps'), 5);
     expect(quoteButton()).not.toBeInTheDocument();
     expect(document.querySelector('.coven-quote')).toBeNull();
   });
