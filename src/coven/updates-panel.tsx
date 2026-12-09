@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { Disclosure } from '../design/familiars-ui';
 import { defaultUpdateStore, type UpdateState, type UpdateStore } from '../lib/updater';
 import { CopyButton } from './copy-button';
 
@@ -53,10 +54,9 @@ export function UpdatesPanel({
         <p className="coven-settings-row-label">{copy.label}</p>
         <p className="coven-settings-row-hint">{copy.hint}</p>
         {state.kind === 'available' && state.notes ? (
-          <details className="coven-updates-notes">
-            <summary>What's new</summary>
+          <Disclosure className="coven-updates-notes" label="What's new">
             <p>{state.notes}</p>
-          </details>
+          </Disclosure>
         ) : null}
       </div>
       <div className="coven-settings-row-control coven-updates-actions">

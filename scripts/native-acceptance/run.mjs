@@ -32,6 +32,7 @@ import {
   linkRows,
   quoteRow,
   Row,
+  refreshLocalData,
   showFamiliars,
   stopKeyRow,
   switchRow,
@@ -400,7 +401,7 @@ async function drive() {
     await lane.front();
     await lane.reset();
     await showFamiliars(lane, setup);
-    await app.click(await app.one('button', 'Refresh Coven'));
+    await refreshLocalData(app);
     await app.one('button', SECOND, { timeout: 30_000 });
     second = true;
   } catch (error) {

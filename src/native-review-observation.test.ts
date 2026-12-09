@@ -76,13 +76,20 @@ test.each([true, false])(
     expect(typeof rows.verifyCompletionFocus).toBe('function');
     let backward = true;
     const keys: unknown[] = [];
+    const allCalls: unknown[] = [];
     const app = {
       focused: async () =>
         backward
           ? { role: 'document', name: '' }
-          : { role: 'button', name: correct ? 'Connection details' : 'Copy message' },
-      focusedName: async () => (correct ? 'Connection details' : 'Copy message'),
-      one: async () => ({ role: 'button', name: 'Connection details' }),
+          : { role: 'button', name: correct ? 'Copy reply' : 'Copy message' },
+      focusedName: async () => (correct ? 'Copy reply' : 'Copy message'),
+      all: async (...args: unknown[]) => {
+        allCalls.push(args);
+        return [
+          { role: 'button', name: 'Copy reply' },
+          { role: 'button', name: 'Retry' },
+        ];
+      },
       key: async (key: string, modifiers: string[] = []) => {
         keys.push([key, modifiers]);
         backward = modifiers.includes('shift');
@@ -91,6 +98,7 @@ test.each([true, false])(
     const row = new rows.Row('focus', 'focus');
     await rows.verifyCompletionFocus(app, row, 'windows');
     expect(row.status).toBe(correct ? 'observed' : 'failed');
+    expect(allCalls).toEqual([['button', undefined, { within: ['group', 'Messages'] }]]);
     expect(keys).toEqual([
       ['tab', []],
       ['tab', ['shift']],
@@ -98,3 +106,15 @@ test.each([true, false])(
     ]);
   },
 );
+
+test('Windows document focus fails readably when the transcript has no button', async () => {
+  const app = {
+    focused: async () => ({ role: 'document', name: '' }),
+    all: async () => [],
+    key: async () => {},
+    focusedName: async () => '',
+  };
+  await expect(
+    rows.verifyCompletionFocus(app, new rows.Row('focus', 'focus'), 'windows'),
+  ).rejects.toThrow(/no button in the Messages transcript/);
+});
