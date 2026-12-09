@@ -114,6 +114,71 @@ describe('ScreenViewer', () => {
     expect(screen.getByRole('button', { name: 'Connect' })).toBeInTheDocument();
   });
 
+  it('keeps the desktop name noVNC reports before it reports the connection', async () => {
+    const { relay } = fakeRelay();
+    const { rfbs } = renderViewer(relay);
+    await connectTo('wss://sandbox/websockify?token=t');
+    const rfb = rfbs[0];
+    if (!rfb) throw new Error('no client');
+    // noVNC's order: ServerInit names the desktop, then the state turns connected.
+    act(() => rfb.emit('desktopname', { name: 'sandbox:1' }));
+    expect(screen.getByText('Connecting…')).toBeInTheDocument();
+    act(() => rfb.emit('connect', {}));
+    expect(screen.getByText('Connected to sandbox:1 · view only')).toBeInTheDocument();
+    // A later rename from the server still shows.
+    act(() => rfb.emit('desktopname', { name: 'sandbox:1 (resized)' }));
+    expect(screen.getByText('Connected to sandbox:1 (resized) · view only')).toBeInTheDocument();
+  });
+
+  it('falls back to the familiar when the server names no desktop', async () => {
+    const { relay } = fakeRelay();
+    const { rfbs } = renderViewer(relay);
+    await connectTo('wss://sandbox/');
+    const rfb = rfbs[0];
+    if (!rfb) throw new Error('no client');
+    act(() => rfb.emit('desktopname', { name: '' }));
+    act(() => rfb.emit('connect', {}));
+    expect(screen.getByText('Connected to Astra · view only')).toBeInTheDocument();
+  });
+
+  it('never carries one connection’s desktop name into the next', async () => {
+    const { relay } = fakeRelay();
+    const { rfbs } = renderViewer(relay);
+    await connectTo('wss://sandbox/');
+    const first = rfbs[0];
+    if (!first) throw new Error('no client');
+    act(() => first.emit('desktopname', { name: 'sandbox:1' }));
+    act(() => first.emit('connect', {}));
+    expect(screen.getByText('Connected to sandbox:1 · view only')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    expect(screen.getByText('Disconnected.')).toBeInTheDocument();
+
+    // The second server names no desktop before connecting: the first name must not return.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    });
+    const second = rfbs[1];
+    if (!second) throw new Error('no second client');
+    // A late event from the client that was torn down changes nothing.
+    act(() => first.emit('desktopname', { name: 'sandbox:1' }));
+    act(() => second.emit('connect', {}));
+    expect(screen.getByText('Connected to Astra · view only')).toBeInTheDocument();
+    expect(screen.queryByText(/sandbox:1/)).not.toBeInTheDocument();
+    act(() => second.emit('disconnect', { clean: true }));
+    expect(screen.getByText('Disconnected.')).toBeInTheDocument();
+
+    // A third server with its own name shows that name, not the first one.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    });
+    const third = rfbs[2];
+    if (!third) throw new Error('no third client');
+    act(() => third.emit('desktopname', { name: 'build-box:2' }));
+    act(() => third.emit('connect', {}));
+    expect(screen.getByText('Connected to build-box:2 · view only')).toBeInTheDocument();
+    expect(screen.queryByText(/sandbox:1/)).not.toBeInTheDocument();
+  });
+
   it('sends a provided password when asked and prompts when none was given', async () => {
     const { relay } = fakeRelay();
     const { rfbs } = renderViewer(relay);

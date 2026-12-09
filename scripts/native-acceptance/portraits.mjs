@@ -5,7 +5,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { center, MOD, PLATFORM, readClipboard, screenshot, until, walk } from './driver.mjs';
-import { Row, showFamiliars } from './rows.mjs';
+import { Row, refreshLocalData, showFamiliars } from './rows.mjs';
 
 const people = [
   {
@@ -223,7 +223,7 @@ export async function portraitBaseline(lane, out) {
   return lane.attempt(row, async () => {
     seed(lane.cli, upgradePeople);
     await showFamiliars(lane, row);
-    await lane.app.click(await lane.app.one('button', 'Refresh Coven'));
+    await refreshLocalData(lane.app);
     for (const person of upgradePeople) {
       await chooseChat(lane, row, person);
       await lane.send(
@@ -249,7 +249,7 @@ export async function portraitRow(lane, out, relaunch, upgrade = false) {
   return lane.attempt(row, async () => {
     if (!upgrade) seed(lane.cli);
     await showFamiliars(lane, row);
-    await lane.app.click(await lane.app.one('button', 'Refresh Coven'));
+    await refreshLocalData(lane.app);
     for (const pass of ['first', 'relaunch']) {
       if (pass === 'relaunch') await relaunch();
       for (const person of upgrade ? upgradePeople : people)

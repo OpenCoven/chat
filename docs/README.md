@@ -48,6 +48,7 @@ row in [release-notes/README.md](release-notes/README.md) links its record.
 
 | Page | Date | What it records |
 | --- | --- | --- |
+| [Installed updates to 0.1.5](verification/2026-12-06-published-updater.md) | 2026-12-06 | Five published installer paths, with relaunch and retained-conversation receipts |
 | [2026-11-22-release-v0.1.3.md](verification/2026-11-22-release-v0.1.3.md) | 2026-11-22 | v0.1.3: published installers, signatures, native and packaged acceptance |
 | [2026-11-14-release-v0.1.2.md](verification/2026-11-14-release-v0.1.2.md) | 2026-11-14 | v0.1.2: source, candidate and published-installer evidence |
 | [2026-11-10-548-linux-settings.md](verification/2026-11-10-548-linux-settings.md) | 2026-11-10 | #548: Linux Settings accessibility on the published v0.0.9 deb |

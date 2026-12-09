@@ -158,6 +158,15 @@ const KIND_NAMES: Readonly<Record<Exclude<ToolKind, 'other'>, readonly string[]>
   web: ['webfetch', 'websearch', 'fetch', 'browse', 'browser'],
 };
 
+/**
+ * The name a tool row shows. The runtime drops an empty name but can still
+ * send one that is only whitespace; such a call reads as "Tool" rather than
+ * leaving the row without a label.
+ */
+export function toolLabel(name: string): string {
+  return name.trim() || 'Tool';
+}
+
 /** Names compare without case, separators or a namespace (`functions.exec_command`). */
 export function toolKind(name: string): ToolKind {
   const key = (name.split('.').pop() ?? name).toLowerCase().replace(/[^a-z]/g, '');

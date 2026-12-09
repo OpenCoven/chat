@@ -1442,7 +1442,7 @@ fn read_session(data: &Path, id: &str, budget: Budget) -> Result<Value, String> 
     let familiar = crate::chat_canonical::require_current(data, id)?;
     let selected = get_session(id)?;
     if selected.get("familiar_id").and_then(Value::as_str) != Some(familiar.as_str()) {
-        return Err("This chat is no longer recorded as belonging to the familiar you selected. Refresh Coven and open the familiar again.".into());
+        return Err("This chat is no longer recorded as belonging to the familiar you selected. Choose Refresh local data in the details panel, then open the familiar again.".into());
     }
     read_session_contents(data, &selected, budget)
 }
