@@ -862,7 +862,9 @@ describe('canonical familiar controller', () => {
     draft('work');
     click('Send');
     await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent('Refresh Coven before sending again'),
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Refresh local data in the details panel before sending again',
+      ),
     );
     expect(screen.getByRole('textbox')).toBeDisabled();
     expect(api.send).toHaveBeenCalledOnce();
@@ -893,6 +895,9 @@ describe('canonical familiar controller', () => {
     click('Send');
     await waitFor(() =>
       expect(screen.getByRole('alert')).toHaveTextContent("Coven couldn't load this chat"),
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Refresh local data in the details panel to try again',
     );
     expect(screen.getByRole('textbox')).toBeDisabled();
     expect(screen.getByRole('textbox')).toHaveValue('retained message');

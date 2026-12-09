@@ -781,7 +781,7 @@ export function ChatApp({
         } catch (failure) {
           if (lifetime.current === life) {
             setError(
-              `Could not reload chats. Refresh Coven before sending again. ${errorText(failure)}`,
+              `Could not reload chats. Refresh local data in the details panel before sending again. ${errorText(failure)}`,
             );
             setAvailable(false);
           }
@@ -989,7 +989,7 @@ export function ChatApp({
   }
   const unavailableError =
     available && chatUnavailable
-      ? "Coven couldn't load this chat. Refresh Coven to try again."
+      ? "Coven couldn't load this chat. Refresh local data in the details panel to try again."
       : '';
 
   return (
