@@ -913,7 +913,9 @@ export async function switchRow(s, first, second) {
     // The rail: each click first closes one open layer, then the next switches.
     const target = await s.execute(
       `const row = [...document.querySelectorAll('button.coven-agent-row')].find((b) => b.getAttribute('aria-label') === arguments[0]);
-      const box = row.getBoundingClientRect();
+      // The avatar: outside compact windows the list folds to it, and the
+      // row's centre lies under the details panel.
+      const box = row.querySelector('.coven-agent-face').getBoundingClientRect();
       return { x: box.left + box.width / 2, y: box.top + box.height / 2 };`,
       second,
     );
