@@ -180,7 +180,7 @@ export async function unavailableRow(lane, familiar) {
       lane.shot('unavailable-chat');
 
       await showFamiliars(lane);
-      await app.click(await app.one('button', familiar));
+      await app.chooseFamiliar(familiar);
       const open = await until(
         `${familiar}'s composer to be enabled`,
         async () => {

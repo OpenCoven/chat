@@ -734,10 +734,12 @@ export async function inspectorRow(s, familiar) {
     row.expect('separator value', await handle.attribute('aria-valuenow'), '360');
     row.expect('separator orientation', await handle.attribute('aria-orientation'), 'vertical');
     await handle.focus();
-    await s.press(Key.ArrowLeft);
-    row.expect('ArrowLeft widens by 16px', await width(), 376);
+    // The handle is the panel's inner edge, beside the conversation, so
+    // ArrowRight moves it outward and widens the panel.
     await s.press(Key.ArrowRight);
-    row.expect('ArrowRight narrows by 16px', await width(), 360);
+    row.expect('ArrowRight widens by 16px', await width(), 376);
+    await s.press(Key.ArrowLeft);
+    row.expect('ArrowLeft narrows by 16px', await width(), 360);
     await s.press(Key.Home);
     row.note('Home', await width());
     await s.press(Key.End);
@@ -750,7 +752,7 @@ export async function inspectorRow(s, familiar) {
       'const b = node.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 };',
     );
     await s.execute('getSelection()?.removeAllRanges();');
-    await s.drag(box, { x: box.x - 100, y: box.y });
+    await s.drag(box, { x: box.x + 100, y: box.y });
     row.note('in-window synthetic drag of 100px (not real pointer capture)', {
       before: min,
       after: await width(),
@@ -887,10 +889,10 @@ export async function switchRow(s, first, second) {
     chat: (await s.all('textbox', `Message ${second}`)).length ? second : first,
   });
   try {
-    await s.click(await s.one('button', second));
+    await s.chooseFamiliar(second);
     const typed = await (await typeDraft(s, second, 'Draft kept for later')).property('value');
     row.note(`${second}'s draft as the composer showed it after typing`, typed);
-    await s.click(await s.one('button', first));
+    await s.chooseFamiliar(first);
     const probe = await typeDraft(s, first, 'Probe');
     row.note(`${first}'s composer after typing "Probe"`, await probe.property('value'));
     await clearComposer(s, probe);
@@ -949,7 +951,7 @@ export async function switchRow(s, first, second) {
     row.error = error.message;
     await snapshot(row.id);
     await reset(s);
-    await s.click(await s.one('button', first)).catch(() => undefined);
+    await s.chooseFamiliar(first).catch(() => undefined);
   }
   return row;
 }
@@ -1030,7 +1032,7 @@ export async function approvalRow(s, familiar) {
   const bodyHas = (text) =>
     s.execute('return document.body.innerText.includes(arguments[0]);', text);
   try {
-    await s.click(await s.one('button', familiar));
+    await s.chooseFamiliar(familiar);
     await composerOf(s, familiar);
     const folder = await familiarFolder(s);
     row.note("the familiar's folder", folder);
@@ -1138,7 +1140,7 @@ export async function defaultAccessRow(s, familiar, fullAccess) {
   };
   let proofDirectory;
   try {
-    await s.click(await s.one('button', familiar));
+    await s.chooseFamiliar(familiar);
     await composerOf(s, familiar);
     const workspace = await familiarFolder(s);
     proofDirectory = fullAccess ? mkdtempSync(join(tmpdir(), 'chat-full-access-')) : undefined;
@@ -1241,7 +1243,7 @@ export async function runBudgetRow(s, familiar) {
   let folder;
   let narrowed = false;
   try {
-    await s.click(await s.one('button', familiar));
+    await s.chooseFamiliar(familiar);
     await composerOf(s, familiar);
     folder = mkdtempSync(join(tmpdir(), 'chat-run-budget-'));
     const proof = resolve(join(folder, 'one-round.txt'));
@@ -1291,7 +1293,7 @@ export async function rightClickRow(s, familiar, opened) {
   const row = new Row('504-1-context', 'Right-click on a link (partial)');
   try {
     const before = opened.received().length;
-    await s.click(await s.one('button', familiar));
+    await s.chooseFamiliar(familiar);
     await conversationLoaded(s, row, 'three steps');
     const link = (await s.all('link', 'Handoff check')).at(-1);
     await link.evaluate(`window.__linkEvents = [];

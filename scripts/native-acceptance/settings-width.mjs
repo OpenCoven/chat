@@ -4,7 +4,7 @@ import { walk } from './driver.mjs';
 
 export const WIDTH_LABEL = 'Inspector width';
 export const WIDTH_HINT =
-  "Drag the inspector's left edge, or focus its Resize inspector handle and use the arrow keys, Home and End. The conversation keeps at least 440px.";
+  'Drag the edge between the inspector and the conversation, or focus its Resize inspector handle and use the arrow keys, Home and End. The conversation keeps at least 440px.';
 
 const clean = (value) =>
   String(value ?? '')
