@@ -747,7 +747,10 @@ export async function inspectorRow(s, familiar) {
         let last;
         await until(
           `the details panel at ${expected}px`,
-          async () => (last = await read()) === expected,
+          async () => {
+            last = await read();
+            return last === expected;
+          },
           5_000,
         ).catch(() => undefined);
         return last;
