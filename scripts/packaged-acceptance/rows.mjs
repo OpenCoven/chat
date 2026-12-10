@@ -731,12 +731,27 @@ export async function inspectorRow(s, familiar) {
       await s.click(show[0]);
     }
     const handle = await s.one('separator', 'Resize inspector');
-    // Since #821 the panel's track and contents animate; every width is read
-    // once they have settled and two reads 150ms apart are equal, in whole pixels
-    // (layout can leave a 1/64px remainder at rest).
-    const read = () =>
-      s.execute(`return document.querySelector('.fr-inspector').getBoundingClientRect().width;`);
-    const width = async () => {
+    // Since #821 the panel's track and contents animate, and in a CI window
+    // the frames can advance in uneven steps. A width a step expects is waited
+    // for (up to 5s) and read in whole pixels; whatever it reached is what the
+    // row records. Without an expected value, the width is read once the
+    // animations report done and two reads 150ms apart agree.
+    const read = async () =>
+      Math.round(
+        await s.execute(
+          `return document.querySelector('.fr-inspector').getBoundingClientRect().width;`,
+        ),
+      );
+    const width = async (expected) => {
+      if (expected !== undefined) {
+        let last;
+        await until(
+          `the details panel at ${expected}px`,
+          async () => (last = await read()) === expected,
+          5_000,
+        ).catch(() => undefined);
+        return last;
+      }
       await until('the details panel to settle', () => s.execute(SETTLED), 5_000).catch(() =>
         row.note('details panel still animating after 5s', true),
       );
@@ -747,23 +762,24 @@ export async function inspectorRow(s, familiar) {
         if (now === last) break;
         last = now;
       }
-      return Math.round(last);
+      return last;
     };
-    row.expect('default width', await width(), 360);
+    row.expect('default width', await width(360), 360);
     row.expect('separator value', await handle.attribute('aria-valuenow'), '360');
     row.expect('separator orientation', await handle.attribute('aria-orientation'), 'vertical');
     await handle.focus();
     // The handle is the panel's inner edge, beside the conversation, so
     // ArrowRight moves it outward and widens the panel.
     await s.press(Key.ArrowRight);
-    row.expect('ArrowRight widens by 16px', await width(), 376);
+    row.expect('ArrowRight widens by 16px', await width(376), 376);
     await s.press(Key.ArrowLeft);
-    row.expect('ArrowLeft narrows by 16px', await width(), 360);
+    row.expect('ArrowLeft narrows by 16px', await width(360), 360);
     await s.press(Key.Home);
     row.note('Home', await width());
     await s.press(Key.End);
-    const max = await width();
-    row.expect('End reaches aria-valuemax', String(max), await handle.attribute('aria-valuemax'));
+    const valuemax = await handle.attribute('aria-valuemax');
+    const max = await width(Number(valuemax));
+    row.expect('End reaches aria-valuemax', String(max), valuemax);
 
     await s.press(Key.Home);
     const min = await width();
@@ -780,7 +796,7 @@ export async function inspectorRow(s, familiar) {
 
     await handle.focus();
     await s.press(Key.End);
-    row.expect('End at 1400 wide', await width(), 600);
+    row.expect('End at 1400 wide', await width(600), 600);
     let settings = await openSettingsGeneral(s);
     const general = await settings.evaluate('return node.textContent.replace(/\\s+/g, " ");');
     row.check(
@@ -790,11 +806,11 @@ export async function inspectorRow(s, familiar) {
     );
     await (await s.one('button', 'Reset inspector width', { within: settings })).click();
     await closeSettings(s);
-    row.expect('Reset restores 360px', await width(), 360);
+    row.expect('Reset restores 360px', await width(360), 360);
 
     await focusSteadily(s, await s.one('separator', 'Resize inspector'));
     await s.press(Key.End);
-    row.expect('stored width before narrowing', await width(), 600);
+    row.expect('stored width before narrowing', await width(600), 600);
     // Narrowing folds the rail away, and widening never forces it back open
     // (chat-layout.tsx); the stored width is what must survive the trip.
     const inspectorState = () =>
@@ -826,7 +842,7 @@ export async function inspectorRow(s, familiar) {
       async () => (await s.all('separator', 'Resize inspector')).length === 1,
       10_000,
     );
-    row.expect('Show inspector opens it at the stored 600px', await width(), 600);
+    row.expect('Show inspector opens it at the stored 600px', await width(600), 600);
     settings = await openSettingsGeneral(s);
     const again = await settings.evaluate('return node.textContent.replace(/\\s+/g, " ");');
     row.check('Settings still shows 600px', again.includes('600px'), again.slice(0, 400));
