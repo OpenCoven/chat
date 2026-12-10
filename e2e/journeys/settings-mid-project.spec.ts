@@ -121,7 +121,10 @@ test('settings mid-project: change engine, model and project access around an op
   });
 
   await test.step('Another familiar’s first chat starts on Codex, with a Codex model', async () => {
-    await page.locator('.coven-agent-row', { hasText: 'Familiar 1' }).click();
+    await page
+      .locator('.coven-agent-row', { hasText: 'Familiar 1' })
+      .locator('.coven-agent-face')
+      .click();
     await expect(otherComposer).toBeEnabled();
     await expect(details).toContainText('Codex');
     await page.getByRole('button', { name: 'Model settings' }).click();
@@ -143,7 +146,10 @@ test('settings mid-project: change engine, model and project access around an op
     await page.reload();
     await expect(otherComposer).toBeEnabled();
     await expect(details).toContainText('gpt-6.1-sol');
-    await page.locator('.coven-agent-row', { hasText: 'Local familiar' }).click();
+    await page
+      .locator('.coven-agent-row', { hasText: 'Local familiar' })
+      .locator('.coven-agent-face')
+      .click();
     await expect(composer).toBeEnabled();
     await expect(details).toContainText('Coven Code');
     await expect(details).toContainText('claude-sonnet-5-5');

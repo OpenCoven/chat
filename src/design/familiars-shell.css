@@ -49,6 +49,12 @@
   font-size: 13px;
   line-height: 1.45;
   letter-spacing: -0.004em;
+  /* Open 4, 6 and 9 and a single-storey a: Inter's calmer UI forms. */
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
   transition: grid-template-columns 200ms cubic-bezier(0.3, 0, 0, 1);
 }
 

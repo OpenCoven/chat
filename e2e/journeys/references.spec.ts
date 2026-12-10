@@ -86,7 +86,10 @@ test('references: build a message with familiar and project references, then sen
   });
 
   await test.step('The other familiar is offered only its own projects', async () => {
-    await page.locator('.coven-agent-row', { hasText: 'Familiar 1' }).click();
+    await page
+      .locator('.coven-agent-row', { hasText: 'Familiar 1' })
+      .locator('.coven-agent-face')
+      .click();
     const other = page.getByRole('textbox', { name: 'Message Familiar 1' });
     await other.fill('#');
     await expect(page.getByRole('option')).toHaveCount(1);

@@ -103,10 +103,13 @@ test('steering a run: allow a request, then stop runs from every control', async
     await send.click();
     await expect(stop).toBeVisible();
     const local = page.locator('.coven-agent-row', { hasText: 'Local familiar' });
-    await page.locator('.coven-agent-row', { hasText: 'Familiar 1' }).click();
+    await page
+      .locator('.coven-agent-row', { hasText: 'Familiar 1' })
+      .locator('.coven-agent-face')
+      .click();
     await expect(page.getByRole('textbox', { name: 'Message Familiar 1' })).toHaveValue('');
     await expect(local).toContainText('Responding…');
-    await local.click();
+    await local.locator('.coven-agent-face').click();
     await expect(stop).toBeVisible();
     await stop.click();
     await expect(stop).toHaveCount(0);

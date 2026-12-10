@@ -3141,3 +3141,7 @@ The v0.1.5 compatibility fix and package version landed in [PR #750](https://git
 ## v0.1.6 package-version and cookie authority
 
 The v0.1.6 release preparation landed in [PR #768](https://github.com/OpenCoven/chat/pull/768) at `958568748d2d78c003895eb517c0c92e0825ef81`, tree `23a38616cea56a5eee8bd376b3cedf08b1defa6b`. All 25 governed files match the v0.1.5 authority. Two of the ten production entries changed. Cargo.toml and Cargo.lock identify Chat as 0.1.6, and Cargo.lock records cookie 0.18.3 and its registry checksum.
+
+## v0.1.7 package-version authority
+
+The v0.1.7 release preparation landed in [PR #812](https://github.com/OpenCoven/chat/pull/812) at `778afe80984d4865736a62a6328e8e4cc2799d0a`, tree `b9cabe4d048f6690e6cd44d54e50f8e82e3e40ee`. All 25 governed files match the v0.1.6 authority. Two of the ten production entries changed: Cargo.toml and Cargo.lock identify Chat as 0.1.7. All Chat, SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This records the source authority for the release; it does not claim a new protected SDK validation run.
