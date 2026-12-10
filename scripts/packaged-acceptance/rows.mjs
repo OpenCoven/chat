@@ -732,14 +732,22 @@ export async function inspectorRow(s, familiar) {
     }
     const handle = await s.one('separator', 'Resize inspector');
     // Since #821 the panel's track and contents animate; every width is read
-    // once they have settled, not mid-transition.
+    // once they have settled and two reads 150ms apart are equal, in whole pixels
+    // (layout can leave a 1/64px remainder at rest).
+    const read = () =>
+      s.execute(`return document.querySelector('.fr-inspector').getBoundingClientRect().width;`);
     const width = async () => {
       await until('the details panel to settle', () => s.execute(SETTLED), 5_000).catch(() =>
         row.note('details panel still animating after 5s', true),
       );
-      return s.execute(
-        `return document.querySelector('.fr-inspector').getBoundingClientRect().width;`,
-      );
+      let last = await read();
+      for (let tries = 0; tries < 20; tries += 1) {
+        await sleep(150);
+        const now = await read();
+        if (now === last) break;
+        last = now;
+      }
+      return Math.round(last);
     };
     row.expect('default width', await width(), 360);
     row.expect('separator value', await handle.attribute('aria-valuenow'), '360');
