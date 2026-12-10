@@ -19,6 +19,7 @@ import {
   Paperclip,
   type Icon as PhosphorIcon,
   Plus,
+  PushPin,
   SidebarSimple,
   SlidersHorizontal,
   StopCircle,
@@ -61,6 +62,7 @@ export type IconName =
   | 'monitor'
   | 'paperclip'
   | 'plus'
+  | 'push-pin'
   | 'sidebar-simple'
   | 'sliders-horizontal'
   | 'stop-circle'
@@ -91,6 +93,7 @@ const COMPONENTS: Record<IconName, PhosphorIcon> = {
   monitor: Monitor,
   paperclip: Paperclip,
   plus: Plus,
+  'push-pin': PushPin,
   'sidebar-simple': SidebarSimple,
   'sliders-horizontal': SlidersHorizontal,
   'stop-circle': StopCircle,

@@ -37,7 +37,7 @@ for (const { tier, width, height } of [
         await page.getByRole('button', { name: 'Show familiars', exact: true }).click();
         await expect(page.locator('.fr-sidebar')).toBeVisible();
       }
-      await row.click();
+      await row.locator('.coven-agent-face').click();
       if (tier === 'compact') await expect(page.locator('.fr-sidebar')).toBeHidden();
     }
 
@@ -86,7 +86,7 @@ for (const { tier, width, height } of [
         await page.getByRole('button', { name: 'Show familiars', exact: true }).click();
       }
       await expect(other).toContainText('Responding…');
-      await other.click();
+      await other.locator('.coven-agent-face').click();
       await expect(stop).toBeInViewport({ ratio: 1 });
       await stop.click();
       await expect(stop).toHaveCount(0);
