@@ -70,7 +70,10 @@ test('first run: set up Coven, create a familiar, and keep its first reply', asy
   const composer = page.getByRole('textbox', { name: 'Message Astra' });
 
   await test.step('Select the familiar and send a small request', async () => {
-    await page.getByRole('button', { name: 'Astra', exact: true }).click();
+    await page
+      .getByRole('button', { name: 'Astra', exact: true })
+      .locator('.coven-agent-face')
+      .click();
     await expect(composer).toBeEnabled();
     await expect(page.getByText('Chat with Astra')).toBeVisible();
     await composer.fill(request);

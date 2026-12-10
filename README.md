@@ -68,28 +68,43 @@ The window title names the familiar you're viewing, such as `Astra — Coven Cha
 have ended in other chats you haven't opened yet, the title leads with a count, so a window in the
 background shows that a reply is waiting.
 
-Closed rails stay on screen. On the wide and medium tiers, the closed familiar list folds to a
-60px avatar rail on the left: a **Show familiars** button at the top, then one round avatar per
-familiar. Choose an avatar to switch to that familiar, as its row in the list would. The selected
-familiar's avatar has a ring, and an avatar with a finished run you haven't opened yet carries a
-dot. On the compact tier, the closed list is a 28px full-height **Familiars** tab that opens it as
-a drawer. The closed details panel is a tab on the right with the selected familiar's name. Click
-anywhere along a tab to reopen its rail. The rail and tabs reserve their own space instead of
-covering chat content, with visible keyboard focus.
+Every familiar's portrait stays on screen. On the wide and medium tiers, the familiar list folds
+to a 60px column of avatars on the left, one round avatar per familiar. Choose an avatar to switch
+to that familiar. The selected familiar's avatar has a ring, the familiar answering now has a
+softly pulsing ring, and an avatar carries a dot for a finished run you haven't opened yet (amber
+while the familiar is asking for permission, red for a failed run). Rest the pointer on the column,
+or move keyboard focus into it, and the rest of the list (names, previews, search and Settings)
+slides out over the panels beside it, with the avatars staying where they are. Move away and it
+folds back. A tap on a touch screen chooses a familiar without leaving the names open.
+
+The **Familiars** button at the top of the list pins it open. Pinned, the list takes its own
+272px column and moves the panels over instead of covering them; press it again to unpin. Its
+accessible name says whether it pins or unpins, and gives the count of finished runs you haven't
+opened.
+
+On the compact tier, the closed list is a 28px full-height **Familiars** tab that opens it as a
+drawer, and the closed details panel is a tab on the right with the selected familiar's name. Click
+anywhere along a tab to reopen its drawer. On the wide and medium tiers the details panel opens
+from the **Show inspector** button at the start of the conversation's header.
+
+On the wide tier the details panel sits between the familiar list and the conversation, which
+overlaps it by its rounded corner. On the medium tier it opens as a drawer beside the avatar column,
+so the avatars stay usable while it is open. The list, the panel and their contents move on a
+slower curve opening than closing; with **Reduce motion** on, they appear and disappear at once.
 
 Replies and the composer share a responsive reading column up to 1200px wide (36% wider than the
 previous 880px limit), while the app frame stays still. The window can shrink to 480×520:
 
-- above 1100px, both rails stay in the grid;
-- below that, the inspector folds into a drawer;
+- above 1100px, the avatar column and the details panel stay in the grid;
+- below that, the details panel opens as a drawer beside the avatar column;
 - at 760px or less, both rails become drawers that open one at a time.
 
-While both rails are in the grid, the inspector can be resized. Drag its left edge, or Tab to the
-**Resize inspector** handle on that edge and press **Left** or **Right** (16px a step; the keys
-mirror in a right-to-left layout), or **Home** and **End** for the ends. The handle gives screen readers
+While the details panel is in the grid, it can be resized. Drag the edge between it and the
+conversation, or Tab to the **Resize inspector** handle on that edge and press **Right** to widen
+it or **Left** to narrow it (16px a step; the keys mirror in a right-to-left layout), or **Home** and **End** for the ends. The handle gives screen readers
 its width in pixels. It ranges from 280px to
-600px, and the conversation column always keeps at least 440px, so a narrower window or an open
-familiars list can hold the inspector under your choice for a while; the width you chose comes back
+600px, and the conversation column always keeps at least 440px, so a narrower window or a pinned
+familiar list can hold the inspector under your choice for a while; the width you chose comes back
 when there is room. The default is 360px, and Settings → General shows the current width with a
 **Reset**. Only that number is remembered on this device. In the drawer layouts there is no
 handle; drawers keep their own width.
@@ -98,9 +113,9 @@ handle; drawers keep their own width.
 
 | Shortcut | What it does |
 | --- | --- |
-| **Cmd/Ctrl+\\** | Show or hide the familiar list |
+| **Cmd/Ctrl+\\** | Pin or unpin the familiar list (on the compact tier, open or close its drawer) |
 | **Cmd/Ctrl+Shift+\\** | Show or hide the inspector |
-| **Cmd/Ctrl+K** | Go to the familiar search, opening the list if it's closed |
+| **Cmd/Ctrl+K** | Go to the familiar search, revealing the list if it's folded |
 | **Cmd/Ctrl+[** and **Cmd/Ctrl+]** | Step to the previous or next familiar, in the list's own order and filter |
 | **Cmd/Ctrl+F** | Open a find bar over the conversation that counts the messages and tool calls containing your text |
 | **Escape** | Stop the run in progress, as the composer's **esc · stop** control says |
@@ -182,9 +197,9 @@ A run belongs to the familiar it was sent to. If you switch to another familiar 
 - the thread you're viewing doesn't claim the run.
 
 When that run ends, their row reads **New reply** (or **Run failed**) until you open them again. A
-run you stop yourself leaves no marker. While the familiar list is collapsed, you still see them.
-On the wide and medium tiers, each such familiar's avatar in the rail carries a dot, and the
-**Show familiars** button's accessible name gives the count. On the compact tier, the
+run you stop yourself leaves no marker. While the familiar list is folded, you still see them.
+On the wide and medium tiers, each such familiar's avatar carries a dot, and the **Familiars**
+pin's accessible name gives the count. On the compact tier, the
 **Familiars** tab carries the count.
 
 ## Errors and connection details

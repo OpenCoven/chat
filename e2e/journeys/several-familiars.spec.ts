@@ -36,7 +36,7 @@ test('several familiars: separate chats, separate drafts, and a reply waiting el
 
   await test.step('A half-written draft stays with its familiar when you switch', async () => {
     await localComposer.fill('Remember to ask about the budget');
-    await other.click();
+    await other.locator('.coven-agent-face').click();
     await expect(otherComposer).toHaveValue('');
     await expect(page.getByText('Morning summary, please.', { exact: true })).toHaveCount(0);
     // The row of a familiar with unsent text leads its preview with Draft:.
@@ -48,7 +48,7 @@ test('several familiars: separate chats, separate drafts, and a reply waiting el
     await otherComposer.fill('Find the research notes.');
     await send.click();
     await expect(stop).toBeVisible();
-    await local.click();
+    await local.locator('.coven-agent-face').click();
     await expect(localComposer).toHaveValue('Remember to ask about the budget');
     await expect(otherRow).toContainText('Responding…');
     // The thread you're viewing doesn't claim the other familiar's run.
@@ -61,14 +61,14 @@ test('several familiars: separate chats, separate drafts, and a reply waiting el
     await expect(otherRow).toContainText('New reply');
     await expect(page.getByRole('button', { name: 'Familiar 1 (new reply)' })).toBeVisible();
     await expect(page).toHaveTitle('(1) Local familiar — Coven Chat');
-    await other.click();
+    await other.locator('.coven-agent-face').click();
     await expect(page.getByText('Find the research notes.', { exact: true })).toBeVisible();
     await expect(otherRow).not.toContainText('New reply');
     await expect(page).toHaveTitle('Familiar 1 — Coven Chat');
   });
 
   await test.step('Back on the first familiar, its draft is still there to send', async () => {
-    await local.click();
+    await local.locator('.coven-agent-face').click();
     await expect(localComposer).toHaveValue('Remember to ask about the budget');
     await send.click();
     await expect(stop).toBeVisible();
@@ -79,14 +79,14 @@ test('several familiars: separate chats, separate drafts, and a reply waiting el
   });
 
   await test.step('A reload resumes each chat, and unsent drafts are gone', async () => {
-    await other.click();
+    await other.locator('.coven-agent-face').click();
     await otherComposer.fill('Unsent evening thought');
     await page.reload();
     await expect(otherComposer).toBeEnabled();
     await expect(other).toHaveAttribute('aria-current', 'true');
     await expect(otherComposer).toHaveValue('');
     await expect(page.getByText('Find the research notes.', { exact: true })).toBeVisible();
-    await local.click();
+    await local.locator('.coven-agent-face').click();
     await expect(localComposer).toHaveValue('');
     await expect(page.getByText('Morning summary, please.', { exact: true })).toBeVisible();
     await expect(page.getByText('Remember to ask about the budget', { exact: true })).toBeVisible();

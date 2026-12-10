@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import { contrastFailures, stylesSettled } from './contrast';
+import { restPointerAfterLoad } from './fixtures/runtime';
 
 /** Turns the archived view on or off in Settings, then closes Settings. */
 async function showArchived(page: Page, on: boolean) {
@@ -95,6 +96,7 @@ test.beforeEach(async ({ page }) => {
       },
     });
   });
+  restPointerAfterLoad(page);
   await page.goto('/');
 });
 
@@ -122,12 +124,18 @@ test('archives and restores across reload through the archived view', async ({ p
 
   // The archived view is the only route back to an archived chat.
   await showArchived(page, true);
-  await page.getByRole('button', { name: 'Lifecycle familiar', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Lifecycle familiar', exact: true })
+    .locator('.coven-agent-face')
+    .click();
   await expect(page.getByRole('textbox', { name: /^Message Lifecycle familiar/ })).toBeDisabled();
   await expect(page.getByText('Retained local history.')).toBeVisible();
   await page.getByRole('button', { name: 'Restore chat' }).click();
   await showArchived(page, false);
-  await page.getByRole('button', { name: 'Lifecycle familiar', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Lifecycle familiar', exact: true })
+    .locator('.coven-agent-face')
+    .click();
   await page.reload();
   await expect(page.getByRole('textbox', { name: /^Message Lifecycle familiar/ })).toBeEnabled();
   await expect(page.getByText('Retained local history.')).toBeVisible();
