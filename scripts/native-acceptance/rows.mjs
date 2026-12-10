@@ -1553,7 +1553,7 @@ export async function inspectorRow(lane, familiar, frames) {
     await app.setFrame(frames.wide);
     await sleep(1_200);
     if (await app.count('button', 'Show inspector')) {
-      await app.click(await app.one('button', 'Show inspector'));
+      await app.click(await showInspectorButton(app));
       row.note('inspector at the start of the row', 'closed; pressed Show inspector');
     }
     let state = await until('the separator', async () =>
@@ -1712,7 +1712,11 @@ export async function inspectorRow(lane, familiar, frames) {
       await app.count('separator', 'Resize inspector'),
       0,
     );
-    await app.click(await app.one('button', 'Show inspector'));
+    const exposed = await app.count('button', 'Show inspector');
+    row.check('one Show inspector exposed to assistive technology after widening', exposed === 1, {
+      exposed,
+    });
+    await app.click(await showInspectorButton(app));
     await until('the inspector to open', async () => (await inspectorWidth(app)).handle, 10_000);
     row.expect(
       'Show inspector opens it at the stored 600px',
@@ -1723,6 +1727,19 @@ export async function inspectorRow(lane, familiar, frames) {
     await settingsShowWidth(lane, row, 'Settings still shows 600px', 600);
     await closeSettings(app);
   });
+}
+
+/**
+ * The Show inspector button a person sees. After a compact window widens, macOS
+ * WebKit can keep the compact window's hidden Show inspector tab in the
+ * accessibility tree (v0.1.7), so two are exposed; the press goes to the one
+ * that isn't that tab. Row 504-6 records how many assistive technology sees.
+ */
+export async function showInspectorButton(app) {
+  const all = await app.all('button', 'Show inspector');
+  const shown =
+    all.length > 1 ? all.filter((node) => !node.raw?.classes?.includes('coven-rail-tab')) : all;
+  return shown.length === 1 ? shown[0] : app.one('button', 'Show inspector');
 }
 
 /** The details panel, where Refresh local data lives. Settings has a button of the same name. */
@@ -1736,7 +1753,7 @@ export const DETAILS_PANEL = ['complementary', 'Familiar inspector'];
  */
 export async function refreshLocalData(app) {
   const closed = (await app.count('button', 'Show inspector')) > 0;
-  if (closed) await app.click(await app.one('button', 'Show inspector'));
+  if (closed) await app.click(await showInspectorButton(app));
   if (!(await app.count('button', 'Refresh local data', { within: DETAILS_PANEL }))) {
     await app.click(await app.one('button', 'Overview', { within: DETAILS_PANEL }));
   }

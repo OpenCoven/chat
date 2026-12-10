@@ -142,7 +142,7 @@ export async function unavailableRow(lane, familiar) {
       row.note('staged', `${THIRD}'s recorded chat is ${missing}, which Coven never issued`);
 
       await refreshDetails(lane);
-      const openThird = async () => app.click(await app.one('button', THIRD, { timeout: 30_000 }));
+      const openThird = async () => app.chooseFamiliar(THIRD, { timeout: 30_000 });
       // What the screen reader says as the chat opens is how its user learns
       // why the composer is locked: focus goes to the alert that gives it. Orca
       // is judged (#592). VoiceOver and NVDA are recorded, including whether
