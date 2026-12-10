@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import { contrastFailures } from './contrast';
+import { restPointerAfterLoad } from './fixtures/runtime';
 
 /** Turns the archived view on or off in Settings, then closes Settings. */
 async function showArchived(page: Page, on: boolean) {
@@ -95,12 +96,8 @@ test.beforeEach(async ({ page }) => {
       },
     });
   });
+  restPointerAfterLoad(page);
   await page.goto('/');
-  // A browser can treat an unmoved pointer as resting at the window's corner,
-  // inside the folded familiar list, which then reveals over the panels.
-  // Start from a pointer well clear of it, as a person reading the chat would.
-  const viewport = page.viewportSize();
-  if (viewport) await page.mouse.move(viewport.width - 40, viewport.height / 2);
 });
 
 test('archives and restores across reload through the archived view', async ({ page }) => {

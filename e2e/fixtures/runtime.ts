@@ -71,6 +71,48 @@ export type RuntimeFixtureOptions = {
  * window runs against host answers instead of stubbed React state. Either
  * pass an options object, or the original positional arguments.
  */
+/**
+ * Rests the pointer over the chat after each navigation, as a person reading it
+ * would. On Linux CI, Chromium treats a pointer that never moved as resting at
+ * the window's corner, inside the folded familiar list, so the list revealed
+ * over the panels and covered whatever a test clicked next.
+ */
+export function restPointerAfterLoad(page: Page) {
+  const goto = page.goto.bind(page);
+  const reload = page.reload.bind(page);
+  page.goto = async (...args: Parameters<Page['goto']>) => {
+    const response = await goto(...args);
+    await restPointerClear(page);
+    return response;
+  };
+  page.reload = async (...args: Parameters<Page['reload']>) => {
+    const response = await reload(...args);
+    await restPointerClear(page);
+    return response;
+  };
+}
+
+/**
+ * Moves the pointer to the chat side of the window, clear of the familiar list,
+ * and waits for a list it had revealed to finish folding.
+ */
+export async function restPointerClear(page: Page) {
+  const viewport = page.viewportSize();
+  if (!viewport) return;
+  await page.mouse.move(viewport.width - 40, Math.round(viewport.height / 2));
+  await page.waitForFunction(
+    () =>
+      !document.querySelector('.fr-sidebar[data-peek]') &&
+      document
+        .getAnimations()
+        .every(
+          (animation) =>
+            animation.playState !== 'running' ||
+            animation.effect?.getTiming().iterations === Number.POSITIVE_INFINITY,
+        ),
+  );
+}
+
 export async function installRuntimeFixture(
   page: Page,
   options?: RuntimeFixtureOptions,
@@ -113,6 +155,7 @@ export async function installRuntimeFixture(
           ...(setupComplete === undefined ? {} : { setupComplete }),
         };
   const available = options.available ?? true;
+  restPointerAfterLoad(page);
   await page.addInitScript(
     ({
       ready,
