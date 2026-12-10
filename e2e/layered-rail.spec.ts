@@ -137,6 +137,9 @@ test.describe('layered left rail', () => {
     page,
   }) => {
     await open(page, 1440, 900);
+    // Keyboard only: keep the pointer well clear of the avatar column, which
+    // starts at the window's corner where a browser may place it.
+    await page.mouse.move(1440 - 40, 450);
     const field = page.getByRole('textbox', { name: 'Message Local familiar' });
     await field.focus();
     await field.press('ControlOrMeta+k');

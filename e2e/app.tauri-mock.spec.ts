@@ -1655,6 +1655,9 @@ test('toggles rails by keyboard while preserving composer focus and text', async
   await expect(field).toHaveValue('Keep the current context');
 
   await page.setViewportSize({ width: 480, height: 600 });
+  // The list is already folded, so wait for the tier itself: reaching compact
+  // closes the drawer, and a shortcut pressed before that would be undone.
+  await expect(shell).toHaveAttribute('data-tier', 'compact');
   await expect(shell).toHaveAttribute('data-sidebar', 'closed');
   await field.press('Control+Backslash');
   await expect(shell).toHaveAttribute('data-sidebar', 'open');

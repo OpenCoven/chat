@@ -14,6 +14,7 @@ import {
   matchesFamiliar,
   overviewEmptyText,
   PEEK_DELAY_MS,
+  PEEK_MOVE_PX,
   PROMPT_LIMIT_BYTES,
   RUNNING_PLACEHOLDER,
   runStatusText,
@@ -408,14 +409,23 @@ describe('production Familiars layout', () => {
       act(() => vi.advanceTimersByTime(PEEK_DELAY_MS * 2));
       expect(list).not.toHaveAttribute('data-peek');
       // A press holds it open at once, so a click can't fold it mid-press.
-      fireEvent.pointerDown(list, { pointerType: 'mouse' });
+      fireEvent.pointerDown(list, { pointerType: 'mouse', clientX: 30, clientY: 200 });
       expect(list).toHaveAttribute('data-peek', 'true');
       // Choosing a familiar folds it, as a drawer closes on a choice ...
       fireEvent.click(within(list).getByRole('button', { name: 'Astra' }));
       expect(props.onFamiliar).toHaveBeenCalledWith('a');
       expect(list).not.toHaveAttribute('data-peek');
-      // ... and resting on the avatars again reveals it again.
-      fireEvent.pointerMove(list, { pointerType: 'mouse' });
+      // ... a pointermove where the press was (the browser sends one when the
+      // layout under a still pointer changes) leaves it folded ...
+      fireEvent.pointerMove(list, { pointerType: 'mouse', clientX: 31, clientY: 202 });
+      act(() => vi.advanceTimersByTime(PEEK_DELAY_MS * 2));
+      expect(list).not.toHaveAttribute('data-peek');
+      // ... and moving on, then resting on the avatars, reveals it again.
+      fireEvent.pointerMove(list, {
+        pointerType: 'mouse',
+        clientX: 30,
+        clientY: 200 + PEEK_MOVE_PX * 3,
+      });
       act(() => vi.advanceTimersByTime(PEEK_DELAY_MS));
       expect(list).toHaveAttribute('data-peek', 'true');
       fireEvent.pointerLeave(list, { pointerType: 'mouse' });

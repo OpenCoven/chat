@@ -320,6 +320,8 @@ export const RUNNING_PLACEHOLDER = 'Replying… (send when the reply ends · esc
 const REVEAL_WIDTH = 272;
 /** How long a mouse rests on the folded list before its names reveal. */
 export const PEEK_DELAY_MS = 120;
+/** How far the pointer must move from a press before resting re-reveals the list. */
+export const PEEK_MOVE_PX = 6;
 
 const DRAFT_WAITS_NOTE = 'Your message stays here. You can send it when the reply ends.';
 
@@ -719,6 +721,10 @@ export function ChatLayout(props: ChatLayoutProps) {
   const [peek, setPeek] = useState(false);
   const peekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(peekTimer.current), []);
+  // Where the last press landed. A choice folds the list under a pointer that
+  // hasn't moved, and browsers send a pointermove at the same spot whenever
+  // the layout under it changes: only a real move away re-arms the reveal.
+  const pressPoint = useRef<{ x: number; y: number } | null>(null);
   function armPeek() {
     clearTimeout(peekTimer.current);
     peekTimer.current = setTimeout(() => {
@@ -1387,6 +1393,14 @@ export function ChatLayout(props: ChatLayoutProps) {
           onPointerMove={(event) => {
             // After a choice folds it, resting on the avatars again reveals it.
             if (drawers || event.pointerType !== 'mouse' || peek || peekTimer.current) return;
+            const press = pressPoint.current;
+            if (
+              press &&
+              Math.hypot(event.clientX - press.x, event.clientY - press.y) < PEEK_MOVE_PX
+            ) {
+              return;
+            }
+            pressPoint.current = null;
             armPeek();
           }}
           onPointerDown={(event) => {
@@ -1396,9 +1410,13 @@ export function ChatLayout(props: ChatLayoutProps) {
             if (drawers || event.pointerType !== 'mouse') return;
             clearTimeout(peekTimer.current);
             peekTimer.current = undefined;
+            pressPoint.current = { x: event.clientX, y: event.clientY };
             setPeek(true);
           }}
-          onPointerLeave={endPeek}
+          onPointerLeave={() => {
+            pressPoint.current = null;
+            endPeek();
+          }}
         >
           <div className="fr-sidebar-inner">
             <div className="coven-sidebar-heading">
