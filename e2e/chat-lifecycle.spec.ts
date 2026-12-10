@@ -96,6 +96,11 @@ test.beforeEach(async ({ page }) => {
     });
   });
   await page.goto('/');
+  // A browser can treat an unmoved pointer as resting at the window's corner,
+  // inside the folded familiar list, which then reveals over the panels.
+  // Start from a pointer well clear of it, as a person reading the chat would.
+  const viewport = page.viewportSize();
+  if (viewport) await page.mouse.move(viewport.width - 40, viewport.height / 2);
 });
 
 test('archives and restores across reload through the archived view', async ({ page }) => {
