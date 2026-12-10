@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest';
 const stylesheet = readFileSync(resolve(process.cwd(), 'src/coven/chat-app.css'), 'utf8');
 
 /** The text between a section's opening rule comment and its closing comment. */
-function section(name: 'inset frame' | 'inset frame tiers'): string {
+function section(name: 'inset frame' | 'inset frame tiers' | 'layered left rail'): string {
   const match = stylesheet.match(
     new RegExp(`/\\* -+ ${name} \\*/([\\s\\S]*?)/\\* end ${name} \\*/`),
   );
@@ -68,7 +68,7 @@ describe('the inset frame', () => {
     expect(light).toContain('--coven-card-bg: var(--bg-base)');
   });
 
-  it('declares the frame colour only here, so the avatar rail follows it', () => {
+  it('declares the frame colour only here, so the folded avatars follow it', () => {
     const outside = stylesheet.replace(frame, '');
     expect(outside).not.toMatch(/--coven-frame-bg:/);
     expect(outside).not.toMatch(/--coven-card-bg:/);
@@ -151,19 +151,6 @@ describe('the inset frame tiers', () => {
     expect(drawer.get('grid-area')).toBe('auto');
   });
 
-  it('reaches the avatar rail and the details tab through the inset to the window edges', () => {
-    const rail = declarations(tiers, '.coven-chat:not([data-tier="compact"]) .coven-avatar-rail');
-    expect(rail.get('margin-block')).toBe('calc(-1 * var(--coven-inset))');
-    const tab = declarations(
-      tiers,
-      '.coven-chat:not([data-tier="compact"]) .coven-rail-tab--right',
-    );
-    expect(tab.get('--coven-rail-tab-bg')).toBe('transparent');
-    expect(tab.get('margin')).toBe(
-      'calc(-1 * var(--coven-inset)) calc(-1 * var(--coven-inset)) calc(-1 * var(--coven-inset)) var(--coven-inset)',
-    );
-  });
-
   it('comes after the responsive tier block, so it wins the cascade', () => {
     expect(stylesheet.indexOf('inset frame tiers */')).toBeGreaterThan(
       stylesheet.indexOf('.coven-chat[data-tier="compact"] .fr-thread-familiar'),
@@ -181,5 +168,135 @@ describe('the composer surface', () => {
 
   it('has no color-mix in the resting fill', () => {
     expect(composer.get('background')).not.toContain('color-mix(');
+  });
+});
+
+/** A length in px from a declaration such as "6px" or "6px 4px" (its first value). */
+function px(value: string | undefined): number {
+  const match = value?.match(/^(-?\d+(?:\.\d+)?)px/);
+  if (!match?.[1]) throw new Error(`not a px length: ${value}`);
+  return Number(match[1]);
+}
+
+describe('the layered left rail', () => {
+  const rail = section('layered left rail');
+  const OFF = '.coven-chat:not([data-tier="compact"])';
+  const root = declarations(stylesheet, '.coven-chat');
+  const avatarColumn = px(root.get('--coven-avatar-rail-w'));
+  const layered = declarations(rail, '.coven-chat');
+
+  it('reveals to the width the layout reserves when the list is pinned', () => {
+    const layout = readFileSync(resolve(process.cwd(), 'src/coven/chat-layout.tsx'), 'utf8');
+    const reveal = Number(/const REVEAL_WIDTH = (\d+);/.exec(layout)?.[1]);
+    expect(layered.get('--coven-reveal-w')).toBe(`${reveal}px`);
+    expect(avatarColumn).toBe(60);
+  });
+
+  it('folds to exactly the avatar column, by clipping rather than resizing', () => {
+    const list = declarations(rail, `${OFF} .fr-sidebar`);
+    expect(list.get('width')).toBe('var(--coven-reveal-w)');
+    expect(list.get('clip-path')).toBe(
+      'inset(0 calc(var(--coven-reveal-w) - var(--coven-avatar-rail-w)) 0 0)',
+    );
+    // Pinned, nothing is clipped and the list fills its own grid track.
+    const pinned = declarations(rail, `${OFF}[data-sidebar="open"] .fr-sidebar`);
+    expect(pinned.get('clip-path')).toBe('inset(0)');
+    expect(pinned.get('width')).toBe('100%');
+  });
+
+  it('centres every avatar, the pin and the search glyph on the folded column', () => {
+    const centre = avatarColumn / 2;
+    const scroll = declarations(rail, `${OFF} .fr-conv-scroll`);
+    const row = declarations(rail, `${OFF} .coven-agent-row`);
+    const face = declarations(rail, '.coven-agent-face');
+    const rowLeft = Number(row.get('padding')?.split(' ')[3]?.replace('px', ''));
+    expect(px(scroll.get('padding-inline')) + rowLeft + px(face.get('width')) / 2).toBe(centre);
+    const heading = declarations(rail, `${OFF} .coven-sidebar-heading`);
+    const pin = declarations(rail, `${OFF} .coven-rail-pin`);
+    const pinColumn = px(pin.get('grid-template-columns'));
+    expect(px(heading.get('padding-inline')) + pinColumn / 2).toBe(centre);
+  });
+
+  it('animates only what the compositor can, with no layout property in a transition', () => {
+    const transitions = [...rail.matchAll(/transition:\s*([^;]+);/g)].map((m) => m[1] ?? '');
+    expect(transitions.length).toBeGreaterThan(5);
+    for (const value of transitions) {
+      // The grid tracks and the card margin reflow once per open or close; nothing animates size.
+      expect(value).not.toMatch(/(^|[\s,])(width|height|left|right|top|padding|inset)\s/);
+    }
+  });
+
+  it('opens slowly on an ease-out curve and closes faster, so it answers at once', () => {
+    expect(px(layered.get('--coven-dur-close')?.replace('ms', 'px'))).toBeLessThan(
+      px(layered.get('--coven-dur-open')?.replace('ms', 'px')),
+    );
+    expect(layered.get('--coven-ease-out')).toMatch(/^cubic-bezier\(/);
+    const reveal = declarations(rail, `${OFF} .fr-sidebar:is([data-peek], :has(:focus-visible))`);
+    expect(reveal.get('transition')).toBe('clip-path var(--coven-dur-open) var(--coven-ease-out)');
+  });
+
+  it('reveals for a resting mouse or keyboard focus only, never a bare :hover a tap could leave on', () => {
+    expect(rail).not.toMatch(/\.fr-sidebar:hover/);
+    expect(rail).not.toMatch(/\.fr-sidebar:is\([^)]*:hover/);
+    expect(rail).toMatch(/\.fr-sidebar:is\(\[data-peek\], :has\(:focus-visible\)\)/);
+    // The only hover effect, the avatar lift, needs a real hovering pointer.
+    expect(rail).toMatch(
+      /@media \(hover: hover\) and \(pointer: fine\) \{\s*\n\s*\.coven-chat:not\(\[data-tier="compact"\]\) \.coven-agent-row:hover \.coven-agent-face/,
+    );
+  });
+
+  it('stills every transition and the live ring for reduced motion', () => {
+    const reduced = rail.match(/@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/)?.[1];
+    expect(reduced).toBeDefined();
+    for (const target of [
+      `${OFF} .fr-sidebar,`,
+      `${OFF} .fr-sidebar *,`,
+      `${OFF} .fr-sidebar::before,`,
+      '.coven-chat[data-tier="wide"] :is(.fr-thread, .fr-inspector, .fr-inspector-inner),',
+      '.coven-chat[data-tier="medium"] .fr-inspector',
+    ]) {
+      expect(reduced).toContain(target);
+    }
+    expect(reduced).toContain('transition: none !important;');
+    expect(reduced).toMatch(/\.coven-agent-face\[data-live\]::after \{\s*animation: none;/);
+  });
+
+  it('puts the details panel between the list and the chat card on the wide tier', () => {
+    const wide = declarations(rail, '.coven-chat[data-tier="wide"]');
+    expect(wide.get('grid-template-columns')).toBe(
+      'var(--fr-sidebar-w) var(--fr-inspector-w) minmax(0, 1fr)',
+    );
+    expect(declarations(rail, '.coven-chat[data-tier="wide"] .fr-thread').get('grid-column')).toBe(
+      '3',
+    );
+    expect(
+      declarations(rail, '.coven-chat[data-tier="wide"] .fr-inspector').get('grid-column'),
+    ).toBe('2');
+    // Open, the card tucks over the panel by its own radius.
+    expect(
+      declarations(rail, '.coven-chat[data-tier="wide"][data-inspector="open"] .fr-thread').get(
+        'margin-left',
+      ),
+    ).toBe('calc(-1 * var(--coven-card-radius))');
+    // And the resize handle ends where the card begins, so all of it can be hit.
+    expect(
+      declarations(rail, '.coven-chat[data-tier="wide"] .coven-inspector-resizer').get('right'),
+    ).toBe('var(--coven-card-radius)');
+  });
+
+  it('opens the medium details drawer beside the avatars instead of over them', () => {
+    const drawer = declarations(rail, '.coven-chat[data-tier="medium"] .fr-inspector');
+    expect(drawer.get('left')).toBe('calc(var(--fr-sidebar-w) + var(--coven-inset))');
+    expect(drawer.get('right')).toBe('auto');
+    expect(drawer.get('width')).toBe(
+      'min(360px, calc(100% - var(--fr-sidebar-w) - 2 * var(--coven-inset)))',
+    );
+  });
+
+  it('comes last, so it wins the cascade over the tier and inset rules', () => {
+    expect(stylesheet.indexOf('/* end layered left rail */')).toBeGreaterThan(
+      stylesheet.indexOf('/* end inset frame tiers */'),
+    );
+    expect(stylesheet.trimEnd().endsWith('/* end layered left rail */')).toBe(true);
   });
 });

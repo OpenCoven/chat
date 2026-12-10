@@ -8,8 +8,16 @@ export async function contrastFailures(page: Page, { minimum = 20 } = {}): Promi
   // layered surfaces included. Every text must meet WCAG AA for normal text
   // (4.5:1); the app sets none large enough for the 3:1 allowance.
   // Let entry transitions settle; a menu measured mid-fade reads as a failure.
+  // An ambient loop, such as the ring around the familiar answering now, never
+  // settles and changes no text colour, so it is not waited for.
   await page.waitForFunction(() =>
-    document.getAnimations().every((animation) => animation.playState !== 'running'),
+    document
+      .getAnimations()
+      .every(
+        (animation) =>
+          animation.playState !== 'running' ||
+          animation.effect?.getTiming().iterations === Number.POSITIVE_INFINITY,
+      ),
   );
   const texts = await page.evaluate(() => {
     // An open modal makes everything outside it inert; only the modal is read.
@@ -39,10 +47,23 @@ export async function contrastFailures(page: Page, { minimum = 20 } = {}): Promi
       const elementRect = element.getBoundingClientRect();
       // A clamped description still has a full-text Range. Measure only the
       // visible element so hidden lines cannot sample other UI behind them.
-      const left = Math.max(textRect.left, elementRect.left, 0);
-      const top = Math.max(textRect.top, elementRect.top, 0);
-      const right = Math.min(textRect.right, elementRect.right, innerWidth);
-      const bottom = Math.min(textRect.bottom, elementRect.bottom, innerHeight);
+      let left = Math.max(textRect.left, elementRect.left, 0);
+      let top = Math.max(textRect.top, elementRect.top, 0);
+      let right = Math.min(textRect.right, elementRect.right, innerWidth);
+      let bottom = Math.min(textRect.bottom, elementRect.bottom, innerHeight);
+      // Nor the part a scrolling or clipping ancestor hides, such as a line
+      // scrolled out of the context picker's list.
+      for (let e = element.parentElement; e; e = e.parentElement) {
+        const { overflowX, overflowY } = getComputedStyle(e);
+        if (overflowX === 'visible' && overflowY === 'visible') continue;
+        const clip = e.getBoundingClientRect();
+        left = Math.max(left, clip.left);
+        top = Math.max(top, clip.top);
+        right = Math.min(right, clip.right);
+        bottom = Math.min(bottom, clip.bottom);
+        // A dialog or popover in the top layer isn't clipped by its ancestors.
+        if (e.matches(':modal, :popover-open')) break;
+      }
       const rect = { left, top, width: right - left, height: bottom - top, bottom };
       if (rect.width < 2 || rect.height < 2 || rect.bottom <= 0 || rect.top >= innerHeight)
         continue;
@@ -54,11 +75,11 @@ export async function contrastFailures(page: Page, { minimum = 20 } = {}): Promi
       const points = [0.25, 0.5, 0.75]
         .map((fraction) => [rect.left + rect.width * fraction, y])
         .filter(([x = 0, sampleY = 0]) => {
-          // A nonmodal popover can cover part of a text run behind it.
-          const overlay = document
-            .elementFromPoint(x, sampleY)
-            ?.closest('.chat-context-panel:popover-open');
-          return !overlay || overlay.contains(element);
+          // Another layer can cover part of a text run behind it: a nonmodal
+          // popover, or the familiar list revealed over the details panel.
+          // Text nobody can see there is measured where it shows, not here.
+          const hit = document.elementFromPoint(x, sampleY);
+          return !hit || element.contains(hit) || hit.contains(element);
         });
       if (!points.length) continue;
       found.push({

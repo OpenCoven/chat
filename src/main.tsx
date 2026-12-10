@@ -1,4 +1,5 @@
-import '@fontsource-variable/inter';
+// The optical-size build: Inter Display's tighter shapes at large sizes, Text's at small.
+import '@fontsource-variable/inter/opsz.css';
 import '@fontsource-variable/jetbrains-mono';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
