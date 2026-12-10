@@ -716,6 +716,9 @@ export async function tableRow(s, familiar) {
   return row;
 }
 
+/** True once no finite animation or transition is running in the window. */
+const SETTLED = `return document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity);`;
+
 /** Row 6, keyboard and in-window pointer parts. */
 export async function inspectorRow(s, familiar) {
   const row = new Row('504-6', 'Inspector resize (keyboard part)');
@@ -728,8 +731,16 @@ export async function inspectorRow(s, familiar) {
       await s.click(show[0]);
     }
     const handle = await s.one('separator', 'Resize inspector');
-    const width = () =>
-      s.execute(`return document.querySelector('.fr-inspector').getBoundingClientRect().width;`);
+    // Since #821 the panel's track and contents animate; every width is read
+    // once they have settled, not mid-transition.
+    const width = async () => {
+      await until('the details panel to settle', () => s.execute(SETTLED), 5_000).catch(() =>
+        row.note('details panel still animating after 5s', true),
+      );
+      return s.execute(
+        `return document.querySelector('.fr-inspector').getBoundingClientRect().width;`,
+      );
+    };
     row.expect('default width', await width(), 360);
     row.expect('separator value', await handle.attribute('aria-valuenow'), '360');
     row.expect('separator orientation', await handle.attribute('aria-orientation'), 'vertical');
