@@ -59,7 +59,7 @@ test('losing the runtime: Coven disappears mid-session, the window says so, then
   });
 
   await test.step('Check again while Coven is still missing changes nothing', async () => {
-    await page.getByRole('button', { name: 'Check again' }).first().click();
+    await page.locator('.fr-thread').getByRole('button', { name: 'Check again' }).click();
     await expect(disconnected).toBeDisabled();
     await expect(
       page.getByText('Connect to your local Coven CLI to see real conversations here.'),
@@ -70,7 +70,7 @@ test('losing the runtime: Coven disappears mid-session, the window says so, then
     await page.evaluate(() => {
       window.__fixtureCovenAvailable = true;
     });
-    await page.getByRole('button', { name: 'Check again' }).first().click();
+    await page.locator('.fr-thread').getByRole('button', { name: 'Check again' }).click();
     await expect(composer).toBeEnabled();
     await expect(page.getByText('Note the deadline', { exact: true })).toBeVisible();
     await expect(page.locator('.fr-thread-empty')).toHaveCount(0);

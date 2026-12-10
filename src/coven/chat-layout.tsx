@@ -44,7 +44,6 @@ import {
   type ChatAttachment,
   formatAttachmentSize,
 } from './attachments';
-import { AvatarRail } from './avatar-rail';
 import { ChatLifecycleActions, ChatLifecycleControls } from './chat-lifecycle';
 import { CompanionPanel } from './companion-panel';
 import { ContextPicker } from './context-picker';
@@ -317,6 +316,13 @@ export function composerCopy(connected: boolean, familiarName?: string, anyFamil
 export const UNBUDGETED_TEXT = 'None: this chat started before Coven 0.5.1';
 
 export const RUNNING_PLACEHOLDER = 'Replying… (send when the reply ends · esc to stop)';
+/** The avatar rail's width with names revealed; chat-app.css's --coven-reveal-w. */
+const REVEAL_WIDTH = 272;
+/** How long a mouse rests on the folded list before its names reveal. */
+export const PEEK_DELAY_MS = 120;
+/** How far the pointer must move from a press before resting re-reveals the list. */
+export const PEEK_MOVE_PX = 6;
+
 const DRAFT_WAITS_NOTE = 'Your message stays here. You can send it when the reply ends.';
 
 /**
@@ -708,7 +714,29 @@ function ShellProviders({
 
 export function ChatLayout(props: ChatLayoutProps) {
   const tier = useViewportTier();
-  const [sidebar, setSidebar] = useState(() => tier !== 'compact');
+  const [sidebar, setSidebar] = useState(false);
+  // Off the compact tier a mouse resting on the folded list reveals its names
+  // after a short pause. Touch has no hover, and a tap must never leave the
+  // list open over the chat, so only a mouse pointer peeks.
+  const [peek, setPeek] = useState(false);
+  const peekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(peekTimer.current), []);
+  // Where the last press landed. A choice folds the list under a pointer that
+  // hasn't moved, and browsers send a pointermove at the same spot whenever
+  // the layout under it changes: only a real move away re-arms the reveal.
+  const pressPoint = useRef<{ x: number; y: number } | null>(null);
+  function armPeek() {
+    clearTimeout(peekTimer.current);
+    peekTimer.current = setTimeout(() => {
+      peekTimer.current = undefined;
+      setPeek(true);
+    }, PEEK_DELAY_MS);
+  }
+  function endPeek() {
+    clearTimeout(peekTimer.current);
+    peekTimer.current = undefined;
+    setPeek(false);
+  }
   const [inspector, setInspector] = useState(() => tier === 'wide');
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<InspectorTab>('overview');
@@ -736,8 +764,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   // search box can take focus, so the request is settled after that render.
   const [searchFocus, setSearchFocus] = useState(0);
   useEffect(() => {
-    if (searchFocus && sidebar) searchRef.current?.focus();
-  }, [searchFocus, sidebar]);
+    if (searchFocus && (sidebar || tier !== 'compact')) searchRef.current?.focus();
+  }, [searchFocus, sidebar, tier]);
   // Choosing a familiar hands focus to the composer once it can accept it.
   // The request is filed before the host switches, so it waits while the old
   // familiar is still shown and is dropped once a third one is.
@@ -773,7 +801,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   const [previewWidth, setPreviewWidth] = useState<number | null>(null);
   const resizable = inspector && !inspectorOverlay;
   // The same widths the shell's CSS variables name below.
-  const leftTrack = drawers ? 28 : sidebar ? 300 : 60;
+  // Off the compact tier the familiars are always the avatar rail; names reveal over the next layer.
+  const leftTrack = drawers ? 28 : sidebar ? REVEAL_WIDTH : 60;
   const room = inspectorRoom(shellWidth, leftTrack);
   const inspectorWidth = settleInspectorWidth(previewWidth ?? preferences.inspectorWidth, room);
   const direction =
@@ -832,7 +861,7 @@ export function ChatLayout(props: ChatLayoutProps) {
     () => (inspector ? setInspector(false) : openInspector()),
   );
   useSearchShortcut(() => {
-    if (!sidebar) openSidebar();
+    if (drawers && !sidebar) openSidebar();
     setSearchFocus((n) => n + 1);
   });
   function openSettings(section: SettingsSection = 'general', opener = activeControl()) {
@@ -852,6 +881,9 @@ export function ChatLayout(props: ChatLayoutProps) {
       n: (previous?.n ?? 0) + 1,
     }));
     if (drawers) setSidebar(false);
+    // A choice is made: the revealed list folds, as an overlay drawer closes,
+    // so it no longer covers the conversation the pointer heads for next.
+    endPeek();
   }
   const familiar = props.familiars.find((item) => item.id === props.familiarId);
   const session = props.sessions.find((item) => item.id === props.sessionId);
@@ -1274,12 +1306,19 @@ export function ChatLayout(props: ChatLayoutProps) {
         style={
           {
             '--coven-text-scale': TEXT_SCALE[preferences.textSize],
+            // Pinned, the revealed names take their own track and push the panels over.
             '--coven-sidebar-w': drawers
               ? 'var(--coven-rail-tab-w)'
               : sidebar
-                ? '300px'
+                ? 'var(--coven-reveal-w)'
                 : 'var(--coven-avatar-rail-w)',
-            '--coven-inspector-w': resizable ? `${inspectorWidth}px` : 'var(--coven-rail-tab-w)',
+            // Closed, or a drawer, the panel keeps no track of its own off the compact tier.
+            '--coven-inspector-w': resizable
+              ? `${inspectorWidth}px`
+              : drawers
+                ? 'var(--coven-rail-tab-w)'
+                : '0px',
+            '--coven-inspector-open-w': `${inspectorWidth}px`,
           } as CSSProperties
         }
       >
@@ -1321,27 +1360,11 @@ export function ChatLayout(props: ChatLayoutProps) {
               <Icon name="caret-right" size={14} />
             </span>
           </button>
-        ) : sidebar ? null : (
-          // Wide and medium: the closed list folds to its avatars. While the
-          // inspector drawer's scrim is up it owns the surface, as for the tab.
-          <AvatarRail
-            familiars={listed}
-            selectedId={props.familiarId || undefined}
-            finished={props.finished ?? {}}
-            runFamiliarId={runFamiliarId || undefined}
-            pending={pendingRuns}
-            onSelect={chooseFamiliar}
-            onOpen={openSidebar}
-            shortcut={LEFT_RAIL_SHORTCUT}
-            hint={LEFT_RAIL_HINT}
-            disabled={props.lifecycleBusy}
-            hidden={scrim}
-          />
-        )}
+        ) : null}
         <button
           type="button"
           className="coven-rail-tab coven-rail-tab--right"
-          hidden={inspector || scrim}
+          hidden={inspector || scrim || !drawers}
           aria-label="Show inspector"
           aria-controls="coven-familiar-inspector"
           aria-expanded={false}
@@ -1360,22 +1383,86 @@ export function ChatLayout(props: ChatLayoutProps) {
           id="coven-familiars-sidebar"
           className="fr-sidebar"
           aria-label="Familiars sidebar"
-          aria-hidden={!sidebar || undefined}
-          inert={!sidebar}
+          aria-hidden={(drawers && !sidebar) || undefined}
+          inert={drawers && !sidebar}
+          data-peek={(!drawers && peek) || undefined}
+          onPointerEnter={(event) => {
+            if (drawers || event.pointerType !== 'mouse') return;
+            armPeek();
+          }}
+          onPointerMove={(event) => {
+            // After a choice folds it, resting on the avatars again reveals it.
+            if (drawers || event.pointerType !== 'mouse' || peek || peekTimer.current) return;
+            const press = pressPoint.current;
+            if (
+              press &&
+              Math.hypot(event.clientX - press.x, event.clientY - press.y) < PEEK_MOVE_PX
+            ) {
+              return;
+            }
+            pressPoint.current = null;
+            armPeek();
+          }}
+          onPointerDown={(event) => {
+            // A press inside the list holds it open at once. Otherwise a click
+            // into a list that keyboard focus revealed would move focus off it,
+            // fold it before the release, and land on the chat beneath.
+            if (drawers || event.pointerType !== 'mouse') return;
+            clearTimeout(peekTimer.current);
+            peekTimer.current = undefined;
+            pressPoint.current = { x: event.clientX, y: event.clientY };
+            setPeek(true);
+          }}
+          onPointerLeave={() => {
+            pressPoint.current = null;
+            endPeek();
+          }}
         >
           <div className="fr-sidebar-inner">
             <div className="coven-sidebar-heading">
-              <button
-                type="button"
-                className="fr-rail-toggle"
-                aria-label="Hide familiars"
-                aria-keyshortcuts={LEFT_RAIL_SHORTCUT}
-                title={LEFT_RAIL_HINT}
-                onClick={() => setSidebar(false)}
-              >
-                <span className="fr-rail-toggle-label">Familiars</span>
-                <Icon name="sidebar-simple" size={15} />
-              </button>
+              {drawers ? (
+                <button
+                  type="button"
+                  className="fr-rail-toggle"
+                  aria-label="Hide familiars"
+                  aria-keyshortcuts={LEFT_RAIL_SHORTCUT}
+                  title={LEFT_RAIL_HINT}
+                  onClick={() => setSidebar(false)}
+                >
+                  <span className="fr-rail-toggle-label">Familiars</span>
+                  <Icon name="sidebar-simple" size={15} />
+                </button>
+              ) : (
+                // Off the compact tier the list folds to its avatars and its
+                // names reveal on hover or focus; this pins them open, pushing
+                // the panels over instead of covering them.
+                <button
+                  type="button"
+                  className="fr-rail-toggle coven-rail-pin"
+                  aria-label={
+                    (sidebar ? 'Unpin familiars' : 'Pin familiars') +
+                    (pendingRuns
+                      ? ` (${pendingRuns} finished ${pendingRuns === 1 ? 'run' : 'runs'})`
+                      : '')
+                  }
+                  aria-pressed={sidebar}
+                  aria-keyshortcuts={LEFT_RAIL_SHORTCUT}
+                  title={LEFT_RAIL_HINT}
+                  data-opens="sidebar"
+                  onClick={() => setSidebar((pinned) => !pinned)}
+                >
+                  <span className="coven-rail-pin-icon">
+                    <Icon name="sidebar-simple" size={17} />
+                    {pendingRuns ? (
+                      <span className="coven-rail-pin-dot" aria-hidden="true" />
+                    ) : null}
+                  </span>
+                  <span className="fr-rail-toggle-label">Familiars</span>
+                  <span className="coven-rail-pin-state" aria-hidden="true">
+                    <Icon name="push-pin" size={14} />
+                  </span>
+                </button>
+              )}
               <FamIconButton
                 icon="sliders-horizontal"
                 size="sm"
@@ -1464,6 +1551,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                       type="button"
                       key={item.id}
                       className="fr-conv coven-agent-row"
+                      style={{ '--coven-row': Math.min(index, 12) } as CSSProperties}
                       aria-label={
                         asks
                           ? `${item.name} (asks for permission)`
@@ -1477,7 +1565,16 @@ export function ChatLayout(props: ChatLayoutProps) {
                       onKeyDown={(event) => moveRowFocus(event, index)}
                       onClick={() => chooseFamiliar(item.id)}
                     >
-                      <FamiliarAvatar name={item.name} avatarUrl={item.avatarUrl} size={36} />
+                      <span
+                        className="coven-agent-face"
+                        data-live={live || undefined}
+                        data-mark={asks ? 'asks' : done ? done : undefined}
+                      >
+                        <FamiliarAvatar name={item.name} avatarUrl={item.avatarUrl} size={36} />
+                        {asks || done ? (
+                          <span className="coven-agent-mark" aria-hidden="true" />
+                        ) : null}
+                      </span>
                       <span className="coven-agent-copy">
                         <span className="fr-conv-top">
                           <span className="fr-conv-title">{item.name}</span>
@@ -1563,6 +1660,19 @@ export function ChatLayout(props: ChatLayoutProps) {
           </output>
           <header className="fr-thread-header">
             <div className="fr-thread-header-lead">
+              {!drawers && !inspector ? (
+                <FamIconButton
+                  icon="sidebar-simple"
+                  label="Show inspector"
+                  title={RIGHT_RAIL_HINT}
+                  aria-keyshortcuts={RIGHT_RAIL_SHORTCUT}
+                  aria-controls="coven-familiar-inspector"
+                  aria-expanded={false}
+                  data-opens="inspector"
+                  className="coven-details-toggle"
+                  onClick={openInspector}
+                />
+              ) : null}
               {familiar ? (
                 <FamiliarAvatar name={name} avatarUrl={familiar.avatarUrl} size={24} />
               ) : null}
@@ -2081,7 +2191,8 @@ export function ChatLayout(props: ChatLayoutProps) {
             <InspectorResizer
               width={inspectorWidth}
               room={room}
-              direction={direction}
+              // The panel sits left of the chat now, so its edge widens the other way.
+              direction={direction === 'ltr' ? 'rtl' : 'ltr'}
               onPreview={setPreviewWidth}
               onCommit={(width) => setPreferences({ inspectorWidth: width })}
             />

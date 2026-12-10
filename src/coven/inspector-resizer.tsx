@@ -24,7 +24,7 @@ function readerSpeaksSeparatorValue(): boolean {
 }
 
 /**
- * The inspector's draggable left edge: a focusable separator that reports the
+ * The inspector's draggable inner edge, beside the conversation: a focusable separator that reports the
  * rail's current width. Dragging holds pointer capture, so the edge follows
  * the pointer wherever it goes and lets go on release, cancel or lost capture.
  * Arrow keys move the edge a step, Home and End to the ends of the room.

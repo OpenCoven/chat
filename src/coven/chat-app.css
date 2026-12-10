@@ -201,128 +201,6 @@
   color: var(--text-primary);
 }
 
-/*
- * The closed familiars list on the wide and medium tiers: a toggle that
- * reopens it, then one avatar per familiar. The rail paints no surface of its
- * own; it sits on the frame, so the folded list behind it is hidden.
- */
-.coven-chat:not([data-tier="compact"])[data-sidebar="closed"] .fr-sidebar {
-  visibility: hidden;
-}
-
-.coven-chat .coven-avatar-rail {
-  grid-column: 1;
-  grid-row: 1;
-  z-index: 51;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  width: var(--coven-avatar-rail-w);
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  padding-top: 10px;
-  overflow: hidden;
-  background: transparent;
-}
-
-.coven-chat .coven-avatar-rail[hidden] {
-  display: none;
-}
-
-.coven-avatar-rail-toggle {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.coven-avatar-rail-toggle:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-/* Only the avatars scroll; the toggle stays at the top. */
-.coven-avatar-rail-list {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-height: 0;
-  margin: 0;
-  padding: 6px 0 12px;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  list-style: none;
-  scrollbar-width: none;
-}
-
-.coven-avatar-rail-list::-webkit-scrollbar {
-  display: none;
-}
-
-.coven-avatar-rail-item {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  cursor: pointer;
-}
-
-.coven-avatar-rail-item:hover {
-  background: var(--bg-hover);
-}
-
-.coven-avatar-rail-item:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
-
-.coven-avatar-rail-item .fr-avatar {
-  transition: box-shadow 120ms var(--ease-standard);
-}
-
-.coven-avatar-rail-item[aria-current="true"] .fr-avatar {
-  box-shadow:
-    0 0 0 2px var(--coven-frame-bg),
-    0 0 0 4px var(--accent-presence);
-}
-
-/* A run that ended here and has not been seen. */
-.coven-avatar-rail-dot {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  box-sizing: content-box;
-  width: 8px;
-  height: 8px;
-  border: 2px solid var(--coven-frame-bg);
-  border-radius: 999px;
-  background: var(--accent-presence);
-  pointer-events: none;
-}
-
-:is(.coven-avatar-rail-toggle, .coven-avatar-rail-item):focus-visible {
-  outline: var(--ring-width) solid var(--ring-focus);
-  outline-offset: var(--ring-offset);
-}
-
 .coven-chat .fr-column,
 .coven-chat .fr-composer-inner {
   max-width: 1200px;
@@ -920,10 +798,6 @@
   max-height: 100dvh;
 }
 
-.coven-chat[data-tier="medium"] {
-  --fr-sidebar-w: min(var(--coven-sidebar-w), 260px);
-}
-
 .coven-chat[data-tier="medium"] .fr-sidebar-inner {
   width: 100%;
 }
@@ -1043,26 +917,6 @@
   border-radius: 0;
   background-color: var(--bg-base);
   box-shadow: none;
-}
-
-/*
- * The avatar rail and the details tab sit on the frame wherever the card is
- * inset. They reach through the inset to the window's edges, so either can be
- * hit anywhere along the edge, as before; the tab leaves the gap beside the
- * card instead.
- */
-.coven-chat:not([data-tier="compact"]) .coven-avatar-rail {
-  height: auto;
-  margin-block: calc(-1 * var(--coven-inset));
-}
-
-.coven-chat:not([data-tier="compact"]) .coven-rail-tab--right {
-  --coven-rail-tab-bg: transparent;
-  width: auto;
-  height: auto;
-  margin: calc(-1 * var(--coven-inset)) calc(-1 * var(--coven-inset)) calc(-1 * var(--coven-inset))
-    var(--coven-inset);
-  border-left: 0;
 }
 
 /* end inset frame tiers */
@@ -1669,7 +1523,7 @@
 /* --------------------------------------------------------- inspector resize */
 
 /*
- * In the grid the inspector's left edge is a handle; the rail hosts it. The
+ * In the grid the inspector's inner edge is a handle; the rail hosts it. The
  * handle is a 24px pointer target (WCAG 2.5.8) lying wholly inside the rail,
  * so it never covers the conversation's scrollbar, and the rail's content
  * steps in to leave that strip free of other controls.
@@ -1776,3 +1630,489 @@
     min-height: 44px;
   }
 }
+
+/* ------------------------------------------------------- layered left rail */
+
+/*
+ * Wide and medium tiers: three layers, back to front, in a layered-drawer
+ * pattern with the inset shell's curves.
+ *   1. The familiar list. Folded, only its avatar column shows, on the frame;
+ *      every portrait is always visible. Hover (after a short pause) or
+ *      keyboard focus reveals the rest of the list, names, search and
+ *      previews, sliding out over the next layer while the avatars stay put.
+ *      Pinned, it takes its own track and pushes the layers over instead.
+ *   2. The details panel: tucked under the chat card on the wide tier, a
+ *      drawer beside the avatars on the medium tier.
+ *   3. The chat card, in front.
+ *
+ * Motion runs on clip-path, opacity and transform, which the compositor can
+ * animate without laying the list out again; only the grid tracks reflow,
+ * once per open or close. Openings ease out slowly, closings ease in quickly,
+ * so the interface answers at once but settles gently.
+ */
+.coven-chat {
+  --coven-reveal-w: 272px;
+  --coven-layer-bg: var(--bg-sunken);
+  --coven-layer-shadow: 1px 0 0 var(--border-hairline), 18px 0 40px -18px rgba(0, 0, 0, 0.7);
+  --coven-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --coven-ease-in: cubic-bezier(0.5, 0, 0.75, 0);
+  --coven-ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --coven-dur-open: 340ms;
+  --coven-dur-close: 200ms;
+  --coven-dur-layout: 380ms;
+}
+
+@media (prefers-color-scheme: light) {
+  .coven-chat {
+    --coven-layer-bg: var(--bg-panel);
+    --coven-layer-shadow: 1px 0 0 var(--border-hairline), 18px 0 40px -20px rgba(24, 22, 48, 0.22);
+  }
+}
+
+.coven-chat:not([data-tier="compact"]) {
+  transition: grid-template-columns var(--coven-dur-layout) var(--coven-ease-out);
+}
+
+/* Layer 1: the list, folded to its avatars. */
+.coven-chat:not([data-tier="compact"]) .fr-sidebar {
+  position: relative;
+  z-index: 60;
+  isolation: isolate;
+  width: var(--coven-reveal-w);
+  height: auto;
+  margin-block: calc(-1 * var(--coven-inset));
+  overflow: visible;
+  clip-path: inset(0 calc(var(--coven-reveal-w) - var(--coven-avatar-rail-w)) 0 0);
+  transition: clip-path var(--coven-dur-close) var(--coven-ease-in) 60ms;
+}
+
+/* The revealed surface: painted under the list, faded rather than resized. */
+.coven-chat:not([data-tier="compact"]) .fr-sidebar::before {
+  content: "";
+  position: absolute;
+  inset: var(--coven-inset) 0;
+  z-index: -1;
+  border-radius: 0 var(--coven-card-radius) var(--coven-card-radius) 0;
+  background: var(--coven-layer-bg);
+  box-shadow: var(--coven-layer-shadow);
+  opacity: 0;
+  transition: opacity var(--coven-dur-close) var(--coven-ease-in);
+  pointer-events: none;
+}
+
+.coven-chat:not([data-tier="compact"]) .fr-sidebar-inner {
+  width: var(--coven-reveal-w);
+  padding-block: var(--coven-inset);
+  box-sizing: border-box;
+}
+
+/* Revealed by hover or keyboard focus: the clip opens past the shadow. */
+.coven-chat:not([data-tier="compact"]) .fr-sidebar:is([data-peek], :has(:focus-visible)) {
+  clip-path: inset(0 -56px 0 0);
+  transition: clip-path var(--coven-dur-open) var(--coven-ease-out);
+}
+
+.coven-chat:not([data-tier="compact"]) .fr-sidebar:is([data-peek], :has(:focus-visible))::before {
+  opacity: 1;
+  transition: opacity var(--coven-dur-open) var(--coven-ease-out);
+}
+
+/* Pinned: the list owns its track on the frame, so nothing is covered. */
+.coven-chat:not([data-tier="compact"])[data-sidebar="open"] .fr-sidebar {
+  width: 100%;
+  clip-path: inset(0);
+}
+
+.coven-chat:not([data-tier="compact"])[data-sidebar="open"] .fr-sidebar::before {
+  opacity: 0;
+}
+
+/* The heading: the pin sits over the avatar column; the rest fades in. */
+.coven-chat:not([data-tier="compact"]) .coven-sidebar-heading {
+  padding-inline: 6px 4px;
+}
+
+.coven-chat:not([data-tier="compact"]) .coven-rail-pin {
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 0;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+}
+
+.coven-rail-pin-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.coven-rail-pin-dot {
+  position: absolute;
+  top: -3px;
+  right: 9px;
+  width: 7px;
+  height: 7px;
+  border: 2px solid var(--coven-frame-bg);
+  border-radius: 999px;
+  background: var(--accent-presence);
+}
+
+.coven-rail-pin .fr-rail-toggle-label {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+}
+
+.coven-rail-pin-state {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--text-muted);
+  transition:
+    color 160ms ease,
+    transform 240ms var(--coven-ease-spring);
+}
+
+.coven-rail-pin:hover .coven-rail-pin-state {
+  color: var(--text-primary);
+}
+
+.coven-rail-pin[aria-pressed="true"] .coven-rail-pin-state {
+  color: var(--accent-presence);
+  transform: rotate(-45deg);
+}
+
+/* Search: folded, only its glyph shows, centred over the avatars. */
+.coven-chat:not([data-tier="compact"]) .coven-agent-search {
+  margin: 6px 8px 10px 12px;
+  padding-left: 11px;
+  border-color: transparent;
+  background: transparent;
+  transition:
+    background-color var(--coven-dur-close) ease,
+    border-color var(--coven-dur-close) ease;
+}
+
+.coven-chat:not([data-tier="compact"]) .fr-conv-scroll {
+  padding-inline: 6px;
+  scrollbar-width: none;
+}
+
+.coven-chat:not([data-tier="compact"]) .fr-conv-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* Rows: each avatar centred on the column, 30px from the window's edge. */
+.coven-chat:not([data-tier="compact"]) .coven-agent-row {
+  min-height: 56px;
+  padding: 8px 10px 8px 6px;
+  border-radius: 14px;
+  box-shadow: none;
+  transition: background-color 160ms ease;
+}
+
+.coven-chat:not([data-tier="compact"]) .coven-agent-row:hover,
+.coven-chat:not([data-tier="compact"]) .coven-agent-row[aria-current="true"] {
+  background: transparent;
+}
+
+.coven-agent-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  transition:
+    transform 280ms var(--coven-ease-spring),
+    box-shadow 200ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .coven-chat:not([data-tier="compact"]) .coven-agent-row:hover .coven-agent-face {
+    transform: scale(1.06);
+  }
+}
+
+.coven-chat:not([data-tier="compact"]) .coven-agent-row:active .coven-agent-face {
+  transform: scale(0.96);
+  transition-duration: 90ms;
+}
+
+/* The chosen familiar keeps a ring, folded or not. */
+.coven-agent-row[aria-current="true"] .coven-agent-face {
+  box-shadow:
+    0 0 0 2px var(--coven-frame-bg),
+    0 0 0 3.5px var(--accent-presence);
+}
+
+/* A finished run you haven't opened, or a familiar waiting on you. */
+.coven-agent-mark {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--coven-frame-bg);
+  border-radius: 999px;
+  background: var(--accent-presence);
+  pointer-events: none;
+}
+
+.coven-agent-face[data-mark="asks"] .coven-agent-mark {
+  background: var(--color-warning);
+}
+
+.coven-agent-face[data-mark="error"] .coven-agent-mark {
+  background: var(--color-danger);
+}
+
+/* The familiar answering now breathes, so it reads even folded. */
+.coven-agent-face[data-live]::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border: 1.5px solid var(--accent-presence);
+  border-radius: 999px;
+  animation: coven-live-breathe 1.8s var(--ease-standard) infinite;
+  pointer-events: none;
+}
+
+@keyframes coven-live-breathe {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.04);
+  }
+}
+
+/* Everything beside the avatars fades and slides in, row by row. */
+.coven-chat:not([data-tier="compact"]) .fr-sidebar
+  :is(
+    .coven-agent-copy,
+    .fr-rail-toggle-label,
+    .coven-rail-pin-state,
+    .coven-sidebar-settings,
+    .coven-agent-search input,
+    .coven-search-results,
+    .fr-sidebar-empty
+  ) {
+  opacity: 0;
+  transform: translateX(-6px);
+  transition:
+    opacity 120ms ease,
+    transform 160ms var(--coven-ease-in);
+}
+
+.coven-chat:not([data-tier="compact"])
+  .fr-sidebar:is([data-peek], :has(:focus-visible))
+  :is(
+    .coven-agent-copy,
+    .fr-rail-toggle-label,
+    .coven-rail-pin-state,
+    .coven-sidebar-settings,
+    .coven-agent-search input,
+    .coven-search-results,
+    .fr-sidebar-empty
+  ),
+.coven-chat:not([data-tier="compact"])[data-sidebar="open"]
+  .fr-sidebar
+  :is(
+    .coven-agent-copy,
+    .fr-rail-toggle-label,
+    .coven-rail-pin-state,
+    .coven-sidebar-settings,
+    .coven-agent-search input,
+    .coven-search-results,
+    .fr-sidebar-empty
+  ) {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 240ms ease calc(40ms + var(--coven-row, 0) * 16ms),
+    transform 320ms var(--coven-ease-out) calc(40ms + var(--coven-row, 0) * 16ms);
+}
+
+/* Revealed, the rows and search box take their surfaces back. */
+.coven-chat:not([data-tier="compact"]) .fr-sidebar:is([data-peek], :has(:focus-visible))
+  .coven-agent-search,
+.coven-chat:not([data-tier="compact"])[data-sidebar="open"] .fr-sidebar .coven-agent-search {
+  border-color: var(--border-hairline);
+  background: var(--bg-base);
+}
+
+.coven-chat:not([data-tier="compact"])
+  .fr-sidebar:is([data-peek], :has(:focus-visible))
+  .coven-agent-row:is(:hover, [aria-current="true"]),
+.coven-chat:not([data-tier="compact"])[data-sidebar="open"]
+  .fr-sidebar
+  .coven-agent-row:is(:hover, [aria-current="true"]) {
+  background: var(--bg-hover);
+}
+
+.coven-chat:not([data-tier="compact"])
+  .fr-sidebar:is([data-peek], :has(:focus-visible))
+  .coven-agent-row[aria-current="true"],
+.coven-chat:not([data-tier="compact"])[data-sidebar="open"]
+  .fr-sidebar
+  .coven-agent-row[aria-current="true"] {
+  background: color-mix(in oklch, var(--accent-presence) 13%, transparent);
+}
+
+.coven-chat:not([data-tier="compact"])
+  .fr-sidebar:is([data-peek], :has(:focus-visible))
+  .fr-conv-scroll {
+  scrollbar-width: thin;
+}
+
+/* Layers 2 and 3, wide tier: details on the left, the chat card in front. */
+.coven-chat[data-tier="wide"] {
+  grid-template-columns: var(--fr-sidebar-w) var(--fr-inspector-w) minmax(0, 1fr);
+}
+
+.coven-chat[data-tier="wide"] .fr-thread {
+  grid-column: 3;
+  position: relative;
+  z-index: 2;
+  border-right: 1px solid var(--border-hairline);
+  border-radius: var(--coven-card-radius);
+  transition:
+    margin var(--coven-dur-layout) var(--coven-ease-out),
+    box-shadow var(--coven-dur-layout) var(--coven-ease-out);
+}
+
+/* Open, the card overlaps the panel by its radius, so the panel tucks under the curve. */
+.coven-chat[data-tier="wide"][data-inspector="open"] .fr-thread {
+  margin-left: calc(-1 * var(--coven-card-radius));
+  border-right: 1px solid var(--border-hairline);
+  border-radius: var(--coven-card-radius);
+  box-shadow:
+    var(--coven-card-shadow),
+    -16px 0 32px -18px rgba(0, 0, 0, 0.6);
+}
+
+.coven-chat[data-tier="wide"] .fr-inspector {
+  grid-column: 2;
+  z-index: 1;
+  border: 1px solid var(--border-hairline);
+  border-right: 0;
+  border-radius: var(--coven-card-radius) 0 0 var(--coven-card-radius);
+  background: var(--coven-layer-bg);
+  box-shadow: none;
+  transition: visibility 0s linear var(--coven-dur-layout);
+}
+
+.coven-chat[data-tier="wide"][data-inspector="open"] .fr-inspector {
+  transition-delay: 0s;
+}
+
+/* The panel keeps its width while the card slides over it, and its contents drift in. */
+.coven-chat[data-tier="wide"] .fr-inspector-inner {
+  width: var(--coven-inspector-open-w);
+  padding-left: 10px;
+  padding-right: calc(var(--coven-card-radius) + 10px);
+  box-sizing: border-box;
+  opacity: 0;
+  transform: translateX(-10px);
+  transition:
+    opacity var(--coven-dur-close) ease,
+    transform var(--coven-dur-close) var(--coven-ease-in);
+}
+
+.coven-chat[data-tier="wide"][data-inspector="open"] .fr-inspector-inner {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 280ms ease 80ms,
+    transform var(--coven-dur-open) var(--coven-ease-out) 40ms;
+}
+
+/*
+ * The resize handle moves to the panel's right edge. The card covers the last
+ * radius of the panel, so the handle ends where the card begins: all 24px stay
+ * hittable, and its line lands on the seam.
+ */
+.coven-chat[data-tier="wide"] .coven-inspector-resizer {
+  left: auto;
+  right: var(--coven-card-radius);
+}
+
+.coven-chat[data-tier="wide"] .coven-inspector-resizer::after {
+  left: auto;
+  right: 0;
+}
+
+/* Medium tier (tablets, narrow windows): details open as a drawer beside the avatars. */
+.coven-chat[data-tier="medium"] .fr-inspector {
+  right: auto;
+  left: calc(var(--fr-sidebar-w) + var(--coven-inset));
+  top: var(--coven-inset);
+  bottom: var(--coven-inset);
+  height: auto;
+  z-index: 55;
+  width: min(360px, calc(100% - var(--fr-sidebar-w) - 2 * var(--coven-inset)));
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--coven-card-radius);
+  background: var(--coven-layer-bg);
+  box-shadow:
+    0 30px 80px -30px rgba(0, 0, 0, 0.85),
+    0 0 0 1px var(--border-hairline);
+  transform: translateX(-16px) scale(0.985);
+  transform-origin: left center;
+  opacity: 0;
+  transition:
+    transform var(--coven-dur-close) var(--coven-ease-in),
+    opacity var(--coven-dur-close) ease,
+    visibility 0s linear var(--coven-dur-close);
+}
+
+.coven-chat[data-tier="medium"][data-inspector="open"] .fr-inspector {
+  transform: none;
+  opacity: 1;
+  transition:
+    transform var(--coven-dur-open) var(--coven-ease-out),
+    opacity 220ms ease,
+    visibility 0s;
+}
+
+.coven-chat .coven-scrim {
+  transition: opacity var(--coven-dur-open) ease;
+}
+
+/*
+ * The context picker floats over the chat card, not the window: it would
+ * otherwise centre on the whole window and spill over the details panel now
+ * that the panel sits left of the chat. The popover still inherits the grid's
+ * track widths from its place in the document.
+ */
+.coven-chat:not([data-tier="compact"]) .chat-context-panel[popover] {
+  --coven-picker-left: calc(var(--fr-sidebar-w) + var(--fr-inspector-w) + var(--coven-inset));
+  inset: auto var(--coven-inset) 16px var(--coven-picker-left);
+  width: min(520px, calc(100vw - var(--coven-picker-left) - var(--coven-inset) - 24px));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .coven-chat:not([data-tier="compact"]),
+  .coven-chat:not([data-tier="compact"]) .fr-sidebar,
+  .coven-chat:not([data-tier="compact"]) .fr-sidebar::before,
+  .coven-chat:not([data-tier="compact"]) .fr-sidebar *,
+  .coven-chat[data-tier="wide"] :is(.fr-thread, .fr-inspector, .fr-inspector-inner),
+  .coven-chat[data-tier="medium"] .fr-inspector {
+    transition: none !important;
+  }
+
+  .coven-agent-face[data-live]::after {
+    animation: none;
+    opacity: 0.8;
+  }
+}
+
+/* end layered left rail */
