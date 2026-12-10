@@ -30,14 +30,22 @@ for (const width of [820, 1024, 1440]) {
   });
 }
 
-test('keeps the familiar rail collapsible in the standalone layout', async ({ page }) => {
+test('keeps the familiar list in view and pinnable in the standalone layout', async ({ page }) => {
   await page.goto('/');
+  const shell = page.locator('.coven-chat');
   const sidebar = page.getByRole('complementary', { name: 'Familiars sidebar' });
+  // Folded to its avatars, the list is still on screen; the pin opens it.
   await expect(sidebar).toBeVisible();
-  await page.getByRole('button', { name: 'Hide familiars', exact: true }).click();
-  await expect(sidebar).toBeHidden();
-  // One reserved rail tab now replaces the separate rail handle and header
-  // button, so it carries the same name at every tier.
-  await page.getByRole('button', { name: 'Show familiars', exact: true }).click();
+  await expect(shell).toHaveAttribute('data-sidebar', 'closed');
+  await page
+    .getByRole('button', { name: 'Pin familiars', exact: true })
+    .locator('.coven-rail-pin-icon')
+    .click();
+  await expect(shell).toHaveAttribute('data-sidebar', 'open');
+  await page
+    .getByRole('button', { name: 'Unpin familiars', exact: true })
+    .locator('.coven-rail-pin-icon')
+    .click();
+  await expect(shell).toHaveAttribute('data-sidebar', 'closed');
   await expect(sidebar).toBeVisible();
 });
