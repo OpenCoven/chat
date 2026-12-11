@@ -225,6 +225,17 @@ export function matches(node, role, name, { exact = true } = {}) {
   return exact ? node.name === name : node.name.includes(name);
 }
 
+/**
+ * The name of a familiar's rail row. The row is named for the familiar plus
+ * whatever it is showing, in brackets: "Astra", "Astra (unsent draft)",
+ * "Astra (responding, unsent draft)". Pass this to one() or all() in place of
+ * the bare name so a draft or a run does not hide the row.
+ */
+export function familiarRow(familiar) {
+  const escaped = familiar.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^${escaped}(?: \\([^()]+\\))?$`);
+}
+
 export function center(node) {
   const f = node?.frame;
   if (!f || !(f.w > 0) || !(f.h > 0))
@@ -479,7 +490,10 @@ export class App {
 
   /** Picks a familiar as a person does, by its avatar (see `avatar`). */
   async chooseFamiliar(name, options = {}) {
-    await this.click(avatar(await this.visible(await this.one('button', name, options))));
+    // The row's name may carry its state, such as "(unsent draft)" (#808).
+    await this.click(
+      avatar(await this.visible(await this.one('button', familiarRow(name), options))),
+    );
   }
 
   /** Reacquire a stable, uncovered target; scroll only while it is covered. */
