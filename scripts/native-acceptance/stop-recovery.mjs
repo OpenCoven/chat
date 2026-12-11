@@ -48,7 +48,7 @@ function conversation(cli, familiarId) {
 
 async function select(lane, name) {
   await showFamiliars(lane);
-  await lane.app.click(await lane.app.one('button', name, { timeout: 30_000 }));
+  await lane.app.chooseFamiliar(name, { timeout: 30_000 });
   await lane.composer(name);
   await lane.idle();
 }
