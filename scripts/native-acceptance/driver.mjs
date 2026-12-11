@@ -243,6 +243,18 @@ export function center(node) {
   return [Math.round(f.x + f.w / 2), Math.round(f.y + f.h / 2)];
 }
 
+/**
+ * Where a person clicks a familiar: its avatar. Off a compact window the
+ * familiar list folds to a column of avatars and its rows run on under the
+ * panel beside it, so a row's centre is not on the row at all. The avatar sits
+ * 24px in from the row's leading edge (6px padding, a 36px face).
+ */
+export function avatar(node) {
+  const [, cy] = center(node);
+  const { x, w } = node.frame;
+  return [Math.round(x + Math.min(24, w / 2)), cy];
+}
+
 /** A compact outline of a tree, for failure notes and for learning a platform's tree. */
 export function outline(node, depth = 0, lines = [], max = 400) {
   if (!node || lines.length >= max) return lines;
@@ -474,6 +486,14 @@ export class App {
       await this.native.must({ cmd: 'click', at, button, mods, count });
     }
     await sleep(250);
+  }
+
+  /** Picks a familiar as a person does, by its avatar (see `avatar`). */
+  async chooseFamiliar(name, options = {}) {
+    // The row's name may carry its state, such as "(unsent draft)" (#808).
+    await this.click(
+      avatar(await this.visible(await this.one('button', familiarRow(name), options))),
+    );
   }
 
   /** Reacquire a stable, uncovered target; scroll only while it is covered. */

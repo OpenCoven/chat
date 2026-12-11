@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { familiarRow, sleep, until, walk } from './driver.mjs';
+import { sleep, until, walk } from './driver.mjs';
 import { Row, showFamiliars } from './rows.mjs';
 
 export const ACCESS_PROJECTS = 8;
@@ -151,7 +151,7 @@ export async function accessRow(lane, familiar) {
       const id = familiarId(lane.cli, familiar);
       row.note('familiar id', id);
       await showFamiliars(lane, row);
-      await app.click(await app.one('button', familiarRow(familiar)));
+      await app.chooseFamiliar(familiar);
       await openSettingsAt(app, 'Access');
       row.expect('projects listed before any grant', await projectNames(app), []);
       const before = await settingsText(app);

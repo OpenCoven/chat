@@ -3,7 +3,7 @@
 // The model stand-in records each request's model, so the check reads what
 // reached the provider, not only what the window shows.
 
-import { familiarRow, sleep, until, walk } from './driver.mjs';
+import { sleep, until, walk } from './driver.mjs';
 import { Row, showFamiliars } from './rows.mjs';
 
 export const PRESET = 'Claude Sonnet 5.5';
@@ -118,7 +118,7 @@ export async function modelRow(lane, familiar, models) {
   const { app } = lane;
   return lane.attempt(row, async () => {
     await showFamiliars(lane, row);
-    await app.click(await app.one('button', familiarRow(familiar)));
+    await app.chooseFamiliar(familiar);
     await openSettingsAt(app, 'Model');
     row.note('Model dropdown before', await shown(app));
     const picked = await choose(app, row, PRESET);

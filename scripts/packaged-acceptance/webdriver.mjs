@@ -326,6 +326,21 @@ export class Session {
     }
   }
 
+  /**
+   * Picks a familiar as a person does, by its avatar. Off a compact window the
+   * familiar list folds to a column of avatars and its rows run on under the
+   * panel beside it, so a row's centre is covered; its avatar is not.
+   */
+  async chooseFamiliar(name, options = {}) {
+    // The row's name may carry its state, such as "(unsent draft)" (#808).
+    const row = await this.familiar(name, options);
+    const face = await this.execute(
+      "return arguments[0].querySelector('.coven-agent-face') ?? arguments[0];",
+      row,
+    );
+    await this.click(face);
+  }
+
   /** A primary click at viewport coordinates, on whatever is there. */
   async clickPoint(x, y) {
     await this.separately(x, y);
