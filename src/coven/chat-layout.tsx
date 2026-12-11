@@ -1737,16 +1737,18 @@ export function ChatLayout(props: ChatLayoutProps) {
                 onChange={props.onLifecycle}
               />
             )}
-            <div className="fr-thread-header-actions">
-              <FamIconButton
-                icon="sliders-horizontal"
-                label="Open settings"
-                title={SETTINGS_HINT}
-                aria-keyshortcuts={SETTINGS_SHORTCUT}
-                aria-haspopup="dialog"
-                onClick={(event) => openSettings('general', event.currentTarget)}
-              />
-            </div>
+            {(tier !== 'compact' || !sidebar) && (
+              <div className="fr-thread-header-actions">
+                <FamIconButton
+                  icon="sliders-horizontal"
+                  label="Open settings"
+                  title={SETTINGS_HINT}
+                  aria-keyshortcuts={SETTINGS_SHORTCUT}
+                  aria-haspopup="dialog"
+                  onClick={(event) => openSettings('general', event.currentTarget)}
+                />
+              </div>
+            )}
           </header>
           {/* Optional panels share one grid row, so opening them can never push
             the transcript or the composer out of their tracks. */}
