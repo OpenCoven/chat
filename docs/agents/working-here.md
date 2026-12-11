@@ -137,7 +137,7 @@ When you change a behavior a journey walks through, update that journey.
   the issue (for example #790, #791 and #826), so the journey keeps covering everything else.
 - There is no journey for declining a permission request: asking is off in this version
   (`ASKING_ENABLED` in `src-tauri/src/chat_approvals.rs`), so the host never returns one.
-  Whether the steering journey's Allow once step stays is #833.
+  The steering journey doesn't walk Allow once for the same reason (#833).
 - Host halves of journeys 1, 2, 3 and 6 are Rust tests:
   `each_familiar_starts_one_chat_and_resumes_only_its_own` (`chat_canonical.rs`) and
   `runs_one_at_a_time_then_archive_restore_and_delete_for_good` (`coven_runtime.rs`).
