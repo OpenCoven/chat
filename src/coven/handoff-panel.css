@@ -41,12 +41,6 @@
   color: var(--color-warning);
 }
 
-.coven-handoff-item-text summary {
-  cursor: pointer;
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
 .coven-handoff-item-text p {
   max-height: 220px;
   margin: 6px 0 0;

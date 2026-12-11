@@ -152,7 +152,18 @@ describe('Handoffs tab', () => {
     const { onOpenChat, onAddResult } = panel(async () => [sent]);
     expect(await screen.findByText('To Cody')).toBeInTheDocument();
     expect(screen.getByText('Cody finished')).toBeInTheDocument();
-    expect(screen.getByText('Fixed in main.rs.')).toBeInTheDocument();
+    const brief = screen.getByRole('button', { name: 'Brief' });
+    const reply = screen.getByRole('button', { name: 'Cody’s reply' });
+    expect(brief).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('Fix the build.')).not.toBeVisible();
+    expect(reply).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Fixed in main.rs.')).toBeVisible();
+    fireEvent.click(brief);
+    expect(brief).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Fix the build.')).toBeVisible();
+    fireEvent.click(reply);
+    expect(reply).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('Fixed in main.rs.')).not.toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Add result to message' }));
     expect(onAddResult).toHaveBeenCalledWith('Fixed in main.rs.');
     expect(screen.getByText('Added to your message.')).toBeInTheDocument();
@@ -167,6 +178,10 @@ describe('Handoffs tab', () => {
     ]);
     expect(await screen.findByText('Cody is working on it')).toBeInTheDocument();
     expect(screen.getByText('From Sage')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Astra’s reply' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
     expect(screen.queryByRole('button', { name: 'Add result to message' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Open Sage’s chat' })).toBeInTheDocument();
   });

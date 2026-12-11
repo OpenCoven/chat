@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { FamButton } from '../design/familiars-ui';
+import { Disclosure, FamButton } from '../design/familiars-ui';
 import type { CovenHandoff } from '../lib/coven-runtime';
 import { handoffStatusText, handoffTurn } from './handoff';
 import type { HandoffFamiliar } from './handoff-dialog';
@@ -113,16 +113,18 @@ export function HandoffPanel({
                 {handoffStatusText(handoff.status, receiver)}
               </p>
               {brief ? (
-                <details className="coven-handoff-item-text">
-                  <summary>Brief</summary>
+                <Disclosure className="coven-handoff-item-text" label="Brief">
                   <p>{brief}</p>
-                </details>
+                </Disclosure>
               ) : null}
               {result ? (
-                <details className="coven-handoff-item-text" open={sent}>
-                  <summary>{`${receiver}’s reply`}</summary>
+                <Disclosure
+                  className="coven-handoff-item-text"
+                  label={`${receiver}’s reply`}
+                  defaultOpen={sent}
+                >
                   <p>{result}</p>
-                </details>
+                </Disclosure>
               ) : null}
               {handoff.tooLarge ? (
                 <p className="coven-handoff-item-hint">
