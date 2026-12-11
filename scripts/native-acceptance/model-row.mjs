@@ -118,7 +118,7 @@ export async function modelRow(lane, familiar, models) {
   const { app } = lane;
   return lane.attempt(row, async () => {
     await showFamiliars(lane, row);
-    await app.click(await app.one('button', familiar));
+    await app.chooseFamiliar(familiar);
     await openSettingsAt(app, 'Model');
     row.note('Model dropdown before', await shown(app));
     const picked = await choose(app, row, PRESET);

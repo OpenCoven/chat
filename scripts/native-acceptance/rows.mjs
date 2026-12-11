@@ -15,6 +15,7 @@ import {
 } from '../packaged-acceptance/model-fixture.mjs';
 import { addressBars, browserProcesses, quitBrowsers } from './browser.mjs';
 import {
+  avatar,
   center,
   MOD,
   markClipboard,
@@ -1552,7 +1553,7 @@ export async function inspectorRow(lane, familiar, frames) {
     await app.setFrame(frames.wide);
     await sleep(1_200);
     if (await app.count('button', 'Show inspector')) {
-      await app.click(await app.one('button', 'Show inspector'));
+      await app.click(await showInspectorButton(app));
       row.note('inspector at the start of the row', 'closed; pressed Show inspector');
     }
     let state = await until('the separator', async () =>
@@ -1596,18 +1597,20 @@ export async function inspectorRow(lane, familiar, frames) {
       }
     }
 
-    await app.key('left');
-    row.expect('Left widens by 16px', (await inspectorWidth(app)).value, 376);
+    // The handle is the details panel's inner edge, beside the conversation,
+    // so Right moves it outward and widens the panel.
     await app.key('right');
-    row.expect('Right narrows by 16px', (await inspectorWidth(app)).value, 360);
+    row.expect('Right widens by 16px', (await inspectorWidth(app)).value, 376);
+    await app.key('left');
+    row.expect('Left narrows by 16px', (await inspectorWidth(app)).value, 360);
     // What VoiceOver says as the value changes, for the record. NVDA and Orca
     // take arrow keys for their own reading cursor, so this runs on macOS only.
     if (PLATFORM === 'mac') {
-      const onLeft = await listen(lane, row, 'separator value change read aloud', () =>
-        app.key('left'),
+      const onRight = await listen(lane, row, 'separator value change read aloud', () =>
+        app.key('right'),
       );
-      if (onLeft) row.note(`${lane.reader.name} after Left (376px)`, onLeft);
-      await app.key('right');
+      if (onRight) row.note(`${lane.reader.name} after Right (376px)`, onRight);
+      await app.key('left');
     }
     await app.key('home');
     row.note('Home', (await inspectorWidth(app)).value);
@@ -1624,12 +1627,14 @@ export async function inspectorRow(lane, familiar, frames) {
     const min = state.value;
 
     // A real drag that leaves the handle and is released outside the window.
+    // The handle is the panel's inner edge, so the drag runs right, over the
+    // conversation, to widen it.
     const window = await app.window();
     const [hx, hy] = center(state.handle);
-    const outside = [hx - 120, Math.round(window.frame.y - 40)];
+    const outside = [hx + 120, Math.round(window.frame.y - 40)];
     await native.must({ cmd: 'down', at: [hx, hy] });
     for (let step = 1; step <= 10; step += 1) {
-      await native.must({ cmd: 'move', at: [hx - step * 8, hy], held: true });
+      await native.must({ cmd: 'move', at: [hx + step * 8, hy], held: true });
       await sleep(30);
     }
     const midway = await inspectorWidth(app);
@@ -1637,7 +1642,7 @@ export async function inspectorRow(lane, familiar, frames) {
       await native.must({
         cmd: 'move',
         at: [
-          hx - 80 - Math.round((step * 40) / 12),
+          hx + 80 + Math.round((step * 40) / 12),
           Math.round(hy + ((outside[1] - hy) * step) / 12),
         ],
         held: true,
@@ -1649,7 +1654,7 @@ export async function inspectorRow(lane, familiar, frames) {
     await native.must({ cmd: 'up', at: outside });
     await sleep(300);
     const released = await inspectorWidth(app);
-    await native.must({ cmd: 'move', at: [hx - 300, hy] });
+    await native.must({ cmd: 'move', at: [hx + 300, hy] });
     await sleep(500);
     const afterwards = await inspectorWidth(app);
     row.note('drag', {
@@ -1707,7 +1712,11 @@ export async function inspectorRow(lane, familiar, frames) {
       await app.count('separator', 'Resize inspector'),
       0,
     );
-    await app.click(await app.one('button', 'Show inspector'));
+    const exposed = await app.count('button', 'Show inspector');
+    row.check('one Show inspector exposed to assistive technology after widening', exposed === 1, {
+      exposed,
+    });
+    await app.click(await showInspectorButton(app));
     await until('the inspector to open', async () => (await inspectorWidth(app)).handle, 10_000);
     row.expect(
       'Show inspector opens it at the stored 600px',
@@ -1718,6 +1727,19 @@ export async function inspectorRow(lane, familiar, frames) {
     await settingsShowWidth(lane, row, 'Settings still shows 600px', 600);
     await closeSettings(app);
   });
+}
+
+/**
+ * The Show inspector button a person sees. After a compact window widens, macOS
+ * WebKit can keep the compact window's hidden Show inspector tab in the
+ * accessibility tree (v0.1.7), so two are exposed; the press goes to the one
+ * that isn't that tab. Row 504-6 records how many assistive technology sees.
+ */
+export async function showInspectorButton(app) {
+  const all = await app.all('button', 'Show inspector');
+  const shown =
+    all.length > 1 ? all.filter((node) => !node.raw?.classes?.includes('coven-rail-tab')) : all;
+  return shown.length === 1 ? shown[0] : app.one('button', 'Show inspector');
 }
 
 /** The details panel, where Refresh local data lives. Settings has a button of the same name. */
@@ -1731,7 +1753,7 @@ export const DETAILS_PANEL = ['complementary', 'Familiar inspector'];
  */
 export async function refreshLocalData(app) {
   const closed = (await app.count('button', 'Show inspector')) > 0;
-  if (closed) await app.click(await app.one('button', 'Show inspector'));
+  if (closed) await app.click(await showInspectorButton(app));
   if (!(await app.count('button', 'Refresh local data', { within: DETAILS_PANEL }))) {
     await app.click(await app.one('button', 'Overview', { within: DETAILS_PANEL }));
   }
@@ -1766,17 +1788,17 @@ export async function switchRow(lane, first, second) {
   });
   return lane.attempt(row, async () => {
     await showFamiliars(lane, row);
-    await app.click(await app.one('button', second));
+    await app.chooseFamiliar(second);
     await lane.composer(second);
     await app.click(await lane.composer(second));
     await app.type('Draft kept for later');
     const typed = await lane.composerValue(second);
     row.note(`${second}'s draft after typing`, typed);
-    await app.click(await app.one('button', first));
+    await app.chooseFamiliar(first);
     await lane.composer(first);
 
     // The rail is inert under a modal, so its position is taken first.
-    const railPoint = center(await app.one('button', second));
+    const railPoint = avatar(await app.one('button', second));
     await dragText(app, /^The plan has three steps\.$/, /^First, read the source\.$/);
     row.expect(
       'Quote selection offered for the passage',
@@ -1995,7 +2017,7 @@ export async function fullAccessRow(lane, familiar) {
     const folder = mkdtempSync(join(tmpdir(), 'chat-native-full-access-'));
     try {
       await showFamiliars(lane, row);
-      await app.click(await app.one('button', familiar));
+      await app.chooseFamiliar(familiar);
       await lane.clearComposer(familiar);
       for (const [name, prompt, heading] of [
         ['first.txt', 'Write the proof file.', APPROVAL_NO_NOTE],
