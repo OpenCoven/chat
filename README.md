@@ -12,7 +12,7 @@ happen. You don't need Cave, a Cave pairing, or a separate demo build.
 
 ### Availability
 
-Download the installers and checksums for the [v0.1.6 prerelease](https://github.com/OpenCoven/chat/releases/tag/v0.1.6).
+Download the installers and checksums for the [v0.1.7 prerelease](https://github.com/OpenCoven/chat/releases/tag/v0.1.7).
 
 | Platform | Package | Before installing |
 | --- | --- | --- |
