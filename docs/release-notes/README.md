@@ -13,7 +13,7 @@ Newest first. Every release so far is a pre-release, because the major version i
 
 | Release | Published | What changed | Verification record |
 | --- | --- | --- | --- |
-| [v0.1.8](v0.1.8.md) | not yet published | VoiceOver no longer finds a second, invisible **Show inspector** button on macOS | pending |
+| [v0.1.8](v0.1.8.md) | 2026-12-11 | VoiceOver no longer finds a second, invisible **Show inspector** button on macOS | [Published installer verification](../verification/2026-12-11-release-v0.1.8.md) |
 | [v0.1.7](v0.1.7.md) | 2026-12-10 | A new window layout: one rounded card, a familiar list that folds to its avatars and pins open, chat actions in the details panel, and the remote screen as a **Screen** tab | [Published installer verification](../verification/2026-12-10-release-v0.1.7.md) |
 | [v0.1.6](v0.1.6.md) | 2026-12-06 | ChatGPT familiars retry a refused connection and say why a send failed (engine 0.9.4); familiar portraits in the picker and inspector | [Published installer verification](../verification/2026-12-06-release-v0.1.6.md) |
 | [v0.1.5](v0.1.5.md) | 2026-11-30 | Continue an older conversation after upgrading | [Published installer results](https://github.com/OpenCoven/chat/issues/747#issuecomment-7289413321) |
