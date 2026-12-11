@@ -1456,6 +1456,41 @@ describe('inspector detail rows', () => {
     expect(overview()).toHaveTextContent('ChatNot started');
   });
 
+  it('says the chat is starting while a familiar with no chat yet answers its first message', () => {
+    // Chat learns about a new chat when it reloads the list after the run,
+    // so during the first reply there is a run but no chat to show.
+    const first = {
+      ...props(),
+      familiars: [
+        { id: 'c', name: 'Cass' },
+        { id: 'd', name: 'Dorn' },
+      ],
+      sessions: [],
+      familiarId: 'c',
+    };
+    const { rerender } = render(<ChatLayout {...first} busy runFamiliarId="c" />);
+    const overview = () => screen.getByRole('region', { name: 'Overview' });
+    expect(overview()).toHaveTextContent('ChatStarting');
+    expect(screen.getByRole('button', { name: 'Cass' })).toHaveTextContent(
+      'Starting your conversation',
+    );
+    expect(screen.getByRole('button', { name: 'Cass' })).not.toHaveTextContent(
+      'Start a conversation',
+    );
+    // A familiar that isn't answering is unchanged.
+    expect(screen.getByRole('button', { name: 'Dorn' })).toHaveTextContent('Start a conversation');
+    // Viewing another familiar while Cass answers: Dorn's chat hasn't started.
+    rerender(<ChatLayout {...first} familiarId="d" busy runFamiliarId="c" />);
+    expect(overview()).toHaveTextContent('ChatNot started');
+    expect(screen.getByRole('button', { name: 'Cass' })).toHaveTextContent(
+      'Starting your conversation',
+    );
+    // Once the run ends without a chat (it failed before Coven made one), both read as before.
+    rerender(<ChatLayout {...first} busy={false} />);
+    expect(overview()).toHaveTextContent('ChatNot started');
+    expect(screen.getByRole('button', { name: 'Cass' })).toHaveTextContent('Start a conversation');
+  });
+
   it('counts sent messages, replies and tool calls from the transcript', () => {
     const messages = [
       { id: 'u1', role: 'user', text: 'hi' },

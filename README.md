@@ -200,7 +200,9 @@ When that run ends, their row reads **New reply** (or **Run failed**) until you 
 run you stop yourself leaves no marker. While the familiar list is folded, you still see them.
 On the wide and medium tiers, each such familiar's avatar carries a dot, and the **Familiars**
 pin's accessible name gives the count. On the compact tier, the
-**Familiars** tab carries the count.
+**Familiars** tab carries the count. During a familiar's first message, before Coven lists its
+chat, its row reads **Starting your conversation** and the details panel's Chat row reads
+**Starting**.
 
 ## Errors and connection details
 

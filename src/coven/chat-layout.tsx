@@ -1627,7 +1627,12 @@ export function ChatLayout(props: ChatLayoutProps) {
                             </>
                           ) : (
                             thread?.preview ||
-                            (thread ? 'Continue your conversation' : 'Start a conversation')
+                            (thread
+                              ? 'Continue your conversation'
+                              : // Chat lists a new chat only after its first run ends.
+                                live
+                                ? 'Starting your conversation'
+                                : 'Start a conversation')
                           )}
                         </span>
                       </span>
@@ -2318,7 +2323,13 @@ export function ChatLayout(props: ChatLayoutProps) {
                       <div className="fr-row">
                         <span className="fr-row-label">Chat</span>
                         <span className="fr-row-value">
-                          {session ? (session.archived ? 'Archived' : 'Active') : 'Not started'}
+                          {session
+                            ? session.archived
+                              ? 'Archived'
+                              : 'Active'
+                            : runHere
+                              ? 'Starting'
+                              : 'Not started'}
                         </span>
                       </div>
                       <div className="fr-row">
