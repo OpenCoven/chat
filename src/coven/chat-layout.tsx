@@ -1283,6 +1283,7 @@ export function ChatLayout(props: ChatLayoutProps) {
     .sort((a, b) => activityTime(headOf(b.id)?.updatedAt) - activityTime(headOf(a.id)?.updatedAt));
   const agents = listed.filter((item) => matchesFamiliar(item, query));
   const listRef = useRef<HTMLDivElement>(null);
+  const rowIdPrefix = useId();
   // Cmd/Ctrl+[ and ] walk the list as it is shown: same filter, same order.
   useStepShortcut((direction) => {
     if (props.lifecycleBusy || !agents.length) return;
@@ -1565,19 +1566,29 @@ export function ChatLayout(props: ChatLayoutProps) {
                         ? 'Run failed'
                         : 'New reply';
                   const asks = !live && props.approvals?.some((a) => a.familiarId === item.id);
+                  // The name carries what the row shows beside the familiar's
+                  // name, so a screen reader moving down the list hears which
+                  // familiar is busy and where a message waits unsent (#808).
+                  const state = live
+                    ? props.cancelling
+                      ? 'stopping'
+                      : 'responding'
+                    : asks
+                      ? 'asks for permission'
+                      : done
+                        ? doneLabel.toLowerCase()
+                        : '';
+                  const states = [state, draft ? 'unsent draft' : ''].filter(Boolean);
+                  const previewId = `${rowIdPrefix}-${index}-preview`;
                   return (
                     <button
                       type="button"
                       key={item.id}
                       className="fr-conv coven-agent-row"
                       style={{ '--coven-row': Math.min(index, 12) } as CSSProperties}
-                      aria-label={
-                        asks
-                          ? `${item.name} (asks for permission)`
-                          : done
-                            ? `${item.name} (${doneLabel.toLowerCase()})`
-                            : item.name
-                      }
+                      aria-label={states.length ? `${item.name} (${states.join(', ')})` : item.name}
+                      // The draft itself, or else the last message, as the row shows it.
+                      aria-describedby={previewId}
                       title={item.description}
                       aria-current={item.id === props.familiarId || undefined}
                       disabled={props.lifecycleBusy}
@@ -1619,22 +1630,23 @@ export function ChatLayout(props: ChatLayoutProps) {
                             </time>
                           ) : null}
                         </span>
-                        <span className="fr-conv-preview">
-                          {draft ? (
-                            <>
-                              <span className="coven-agent-draft">Draft:</span>
-                              <span className="fr-conv-preview-text">{draft}</span>
-                            </>
-                          ) : (
-                            thread?.preview ||
-                            (thread
-                              ? 'Continue your conversation'
-                              : // Chat lists a new chat only after its first run ends.
-                                live
-                                ? 'Starting your conversation'
-                                : 'Start a conversation')
-                          )}
-                        </span>
+                        {draft ? (
+                          <span className="fr-conv-preview">
+                            <span className="coven-agent-draft">Draft:</span>
+                            <span id={previewId} className="fr-conv-preview-text">
+                              {draft}
+                            </span>
+                          </span>
+                        ) : (
+                          <span id={previewId} className="fr-conv-preview">
+                            {thread?.preview ||
+                              (thread
+                                ? 'Continue your conversation'
+                                : live
+                                  ? 'Starting your conversation'
+                                  : 'Start a conversation')}
+                          </span>
+                        )}
                       </span>
                     </button>
                   );
@@ -1737,16 +1749,18 @@ export function ChatLayout(props: ChatLayoutProps) {
                 onChange={props.onLifecycle}
               />
             )}
-            <div className="fr-thread-header-actions">
-              <FamIconButton
-                icon="sliders-horizontal"
-                label="Open settings"
-                title={SETTINGS_HINT}
-                aria-keyshortcuts={SETTINGS_SHORTCUT}
-                aria-haspopup="dialog"
-                onClick={(event) => openSettings('general', event.currentTarget)}
-              />
-            </div>
+            {(tier !== 'compact' || !sidebar) && (
+              <div className="fr-thread-header-actions">
+                <FamIconButton
+                  icon="sliders-horizontal"
+                  label="Open settings"
+                  title={SETTINGS_HINT}
+                  aria-keyshortcuts={SETTINGS_SHORTCUT}
+                  aria-haspopup="dialog"
+                  onClick={(event) => openSettings('general', event.currentTarget)}
+                />
+              </div>
+            )}
           </header>
           {/* Optional panels share one grid row, so opening them can never push
             the transcript or the composer out of their tracks. */}

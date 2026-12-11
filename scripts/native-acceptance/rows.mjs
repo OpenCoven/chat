@@ -17,6 +17,7 @@ import { addressBars, browserProcesses, quitBrowsers } from './browser.mjs';
 import {
   avatar,
   center,
+  familiarRow,
   MOD,
   markClipboard,
   normalize,
@@ -1798,7 +1799,7 @@ export async function switchRow(lane, first, second) {
     await lane.composer(first);
 
     // The rail is inert under a modal, so its position is taken first.
-    const railPoint = avatar(await app.one('button', second));
+    const railPoint = avatar(await app.one('button', familiarRow(second)));
     await dragText(app, /^The plan has three steps\.$/, /^First, read the source\.$/);
     row.expect(
       'Quote selection offered for the passage',

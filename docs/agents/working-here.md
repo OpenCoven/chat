@@ -105,11 +105,12 @@ gh api -X POST repos/OpenCoven/chat/actions/runs/<run-id>/rerun-failed-jobs
 - Chromium drops focus as soon as a field is disabled; WebKit does it later. Focus logic that
   passes in one engine can fail in the other.
 
-## User-journey tests (verified 2026-12-07)
+## User-journey tests (verified 2026-12-10)
 
 `e2e/journeys/` holds one Playwright test per user journey: first run, several familiars,
 steering a run, files and replies, references, tidying up, settings, losing the runtime,
-keyboard only, small windows, missions and the remote screen. Each journey runs as one
+keyboard only, small windows, missions, cancelling a mission, a missing or older engine,
+a restart, and the remote screen. Each journey runs as one
 continuous session and cites the README section it proves. Each ends with
 `endJourney` (`e2e/journeys/journey.ts`), which checks four things:
 
@@ -123,13 +124,20 @@ When you change a behavior a journey walks through, update that journey.
 - `installRuntimeFixture(page, { … })` takes an options object for journeys. The old
   positional form still works. The options add `missions` (scripted answers in the shapes
   `src/lib/missions.ts` accepts) and `screen` (a refusal, or an RFB 3.8 no-auth server).
+  `covenInstalled` puts Coven on the computer before setup, and `olderEngine` an engine older
+  than Chat needs (with `override` when `COVEN_ENGINE_BIN` chose it); `setup_check` answers in
+  the host's shape for each. `window.__covenFixture.pushMission(answer)` sends a Coven answer
+  down the watch for the mission it names, as the host keeps one watch per mission.
   Setting `window.__fixtureCovenAvailable` takes Coven away or brings it back. The fixture
   also handles first-run setup, the chat lifecycle commands and `coven_runtime_read_attachment`.
   `window.__covenFixture.requests` records the mission, screen and lifecycle calls.
 - The fixture's state lives in `localStorage` under `coven-browser-fixture`. It stands in for
   the host's own storage, so the privacy check skips that key.
 - A journey that finds a product defect pins it in a separate `test.fail()` test that links
-  the issue (for example #790 and #791), so the journey keeps covering everything else.
+  the issue (for example #790, #791 and #826), so the journey keeps covering everything else.
+- There is no journey for declining a permission request: asking is off in this version
+  (`ASKING_ENABLED` in `src-tauri/src/chat_approvals.rs`), so the host never returns one.
+  The steering journey doesn't walk Allow once for the same reason (#833).
 - Host halves of journeys 1, 2, 3 and 6 are Rust tests:
   `each_familiar_starts_one_chat_and_resumes_only_its_own` (`chat_canonical.rs`) and
   `runs_one_at_a_time_then_archive_restore_and_delete_for_good` (`coven_runtime.rs`).

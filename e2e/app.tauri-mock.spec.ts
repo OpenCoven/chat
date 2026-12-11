@@ -304,8 +304,9 @@ for (const colorScheme of ['dark', 'light'] as const) {
       for (const failure of await contrastFailures(page)) found.push(`${state}: ${failure}`);
     };
 
+    // The row's name carries its state, such as "(responding)" while the run settles (#808).
     await page
-      .getByRole('button', { name: 'Local familiar', exact: true })
+      .getByRole('button', { name: /^Local familiar( \(|$)/ })
       .locator('.coven-agent-face')
       .hover();
     await measure('hovered sidebar row');
@@ -684,7 +685,7 @@ test('resumes one durable head per familiar and isolates drafts when switching',
   await expect(second).toHaveValue('');
   await second.fill('Unsent second familiar draft');
   await page
-    .getByRole('button', { name: 'Local familiar', exact: true })
+    .getByRole('button', { name: 'Local familiar (unsent draft)', exact: true })
     .locator('.coven-agent-face')
     .click();
   await expect(first).toHaveValue('Unsent first familiar draft');
@@ -696,8 +697,9 @@ test('resumes one durable head per familiar and isolates drafts when switching',
   await expect(page.getByRole('button', { name: 'Stop run' })).toBeVisible();
   await page.evaluate(() => window.__covenFixture.finish?.());
   await expect(first).toHaveValue('');
+  // The row says it holds an unsent draft before it is opened (#808).
   await page
-    .getByRole('button', { name: 'Familiar 1', exact: true })
+    .getByRole('button', { name: 'Familiar 1 (unsent draft)', exact: true })
     .locator('.coven-agent-face')
     .click();
   await expect(second).toHaveValue('Unsent second familiar draft');
@@ -970,6 +972,48 @@ for (const colorScheme of ['dark', 'light'] as const) {
   });
 }
 
+test('names each familiar row by what it shows: responding, an unsent draft, or both (#808)', async ({
+  page,
+}) => {
+  await installRuntimeFixture(page, true, undefined, 3);
+  await page.goto('/');
+  const local = page.getByRole('textbox', { name: 'Message Local familiar' });
+  await local.fill('Look at the failing build');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Stop run', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Local familiar (responding)', exact: true }),
+  ).toBeVisible();
+  await local.fill('and the docs');
+  await page
+    .getByRole('button', { name: 'Familiar 1', exact: true })
+    .locator('.coven-agent-face')
+    .click();
+  await page.getByRole('textbox', { name: 'Message Familiar 1' }).fill('ask about the release');
+  await page
+    .getByRole('button', { name: 'Familiar 2', exact: true })
+    .locator('.coven-agent-face')
+    .click();
+
+  const both = page.getByRole('button', {
+    name: 'Local familiar (responding, unsent draft)',
+    exact: true,
+  });
+  await expect(both).toBeVisible();
+  await expect(both).toHaveAccessibleDescription('and the docs');
+  const draft = page.getByRole('button', { name: 'Familiar 1 (unsent draft)', exact: true });
+  await expect(draft).toHaveAccessibleDescription('ask about the release');
+  await expect(
+    page.getByRole('button', { name: 'Familiar 2', exact: true }),
+  ).toHaveAccessibleDescription('Start a conversation');
+
+  // Once the run ends elsewhere, the marker replaces "responding" and the draft stays.
+  await page.evaluate(() => window.__covenFixture.finish?.());
+  await expect(
+    page.getByRole('button', { name: 'Local familiar (new reply, unsent draft)', exact: true }),
+  ).toBeVisible();
+});
+
 test('keeps cancellation available after switching to another familiar', async ({ page }) => {
   await page.setViewportSize({ width: 820, height: 390 });
   await installRuntimeFixture(page, true, undefined, 2);
@@ -986,7 +1030,7 @@ test('keeps cancellation available after switching to another familiar', async (
   await page.getByRole('button', { name: 'Stop run', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Stop run', exact: true })).toHaveCount(0);
   await page
-    .getByRole('button', { name: 'Local familiar', exact: true })
+    .getByRole('button', { name: 'Local familiar (unsent draft)', exact: true })
     .locator('.coven-agent-face')
     .click();
   await expect(composer).toHaveValue('Keep the running familiar draft');

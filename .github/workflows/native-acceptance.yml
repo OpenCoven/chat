@@ -227,7 +227,10 @@ jobs:
       - name: Choose an Ubuntu mirror that serves the lane's packages
         timeout-minutes: 10
         # lane-linux.sh runs apt itself, so the chosen mirror stays configured.
-        run: bash scripts/ci/ubuntu-apt.sh --select-only xvfb openbox xdotool
+        run: |
+          # The runner has no IPv6 route. Keep apt on IPv4 for selection and installation.
+          echo 'Acquire::ForceIPv4 "true";' | sudo tee /etc/apt/apt.conf.d/99-native-ipv4
+          bash scripts/ci/ubuntu-apt.sh --select-only xvfb openbox xdotool orca speech-dispatcher
       - name: Build this commit as a candidate (not a release)
         if: inputs.release == ''
         run: |

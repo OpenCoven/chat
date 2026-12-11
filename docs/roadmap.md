@@ -21,7 +21,9 @@ GitHub published **v0.1.8** as a prerelease on December 11. It fixes a duplicate
 
 ## After v0.1.8
 
-The desktop sweep landed local calendar dates, first-reply status, connection-aware Missions guidance, restored-chat selection, copy fixes, setup scrolling and a more reliable contrast test. The maintainer handoff tracks subsequent merges and combined verification. [Desktop sweep](https://github.com/OpenCoven/chat/issues/793)
+The desktop sweep landed local calendar dates, first-reply status, clearer Missions guidance, restored-chat selection, setup scrolling and a single Settings control in the compact familiar list. Familiar rows now announce responding and unsent-draft states. A VoiceOver listener still needs to check those row names. [Desktop sweep](https://github.com/OpenCoven/chat/issues/793) · [VoiceOver check](https://github.com/OpenCoven/chat/issues/808)
+
+The cancellation, engine setup and restart journeys passed 60 browser cases on main at `3bfdf79d`. Linux native acceptance can fall back to another Ubuntu mirror during installation. Its first attempt installed Orca and launched the published Debian app. The inspector-width speech regression remains open. [Journey results](https://github.com/OpenCoven/chat/issues/824#issuecomment-7631056826) · [Linux results](https://github.com/OpenCoven/chat/issues/838#issuecomment-7631132312) · [Orca investigation](https://github.com/OpenCoven/chat/issues/829)
 
 The runtime migration requires desktop and paired-mobile continuity across upgrades and restarts, including permissions and saved tool results. Its parent rollout owns the replacement runtime and cutover decisions. [Chat migration](https://github.com/OpenCoven/chat/issues/839) · [Runtime rollout](https://github.com/OpenCoven/coven/issues/1994)
 

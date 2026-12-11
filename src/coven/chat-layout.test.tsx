@@ -1394,7 +1394,7 @@ describe('run attribution', () => {
     expect(screen.getByText(/Astra is still responding in another chat/)).toBeInTheDocument();
     // Stop still reaches the one active run.
     expect(screen.getByRole('button', { name: 'Stop run' })).toBeEnabled();
-    const astra = screen.getByRole('button', { name: 'Astra' });
+    const astra = screen.getByRole('button', { name: 'Astra (responding)' });
     const bram = screen.getByRole('button', { name: 'Bram' });
     expect(astra).toHaveTextContent('Responding…');
     expect(bram).not.toHaveTextContent('Responding…');
@@ -1408,13 +1408,15 @@ describe('run attribution', () => {
     const { rerender } = render(
       <ChatLayout {...two()} familiarId="a" sessionId="s-a" busy runFamiliarId="a" />,
     );
-    expect(screen.getByRole('button', { name: 'Astra' })).toHaveTextContent('Responding…');
+    expect(screen.getByRole('button', { name: 'Astra (responding)' })).toHaveTextContent(
+      'Responding…',
+    );
     expect(screen.getByText('Waiting for Astra…')).toBeInTheDocument();
     expect(screen.getByText('Astra is responding…')).toBeInTheDocument();
     rerender(
       <ChatLayout {...two()} familiarId="a" sessionId="s-a" busy runFamiliarId="a" cancelling />,
     );
-    expect(screen.getByRole('button', { name: 'Astra' })).toHaveTextContent('Stopping…');
+    expect(screen.getByRole('button', { name: 'Astra (stopping)' })).toHaveTextContent('Stopping…');
     rerender(<ChatLayout {...two()} familiarId="a" sessionId="s-a" />);
     expect(screen.getByRole('button', { name: 'Astra' })).not.toHaveTextContent(
       /Responding|Stopping/,
@@ -1424,7 +1426,9 @@ describe('run attribution', () => {
   it('credits the run to the shown familiar when the host does not say whose it is', () => {
     render(<ChatLayout {...two()} familiarId="a" sessionId="s-a" busy />);
     expect(screen.getByText('Astra is responding…')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Astra' })).toHaveTextContent('Responding…');
+    expect(screen.getByRole('button', { name: 'Astra (responding)' })).toHaveTextContent(
+      'Responding…',
+    );
   });
 });
 
@@ -1471,10 +1475,10 @@ describe('inspector detail rows', () => {
     const { rerender } = render(<ChatLayout {...first} busy runFamiliarId="c" />);
     const overview = () => screen.getByRole('region', { name: 'Overview' });
     expect(overview()).toHaveTextContent('ChatStarting');
-    expect(screen.getByRole('button', { name: 'Cass' })).toHaveTextContent(
+    expect(screen.getByRole('button', { name: 'Cass (responding)' })).toHaveTextContent(
       'Starting your conversation',
     );
-    expect(screen.getByRole('button', { name: 'Cass' })).not.toHaveTextContent(
+    expect(screen.getByRole('button', { name: 'Cass (responding)' })).not.toHaveTextContent(
       'Start a conversation',
     );
     // A familiar that isn't answering is unchanged.
@@ -1482,7 +1486,7 @@ describe('inspector detail rows', () => {
     // Viewing another familiar while Cass answers: Dorn's chat hasn't started.
     rerender(<ChatLayout {...first} familiarId="d" busy runFamiliarId="c" />);
     expect(overview()).toHaveTextContent('ChatNot started');
-    expect(screen.getByRole('button', { name: 'Cass' })).toHaveTextContent(
+    expect(screen.getByRole('button', { name: 'Cass (responding)' })).toHaveTextContent(
       'Starting your conversation',
     );
     // Once the run ends without a chat (it failed before Coven made one), both read as before.
@@ -1814,7 +1818,7 @@ describe('draft reminders', () => {
         drafts={{ b: 'ask about the flaky job', a: '   ' }}
       />,
     );
-    const bram = screen.getByRole('button', { name: 'Bram' });
+    const bram = screen.getByRole('button', { name: 'Bram (unsent draft)' });
     expect(bram).toHaveTextContent('Draft:ask about the flaky job');
     expect(bram).not.toHaveTextContent('CI is green');
     // Whitespace is not a draft.
@@ -1853,9 +1857,60 @@ describe('finished runs', () => {
 
   it('lets a live run outrank a stale marker on the same row', () => {
     render(<ChatLayout {...props()} finished={{ a: 'reply' }} busy runFamiliarId="a" />);
-    const astra = screen.getByRole('button', { name: 'Astra' });
+    const astra = screen.getByRole('button', { name: 'Astra (responding)' });
     expect(astra).toHaveTextContent('Responding…');
     expect(astra).not.toHaveTextContent('New reply');
+  });
+});
+
+describe('familiar rows for screen readers (#808)', () => {
+  const props = () => ({
+    ...layoutProps(),
+    connected: true,
+    ready: true,
+    familiars: [
+      { id: 'a', name: 'Astra' },
+      { id: 'b', name: 'Bram' },
+      { id: 'c', name: 'Cass' },
+    ],
+    sessions: [
+      { id: 's-a', familiarId: 'a', title: 'a', preview: 'Reviewing the branch' },
+      { id: 's-b', familiarId: 'b', title: 'b', preview: 'CI is green' },
+    ],
+    familiarId: 'c',
+  });
+
+  it('names a responding familiar, and one stopping, as the row shows it', () => {
+    const { rerender } = render(<ChatLayout {...props()} busy runFamiliarId="a" />);
+    expect(screen.getByRole('button', { name: 'Astra (responding)' })).toHaveTextContent(
+      'Responding…',
+    );
+    expect(screen.getByRole('button', { name: 'Bram' })).toBeInTheDocument();
+    rerender(<ChatLayout {...props()} busy cancelling runFamiliarId="a" />);
+    expect(screen.getByRole('button', { name: 'Astra (stopping)' })).toHaveTextContent('Stopping…');
+  });
+
+  it('names an unsent draft and reads the draft as the description', () => {
+    render(<ChatLayout {...props()} drafts={{ b: 'ask about the flaky job' }} />);
+    const bram = screen.getByRole('button', { name: 'Bram (unsent draft)' });
+    expect(bram).toHaveAccessibleDescription('ask about the flaky job');
+    // A row without a draft is described by its last message.
+    expect(screen.getByRole('button', { name: 'Astra' })).toHaveAccessibleDescription(
+      'Reviewing the branch',
+    );
+  });
+
+  it('combines a run or a marker with a draft in one name', () => {
+    const { rerender } = render(
+      <ChatLayout {...props()} busy runFamiliarId="a" drafts={{ a: 'and the docs' }} />,
+    );
+    expect(
+      screen.getByRole('button', { name: 'Astra (responding, unsent draft)' }),
+    ).toHaveAccessibleDescription('and the docs');
+    rerender(
+      <ChatLayout {...props()} finished={{ b: 'reply' }} drafts={{ b: 'thanks, one more' }} />,
+    );
+    expect(screen.getByRole('button', { name: 'Bram (new reply, unsent draft)' })).toBeVisible();
   });
 });
 

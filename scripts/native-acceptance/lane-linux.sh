@@ -14,15 +14,14 @@ log() { printf '%s\n' "$*" | tee -a "$out/environment.txt"; }
 if [ -z "${LANE_INNER:-}" ]; then
   # IBus Anthy is in universe, which the runner's sources may leave out.
   sudo add-apt-repository -y universe > "$out/apt.txt" 2>&1
-  sudo apt-get update -qq >> "$out/apt.txt" 2>&1
-  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb openbox xdotool xclip \
+  bash "$here/../ci/ubuntu-apt.sh" xvfb openbox xdotool xclip \
     at-spi2-core python3-pyatspi dbus-x11 orca speech-dispatcher ibus ibus-gtk3 \
     imagemagick sqlite3 libfuse2t64 >> "$out/apt.txt" 2>&1 || { tail -20 "$out/apt.txt"; exit 1; }
   # A Japanese IBus engine: Anthy, or Mozc where this release has no Anthy.
   japanese=""
   for candidate in "ibus-anthy anthy" "ibus-mozc mozc-jp"; do
     set -- $candidate
-    if sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$1" >> "$out/apt.txt" 2>&1; then
+    if bash "$here/../ci/ubuntu-apt.sh" "$1" >> "$out/apt.txt" 2>&1; then
       japanese="$2"
       break
     fi
@@ -57,7 +56,7 @@ if [ -z "${LANE_INNER:-}" ]; then
     cp "$work/$asset" "$app"
     chmod +x "$app"
   else
-    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$work/$asset" >> "$out/apt.txt" 2>&1 || exit 1
+    bash "$here/../ci/ubuntu-apt.sh" "$work/$asset" >> "$out/apt.txt" 2>&1 || exit 1
     app="$(command -v opencoven-chat)"
   fi
   # The default browser, with its first-run pages off; Chrome stays installed and unused.

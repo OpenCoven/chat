@@ -71,8 +71,8 @@ background shows that a reply is waiting.
 Every familiar's portrait stays on screen. On the wide and medium tiers, the familiar list folds
 to a 60px column of avatars on the left, one round avatar per familiar. Choose an avatar to switch
 to that familiar. The selected familiar's avatar has a ring, the familiar answering now has a
-softly pulsing ring, and an avatar carries a dot for a finished run you haven't opened yet (amber
-while the familiar is asking for permission, red for a failed run). Rest the pointer on the column,
+softly pulsing ring, and an avatar carries a dot for a finished run you haven't opened yet (red
+for a failed run). Rest the pointer on the column,
 or move keyboard focus into it, and the rest of the list (names, previews, search and Settings)
 slides out over the panels beside it, with the avatars staying where they are. Move away and it
 folds back. A tap on a touch screen chooses a familiar without leaving the names open.
@@ -395,7 +395,10 @@ The search box matches a familiar's name, identity, or purpose. From the search 
 opens the first match, **Escape** clears the filter, and the arrow keys move into and along the
 list. A search that matches nothing offers **Clear search**. Choosing a familiar, by click or by
 **Enter**, puts the cursor in the composer as soon as their thread is ready. A row whose familiar
-has unsent text leads its preview with **Draft:** and that text.
+has unsent text leads its preview with **Draft:** and that text. Each row's accessible name says
+what the row shows beside the familiar's name: responding, stopping, asks for permission, new reply,
+work unfinished, run failed, or unsent draft, for example "Astra (responding, unsent draft)". Its
+description is the draft, or else the last message.
 
 The thread header captions the familiar's name with when their chat last moved (hover for the full
 timestamp). An empty thread shows the familiar's purpose under its heading.
