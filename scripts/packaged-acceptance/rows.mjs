@@ -716,6 +716,9 @@ export async function tableRow(s, familiar) {
   return row;
 }
 
+/** True once no finite animation or transition is running in the window. */
+const SETTLED = `return document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity);`;
+
 /** Row 6, keyboard and in-window pointer parts. */
 export async function inspectorRow(s, familiar) {
   const row = new Row('504-6', 'Inspector resize (keyboard part)');
@@ -728,21 +731,58 @@ export async function inspectorRow(s, familiar) {
       await s.click(show[0]);
     }
     const handle = await s.one('separator', 'Resize inspector');
-    const width = () =>
-      s.execute(`return document.querySelector('.fr-inspector').getBoundingClientRect().width;`);
-    row.expect('default width', await width(), 360);
+    // Since #821 the panel's track and contents animate, and in a CI window
+    // the frames can advance in uneven steps. A width a step expects is waited
+    // for (up to 5s) and read in whole pixels; whatever it reached is what the
+    // row records. Without an expected value, the width is read once the
+    // animations report done and two reads 150ms apart agree.
+    const read = async () =>
+      Math.round(
+        await s.execute(
+          `return document.querySelector('.fr-inspector').getBoundingClientRect().width;`,
+        ),
+      );
+    const width = async (expected) => {
+      if (expected !== undefined) {
+        let last;
+        await until(
+          `the details panel at ${expected}px`,
+          async () => {
+            last = await read();
+            return last === expected;
+          },
+          5_000,
+        ).catch(() => undefined);
+        return last;
+      }
+      await until('the details panel to settle', () => s.execute(SETTLED), 5_000).catch(() =>
+        row.note('details panel still animating after 5s', true),
+      );
+      let last = await read();
+      for (let tries = 0; tries < 20; tries += 1) {
+        await sleep(150);
+        const now = await read();
+        if (now === last) break;
+        last = now;
+      }
+      return last;
+    };
+    row.expect('default width', await width(360), 360);
     row.expect('separator value', await handle.attribute('aria-valuenow'), '360');
     row.expect('separator orientation', await handle.attribute('aria-orientation'), 'vertical');
     await handle.focus();
-    await s.press(Key.ArrowLeft);
-    row.expect('ArrowLeft widens by 16px', await width(), 376);
+    // The handle is the panel's inner edge, beside the conversation, so
+    // ArrowRight moves it outward and widens the panel.
     await s.press(Key.ArrowRight);
-    row.expect('ArrowRight narrows by 16px', await width(), 360);
+    row.expect('ArrowRight widens by 16px', await width(376), 376);
+    await s.press(Key.ArrowLeft);
+    row.expect('ArrowLeft narrows by 16px', await width(360), 360);
     await s.press(Key.Home);
     row.note('Home', await width());
     await s.press(Key.End);
-    const max = await width();
-    row.expect('End reaches aria-valuemax', String(max), await handle.attribute('aria-valuemax'));
+    const valuemax = await handle.attribute('aria-valuemax');
+    const max = await width(Number(valuemax));
+    row.expect('End reaches aria-valuemax', String(max), valuemax);
 
     await s.press(Key.Home);
     const min = await width();
@@ -750,7 +790,7 @@ export async function inspectorRow(s, familiar) {
       'const b = node.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 };',
     );
     await s.execute('getSelection()?.removeAllRanges();');
-    await s.drag(box, { x: box.x - 100, y: box.y });
+    await s.drag(box, { x: box.x + 100, y: box.y });
     row.note('in-window synthetic drag of 100px (not real pointer capture)', {
       before: min,
       after: await width(),
@@ -759,7 +799,7 @@ export async function inspectorRow(s, familiar) {
 
     await handle.focus();
     await s.press(Key.End);
-    row.expect('End at 1400 wide', await width(), 600);
+    row.expect('End at 1400 wide', await width(600), 600);
     let settings = await openSettingsGeneral(s);
     const general = await settings.evaluate('return node.textContent.replace(/\\s+/g, " ");');
     row.check(
@@ -769,11 +809,11 @@ export async function inspectorRow(s, familiar) {
     );
     await (await s.one('button', 'Reset inspector width', { within: settings })).click();
     await closeSettings(s);
-    row.expect('Reset restores 360px', await width(), 360);
+    row.expect('Reset restores 360px', await width(360), 360);
 
     await focusSteadily(s, await s.one('separator', 'Resize inspector'));
     await s.press(Key.End);
-    row.expect('stored width before narrowing', await width(), 600);
+    row.expect('stored width before narrowing', await width(600), 600);
     // Narrowing folds the rail away, and widening never forces it back open
     // (chat-layout.tsx); the stored width is what must survive the trip.
     const inspectorState = () =>
@@ -805,7 +845,7 @@ export async function inspectorRow(s, familiar) {
       async () => (await s.all('separator', 'Resize inspector')).length === 1,
       10_000,
     );
-    row.expect('Show inspector opens it at the stored 600px', await width(), 600);
+    row.expect('Show inspector opens it at the stored 600px', await width(600), 600);
     settings = await openSettingsGeneral(s);
     const again = await settings.evaluate('return node.textContent.replace(/\\s+/g, " ");');
     row.check('Settings still shows 600px', again.includes('600px'), again.slice(0, 400));
@@ -887,10 +927,10 @@ export async function switchRow(s, first, second) {
     chat: (await s.all('textbox', `Message ${second}`)).length ? second : first,
   });
   try {
-    await s.click(await s.one('button', second));
+    await s.chooseFamiliar(second);
     const typed = await (await typeDraft(s, second, 'Draft kept for later')).property('value');
     row.note(`${second}'s draft as the composer showed it after typing`, typed);
-    await s.click(await s.one('button', first));
+    await s.chooseFamiliar(first);
     const probe = await typeDraft(s, first, 'Probe');
     row.note(`${first}'s composer after typing "Probe"`, await probe.property('value'));
     await clearComposer(s, probe);
@@ -910,8 +950,11 @@ export async function switchRow(s, first, second) {
 
     // The rail: each click first closes one open layer, then the next switches.
     const target = await s.execute(
-      `const row = [...document.querySelectorAll('button.coven-agent-row')].find((b) => b.getAttribute('aria-label') === arguments[0]);
-      const box = row.getBoundingClientRect();
+      `const row = [...document.querySelectorAll('button.coven-agent-row')].find((b) => { const label = b.getAttribute('aria-label') ?? ''; return label === arguments[0] || (label.startsWith(arguments[0]) && /^ \\([^()]+\\)$/.test(label.slice(arguments[0].length))); });
+      // The row's label may carry its state, such as "(unsent draft)" (#808).
+      // The avatar: outside compact windows the list folds to it, and the
+      // row's centre lies under the details panel.
+      const box = row.querySelector('.coven-agent-face').getBoundingClientRect();
       return { x: box.left + box.width / 2, y: box.top + box.height / 2 };`,
       second,
     );
@@ -949,7 +992,7 @@ export async function switchRow(s, first, second) {
     row.error = error.message;
     await snapshot(row.id);
     await reset(s);
-    await s.click(await s.one('button', first)).catch(() => undefined);
+    await s.chooseFamiliar(first).catch(() => undefined);
   }
   return row;
 }
@@ -1030,7 +1073,7 @@ export async function approvalRow(s, familiar) {
   const bodyHas = (text) =>
     s.execute('return document.body.innerText.includes(arguments[0]);', text);
   try {
-    await s.click(await s.one('button', familiar));
+    await s.chooseFamiliar(familiar);
     await composerOf(s, familiar);
     const folder = await familiarFolder(s);
     row.note("the familiar's folder", folder);
@@ -1138,7 +1181,7 @@ export async function defaultAccessRow(s, familiar, fullAccess) {
   };
   let proofDirectory;
   try {
-    await s.click(await s.one('button', familiar));
+    await s.chooseFamiliar(familiar);
     await composerOf(s, familiar);
     const workspace = await familiarFolder(s);
     proofDirectory = fullAccess ? mkdtempSync(join(tmpdir(), 'chat-full-access-')) : undefined;
@@ -1241,7 +1284,7 @@ export async function runBudgetRow(s, familiar) {
   let folder;
   let narrowed = false;
   try {
-    await s.click(await s.one('button', familiar));
+    await s.chooseFamiliar(familiar);
     await composerOf(s, familiar);
     folder = mkdtempSync(join(tmpdir(), 'chat-run-budget-'));
     const proof = resolve(join(folder, 'one-round.txt'));
@@ -1291,7 +1334,7 @@ export async function rightClickRow(s, familiar, opened) {
   const row = new Row('504-1-context', 'Right-click on a link (partial)');
   try {
     const before = opened.received().length;
-    await s.click(await s.one('button', familiar));
+    await s.chooseFamiliar(familiar);
     await conversationLoaded(s, row, 'three steps');
     const link = (await s.all('link', 'Handoff check')).at(-1);
     await link.evaluate(`window.__linkEvents = [];

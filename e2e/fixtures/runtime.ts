@@ -11,7 +11,10 @@ declare global {
       finish?: (nextSessionId?: string) => void;
       /** Mission, screen and lifecycle requests in order, for journeys to read back. */
       requests?: FixtureRequest[];
-      /** Sends an answer down every open `mission_watch` channel, as Coven would. */
+      /**
+       * Sends an answer down the open `mission_watch` channel for the mission it
+       * names, as Coven would; an answer that names no mission goes to every one.
+       */
       pushMission?: (answer: unknown) => void;
     };
     /** Overrides the first familiar's name, for layout tests with long names. */
@@ -63,6 +66,13 @@ export type RuntimeFixtureOptions = {
   observerFailure?: boolean;
   /** First-run setup's own answer. Defaults to `available`. */
   setupComplete?: boolean;
+  /** Coven is already on this computer when setup first checks. Default false. */
+  covenInstalled?: boolean;
+  /**
+   * An engine already on this computer that is older than Chat needs, as
+   * `coven engine status` reports it. `override` when `COVEN_ENGINE_BIN` chose it.
+   */
+  olderEngine?: { version?: string; override?: boolean };
   /** Requests the host says are open. Allowing one holds its turn open until Stop. */
   approvals?: Record<string, unknown>[];
   missions?: MissionScript;
@@ -75,6 +85,48 @@ export type RuntimeFixtureOptions = {
  * window runs against host answers instead of stubbed React state. Either
  * pass an options object, or the original positional arguments.
  */
+/**
+ * Rests the pointer over the chat after each navigation, as a person reading it
+ * would. On Linux CI, Chromium treats a pointer that never moved as resting at
+ * the window's corner, inside the folded familiar list, so the list revealed
+ * over the panels and covered whatever a test clicked next.
+ */
+export function restPointerAfterLoad(page: Page) {
+  const goto = page.goto.bind(page);
+  const reload = page.reload.bind(page);
+  page.goto = async (...args: Parameters<Page['goto']>) => {
+    const response = await goto(...args);
+    await restPointerClear(page);
+    return response;
+  };
+  page.reload = async (...args: Parameters<Page['reload']>) => {
+    const response = await reload(...args);
+    await restPointerClear(page);
+    return response;
+  };
+}
+
+/**
+ * Moves the pointer to the chat side of the window, clear of the familiar list,
+ * and waits for a list it had revealed to finish folding.
+ */
+export async function restPointerClear(page: Page) {
+  const viewport = page.viewportSize();
+  if (!viewport) return;
+  await page.mouse.move(viewport.width - 40, Math.round(viewport.height / 2));
+  await page.waitForFunction(
+    () =>
+      !document.querySelector('.fr-sidebar[data-peek]') &&
+      document
+        .getAnimations()
+        .every(
+          (animation) =>
+            animation.playState !== 'running' ||
+            animation.effect?.getTiming().iterations === Number.POSITIVE_INFINITY,
+        ),
+  );
+}
+
 export async function installRuntimeFixture(
   page: Page,
   options?: RuntimeFixtureOptions,
@@ -117,6 +169,7 @@ export async function installRuntimeFixture(
           ...(setupComplete === undefined ? {} : { setupComplete }),
         };
   const available = options.available ?? true;
+  restPointerAfterLoad(page);
   await page.addInitScript(
     ({
       ready,
@@ -128,6 +181,8 @@ export async function installRuntimeFixture(
       approvals,
       missions,
       screen,
+      covenInstalled,
+      olderEngine,
     }) => {
       const portrait = document.createElement('canvas');
       portrait.width = 2;
@@ -174,7 +229,7 @@ export async function installRuntimeFixture(
         retained?: Record<string, string>;
       } = saved ? JSON.parse(saved) : { heads: {}, calls: [], inputs: [] };
       state.tombstones ??= [];
-      state.setup ??= { coven: false, engine: false, signedIn: false };
+      state.setup ??= { coven: covenInstalled, engine: false, signedIn: false };
       state.created ??= [];
       state.started ??= {};
       state.retained ??= {};
@@ -213,9 +268,25 @@ export async function installRuntimeFixture(
         answered[kind] = at + 1;
         return list[Math.min(at, list.length - 1)];
       };
-      const watchers: { send: (answer: unknown) => void; end: () => void }[] = [];
+      // One watch per mission, as the host keeps them (`mission_watch` and
+      // `mission_watch_stop` in src-tauri/src/chat_missions.rs).
+      const watchers: {
+        missionId: unknown;
+        send: (answer: unknown) => void;
+        end: () => void;
+      }[] = [];
+      const missionOf = (answer: unknown) => {
+        if (typeof answer !== 'object' || !answer) return undefined;
+        const { missionId, mission } = answer as { missionId?: unknown; mission?: unknown };
+        if (missionId !== undefined) return missionId;
+        return typeof mission === 'object' && mission
+          ? (mission as { missionId?: unknown }).missionId
+          : undefined;
+      };
       window.__covenFixture.pushMission = (answer) => {
-        for (const watcher of watchers) watcher.send(answer);
+        const id = missionOf(answer);
+        for (const watcher of watchers)
+          if (id === undefined || watcher.missionId === id) watcher.send(answer);
       };
 
       // Screens: one relay per connect, speaking the script's server.
@@ -321,6 +392,27 @@ export async function installRuntimeFixture(
       Object.defineProperty(window, '__TAURI_EVENT_PLUGIN_INTERNALS__', {
         value: { unregisterListener() {} },
       });
+      // The engine step of `setup_check`, in the shape `Engine::report` gives it
+      // (src-tauri/src/setup.rs): an older engine counts as installed but not
+      // ready, and one that COVEN_ENGINE_BIN chose comes with no command, since
+      // nothing Chat installs would be used.
+      const ENGINE_VERSION = '0.9.4';
+      const engineReport = () => {
+        const ready = setupComplete || setup.engine;
+        const older = ready ? null : olderEngine;
+        const version = ready ? ENGINE_VERSION : older?.version;
+        return {
+          ok: ready,
+          installed: ready || Boolean(older),
+          required: ENGINE_VERSION,
+          ...(version ? { version } : {}),
+          ...(older?.override
+            ? { override: true }
+            : {
+                command: `coven engine install --version ${ENGINE_VERSION} --sha256 6f8fa0c0c7a2b910046dc793b86b217c81817409ca819e3c065aea34c03bb266`,
+              }),
+        };
+      };
       Object.defineProperty(window, '__TAURI_INTERNALS__', {
         value: {
           // What the host describes about the window; setTitle needs its label.
@@ -348,7 +440,7 @@ export async function installRuntimeFixture(
                   platform: { ok: true, os: 'macos' },
                   coven:
                     setupComplete || setup.coven ? { ok: true, version: 'fixture' } : { ok: false },
-                  engine: { ok: setupComplete || setup.engine },
+                  engine: engineReport(),
                   signIn: {
                     ok: setupComplete || setup.signedIn,
                     engine: setupComplete ? 'signed-in' : 'missing',
@@ -420,7 +512,7 @@ export async function installRuntimeFixture(
               case 'coven_runtime_read': {
                 if (typeof args.id === 'string' && state.tombstones?.includes(args.id))
                   throw new Error(
-                    'This chat was deleted from Chat. Original CLI/Cave history is untouched.',
+                    'This chat was deleted from Chat. Coven keeps its own record of the session.',
                   );
                 const selected = Object.values(state.heads).find(
                   (head) => head.session.id === args.id,
@@ -470,6 +562,10 @@ export async function installRuntimeFixture(
                     step !== 'sign_in_chatgpt')
                 )
                   throw new Error('Invalid setup boundary.');
+                if (step === 'install_engine' && !setup.engine && olderEngine?.override)
+                  throw new Error(
+                    'COVEN_ENGINE_BIN points to an engine older than Coven Chat needs. Update that engine or remove the variable, then reopen Coven Chat.',
+                  );
                 const callback = channelCallback(args.onEvent);
                 const events =
                   step === 'install_coven'
@@ -675,6 +771,7 @@ export async function installRuntimeFixture(
                 // Coven keeps the watch open until the window stops it.
                 return new Promise<null>((resolve) => {
                   watchers.push({
+                    missionId: args.missionId,
                     send: (answer) => callback({ index: index++, message: answer }),
                     end: () => resolve(null),
                   });
@@ -682,7 +779,11 @@ export async function installRuntimeFixture(
               }
               case 'mission_watch_stop':
                 record(command, args);
-                for (const watcher of watchers.splice(0)) watcher.end();
+                for (let at = watchers.length - 1; at >= 0; at--) {
+                  if (watchers[at]?.missionId !== args.missionId) continue;
+                  watchers[at]?.end();
+                  watchers.splice(at, 1);
+                }
                 return null;
               case 'mission_remove':
                 record(command, args);
@@ -729,6 +830,8 @@ export async function installRuntimeFixture(
       approvals: options.approvals ?? [],
       missions: options.missions ?? null,
       screen: options.screen ?? null,
+      covenInstalled: options.covenInstalled ?? false,
+      olderEngine: options.olderEngine ?? null,
     },
   );
 }

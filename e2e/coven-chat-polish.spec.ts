@@ -98,12 +98,16 @@ for (const colorScheme of ['light', 'dark'] as const) {
       expect(sendBounds?.height).toBe(32);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(480);
       await page.getByRole('button', { name: 'Show familiars', exact: true }).click();
+      const headerSettings = page.getByRole('button', { name: 'Open settings', exact: true });
+      await expect(headerSettings).toBeHidden();
+      await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeInViewport();
       const search = page.getByRole('searchbox', { name: 'Search familiars' });
       await search.fill('not present');
       await page.getByRole('button', { name: 'Clear familiar search' }).click();
       await expect(search).toBeFocused();
       await search.press('Escape');
       await expect(page.locator('.fr-sidebar')).toBeHidden();
+      await expect(headerSettings).toBeInViewport();
       await expect(composer).toHaveValue('A short message');
       await page.screenshot({ path: info.outputPath(`compact-${colorScheme}.png`) });
     });

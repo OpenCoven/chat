@@ -17,6 +17,7 @@ describe('ChatLifecycleControls and ChatLifecycleActions', () => {
     );
     const description = document.getElementById('coven-delete-description');
     expect(description).toHaveTextContent(/saved local transcript/i);
+    expect(description).toHaveTextContent('Coven keeps its own record of the session.');
     expect(description).not.toHaveTextContent(/import/i);
   });
 

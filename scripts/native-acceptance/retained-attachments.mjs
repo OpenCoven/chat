@@ -15,7 +15,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { App, Native, outline, sleep, until, walk } from './driver.mjs';
+import { App, familiarRow, Native, outline, sleep, until, walk } from './driver.mjs';
 import { startModelFixture } from './fixture.mjs';
 
 const [phase, binary, directory, cli] = process.argv.slice(2);
@@ -132,7 +132,8 @@ async function open() {
         return false;
       }
       return (
-        (await app.all('button', names[0])).length || (await app.all('button', names[1])).length
+        (await app.all('button', familiarRow(names[0]))).length ||
+        (await app.all('button', familiarRow(names[1]))).length
       );
     },
     phase === 'verify' ? 20 * 60000 : 150000,

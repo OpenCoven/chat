@@ -101,7 +101,7 @@ async function chooseChat(lane, row, person) {
   await app.click(field);
   await app.key('a', [MOD]);
   await app.type(person.id);
-  await app.click(await app.one('button', person.name));
+  await app.chooseFamiliar(person.name);
   await lane.composer(person.name);
 }
 

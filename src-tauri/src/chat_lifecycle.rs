@@ -58,7 +58,7 @@ pub(crate) fn state(data: &Path, id: &str) -> Result<Lifecycle, String> {
 pub(crate) fn require_visible(data: &Path, id: &str) -> Result<(), String> {
     if state(data, id)? == Lifecycle::Deleted {
         return Err(
-            "This chat was deleted from Chat. Original CLI/Cave history is untouched.".into(),
+            "This chat was deleted from Chat. Coven keeps its own record of the session.".into(),
         );
     }
     Ok(())
@@ -68,9 +68,9 @@ pub(crate) fn require_active(data: &Path, id: &str) -> Result<(), String> {
     match state(data, id)? {
         Lifecycle::Active => Ok(()),
         Lifecycle::Archived => Err("Restore this archived chat before sending a message.".into()),
-        Lifecycle::Deleted => {
-            Err("This chat was deleted from Chat. Original CLI/Cave history is untouched.".into())
-        }
+        Lifecycle::Deleted => Err(
+            "This chat was deleted from Chat. Coven keeps its own record of the session.".into(),
+        ),
     }
 }
 

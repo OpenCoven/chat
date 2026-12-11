@@ -234,6 +234,26 @@ describe('ScreenViewer', () => {
     expect(screen.queryByText('The screen server asks for a password.')).not.toBeInTheDocument();
   });
 
+  it('lets a bare host through to the host, which says only ws:// and wss:// work (#809)', async () => {
+    const { relay, channels } = fakeRelay();
+    const { rfbs } = renderViewer(relay);
+    const field = screen.getByLabelText('Screen address');
+    // Not type="url": WebKit would stop a bare host with its own generic bubble.
+    expect(field).toHaveAttribute('type', 'text');
+    expect(field).toHaveAttribute('inputmode', 'url');
+    await connectTo('127.0.0.1:5901');
+    const channel = channels[0];
+    const rfb = rfbs[0];
+    if (!channel || !rfb) throw new Error('no client');
+    expect((channel as unknown as { url: string }).url).toBe('127.0.0.1:5901');
+    (channel as { lastError: string }).lastError =
+      'Enter a WebSocket address such as wss://host/websockify.';
+    act(() => rfb.emit('disconnect', { clean: false }));
+    expect(
+      screen.getByText('Enter a WebSocket address such as wss://host/websockify.'),
+    ).toBeVisible();
+  });
+
   it('shows the host explanation for a refused connection and a security failure verbatim', async () => {
     const { relay, channels } = fakeRelay();
     const { rfbs } = renderViewer(relay);

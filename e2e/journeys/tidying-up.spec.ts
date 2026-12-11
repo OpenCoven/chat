@@ -46,7 +46,7 @@ test('tidying up: archive, restore, and delete a chat across reloads', async ({ 
     await send.click();
     await page.evaluate(() => window.__covenFixture.finish?.());
     await expect(stop).toHaveCount(0);
-    await other.click();
+    await other.locator('.coven-agent-face').click();
     await otherComposer.fill('Scratch work to delete');
     await send.click();
     await page.evaluate(() => window.__covenFixture.finish?.());
@@ -67,7 +67,7 @@ test('tidying up: archive, restore, and delete a chat across reloads', async ({ 
   });
 
   await test.step('Archive keeps the history and takes the familiar off the list', async () => {
-    await local.click();
+    await local.locator('.coven-agent-face').click();
     await expect(page.getByText('Keep this plan', { exact: true })).toBeVisible();
     await chatAction(page, 'Archive chat');
     await expect(local).toHaveCount(0);
@@ -82,7 +82,7 @@ test('tidying up: archive, restore, and delete a chat across reloads', async ({ 
   await test.step('The archived view is the way back, and Restore chat lets you send', async () => {
     await showArchived(page, true);
     await expect(other).toHaveCount(0);
-    await local.click();
+    await local.locator('.coven-agent-face').click();
     await expect(page.getByText('Keep this plan', { exact: true })).toBeVisible();
     await expect(localComposer).toBeDisabled();
     await page.getByRole('button', { name: 'Restore chat' }).click();
@@ -93,7 +93,7 @@ test('tidying up: archive, restore, and delete a chat across reloads', async ({ 
     await showArchived(page, false);
     await expect(local).toBeVisible();
     await page.reload();
-    await local.click();
+    await local.locator('.coven-agent-face').click();
     await expect(localComposer).toBeEnabled();
     await expect(page.getByText('Keep this plan', { exact: true })).toBeVisible();
     await localComposer.fill('Back to the plan');
@@ -107,11 +107,11 @@ test('tidying up: archive, restore, and delete a chat across reloads', async ({ 
   });
 
   await test.step('Delete asks first; Keep chat changes nothing', async () => {
-    await other.click();
+    await other.locator('.coven-agent-face').click();
     await expect(page.getByText('Scratch work to delete', { exact: true })).toBeVisible();
     await chatAction(page, 'Delete chat');
     const dialog = page.getByRole('dialog', { name: 'Delete chat from this app?' });
-    await expect(dialog).toContainText(/Original CLI.*history is untouched/);
+    await expect(dialog).toContainText(/Coven keeps its own record of the session\./);
     await expect(dialog.getByRole('button', { name: 'Keep chat' })).toBeFocused();
     await dialog.getByRole('button', { name: 'Keep chat' }).click();
     await expect(dialog).toBeHidden();
@@ -130,7 +130,7 @@ test('tidying up: archive, restore, and delete a chat across reloads', async ({ 
       { id: 'head-fixture-familiar-1', lifecycle: 'deleted' },
     ]);
     await page.reload();
-    await other.click();
+    await other.locator('.coven-agent-face').click();
     await expect(otherComposer).toBeEnabled();
     await expect(page.getByText('Scratch work to delete', { exact: true })).toHaveCount(0);
     // No chat yet, so nothing to archive or delete.
@@ -142,7 +142,7 @@ test('tidying up: archive, restore, and delete a chat across reloads', async ({ 
   });
 
   await test.step('The familiar’s next message starts a new chat', async () => {
-    await other.click();
+    await other.locator('.coven-agent-face').click();
     await otherComposer.fill('A fresh start');
     await send.click();
     await page.evaluate(() => window.__covenFixture.finish?.());
@@ -151,7 +151,7 @@ test('tidying up: archive, restore, and delete a chat across reloads', async ({ 
     expect(fresh).toMatchObject({ familiarId: 'fixture-familiar-1', prompt: 'A fresh start' });
     expect(fresh).not.toHaveProperty('sessionId');
     await expect(page.getByText('Scratch work to delete', { exact: true })).toHaveCount(0);
-    await local.click();
+    await local.locator('.coven-agent-face').click();
     await expect(page.getByText('Back to the plan', { exact: true })).toBeVisible();
   });
 

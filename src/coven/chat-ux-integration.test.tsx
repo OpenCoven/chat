@@ -261,14 +261,14 @@ describe('the inspector handle beside the dialogs', () => {
     const { container } = render(<Harness {...props()} />);
     const handle = screen.getByRole('separator', { name: 'Resize inspector' });
     fireEvent.click(screen.getByRole('button', { name: 'Expand table' }));
-    fireEvent.keyDown(handle, { key: 'ArrowLeft' });
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
     expect(inspectorWidth(container)).toBe('360px');
     fireEvent.click(within(sheet() as HTMLElement).getByRole('link', { name: 'Guide' }));
     fireEvent.keyDown(handle, { key: 'End' });
     expect(inspectorWidth(container)).toBe('360px');
     fireEvent.keyDown(review() as HTMLElement, { key: 'Escape' });
     fireEvent.keyDown(sheet() as HTMLElement, { key: 'Escape' });
-    fireEvent.keyDown(handle, { key: 'ArrowLeft' });
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
     expect(inspectorWidth(container)).toBe('376px');
 
     // After the whole journey, storage holds the display preference and nothing from the chat.
