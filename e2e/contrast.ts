@@ -1,13 +1,11 @@
 import { expect, type Page } from '@playwright/test';
 
-/** Every visible text measured against the pixels behind it; failures below 4.5:1. */
-export async function contrastFailures(page: Page, { minimum = 20 } = {}): Promise<string[]> {
-  // The palette tests check tokens in isolation; this measures the rendered
-  // page. Every text is made transparent and the viewport captured, so each
-  // text box is compared with the pixels actually behind it, gradients and
-  // layered surfaces included. Every text must meet WCAG AA for normal text
-  // (4.5:1); the app sets none large enough for the 3:1 allowance.
-  // Let entry transitions settle; a menu measured mid-fade reads as a failure.
+/**
+ * Wait until no animation or CSS transition is running. A colour-scheme change
+ * eases every themed colour, so a colour read straight after it is an in-between
+ * value, a different one on each run (#810).
+ */
+export async function stylesSettled(page: Page): Promise<void> {
   // An ambient loop, such as the ring around the familiar answering now, never
   // settles and changes no text colour, so it is not waited for.
   await page.waitForFunction(() =>
@@ -19,6 +17,34 @@ export async function contrastFailures(page: Page, { minimum = 20 } = {}): Promi
           animation.effect?.getTiming().iterations === Number.POSITIVE_INFINITY,
       ),
   );
+}
+
+/** Every visible text measured against the pixels behind it; failures below 4.5:1. */
+export async function contrastFailures(page: Page, { minimum = 20 } = {}): Promise<string[]> {
+  // The palette tests check tokens in isolation; this measures the rendered
+  // page. Every text is made transparent and the viewport captured, so each
+  // text box is compared with the pixels actually behind it, gradients and
+  // layered surfaces included. Every text must meet WCAG AA for normal text
+  // (4.5:1); the app sets none large enough for the 3:1 allowance.
+  // Let entry transitions settle; a menu measured mid-fade reads as a failure.
+  await stylesSettled(page);
+  // Freeze transitions before reading anything, otherwise WebKit can capture
+  // partially hidden glyphs as background pixels and report 1:1. Freezing first
+  // also means the colours and boxes read below and the backdrop captured after
+  // them come from the same final frame: a popover still easing into place, or
+  // a colour that starts easing late, cannot be read one way and painted
+  // another (#810).
+  const freeze = await page.addStyleTag({
+    content: '*, *::before, *::after { transition: none !important; animation: none !important; }',
+  });
+  const paint = () =>
+    page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        }),
+    );
+  await paint();
   const texts = await page.evaluate(() => {
     // An open modal makes everything outside it inert; only the modal is read.
     const modal = document.querySelector(':modal');
@@ -91,23 +117,10 @@ export async function contrastFailures(page: Page, { minimum = 20 } = {}): Promi
     }
     return found;
   });
-  expect(texts.length).toBeGreaterThanOrEqual(minimum);
-  // Freeze transitions before changing text colors, otherwise WebKit can
-  // capture partially hidden glyphs as background pixels and report 1:1.
-  const freeze = await page.addStyleTag({
-    content: '*, *::before, *::after { transition: none !important; animation: none !important; }',
-  });
-  const paint = () =>
-    page.evaluate(
-      () =>
-        new Promise<void>((resolve) => {
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-        }),
-    );
   let hide: Awaited<ReturnType<Page['addStyleTag']>> | undefined;
   let backdrop: string;
   try {
-    await paint();
+    expect(texts.length).toBeGreaterThanOrEqual(minimum);
     hide = await page.addStyleTag({
       content:
         '*, *::placeholder { color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important; caret-color: transparent !important; }',
