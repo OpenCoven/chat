@@ -112,6 +112,11 @@ return [...root.querySelectorAll(implicit[role] ?? '[role="' + role + '"]')].fil
   if (!visible(node)) return false;
   if (name === null) return true;
   const actual = nameOf(node);
+  // A familiar's rail row is named for it plus what it shows, in brackets:
+  // "Astra", "Astra (unsent draft)", "Astra (responding, unsent draft)".
+  if (exact === 'familiar') {
+    return actual === name || (actual.startsWith(name) && /^ \\([^()]+\\)$/.test(actual.slice(name.length)));
+  }
   return exact ? actual === name : actual.includes(name);
 });
 `;
@@ -203,6 +208,11 @@ export class Session {
       },
       timeout,
     );
+  }
+
+  /** Waits for a familiar's rail row, whatever state its name carries. */
+  familiar(name, options = {}) {
+    return this.one('button', name, { ...options, exact: 'familiar' });
   }
 
   async gone(role, name = null, options = {}) {
@@ -322,7 +332,8 @@ export class Session {
    * panel beside it, so a row's centre is covered; its avatar is not.
    */
   async chooseFamiliar(name, options = {}) {
-    const row = await this.one('button', name, options);
+    // The row's name may carry its state, such as "(unsent draft)" (#808).
+    const row = await this.familiar(name, options);
     const face = await this.execute(
       "return arguments[0].querySelector('.coven-agent-face') ?? arguments[0];",
       row,
