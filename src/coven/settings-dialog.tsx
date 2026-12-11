@@ -143,6 +143,8 @@ export type SettingsDialogProps = Readonly<{
  */
 export function SettingsDialog(props: SettingsDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
+  // WebKit can restore focus after the close-button handler returns. The native
+  // close event lets the parent restore the opener before the next user key.
   const onClose = props.onClose;
   useEffect(() => {
     const node = dialog.current;
