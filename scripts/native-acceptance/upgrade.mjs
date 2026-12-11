@@ -176,7 +176,7 @@ export async function autofillUpgradeRow({
     if (screen === 'setup') throw new Error('v0.0.8 opened setup, not the chat');
     if (screen !== `Message ${first}`) {
       await showFamiliars(lane, row);
-      await lane.app.click(await lane.app.one('button', first));
+      await lane.app.chooseFamiliar(first);
       await lane.composer(first);
     }
 
@@ -209,7 +209,7 @@ export async function autofillUpgradeRow({
     let left = first;
     if (second) {
       await showFamiliars(lane, row);
-      await lane.app.click(await lane.app.one('button', second));
+      await lane.app.chooseFamiliar(second);
       await lane.composer(second);
       left = second;
       // Local storage reaches disk a few seconds after a change.
