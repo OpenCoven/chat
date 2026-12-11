@@ -262,7 +262,7 @@ test('Orca retains native multiline spatial speech and rejects truncated records
   const path = '../scripts/native-acceptance/speech.mjs';
   const { orcaEntries } = await import(path);
   const log = [
-    "10:39:13.339761 - SPEECH OUTPUT: 'Drag the inspector's left edge, or focus its Resize inspector handle and use the  400px",
+    "10:39:13.339761 - SPEECH OUTPUT: 'Drag the edge between the inspector and the conversation, or focus its Resize inspector handle and use the  400px",
     '                   400px Reset inspector width ',
     "                  ' [{'established': False}]",
     "10:39:13.753221 - SPEECH OUTPUT: 'arrow keys, Home and End. The conversation keeps at least 440px.' [{'established': False}]",
@@ -272,7 +272,7 @@ test('Orca retains native multiline spatial speech and rejects truncated records
   ].join('\n');
   const entries = orcaEntries(log);
   expect(entries).toHaveLength(3);
-  expect(entries[0].text).toContain("Drag the inspector's left edge");
+  expect(entries[0].text).toContain('Drag the edge between the inspector and the conversation');
   expect(entries[0].text).toContain('400px Reset inspector width');
   expect(entries[2].text).toBe('Inspector width');
   const row = new rows.Row('504-6', 'Inspector speech');
