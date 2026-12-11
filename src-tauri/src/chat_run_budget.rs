@@ -192,6 +192,22 @@ mod tests {
     }
 
     #[test]
+    fn a_coven_that_lists_no_coven_code_adapter_counts_as_outdated() {
+        // #839: a Coven that has retired the engine lists no Coven Code row.
+        // Chat reads that as a Coven too old for budgets, so setup offers
+        // Update Coven and no chat opens, whatever the other adapters declare.
+        let engine_free = json!([
+            {"id":"codex","run_budget":{"version":1,"flag":"--max-turns"}},
+            {"id":"claude","run_budget":{"version":1,"flag":"--max-turns"}}
+        ]);
+        assert!(!takes_budgets(&engine_free));
+        assert_eq!(
+            require_adapter(&engine_free),
+            Err(COVEN_OUTDATED.to_owned())
+        );
+    }
+
+    #[test]
     fn only_coven_s_refusal_of_an_unobserved_history_drops_the_allowance() {
         // Coven 0.5.1's stderr for a v0.1.3 chat resumed with --max-turns.
         assert!(refused_unobserved(

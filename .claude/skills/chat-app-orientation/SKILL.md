@@ -26,14 +26,14 @@ version of `AGENTS.md`, which is the source of truth.
 - **Probe the write root** (see `AGENTS.md` → Write-root guardrail).
 - **Sign every commit** (`git commit -S`), and check `git log -1 --show-signature`.
 
-## The one habit that keeps you alive on the coven-code transport
+## The one habit that keeps you alive when working through Chat
 
-When you work *through* the Chat UI with a `coven-code` familiar, each message starts a fresh
-engine process and Chat replays only a truncated, text-only view of recent turns. So:
+When you work *through* the Chat UI, each message is one `coven run`, and Chat stops a run after
+10 minutes. Since v0.1.4, Coven Code chats resume the engine's saved session (tool results
+included), so Chat no longer replays a truncated view of earlier turns. Still:
 
-- **Work in short turns.** Long, tool-heavy turns drop mid-flight on this transport.
+- **Work in short turns.** Long, tool-heavy turns can stop mid-reply.
 - **Persist findings to a file, then read that file back** next turn in one call. Do not
   re-grep what you already recorded.
 
-`docs/agent-notes.md` has the root cause. The real fix is engine work in the
-`OpenCoven/coven-code` repo (usually `../coven-code`), not in this app.
+`docs/agent-notes.md` records the older replay gap.
