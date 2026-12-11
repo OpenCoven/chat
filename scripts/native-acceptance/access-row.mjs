@@ -151,7 +151,7 @@ export async function accessRow(lane, familiar) {
       const id = familiarId(lane.cli, familiar);
       row.note('familiar id', id);
       await showFamiliars(lane, row);
-      await app.click(await app.one('button', familiar));
+      await app.chooseFamiliar(familiar);
       await openSettingsAt(app, 'Access');
       row.expect('projects listed before any grant', await projectNames(app), []);
       const before = await settingsText(app);
