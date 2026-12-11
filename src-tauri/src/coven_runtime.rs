@@ -3784,6 +3784,7 @@ mod tests {
             max_turns: None,
             attachments: vec![],
             grant: None,
+            handoff: None,
         };
         let no_cancel = AtomicBool::new(false);
         let mut no_events = |_| panic!("Refused inputs must never execute a model");
