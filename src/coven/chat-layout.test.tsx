@@ -376,6 +376,10 @@ describe('production Familiars layout', () => {
 
     // The details panel opens from the conversation's header, not an edge tab.
     expect(screen.queryByRole('button', { name: 'Show inspector' })).not.toBeInTheDocument();
+    // Outside compact windows neither edge tab is rendered at all: a merely
+    // hidden one stayed in the macOS accessibility tree after a compact window
+    // widened, so VoiceOver found two Show inspector buttons (#828).
+    expect(document.querySelector('.coven-rail-tab')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Close inspector' }));
     const right = screen.getByRole('button', { name: 'Show inspector' });
     expect(right.closest('.fr-thread-header')).not.toBeNull();
@@ -1046,7 +1050,7 @@ describe('compact viewports', () => {
       list = screen.getByRole('complementary', { name: 'Familiars sidebar' });
       expect(shell?.style.getPropertyValue('--coven-sidebar-w')).toBe('var(--coven-avatar-rail-w)');
       expect(shell?.style.getPropertyValue('--coven-inspector-w')).toBe('0px');
-      expect(medium.container.querySelector('.coven-rail-tab--right')).toHaveAttribute('hidden');
+      expect(medium.container.querySelector('.coven-rail-tab--right')).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'Show inspector' }));
       expect(shell).toHaveAttribute('data-inspector', 'open');
       expect(screen.getByRole('button', { name: 'Close panels' })).toBeInTheDocument();

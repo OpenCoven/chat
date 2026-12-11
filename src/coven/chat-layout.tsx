@@ -1361,23 +1361,28 @@ export function ChatLayout(props: ChatLayoutProps) {
             </span>
           </button>
         ) : null}
-        <button
-          type="button"
-          className="coven-rail-tab coven-rail-tab--right"
-          hidden={inspector || scrim || !drawers}
-          aria-label="Show inspector"
-          aria-controls="coven-familiar-inspector"
-          aria-expanded={false}
-          aria-keyshortcuts={RIGHT_RAIL_SHORTCUT}
-          title={RIGHT_RAIL_HINT}
-          data-opens="inspector"
-          onClick={openInspector}
-        >
-          <span className="coven-rail-tab-label">{familiar?.name || 'Details'}</span>
-          <span className="coven-rail-tab-cue" aria-hidden="true">
-            <Icon name="caret-left" size={14} />
-          </span>
-        </button>
+        {/* Rendered only in compact windows, like the left tab: a merely
+            hidden tab lingered in the macOS accessibility tree after the
+            window widened (#828). */}
+        {drawers ? (
+          <button
+            type="button"
+            className="coven-rail-tab coven-rail-tab--right"
+            hidden={inspector || scrim}
+            aria-label="Show inspector"
+            aria-controls="coven-familiar-inspector"
+            aria-expanded={false}
+            aria-keyshortcuts={RIGHT_RAIL_SHORTCUT}
+            title={RIGHT_RAIL_HINT}
+            data-opens="inspector"
+            onClick={openInspector}
+          >
+            <span className="coven-rail-tab-label">{familiar?.name || 'Details'}</span>
+            <span className="coven-rail-tab-cue" aria-hidden="true">
+              <Icon name="caret-left" size={14} />
+            </span>
+          </button>
+        ) : null}
         <aside
           ref={sidebarRef}
           id="coven-familiars-sidebar"
