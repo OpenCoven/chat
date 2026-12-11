@@ -109,7 +109,7 @@ export function ChatLifecycleActions({
         <p>{title}</p>
         <p id="coven-delete-description">
           This permanently removes this chat and its saved local transcript from Chat. It cannot be
-          restored. Original CLI/Cave history is untouched. This does not cancel a running agent.
+          restored. Coven keeps its own record of the session. This does not cancel a running agent.
         </p>
         {confirming && error && <p role="alert">{error}</p>}
         <div className="coven-delete-actions">

@@ -150,7 +150,7 @@ test('confirms app-local delete and never lists tombstones', async ({ page }) =>
   await openDelete();
   const dialog = page.getByRole('dialog', { name: 'Delete chat from this app?' });
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText(/Original CLI.*history is untouched/);
+  await expect(dialog).toContainText(/Coven keeps its own record of the session\./);
   await expect(dialog.getByRole('button', { name: 'Keep chat' })).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(dialog.getByRole('button', { name: 'Delete from Chat' })).toBeFocused();

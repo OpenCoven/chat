@@ -12,6 +12,7 @@ import {
   type MissionView,
 } from '../lib/missions';
 import { CopyButton } from './copy-button';
+import { formatAbsoluteTime } from './relative-time';
 import './mission-panel.css';
 
 /**
@@ -409,12 +410,11 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
       ) : preparation.status === 'unavailable' ? (
         <div className="coven-missions-gate fr-card fr-card--lift">
           <p>{unavailableText(preparation, familiar, name)}</p>
-          {preparation.detail ? (
-            <p className="coven-missions-detail">{preparation.detail}</p>
-          ) : null}
           <FamButton size="sm" onClick={retry}>
             Try again
           </FamButton>
+          {/* Last, as in the error card: the plain words and the fix come first. */}
+          {preparation.detail ? <TechnicalDetails detail={[preparation.detail]} /> : null}
         </div>
       ) : reviewing ? (
         <section
@@ -626,21 +626,28 @@ function MissionErrorCard({
           {busy ?? 'Try again'}
         </FamButton>
       </div>
-      <Disclosure label="Technical details" className="coven-missions-error-details">
-        <div className="coven-missions-error-raw">
-          {detail.map((text) => (
-            <pre key={text} className="coven-missions-error-pre">
-              {text}
-            </pre>
-          ))}
-          <CopyButton
-            text={detail.join('\n\n')}
-            label="Copy technical details"
-            className="coven-missions-error-copy-button"
-          />
-        </div>
-      </Disclosure>
+      <TechnicalDetails detail={detail} />
     </section>
+  );
+}
+
+/** Raw messages from Coven, closed by default, under the plain words that explain them. */
+function TechnicalDetails({ detail }: { detail: string[] }) {
+  return (
+    <Disclosure label="Technical details" className="coven-missions-error-details">
+      <div className="coven-missions-error-raw">
+        {detail.map((text) => (
+          <pre key={text} className="coven-missions-error-pre">
+            {text}
+          </pre>
+        ))}
+        <CopyButton
+          text={detail.join('\n\n')}
+          label="Copy technical details"
+          className="coven-missions-error-copy-button"
+        />
+      </div>
+    </Disclosure>
   );
 }
 
@@ -717,7 +724,7 @@ function MissionCard({
         <div className="fr-row">
           <span className="fr-row-label">Sent</span>
           <time className="fr-row-value" dateTime={view.submittedAt}>
-            {new Date(view.submittedAt).toLocaleString()}
+            {formatAbsoluteTime(view.submittedAt)}
           </time>
         </div>
         {view.result ? (

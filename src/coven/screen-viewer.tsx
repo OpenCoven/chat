@@ -201,7 +201,10 @@ export function ScreenViewer({
           <input
             id={`${id}-address`}
             className="coven-screen-input"
-            type="url"
+            // Plain text, not type="url": WebKit's own check answers a bare host
+            // with a generic "Enter a URL" and never submits, so the host's
+            // explanation that only ws:// and wss:// work could not show.
+            type="text"
             inputMode="url"
             autoComplete="off"
             spellCheck={false}
