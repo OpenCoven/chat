@@ -1133,6 +1133,37 @@ test('Install Coven installs Coven and then its engine from the setup screen', a
   expect(calls).not.toContain('coven_runtime_send');
 });
 
+test('first-run setup scrolls when it is taller than the window, and is centred when it is not (#826)', async ({
+  page,
+}) => {
+  await installRuntimeFixture(page, false);
+  // The app's minimum window. The window itself never scrolls, so setup must.
+  await page.setViewportSize({ width: 480, height: 520 });
+  await page.goto('/');
+  const heading = page.getByRole('heading', { name: 'Set up Coven Chat' });
+  const check = page.getByRole('button', { name: 'Check again' });
+  // A card taller than the window starts at its top, not above it.
+  await expect(heading).toBeInViewport();
+  await expect(check).not.toBeInViewport();
+  await page.mouse.move(240, 260);
+  await page.mouse.wheel(0, 3000);
+  await expect(check).toBeInViewport();
+  const checks = async () =>
+    (await page.evaluate(() => window.__covenFixture.calls)).filter(
+      (call) => call === 'setup_check',
+    ).length;
+  const before = await checks();
+  await check.click();
+  await expect.poll(checks).toBeGreaterThan(before);
+
+  // With room to spare, the card sits in the middle.
+  await page.setViewportSize({ width: 1280, height: 1400 });
+  const card = await page.locator('.coven-onboarding-card').boundingBox();
+  if (!card) throw new Error('no card');
+  expect(card.y).toBeGreaterThan(32);
+  expect(Math.abs(card.y - (1400 - card.y - card.height))).toBeLessThanOrEqual(1);
+});
+
 test('setup disclosures line their text up with the label, and the setup copy button ends the status line', async ({
   page,
 }) => {
