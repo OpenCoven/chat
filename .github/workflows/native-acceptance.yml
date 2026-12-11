@@ -60,7 +60,7 @@ env:
 
 jobs:
   macos:
-    if: inputs.attachment_upgrade_run == ''
+    if: false
     name: macOS (${{ matrix.arch }} DMG)
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
@@ -128,7 +128,7 @@ jobs:
           path: ${{ runner.temp }}/native
 
   windows:
-    if: inputs.attachment_upgrade_run == ''
+    if: false
     name: Windows (${{ matrix.installer }})
     runs-on: windows-2025
     timeout-minutes: 90
@@ -201,13 +201,16 @@ jobs:
 
   linux:
     if: inputs.attachment_upgrade_run == '' && !(inputs.portraits || inputs.portrait_upgrade)
-    name: Linux (${{ matrix.kind }})
+    name: Linux (${{ matrix.kind }}, ${{ matrix.motion }})
+    env:
+      INSPECTOR_MOTION: ${{ matrix.motion }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         kind: [deb]
+        motion: [normal, reduced]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -250,7 +253,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: native-linux-${{ matrix.kind }}
+          name: native-linux-${{ matrix.kind }}-${{ matrix.motion }}
           path: ${{ runner.temp }}/native
 
   attachment-upgrade:

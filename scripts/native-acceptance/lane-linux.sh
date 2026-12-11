@@ -93,6 +93,10 @@ sleep 1
 sleep 1
 gsettings set org.gnome.desktop.interface toolkit-accessibility true 2>/dev/null
 gsettings set org.gnome.desktop.a11y.applications screen-reader-enabled true 2>/dev/null
+if [ "$INSPECTOR_MOTION" = reduced ]; then animations=false; else animations=true; fi
+gsettings set org.gnome.desktop.interface enable-animations "$animations"
+log "GNOME enable-animations: $(gsettings get org.gnome.desktop.interface enable-animations)"
+/usr/bin/python3 -u "$here/linux/inspector-events.py" > "$out/inspector-events.jsonl" 2>&1 &
 export GNOME_ACCESSIBILITY=1 ACCESSIBILITY_ENABLED=1
 export GTK_IM_MODULE=ibus XMODIFIERS=@im=ibus QT_IM_MODULE=ibus
 # The runner has no audio device, and speech-dispatcher then stops answering
