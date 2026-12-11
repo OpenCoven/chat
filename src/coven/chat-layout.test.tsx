@@ -3662,6 +3662,11 @@ describe('inspector resizing', () => {
       try {
         const { unmount } = render(<ChatLayout {...layoutProps()} ready />);
         const separator = handle();
+        if (!speaksValue) {
+          const target = document.getElementById(separator.getAttribute('aria-describedby') ?? '');
+          expect(target).not.toHaveAttribute('hidden');
+          expect(target).toHaveClass('coven-sr-only');
+        }
         const heard = () => {
           const id = separator.getAttribute('aria-describedby') ?? '';
           const description = document.getElementById(id)?.textContent ?? '';
