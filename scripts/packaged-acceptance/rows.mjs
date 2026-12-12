@@ -360,8 +360,23 @@ export async function quoteRow(s, familiar, requests) {
       const items = bubble.querySelectorAll('li');
       range.setStart(bubble.querySelector('p'), 0);
       range.setEnd(items[0], items[0].childNodes.length);`;
-    const selected = await selectText(s, passage);
+    // WebKitGTK can select just a newline after the compact table row (#883).
+    // Establish the input before judging the action. Only an empty selection
+    // gets one more attempt, with the earlier reply brought into view.
+    let selected = await selectText(s, passage);
+    if (!selected.trim()) {
+      row.note('empty first selection before scrolling to the reply', selected);
+      selected = await selectText(
+        s,
+        `${passage} bubble.scrollIntoView({ block: 'center', behavior: 'instant' });`,
+      );
+    }
     row.note('selection across a paragraph break and a list item', selected);
+    row.expect(
+      'complete quote passage',
+      selected.trim().replace(/\s+/g, ' '),
+      'The plan has three steps. First, read the source. Handoff check',
+    );
     const quote = await s.one('button', 'Quote selection');
     row.check('Quote selection offered', Boolean(quote));
     row.check(
