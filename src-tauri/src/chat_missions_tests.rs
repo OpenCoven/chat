@@ -631,6 +631,78 @@ fn an_unanswered_submit_is_sent_again_with_the_same_key_and_body() {
 }
 
 #[test]
+fn a_refusal_after_an_ambiguous_submit_keeps_the_original_key_on_disk() {
+    let data = Scratch::new();
+    let project = Scratch::new();
+    let missions = Missions::default();
+    missions.open(data.path()).unwrap();
+    let fake = Fake::new(vec![
+        step(unknown),
+        step(|call| {
+            rejected(
+                call,
+                "mission.submit.v1",
+                json!({"code":"ADOPTION_REPLAY_MISMATCH","message":"unconfirmed"}),
+            )
+        }),
+    ]);
+    let (answer, id) = submitted(&missions, &fake, project.path());
+    assert_eq!(
+        answer,
+        MissionAnswer::Mismatch {
+            mission_id: id.clone()
+        }
+    );
+    let calls = fake.calls();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0].key(), calls[1].key());
+    let reopened = Missions::default();
+    reopened.open(data.path()).unwrap();
+    let retained = reopened.record(&id).unwrap();
+    assert_eq!(retained.key, calls[0].key());
+    assert_eq!(retained.phase, Phase::Sending);
+    assert!(retained.payload.is_none());
+}
+
+#[test]
+fn late_observations_cannot_replace_the_owner_or_reopen_a_terminal_mission() {
+    let data = Scratch::new();
+    let missions = Missions::default();
+    missions.open(data.path()).unwrap();
+    let id = record(
+        &missions,
+        &new_key("chat-mission"),
+        Phase::Sending,
+        Some(b"{}".to_vec()),
+    );
+    let before = missions.record(&id).unwrap();
+    let mut other = view(&id, 6, "completed");
+    other["principal"]["principalId"] =
+        json!("principal:coven-local-owner:dddddddddddddddddddddddddddddddd");
+    let delayed = bound(&before, &other).unwrap().unwrap();
+    let accept = |revision, state| {
+        let observation = bound(&before, &view(&id, revision, state))
+            .unwrap()
+            .unwrap();
+        missions.observed(&observation).unwrap()
+    };
+    assert!(accept(4, "running"));
+    assert!(!missions.observed(&delayed).unwrap());
+    assert!(accept(3, "queued"));
+    assert_eq!(missions.record(&id).unwrap().observed_revision, Some(4));
+    assert!(accept(5, "completed"));
+    assert!(accept(4, "running"));
+    assert_eq!(missions.record(&id).unwrap().observed_revision, Some(5));
+    let reopened = Missions::default();
+    reopened.open(data.path()).unwrap();
+    let kept = reopened.record(&id).unwrap();
+    assert_eq!(kept.phase, Phase::Terminal);
+    assert_eq!(kept.principal_id.as_deref(), Some(OWNER));
+    missions.remove(&id).unwrap();
+    assert!(!accept(7, "completed"));
+}
+
+#[test]
 fn refusals_and_unsent_submits_leave_nothing_behind() {
     let project = Scratch::new();
     let refused = |error: Value| {
@@ -689,6 +761,7 @@ fn record(missions: &Missions, key: &str, phase: Phase, payload: Option<Vec<u8>>
             revision_id: REVISION.into(),
             principal_id: (phase != Phase::Sending).then(|| OWNER.into()),
             phase,
+            observed_revision: None,
             valid_until: at(NOW + 600_000),
             created_at: at(NOW),
             payload,
