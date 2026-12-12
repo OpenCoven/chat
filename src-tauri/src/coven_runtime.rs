@@ -2374,6 +2374,11 @@ fn resumed_target(session: &Value, input: &SendInput) -> Result<(String, Option<
     Ok((string(session, "harness")?.to_owned(), familiar))
 }
 
+// Grants and research checkpoints are bound to the original engine session.
+fn may_carry_history(input: &SendInput, harness: &str) -> bool {
+    harness == "coven-code" && input.grant.is_none() && input.recovery_id.is_none()
+}
+
 fn send_turn_with_history(
     data: &Path,
     input: SendInput,
@@ -2486,6 +2491,18 @@ fn send_turn_with_history(
         )),
         None => std::borrow::Cow::Borrowed(conversation),
     };
+    // A chat that Chat v0.1.3 or earlier replayed has no engine save to resume.
+    // Coven 0.5.2 refuses to continue it; 0.5.3 starts the engine, which fails
+    // (#868). Carry its messages over before either can happen. Resuming an
+    // interrupted task needs the original session, so it is never carried over.
+    if migration.is_none() && may_carry_history(&input, &harness) {
+        if let Some(selected) = &resumed {
+            // History that can't be read isn't carried over. Coven then decides.
+            if let Ok(Some(legacy)) = legacy_history::prepare(data, selected, &conversation) {
+                return send_turn_with_history(data, input, cancel, on_event, Some(legacy));
+            }
+        }
+    }
     if let (Some(sender), Some(receiver)) = (&handoff, &input.familiar_id) {
         handoffs::record_start(
             data,
@@ -2754,20 +2771,6 @@ fn send_turn_with_history(
         && run.as_ref().is_err_and(|error| error != RUN_CANCELLED)
         && run_budget::refused_unobserved(&process_report.stderr)
     {
-        if let Some(selected) = resumed
-            .as_ref()
-            .filter(|_| input.grant.is_none() && recovery.is_none())
-        {
-            if let Some(legacy) = legacy_history::prepare(data, selected, &conversation)? {
-                if staged.is_some() {
-                    attachments::remove(data, &input.run_id)?;
-                }
-                if cancel.load(Ordering::SeqCst) {
-                    return Err(RUN_CANCELLED.into());
-                }
-                return send_turn_with_history(data, input, cancel, on_event, Some(legacy));
-            }
-        }
         budgeted.set(false);
         process_report = ProcessReport::default();
         let retry_input = if let Some((history, id)) = &recovery {
@@ -4394,6 +4397,25 @@ mod tests {
             .unwrap()
             .extend(options.as_object().unwrap().clone());
         serde_json::from_value(input).unwrap()
+    }
+
+    #[test]
+    fn legacy_history_never_replaces_a_research_or_approved_session() {
+        let mut input = run_input(json!({"sessionId": "original", "familiarId": "finch"}));
+        assert!(may_carry_history(&input, "coven-code"));
+        for harness in ["codex", "claude"] {
+            assert!(!may_carry_history(&input, harness));
+        }
+        input.recovery_id = Some("a".repeat(64));
+        assert!(!may_carry_history(&input, "coven-code"));
+        input.recovery_id = None;
+        input.grant = Some(crate::chat_approvals::Grant {
+            approval_id: "approval".into(),
+            familiar_id: "finch".into(),
+            session_id: "original".into(),
+            summary: "Edit the project".into(),
+        });
+        assert!(!may_carry_history(&input, "coven-code"));
     }
 
     #[test]
