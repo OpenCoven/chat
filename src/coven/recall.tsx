@@ -199,7 +199,8 @@ export function Recall({
   const [kind, setKind] = useState('');
   const [rename, setRename] = useState('');
   const [offset, setOffset] = useState(0);
-  const [revision, setRevision] = useState(0);
+  const [retry, setRetry] = useState(0);
+  const rebuild = useRef(false);
   const [tick, setTick] = useState(0);
   const [progress, setProgress] = useState('Preparing history…');
   const [error, setError] = useState('');
@@ -217,10 +218,13 @@ export function Recall({
     async function index() {
       let n = 0;
       setError('');
+      setProgress(retry ? 'Checking saved exchanges…' : 'Preparing history…');
       do {
+        const action = rebuild.current ? 'rebuild' : 'step';
+        rebuild.current = false;
         const { more, partial } = await recall<{ more: boolean; partial: boolean }>(
           { familiar, head },
-          revision && n === 0 ? 'rebuild' : 'step',
+          action,
         );
         if (cancelled) return;
         setProgress(
@@ -244,7 +248,7 @@ export function Recall({
     return () => {
       cancelled = true;
     };
-  }, [familiar, head, revision]);
+  }, [familiar, head, retry]);
   useEffect(() => {
     if (!tick || progress.startsWith('Indexing')) return;
     let cancelled = false;
@@ -367,6 +371,11 @@ export function Recall({
                 <small>
                   {g.count} exchanges · {g.day.slice(0, 10)}
                 </small>
+                {page?.hits.find((hit) => hit.topics?.includes(g.name))?.excerpt && (
+                  <small className="recall-sample">
+                    {page.hits.find((hit) => hit.topics?.includes(g.name))?.excerpt}
+                  </small>
+                )}
               </button>
             ))}
         </div>
@@ -450,6 +459,13 @@ export function Recall({
           >
             Last month
           </button>
+          <button
+            type="button"
+            aria-pressed={kind === 'Decision'}
+            onClick={() => filter(setKind, kind === 'Decision' ? '' : 'Decision')}
+          >
+            Decisions
+          </button>
           {(after || before) && (
             <button
               type="button"
@@ -484,7 +500,22 @@ export function Recall({
       {after && before && after > before && (
         <p role="alert">Choose an end date on or after the start date.</p>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <div role="alert">
+          <p>{error}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setError('');
+              setPage(undefined);
+              setTick((x) => x + 1);
+              setRetry((x) => x + 1);
+            }}
+          >
+            Retry Recall
+          </button>
+        </div>
+      )}
       {page?.stale && <p>Some messages changed. Rebuild to refresh results.</p>}
       {page && !page.hits.length && !progress && (
         <p>
@@ -552,7 +583,8 @@ export function Recall({
           type="button"
           onClick={() => {
             setPage(undefined);
-            setRevision((x) => x + 1);
+            rebuild.current = true;
+            setRetry((x) => x + 1);
           }}
         >
           Rebuild index

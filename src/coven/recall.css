@@ -171,3 +171,14 @@
   outline: 2px solid var(--accent-presence);
   outline-offset: 2px;
 }
+.recall-range [aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--accent-presence);
+  font-weight: 600;
+}
+.recall-sample {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
