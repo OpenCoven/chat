@@ -1,0 +1,155 @@
+import { chromium, webkit, expect } from '@playwright/test';
+import { server } from './serve.mjs';
+import { once } from 'node:events';
+import assert from 'node:assert/strict';
+server.listen(0, '127.0.0.1');
+await once(server, 'listening');
+const baseURL = 'http://127.0.0.1:' + server.address().port;
+try {
+  const get = async (route) => {
+    const response = await fetch(baseURL + route);
+    assert.equal(response.status, 200, route);
+    return response;
+  };
+  const pages = await (await get('/index.json')).json();
+  for (const page of pages) {
+    const md = await (await get(page.markdown)).text();
+    assert(md.startsWith('# ' + page.title));
+  }
+  for (const p of [
+    'llms.txt',
+    'llms-full.txt',
+    'glossary.json',
+    'verification.json',
+    'feature-map.json',
+    'search.json',
+  ])
+    assert((await (await get('/' + p)).text()).length > 100);
+  assert.equal((await fetch(baseURL + '/missing')).status, 404);
+  for (const engine of [chromium, webkit]) {
+    const browser = await engine.launch();
+    try {
+      for (const width of [1440, 820, 390]) {
+        for (const colorScheme of ['light', 'dark']) {
+          const page = await browser.newPage({
+            baseURL,
+            colorScheme,
+            viewport: { width, height: 900 },
+            ...(engine === chromium ? { permissions: ['clipboard-read', 'clipboard-write'] } : {}),
+          });
+          const errors = [];
+          page.on('pageerror', (e) => errors.push(e.message));
+          page.setDefaultTimeout(5000);
+          const shot = async (name) => {
+            await page.evaluate(() => document.fonts.ready);
+            await page.screenshot({
+              path:
+                '.artifacts/manual/' +
+                engine.name() +
+                '-' +
+                width +
+                '-' +
+                colorScheme +
+                '-' +
+                name +
+                '.png',
+            });
+          };
+          const check = async () => {
+            await page.waitForLoadState('load');
+            await page.evaluate(() => document.fonts.ready);
+            assert(
+              await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+              page.url(),
+            );
+            await expect(page.locator('h1')).toHaveCount(1);
+            assert((await page.locator('main').getAttribute('id')) === 'content');
+            const failures = await page.evaluate(() => {
+              const rgb = (s) => s.match(/[\d.]+/g)?.map(Number);
+              const lum = ([r, g, b]) =>
+                [r, g, b]
+                  .map((x) => x / 255)
+                  .map((x) => (x < 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4))
+                  .reduce((n, x, i) => n + [0.2126, 0.7152, 0.0722][i] * x, 0);
+              const bad = [];
+              for (const e of document.querySelectorAll(
+                'a,p,button,h1,strong,small,kbd,code,summary,footer,select,.eyebrow,li',
+              )) {
+                if (!e.getClientRects().length) continue;
+                let p = e;
+                while (p && getComputedStyle(p).backgroundColor === 'rgba(0, 0, 0, 0)')
+                  p = p.parentElement;
+                if (!p) continue;
+                const a = lum(rgb(getComputedStyle(e).color)),
+                  b = lum(rgb(getComputedStyle(p).backgroundColor));
+                if ((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) < 4.5)
+                  bad.push(e.textContent.slice(0, 30));
+              }
+              return bad;
+            });
+            assert.deepEqual(failures, [], page.url());
+          };
+          await page.goto('/');
+          await check();
+          await shot('start');
+          await page.keyboard.press('Tab');
+          if (engine === chromium) await expect(page.locator('.skip')).toBeFocused();
+          if (width === 390) {
+            await page.locator('.menu').click();
+            await expect(page.locator('#sections')).toBeVisible();
+            await page.keyboard.press('Escape');
+            await expect(page.locator('.menu')).toBeFocused();
+          }
+          await page.locator('article').getByText('Install Chat →', { exact: true }).click();
+          await expect(page).toHaveURL(/install\/$/);
+          await check();
+          for (const platform of ['Windows', 'Linux', 'macOS']) {
+            await page.getByRole('button', { name: platform }).click();
+            await expect(page.locator('[data-panel]:visible h2')).toHaveText(platform);
+          }
+          await shot('install');
+          if (engine === chromium) {
+            const sample = page.locator('.sample:visible').first();
+            await sample.locator('button').click();
+            await expect(sample.locator('button')).toHaveText('Copied');
+            assert.equal(
+              await page.evaluate(() => navigator.clipboard.readText()),
+              await sample.locator('code').textContent(),
+            );
+          }
+          await page.keyboard.press('Control+k');
+          const field = page.getByRole('searchbox');
+          await field.fill('zzzzzzzzz');
+          await expect(page.getByRole('status')).toContainText('No matches');
+          await field.fill('Recall and memory');
+          await page.locator('#results a').first().waitFor();
+          await page.keyboard.press('Enter');
+          await expect(page).toHaveURL(/\/recall\//);
+          await page.goto('/architecture/');
+          await check();
+          await expect(page.locator('svg.flow')).toHaveCount(10);
+          await shot('architecture');
+          await page.selectOption('#theme', colorScheme === 'light' ? 'Dark' : 'Light');
+          await page.reload();
+          await expect(page.locator('#theme')).toHaveValue(
+            colorScheme === 'light' ? 'Dark' : 'Light',
+          );
+          if (engine === chromium && width === 390 && colorScheme === 'light') {
+            for (const p of pages) {
+              await page.goto(p.url);
+              await check();
+              await expect(page.locator('h1')).toHaveText(p.title);
+            }
+          }
+          assert.deepEqual(errors, []);
+          console.log(engine.name(), width, colorScheme, 'passed');
+          await page.close();
+        }
+      }
+    } finally {
+      await browser.close();
+    }
+  }
+} finally {
+  server.close();
+}
