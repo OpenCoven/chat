@@ -1,0 +1,91 @@
+import { expect, test } from '@playwright/test';
+import { contrastFailures } from './contrast';
+import { installRuntimeFixture } from './fixtures/runtime';
+
+for (const width of [1440, 900, 480]) {
+  for (const colorScheme of ['dark', 'light'] as const) {
+    test(`Recall navigation at ${width} in ${colorScheme}`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 820 });
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await installRuntimeFixture(page);
+      await page.goto('/');
+      const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
+      await composer.fill('Review current work');
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Copy reply' })).toBeVisible();
+      await page.evaluate(() => window.__covenFixture.finish?.());
+      await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
+      await composer.fill('Unsent follow-up');
+      await page.evaluate(() => {
+        const host = (
+          window as unknown as {
+            __TAURI_INTERNALS__: {
+              invoke: (command: string, args: Record<string, unknown>) => Promise<unknown>;
+            };
+          }
+        ).__TAURI_INTERNALS__;
+        const invoke = host.invoke.bind(host);
+        host.invoke = async (command, args) => {
+          if (command !== 'coven_runtime_recall') return invoke(command, args);
+          const request = args.request as { action: string };
+          const excerpt = 'Keep the archive local.';
+          switch (request.action) {
+            case 'step':
+              return { more: false, partial: false };
+            case 'groups':
+              return { topics: [{ name: 'Archive', count: 2, day: '2026-04-01' }], projects: [] };
+            case 'search':
+              return {
+                hits: [
+                  {
+                    session: 'old',
+                    hash: 'abc',
+                    first: 1,
+                    last: 1,
+                    role: 'user',
+                    excerpt,
+                    day: '2026-01-01',
+                    suggestion: 'Decision',
+                  },
+                ],
+                more: false,
+                stale: false,
+                workspace: '/fixture',
+              };
+            case 'window':
+              return {
+                first: 1,
+                events: [
+                  { type: 'system', subtype: 'init', session_id: 'old' },
+                  { type: 'user', message: { content: [{ type: 'text', text: excerpt }] } },
+                  { type: 'text_delta', text: 'Agreed in January.' },
+                ],
+              };
+            default:
+              throw Error(request.action);
+          }
+        };
+      });
+      const toggle = page.getByRole('button', { name: 'Show inspector' });
+      if (await toggle.isVisible()) await toggle.click();
+      await page.getByRole('button', { name: 'Recall', exact: true }).click();
+      const search = page.getByRole('searchbox', { name: 'Search this conversation' });
+      await search.fill('archive');
+      const hit = page.getByRole('button', { name: /Keep the archive local/ });
+      await expect(hit).toBeVisible();
+      await page.screenshot({ path: info.outputPath('recall.png') });
+      expect(
+        await page.locator('.fr-inspector-panel').evaluate((e) => e.scrollWidth - e.clientWidth),
+      ).toBeLessThanOrEqual(1);
+      expect(await contrastFailures(page)).toEqual([]);
+      await hit.focus();
+      await page.keyboard.press('Enter');
+      const log = page.getByRole('log', { name: 'Messages' });
+      await expect(log.getByText('Agreed in January.')).toBeVisible();
+      await expect(composer).toHaveValue('Unsent follow-up');
+      await log.getByRole('button', { name: 'Latest', exact: true }).click();
+      await expect(log.getByText('Agreed in January.')).toHaveCount(0);
+      await expect(composer).toHaveValue('Unsent follow-up');
+    });
+  }
+}

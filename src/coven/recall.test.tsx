@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ChatLayout } from './chat-layout';
-import { quoteRecall } from './recall';
+import { quoteRecall, sourceRow } from './recall';
 
 const call = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', async (importOriginal) => ({
@@ -97,4 +97,13 @@ it('loads the original event, keeps streaming updates out of the historical view
   expect(transcript.getByText('Streamed response')).toBeInTheDocument();
   expect(props.onDraft).not.toHaveBeenCalled();
   expect(props.onSend).not.toHaveBeenCalled();
+});
+it('targets prose after a tool in the same event without drifting to a nearby event', () => {
+  const rows = [
+    { id: '10', role: 'assistant', text: 'Atlas decision' },
+    { id: '1', role: 'assistant', text: 'Atlas' },
+    { id: '1-2', role: 'assistant', text: 'Atlas decision' },
+  ];
+  expect(sourceRow(rows, 1, 'atlas decision')?.id).toBe('1-2');
+  expect(sourceRow(rows, 2, 'atlas')).toBeUndefined();
 });

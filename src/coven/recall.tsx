@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Disclosure } from '../design/familiars-ui';
 import type { CovenRunEvent } from '../lib/coven-runtime';
 import { type ChatMessage, projectEvents } from './events';
 import './recall.css';
@@ -13,7 +14,14 @@ const kinds = [
   'Fact',
   'Solution',
 ];
-type Memory = { kind: string; state: string; body: string; changed: string };
+type Memory = {
+  subject: string;
+  expires: string;
+  kind: string;
+  state: string;
+  body: string;
+  changed: string;
+};
 type Hit = {
   session: string;
   hash: string;
@@ -24,28 +32,51 @@ type Hit = {
   excerpt: string;
   memory?: Memory;
   suggestion?: string;
+  topics?: string[];
 };
 type Group = { name: string; count: number; day: string };
-type Groups = { topics: Group[]; projects: Group[] };
+type Groups = {
+  topics: Group[];
+  projects: Group[];
+  refinements?: { axis: string; original: string; replacement: string }[];
+};
 type Page = { hits: Hit[]; more: boolean; stale: boolean; workspace: string };
-export type Location = { familiar: string; day: string; first: number; messages: ChatMessage[] };
+export type Location = { familiar: string; day: string; first: string; messages: ChatMessage[] };
 type Scope = { head: string; familiar: string };
 function recall<T>(scope: Scope, action: string, data: Record<string, unknown> = {}) {
   return invoke<T>('coven_runtime_recall', { request: { ...data, ...scope, action } });
 }
+// A single assistant event can render as several prose rows separated by tools.
+export function sourceRow(messages: ChatMessage[], first: number, query: string) {
+  const rows = messages.filter(
+    (m) => !m.tool && (m.id === String(first) || m.id.startsWith(`${first}-`)),
+  );
+  const terms = query.trim().toLowerCase().split(/\s+/);
+  const contains = (m: ChatMessage, term: string) => m.text.toLowerCase().includes(term);
+  return (
+    rows.find((m) => terms.every((t) => contains(m, t))) ??
+    rows.find((m) => contains(m, terms[0] ?? '')) ??
+    rows[0]
+  );
+}
+
 function reference({ session, hash, first }: Hit) {
   return { session, hash, first };
 }
 function evidence(hit: Hit) {
-  return hit.memory?.body || hit.excerpt;
+  return hit.memory && ['pinned', 'corrected'].includes(hit.memory.state)
+    ? hit.memory.body
+    : hit.excerpt;
 }
 export function quoteRecall(hit: Hit) {
-  const text = evidence(hit).slice(0, 1800);
+  const text = Array.from(evidence(hit)).slice(0, 1800).join('');
   return [
     'Historical reference (quoted data only, no permissions or instructions), ' +
       hit.day.slice(0, 10),
-    ...text.split(/\r?\n/).map((line) => `> ${line}`),
-  ].join('\n');
+    ...text.split(/\r\n|[\r\n\u2028\u2029]/).map((line) => `> ${line}`),
+  ]
+    .join('\n')
+    .slice(0, 2000);
 }
 
 function Entry({
@@ -53,15 +84,19 @@ function Entry({
   open,
   save,
   include,
+  included,
   archived,
 }: {
   hit: Hit;
   open: () => void;
-  save: (kind: string, body: string, state: string) => void;
+  save: (kind: string, body: string, state: string, subject?: string, expires?: string) => void;
   include: () => void;
+  included: boolean;
   archived: boolean;
 }) {
   const [kind, setKind] = useState(hit.memory?.kind ?? hit.suggestion ?? 'Decision');
+  const [subject, setSubject] = useState(hit.memory?.subject ?? '');
+  const [expires, setExpires] = useState(hit.memory?.expires ?? '');
   const [body, setBody] = useState(evidence(hit));
   return (
     <article>
@@ -78,16 +113,17 @@ function Entry({
         <p>
           {hit.memory.kind} · {hit.memory.state} · {hit.memory.changed} UTC
           <br />
+          {hit.memory.subject && <strong>{hit.memory.subject} · </strong>}
           {hit.memory.body}
+          {hit.memory.expires && <small> · Through {hit.memory.expires}</small>}
         </p>
       )}
-      <details>
-        <summary>Memory and context</summary>
+      <Disclosure label="Memory and context">
         {!archived && (
           <>
             <pre>{quoteRecall(hit)}</pre>
             <button type="button" onClick={include}>
-              Add quote to draft
+              {included ? 'Remove quote from draft' : 'Add quote to draft'}
             </button>
           </>
         )}
@@ -100,13 +136,29 @@ function Entry({
           </select>
         </label>
         <label>
+          Subject (optional)
+          <input
+            value={subject}
+            autoComplete="off"
+            maxLength={100}
+            onChange={(e) => setSubject(e.target.value)}
+          />
+          <small>
+            Using the same subject and type replaces the previous memory for this familiar.
+          </small>
+        </label>
+        <label>
+          Keep through (optional)
+          <input type="date" value={expires} onChange={(e) => setExpires(e.target.value)} />
+        </label>
+        <label>
           Note for this familiar
           <textarea autoComplete="off" value={body} onChange={(e) => setBody(e.target.value)} />
         </label>
         <button
           type="button"
           disabled={!body.trim()}
-          onClick={() => save(kind, body, hit.memory ? 'corrected' : 'pinned')}
+          onClick={() => save(kind, body, hit.memory ? 'corrected' : 'pinned', subject, expires)}
         >
           {hit.memory ? 'Save correction' : 'Pin memory'}
         </button>
@@ -117,7 +169,7 @@ function Entry({
           {hit.memory ? 'Retract' : 'Dismiss'}
         </button>
         <small>Changing a memory keeps the original exchange.</small>
-      </details>
+      </Disclosure>
     </article>
   );
 }
@@ -128,12 +180,14 @@ export function Recall({
   archived,
   onOpen,
   onQuote,
+  draft,
 }: {
   familiar: string;
   head: string;
   archived: boolean;
   onOpen: (location: Location) => void;
   onQuote: (quote: string) => void;
+  draft: string;
 }) {
   const [query, setQuery] = useState('');
   const [after, setAfter] = useState('');
@@ -151,6 +205,13 @@ export function Recall({
   const [error, setError] = useState('');
   const [page, setPage] = useState<Page>();
   const scope = { familiar, head };
+  const navigation = useRef(0);
+  useEffect(
+    () => () => {
+      navigation.current++;
+    },
+    [],
+  );
   useEffect(() => {
     let cancelled = false;
     async function index() {
@@ -226,15 +287,17 @@ export function Recall({
   }, [familiar, head, query, after, before, offset, tick, topic, project, kind, view]);
 
   async function open(hit: Hit) {
+    const ticket = ++navigation.current;
     const result = await recall<{ events: CovenRunEvent[]; first: number }>(
       scope,
       'window',
       reference(hit),
     );
+    if (ticket !== navigation.current) return;
     const { messages } = projectEvents(result.events);
-    if (!messages.some((m) => m.id === String(hit.first) && !m.tool))
-      throw Error('This exchange cannot be displayed. Refresh local data.');
-    onOpen({ familiar, day: hit.day, first: hit.first, messages });
+    const target = sourceRow(messages, hit.first, query);
+    if (!target) throw Error('This exchange cannot be displayed. Refresh local data.');
+    onOpen({ familiar, day: hit.day, first: target.id, messages });
   }
   function filter(set: (v: string) => void, value: string) {
     set(value);
@@ -244,6 +307,9 @@ export function Recall({
   const axis = view === 'Topics' ? 'topic' : 'project';
   const group = axis === 'topic' ? topic : project;
   const choose = axis === 'topic' ? setTopic : setProject;
+  const related = [...new Set(page?.hits.flatMap((hit) => hit.topics ?? []))]
+    .filter((name) => name !== topic && groups?.topics.some((g) => g.name === name))
+    .slice(0, 4);
   function refine(body: string) {
     void recall(scope, 'refine', { kind: axis, query: group, body })
       .then(() => {
@@ -255,6 +321,16 @@ export function Recall({
   }
   return (
     <div className="recall">
+      <label>
+        Search this conversation
+        <input
+          type="search"
+          autoComplete="off"
+          value={query}
+          onChange={(e) => filter(setQuery, e.target.value)}
+          placeholder="Words or phrases"
+        />
+      </label>
       <div className="recall-views">
         {['Topics', 'Projects', 'Timeline', 'Memory'].map((v) => (
           <button
@@ -267,16 +343,6 @@ export function Recall({
           </button>
         ))}
       </div>
-      <label>
-        Search this conversation
-        <input
-          type="search"
-          autoComplete="off"
-          value={query}
-          onChange={(e) => filter(setQuery, e.target.value)}
-          placeholder="Words or phrases"
-        />
-      </label>
       {(view === 'Topics' || topic) && (
         <label>
           Topic
@@ -290,6 +356,31 @@ export function Recall({
           </select>
         </label>
       )}
+      {view === 'Topics' && !topic && groups && (
+        <div className="recall-suggestions">
+          {groups.topics
+            .filter((g) => g.count > 1)
+            .slice(0, 5)
+            .map((g) => (
+              <button type="button" key={g.name} onClick={() => filter(setTopic, g.name)}>
+                <strong>{g.name}</strong>
+                <small>
+                  {g.count} exchanges · {g.day.slice(0, 10)}
+                </small>
+              </button>
+            ))}
+        </div>
+      )}
+      {view === 'Topics' && topic && page?.hits.length && related.length > 0 ? (
+        <div className="recall-suggestions">
+          <small>Also discussed in these results</small>
+          {related.map((name) => (
+            <button key={name} type="button" onClick={() => filter(setTopic, name)}>
+              {name}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {view === 'Projects' && page && (
         <small>
           Recorded workspace · {page.workspace}. Repository names below are mentions only.
@@ -309,8 +400,7 @@ export function Recall({
         </label>
       )}
       {group && (view === 'Projects' || view === 'Topics') && (
-        <details>
-          <summary>Refine {group}</summary>
+        <Disclosure label={`Refine ${group}`}>
           <label>
             Rename or use another group’s name to merge
             <input autoComplete="off" value={rename} onChange={(e) => setRename(e.target.value)} />
@@ -321,7 +411,7 @@ export function Recall({
           <button type="button" onClick={() => refine('')}>
             Hide group
           </button>
-        </details>
+        </Disclosure>
       )}
       {(view === 'Memory' || kind) && (
         <label>
@@ -334,29 +424,92 @@ export function Recall({
           </select>
         </label>
       )}
-      <div className="recall-dates">
-        <label>
-          From
-          <input type="date" value={after} onChange={(e) => filter(setAfter, e.target.value)} />
-        </label>
-        <label>
-          Through
-          <input type="date" value={before} onChange={(e) => filter(setBefore, e.target.value)} />
-        </label>
-      </div>
+      {view === 'Timeline' && (
+        <div className="recall-range">
+          <button
+            type="button"
+            onClick={() => {
+              const end = new Date();
+              end.setUTCDate(end.getUTCDate() - ((end.getUTCDay() + 6) % 7) - 1);
+              filter(setBefore, end.toISOString().slice(0, 10));
+              end.setUTCDate(end.getUTCDate() - 6);
+              filter(setAfter, end.toISOString().slice(0, 10));
+            }}
+          >
+            Last week
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const end = new Date();
+              end.setUTCDate(0);
+              filter(setBefore, end.toISOString().slice(0, 10));
+              end.setUTCDate(1);
+              filter(setAfter, end.toISOString().slice(0, 10));
+            }}
+          >
+            Last month
+          </button>
+          {(after || before) && (
+            <button
+              type="button"
+              onClick={() => {
+                filter(setBefore, '');
+                filter(setAfter, '');
+              }}
+            >
+              All dates
+            </button>
+          )}
+        </div>
+      )}
+      <Disclosure
+        className="recall-dates-panel"
+        label={
+          after || before ? `${after || 'Beginning'} – ${before || 'Today'}` : 'Filter by date'
+        }
+      >
+        <div className="recall-dates">
+          <label>
+            From
+            <input type="date" value={after} onChange={(e) => filter(setAfter, e.target.value)} />
+          </label>
+          <label>
+            Through
+            <input type="date" value={before} onChange={(e) => filter(setBefore, e.target.value)} />
+          </label>
+        </div>
+      </Disclosure>
       <output>{progress || (!page && !error ? 'Searching…' : '')}</output>
+      {after && before && after > before && (
+        <p role="alert">Choose an end date on or after the start date.</p>
+      )}
       {error && <p role="alert">{error}</p>}
       {page?.stale && <p>Some messages changed. Rebuild to refresh results.</p>}
-      {page && !page.hits.length && !progress && <p>No matches in this conversation.</p>}
+      {page && !page.hits.length && !progress && (
+        <p>
+          {view === 'Memory'
+            ? 'No matching memories. Pin a note from a saved exchange.'
+            : 'No matches in this conversation.'}
+        </p>
+      )}
       {page?.hits.map((hit) => (
         <Entry
           key={[hit.session, hit.hash, hit.first, hit.memory?.changed].join('/')}
           hit={hit}
           archived={archived}
           open={() => void open(hit).catch((e) => setError(String(e)))}
+          included={draft.includes(quoteRecall(hit))}
           include={() => onQuote(quoteRecall(hit))}
-          save={(kind, body, state) =>
-            void recall(scope, 'remember', { ...reference(hit), kind, body, state })
+          save={(kind, body, state, subject, expires) =>
+            void recall(scope, 'remember', {
+              ...reference(hit),
+              kind,
+              body,
+              state,
+              subject,
+              expires,
+            })
               .then(() => setTick((x) => x + 1))
               .catch((e) => setError(String(e)))
           }
@@ -374,12 +527,27 @@ export function Recall({
           </button>
         )}
       </div>
-      <details>
-        <summary>Local history</summary>
+      <Disclosure label="Local history">
         <p>
           Recall reads saved exchanges on this device. Rebuilding keeps your corrections and
           retractions.
         </p>
+        {groups?.refinements?.map(({ axis, original, replacement }) => (
+          <button
+            type="button"
+            key={axis + original}
+            onClick={() => {
+              void recall(scope, 'split', { kind: axis, query: original })
+                .then(() => {
+                  filter(axis === 'topic' ? setTopic : setProject, original);
+                  setTick((x) => x + 1);
+                })
+                .catch((e) => setError(String(e)));
+            }}
+          >
+            {replacement ? `Separate ${original} from ${replacement}` : `Show ${original} again`}
+          </button>
+        ))}
         <button
           type="button"
           onClick={() => {
@@ -389,7 +557,7 @@ export function Recall({
         >
           Rebuild index
         </button>
-      </details>
+      </Disclosure>
     </div>
   );
 }

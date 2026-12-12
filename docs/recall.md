@@ -17,3 +17,20 @@ Open Recall to resume indexing. If source files changed, use Refresh local data 
 ## Verification
 
 Run the Rust tests filtered to `recall`. For a larger disposable corpus run `cargo test --manifest-path src-tauri/Cargo.toml --lib recall_scale -- --ignored --nocapture`. Set `RECALL_SESSIONS=50000` for 200,000 passages. The fixture writes synthetic Chat transcripts under a unique temporary directory and measures native storage separately from the desktop window.
+
+### Scale and interpretation
+
+These debug runs on a shared macOS arm64 development host used four searchable passages per synthetic session. Cold open measures opening the local library after loading the ledger. The 100 historical searches used distinct ticket identifiers and verified the returned session, then loaded the original event window and checked its identity. Process peak memory includes the fixture. Indexing times include contention on this machine.
+
+| Sessions | Messages | Cold open | Initial indexing | Database bytes | Peak RSS bytes | Search p95 | Window p95 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 25,000 | 100,000 | 6.30 ms | 258.44 s | 47,603,712 | 74,317,824 | 2.48 ms | 0.54 ms |
+| 50,000 | 200,000 | 7.89 ms | 875.35 s | 100,732,928 | 129,794,048 | 3.62 ms | 1.20 ms |
+
+The smaller run preceded the source stamp optimization. The larger used revision `e8cc570a`. Both predate exchange-wide repository grouping. These samples do not predict broad term latency, CLI enumeration, or time to paint. Ten synthetic labeled questions returned the expected exchange at rank one, beating the initial targets of 90% top-five success and 0.8 mean reciprocal rank on this small set. Most queries contain explicit identifiers or distinctive terms. Semantic paraphrases remain a limitation of lexical search.
+
+### Corrections and scope
+
+The source date on a memory records its evidence. The change time records the last user action. Use a shared subject and type to replace an earlier pin while retaining the previous decision on its historical exchange. Expiry uses the inclusive UTC date. Dismissal and retraction remove note text and retain a suppression record. Rebuilding the search index preserves these choices. A corrected memory is searchable in Memory by its current wording. Timeline still searches the original conversation.
+
+Cross-familiar aggregation would combine potentially unrelated private workspaces, complicate source validation and require an explicit destination for draft quotes. Select a familiar in the sidebar to switch scope. For related repositories, use group refinement to merge aliases. A mention in one exchange never changes where the runtime can work.
