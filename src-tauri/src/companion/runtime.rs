@@ -23,7 +23,7 @@ pub(crate) async fn companion_snapshot(app: AppHandle) -> Result<Value, String> 
         }).collect::<Result<Vec<Value>,String>>()?;
         let sessions = {
             let _storage = crate::chat_lifecycle::STORAGE_LOCK.lock().map_err(|_| "Chat unavailable.")?;
-            visible_sessions(&data, &cli_json(&["sessions", "--all", "--json"])?)?
+            visible_sessions(&data, &chat_session_listing(&data)?)?
         };
         let sessions = sessions.as_array().ok_or("Invalid sessions.")?.iter().map(|s| json!({
             "id":crate::companion::backend::session_alias(s["id"].as_str().unwrap_or("")),

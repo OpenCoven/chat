@@ -21,6 +21,9 @@ use crate::coven::{CovenHealth, NativeCovenHealth};
 #[path = "chat_legacy_history.rs"]
 mod legacy_history;
 
+#[path = "session_ledger.rs"]
+mod session_ledger;
+
 #[path = "chat_run_budget.rs"]
 mod run_budget;
 
@@ -47,7 +50,6 @@ pub(crate) use companion_adapter::{
 
 const OUTPUT_LIMIT: usize = 4 * 1024 * 1024;
 pub(crate) const TRANSCRIPT_LIMIT: usize = OUTPUT_LIMIT + 256 * 1024;
-const LEDGER_METADATA_LIMIT: usize = 16 * 1024 * 1024;
 const ERROR_LIMIT: usize = 8192;
 pub(crate) const RUN_ACTIVE: &str =
     "A Coven run is already active. Cancel it or wait for completion.";
@@ -695,6 +697,21 @@ fn run_process_input(
     input_file: Option<File>,
     diagnostics: Option<&mut ProcessReport>,
 ) -> Result<Vec<u8>, String> {
+    execute_command_bounded(
+        prepare_runtime_command(args, cwd, input_file)?,
+        cancel,
+        timeout,
+        on_event,
+        OUTPUT_LIMIT,
+        diagnostics,
+    )
+}
+
+fn prepare_runtime_command(
+    args: &[String],
+    cwd: Option<&Path>,
+    input_file: Option<File>,
+) -> Result<Command, String> {
     let mut command = runtime_command(&resolve_cli()?, args);
     command
         .args(args)
@@ -715,19 +732,7 @@ fn run_process_input(
             command.env("COVEN_CODE_CLAUDE_BIN", claude);
         }
     }
-    let output_limit = if args == ["sessions", "--all", "--json"] {
-        LEDGER_METADATA_LIMIT
-    } else {
-        OUTPUT_LIMIT
-    };
-    execute_command_bounded(
-        command,
-        cancel,
-        timeout,
-        on_event,
-        output_limit,
-        diagnostics,
-    )
+    Ok(command)
 }
 
 #[cfg(test)]
@@ -748,13 +753,32 @@ struct ProcessReport {
 }
 
 fn execute_command_bounded(
+    command: Command,
+    cancel: &AtomicBool,
+    timeout: Duration,
+    on_event: Option<&mut dyn FnMut(Value) -> Result<(), String>>,
+    output_limit: usize,
+    diagnostics: Option<&mut ProcessReport>,
+) -> Result<Vec<u8>, String> {
+    let mut output = Vec::new();
+    execute_command_output(command, cancel, timeout, on_event, diagnostics, |bytes| {
+        if output.len() + bytes.len() > output_limit {
+            return Err("Coven output exceeded the local safety limit.".into());
+        }
+        output.extend_from_slice(bytes);
+        Ok(())
+    })?;
+    Ok(output)
+}
+
+fn execute_command_output(
     mut command: Command,
     cancel: &AtomicBool,
     timeout: Duration,
     mut on_event: Option<&mut dyn FnMut(Value) -> Result<(), String>>,
-    output_limit: usize,
     mut diagnostics: Option<&mut ProcessReport>,
-) -> Result<Vec<u8>, String> {
+    mut on_output: impl FnMut(&[u8]) -> Result<(), String>,
+) -> Result<(), String> {
     if let Some(sink) = diagnostics.as_deref_mut() {
         *sink = ProcessReport::default();
     }
@@ -779,7 +803,6 @@ fn execute_command_bounded(
     let _stderr =
         pipe_reader(stderr, true, sender).map_err(|_| "Cannot read Coven diagnostics.")?;
     let deadline = Instant::now() + timeout;
-    let mut output = Vec::new();
     let mut errors = Vec::new();
     let mut pending = Vec::new();
     let mut ended = 0;
@@ -810,10 +833,7 @@ fn execute_command_bounded(
                     }
                     continue;
                 }
-                if output.len() + bytes.len() > output_limit {
-                    return Err("Coven output exceeded the local safety limit.".into());
-                }
-                output.extend_from_slice(&bytes);
+                on_output(&bytes)?;
                 if let Some(callback) = on_event.as_mut() {
                     pending.extend_from_slice(&bytes);
                     while let Some(end) = pending.iter().position(|b| *b == b'\n') {
@@ -849,7 +869,7 @@ fn execute_command_bounded(
     if !status.is_some_and(|status| status.success()) {
         return Err(format!("Coven command failed. {diagnostic}"));
     }
-    Ok(output)
+    Ok(())
 }
 
 /// The process's stderr as a readable report: control characters other than
@@ -1287,7 +1307,7 @@ pub(crate) async fn coven_runtime_sessions(
             let _storage = crate::chat_lifecycle::STORAGE_LOCK
                 .lock()
                 .map_err(|_| "Chat's archive and delete records are unavailable.")?;
-            let value = cli_json(&["sessions", "--all", "--json"])?;
+            let value = chat_session_listing(&data)?;
             let visible = visible_sessions(&data, &value)?;
             (value, visible)
         };
@@ -1323,6 +1343,19 @@ fn sweep_once(
         Ok(()) => swept.store(true, Ordering::SeqCst),
         Err(error) => eprintln!("{error}"),
     }
+}
+
+fn chat_session_listing(data: &Path) -> Result<Value, String> {
+    let lifecycle = crate::chat_lifecycle::load(data)?;
+    session_ledger::read(|session| {
+        let id = string(session, "id")?;
+        // The canonical projection needs Chat-owned rows and tombstones.
+        // Cleanup also only removes files belonging to Chat-owned rows.
+        Ok(
+            lifecycle.get(id) == Some(&crate::chat_lifecycle::Lifecycle::Deleted)
+                || crate::chat_origin::has_chat_origin(data, id)?,
+        )
+    })
 }
 
 fn visible_sessions(data: &Path, value: &Value) -> Result<Value, String> {
@@ -1487,7 +1520,18 @@ fn read_saved_history(data: &Path, selected: &Value, budget: Budget) -> Result<V
         .and_then(Value::as_str)
         .is_some()
     {
-        let listing = cli_json(&["sessions", "--all", "--json"])?;
+        let group = string(selected, "conversation_id")?;
+        let workspace = string(selected, "project_root")?;
+        let harness = string(selected, "harness")?;
+        let selected_id = string(selected, "id")?;
+        let listing = session_ledger::read(|candidate| {
+            let id = string(candidate, "id")?;
+            Ok((id == selected_id
+                || id == group
+                || candidate["conversation_id"].as_str() == Some(group))
+                && candidate["project_root"].as_str() == Some(workspace)
+                && candidate["harness"].as_str() == Some(harness))
+        })?;
         history_sessions(
             selected,
             listing
@@ -2202,6 +2246,37 @@ fn send_turn(
     send_turn_with_history(data, input, cancel, on_event, None)
 }
 
+/// The harness a chat starts on when the send names none. The webview never
+/// names Coven Code (it sends no harness for it), and the iPhone companion
+/// never names one, so this default decides where those chats run (#839).
+const DEFAULT_CHAT_HARNESS: &str = "coven-code";
+
+fn new_chat_harness(input: &SendInput) -> String {
+    input
+        .harness
+        .clone()
+        .unwrap_or_else(|| DEFAULT_CHAT_HARNESS.into())
+}
+
+/// The harness and familiar a resumed session keeps. A chat never changes
+/// harness or familiar once it has started; a request that names another one
+/// is refused rather than moved (#839).
+fn resumed_target(session: &Value, input: &SendInput) -> Result<(String, Option<String>), String> {
+    if let Some(requested) = &input.harness {
+        if requested != string(session, "harness")? {
+            return Err("A resumed session must use its original harness.".into());
+        }
+    }
+    let familiar = session
+        .get("familiar_id")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    if input.familiar_id.is_some() && input.familiar_id != familiar {
+        return Err("A resumed session must use its original familiar.".into());
+    }
+    Ok((string(session, "harness")?.to_owned(), familiar))
+}
+
 fn send_turn_with_history(
     data: &Path,
     input: SendInput,
@@ -2220,7 +2295,7 @@ fn send_turn_with_history(
             .lock()
             .map_err(|_| "Chat's archive and delete records are unavailable.")?;
         if !crate::chat_canonical::load(data)?.contains_key(&selected_familiar) {
-            visible_sessions(data, &cli_json(&["sessions", "--all", "--json"])?)?;
+            visible_sessions(data, &chat_session_listing(data)?)?;
             crate::chat_canonical::ensure_empty(data, &selected_familiar)?;
         }
         if crate::chat_canonical::head(data, &selected_familiar)? != input.session_id {
@@ -2247,21 +2322,10 @@ fn send_turn_with_history(
     }
     let (harness, workspace, resumed) = if let Some(id) = &input.session_id {
         let session = get_session(id)?;
-        if let Some(requested) = &input.harness {
-            if requested != string(&session, "harness")? {
-                return Err("A resumed session must use its original harness.".into());
-            }
-        }
-        let familiar = session
-            .get("familiar_id")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        if input.familiar_id.is_some() && input.familiar_id != familiar {
-            return Err("A resumed session must use its original familiar.".into());
-        }
+        let (harness, familiar) = resumed_target(&session, &input)?;
         input.familiar_id = familiar;
         (
-            string(&session, "harness")?.to_owned(),
+            harness,
             PathBuf::from(string(&session, "project_root")?),
             Some(session),
         )
@@ -2275,7 +2339,7 @@ fn send_turn_with_history(
             .find(|f| f.get("id").and_then(Value::as_str) == Some(id))
             .ok_or("The selected familiar is not installed in Coven.")?;
         (
-            input.harness.clone().unwrap_or_else(|| "coven-code".into()),
+            new_chat_harness(&input),
             PathBuf::from(string(familiar, "workspace")?),
             None,
         )
@@ -4829,6 +4893,117 @@ mod tests {
         }
     }
 
+    // Characterization for #839 (moving Chat off the Coven Code engine): these
+    // pin what Chat does today, so a migration changes each on purpose.
+
+    #[test]
+    fn a_chat_that_names_no_harness_starts_on_coven_code() {
+        // The webview sends no harness for Coven Code, and the iPhone companion
+        // never sends one, so this default places both on the engine. This pins
+        // the default itself; that each sender leaves the harness out is read
+        // from `sendOptions` and `companion/runtime.rs`, not tested here.
+        assert_eq!(new_chat_harness(&run_input(json!({}))), "coven-code");
+        for harness in ["coven-code", "codex", "claude"] {
+            let input = run_input(json!({ "harness": harness }));
+            assert_eq!(new_chat_harness(&input), harness);
+        }
+        let phone = run_input(json!({ "familiarId": "sage" }));
+        let args = run_arguments(&phone, &new_chat_harness(&phone), Path::new("/w"), "hi").unwrap();
+        assert_eq!(&args[..2], ["run", "coven-code"]);
+        assert!(args.windows(2).any(|pair| pair == ["--max-turns", "50"]));
+    }
+
+    #[test]
+    fn a_resumed_chat_keeps_its_harness_and_familiar() {
+        let session = json!({ "id": "s-1", "harness": "coven-code", "familiar_id": "sage" });
+        for options in [
+            json!({}),
+            json!({ "harness": "coven-code", "familiarId": "sage" }),
+        ] {
+            assert_eq!(
+                resumed_target(&session, &run_input(options)).unwrap(),
+                ("coven-code".to_owned(), Some("sage".to_owned()))
+            );
+        }
+        for harness in ["codex", "claude"] {
+            assert_eq!(
+                resumed_target(&session, &run_input(json!({ "harness": harness }))).unwrap_err(),
+                "A resumed session must use its original harness."
+            );
+        }
+        assert_eq!(
+            resumed_target(&session, &run_input(json!({ "familiarId": "onyx" }))).unwrap_err(),
+            "A resumed session must use its original familiar."
+        );
+    }
+
+    #[test]
+    fn a_chat_recorded_on_a_harness_chat_does_not_know_cannot_continue() {
+        // A session that Coven reports on any other runtime is carried as is
+        // and then refused, so a migrated chat needs Chat to accept its runtime.
+        let session = json!({ "id": "s-1", "harness": "coven-native", "familiar_id": "sage" });
+        let input = run_input(json!({ "sessionId": "s-1", "familiarId": "sage" }));
+        let (harness, _) = resumed_target(&session, &input).unwrap();
+        assert_eq!(harness, "coven-native");
+        assert_eq!(
+            run_arguments(&input, &harness, Path::new("/w"), "hi").unwrap_err(),
+            "This harness is not supported in Chat. Use Coven Code, Codex or Claude."
+        );
+    }
+
+    #[test]
+    fn engine_only_capabilities_by_harness() {
+        // (harness, attachments, model rounds, think longer, speed)
+        let matrix = [
+            ("coven-code", true, true, true, true),
+            ("codex", false, false, false, false),
+            ("claude", false, false, true, true),
+        ];
+        const CODEX: &str = "Codex doesn't support Think longer or Speed. Turn them off in Settings › Model to send to this chat.";
+        for (harness, attachments, rounds, think, speed) in matrix {
+            // What each option adds to the command, or the words it is refused with.
+            let cases = [
+                (
+                    json!({ "attachments": [{ "name": "note.txt", "bytes": [65] }] }),
+                    attachments,
+                    vec!["--stream-json-input"],
+                    "Attachments are currently supported only with Coven Code.",
+                ),
+                (
+                    json!({ "maxTurns": 7 }),
+                    rounds,
+                    vec!["--max-turns", "7"],
+                    "This engine does not support model-round budgets. Choose Coven Code in Settings › Model.",
+                ),
+                (json!({ "think": true }), think, vec!["--think"], CODEX),
+                (json!({ "speed": "fast" }), speed, vec!["--speed", "fast"], CODEX),
+            ];
+            for (options, supported, sent, refusal) in cases {
+                let input = run_input(options.clone());
+                match run_arguments(&input, harness, Path::new("/w"), &input.prompt) {
+                    Ok(args) => {
+                        assert!(supported, "{harness} accepted {options}");
+                        assert!(
+                            args.windows(sent.len()).any(|part| part == sent),
+                            "{harness} never told Coven about {options}: {args:?}"
+                        );
+                    }
+                    Err(error) => {
+                        assert!(!supported, "{harness} refused {options}: {error}");
+                        assert_eq!(error, refusal);
+                    }
+                }
+            }
+            let input = run_input(json!({}));
+            let plain = run_arguments(&input, harness, Path::new("/w"), &input.prompt).unwrap();
+            assert_eq!(
+                plain.iter().any(|arg| arg == "--max-turns"),
+                harness == "coven-code",
+                "{harness} always budgeted"
+            );
+        }
+    }
+
     #[test]
     fn an_allowed_turn_takes_nothing_but_options_from_the_webview() {
         let allow = json!({"approvalId":"a","runId":"r","model":"m","think":true,"speed":"fast"});
@@ -4927,8 +5102,14 @@ mod tests {
         assert!(String::from_utf8_lossy(&version).contains("coven"));
         assert!(cli_json(&["engine", "status", "--json"]).unwrap()["installed"].is_boolean());
         assert!(cli_json(&["familiars", "--json"]).unwrap().is_array());
-        assert!(cli_json(&["sessions", "--json"]).unwrap()["sessions"].is_array());
-        assert!(cli_json(&["sessions", "--all", "--json"]).unwrap()["sessions"].is_array());
+        let mut count = 0;
+        session_ledger::read(|session| {
+            string(session, "id")?;
+            count += 1;
+            Ok(false)
+        })
+        .unwrap();
+        eprintln!("Read {count} Coven session records.");
     }
 
     #[test]

@@ -8,7 +8,7 @@
 //   corepack pnpm exec playwright test --config e2e/design-review/playwright.config.ts
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { type Page, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
 const OUT = process.env.OUT_DIR ?? resolve('.artifacts/design-review/out');
 mkdirSync(OUT, { recursive: true });
@@ -105,6 +105,7 @@ type Fixture = {
   setupComplete?: boolean;
   population?: number;
   seeded?: boolean;
+  retainedMission?: boolean;
   stream?: Record<string, unknown>[];
   failSend?: string;
   textSize?: 'compact' | 'default' | 'large' | 'larger';
@@ -115,6 +116,7 @@ async function install(page: Page, f: Fixture = {}) {
     ready: f.available ?? true,
     setupComplete: f.setupComplete ?? f.available ?? true,
     population: f.population ?? 1,
+    retainedMission: f.retainedMission ?? false,
     stream: f.stream ?? null,
     failSend: f.failSend ?? null,
     textSize: f.textSize ?? 'default',
@@ -172,6 +174,45 @@ async function install(page: Page, f: Fixture = {}) {
               return null;
             case 'plugin:window|set_title':
               return null;
+            case 'mission_prepare':
+              return {
+                status: 'ready',
+                familiarId: args.familiarId,
+                rootId: `familiar:${'a'.repeat(32)}`,
+                revisionId: `familiar-revision:${'a'.repeat(32)}:4`,
+                envelopeId: 'r0-read.1',
+                envelopeDigest: '3'.repeat(64),
+              };
+            case 'mission_list':
+              return o.retainedMission
+                ? [{ missionId: `mission-${'b'.repeat(32)}`, phase: 'terminal' }]
+                : [];
+            case 'mission_get':
+              return {
+                kind: 'view',
+                mission: {
+                  missionId: args.missionId,
+                  familiarId: 'fixture-familiar',
+                  revision: 3,
+                  state: 'completed',
+                  terminal: true,
+                  rootId: `familiar:${'a'.repeat(32)}`,
+                  revisionId: `familiar-revision:${'a'.repeat(32)}:4`,
+                  principalId: 'principal:fixture',
+                  statement: 'Diagnose the build failure',
+                  projectCwd: '/fixture/workspace',
+                  submittedAt: '2026-11-04T12:00:00Z',
+                  validUntil: '2026-11-04T12:10:00Z',
+                  attempts: 1,
+                  result: {
+                    outcome: 'completed',
+                    settledAt: '2026-11-04T12:01:00Z',
+                    observation: 'complete',
+                    reports: 1,
+                    usage: { cacheReadTokens: 450, cacheWriteTokens: 0 },
+                  },
+                },
+              };
             case 'setup_check':
               return {
                 platform: { ok: true, os: 'macos' },
@@ -754,6 +795,9 @@ for (const scheme of SCHEMES) {
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await page.waitForTimeout(800);
     await page.mouse.move(1, 1);
+    for (const selector of ['.coven-error-text', '.coven-notice--diagnostic .coven-notice-text']) {
+      await expect(page.locator(selector)).toHaveCSS('font-size', '14.64px');
+    }
     await shot(page, `failed-${scheme}-narrow-larger`);
     record(`failed-${scheme}-narrow-larger-text`, await inventoryText(page, 'body'));
     await context.close();
@@ -832,5 +876,75 @@ for (const scheme of SCHEMES) {
     out.onboarding = await depthInventory(op);
     await onboarding.close();
     record(`depth-${scheme}`, out);
+  });
+}
+
+for (const scheme of SCHEMES) {
+  test(`mission composition and review (${scheme})`, async ({ browser }) => {
+    for (const [size, viewport] of Object.entries(VIEWPORTS)) {
+      for (const textSize of textSizes) {
+        const page = await browser.newPage({ viewport, colorScheme: scheme });
+        await install(page, { textSize });
+        await page.goto('/');
+        await page.getByRole('textbox', { name: 'Message Astra' }).waitFor();
+        const inspector = page.getByRole('button', { name: 'Show inspector', exact: true });
+        if (await inspector.isVisible()) await inspector.click();
+        await page.locator('.fr-inspector').getByText('Missions', { exact: true }).click();
+        await page.getByLabel('Title', { exact: true }).fill('Diagnose the build failure');
+        await page
+          .getByLabel('What should Astra look into?')
+          .fill('Read the build log and explain the failure.');
+        await page.getByLabel('Project folder').fill('/fixture/workspace');
+        const name = `mission-${scheme}-${size}-${textSize}`;
+        await shot(page, `${name}-compose`);
+        const reviewButton = page.getByRole('button', { name: 'Review mission' });
+        await reviewButton.focus();
+        await reviewButton.press('Enter');
+        const review = page.getByRole('region', { name: 'Review mission' });
+        await review.getByText('On this computer, read-only. No paid cloud.').waitFor();
+        const instructions = review.getByText('Read the build log and explain the failure.');
+        await expect(instructions).toBeVisible();
+        const labelBox = await review.getByText('Instructions', { exact: true }).boundingBox();
+        const promptBox = await instructions.boundingBox();
+        expect(labelBox && promptBox && promptBox.y >= labelBox.y + labelBox.height).toBe(true);
+        await expect(review).toBeFocused({ timeout: 1500 });
+        const revision = review.getByText(`familiar-revision:${'a'.repeat(32)}:4`, { exact: true });
+        const revisionFits = await revision.evaluate((el) => {
+          const box = el.closest('code');
+          return box !== null && box.scrollWidth <= box.clientWidth + 1;
+        });
+        expect(revisionFits).toBe(true);
+        await shot(page, `${name}-review`);
+        record(`${name}-clipped`, await clipped(page));
+        await review.getByRole('button', { name: 'Edit' }).press('Enter');
+        await expect(page.getByLabel('Title', { exact: true })).toBeFocused();
+        await expect(page.getByLabel('Project folder')).toHaveValue('/fixture/workspace');
+        await page.close();
+      }
+    }
+  });
+}
+
+for (const scheme of SCHEMES) {
+  test(`recovered mission usage (${scheme})`, async ({ browser }) => {
+    const page = await browser.newPage({ viewport: VIEWPORTS.narrow, colorScheme: scheme });
+    await install(page, { retainedMission: true, textSize: 'larger' });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Show inspector', exact: true }).click();
+    await page.locator('.fr-inspector').getByRole('button', { name: 'Missions' }).click();
+    const usage = page.getByText('450 cache read tokens · 0 cache write tokens');
+    await usage.scrollIntoViewIfNeeded();
+    await expect(usage).toBeInViewport();
+    const fits = await usage.evaluate((el) => {
+      const card = el.closest('li')?.getBoundingClientRect();
+      return (
+        card &&
+        el.scrollWidth <= el.clientWidth + 1 &&
+        el.getBoundingClientRect().right <= card.right
+      );
+    });
+    expect(fits).toBe(true);
+    await shot(page, `mission-${scheme}-recovered-usage`);
+    await page.close();
   });
 }
