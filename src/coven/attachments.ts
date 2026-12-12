@@ -13,6 +13,12 @@ export function formatAttachmentSize(bytes: number): string {
   return `${kib >= 10 ? Math.round(kib) : Math.round(kib * 10) / 10} KiB`;
 }
 
+/** A refused name as it can be shown: no control characters, and short enough to read. */
+function shownName(name: string): string {
+  const plain = Array.from(name.replace(/\p{Cc}+/gu, ' ').trim());
+  return plain.length > 60 ? `${plain.slice(0, 60).join('')}…` : plain.join('');
+}
+
 export async function readAttachments(files: readonly File[]): Promise<ChatAttachment[]> {
   if (files.length > MAX_ATTACHMENTS) throw new Error('Attach at most 4 files per message.');
   return Promise.all(
@@ -26,16 +32,24 @@ export async function readAttachments(files: readonly File[]): Promise<ChatAttac
         )
       ) {
         throw new Error(
-          'Attachment names must be at most 180 UTF-8 bytes without path separators or control characters.',
+          `${shownName(file.name)}: attachment names must be at most 180 UTF-8 bytes without path separators or control characters.`,
         );
       }
       if (!/\.(txt|md|csv|json|ya?ml|xml|html|css|[jt]sx?|py|rs|go|sh|log|toml)$/i.test(file.name))
         throw new Error(
-          'Only UTF-8 text/code files are supported. Images, PDFs and other binary files are not supported by this Coven engine.',
+          `${file.name}: only UTF-8 text/code files are supported. Images, PDFs and other binary files are not supported by this Coven engine.`,
         );
       if (file.size > MAX_ATTACHMENT_BYTES)
         throw new Error(`${file.name}: maximum attachment size is 64 KiB.`);
-      const bytes = new Uint8Array(await file.arrayBuffer());
+      const bytes = await file.arrayBuffer().then(
+        (buffer) => new Uint8Array(buffer),
+        () => {
+          // The browser's own reason names no file and offers no next step.
+          throw new Error(
+            `${file.name}: the file couldn't be read. Check that it still exists and that you can open it, then attach it again.`,
+          );
+        },
+      );
       if (bytes.length > MAX_ATTACHMENT_BYTES)
         throw new Error(`${file.name}: maximum attachment size is 64 KiB.`);
       try {
