@@ -101,7 +101,10 @@ sessions from destroying each other's work:
    own branch instead.
 4. **Leave other sessions' PRs alone.** Don't push to, rebase, close or merge a PR you didn't
    open unless the person who owns it asks you to.
-5. **Persist your progress to a file** (an ignored path such as `.artifacts/<task>/` in your
+5. **Heed the surface-claim warning.** A Claude Code hook records which files each session edits
+   and warns when another live session has edited the same file, even from another worktree.
+   See [multi-session coordination](docs/multi-session-coordination.md).
+6. **Persist your progress to a file** (an ignored path such as `.artifacts/<task>/` in your
    worktree) so a context reset, or the session that picks up after you, doesn't have to
    re-derive it.
 

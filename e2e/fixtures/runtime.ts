@@ -47,9 +47,13 @@ export type MissionScript = {
 /**
  * What the screen server behind `coven_screen_connect` does. `rfb` speaks the
  * RFB 3.8 handshake with no authentication (RFC 6143) and names its desktop;
- * `refuse` is a host-reported failure, given as the host's own message.
+ * with `ard`, it is a Mac as the host's gate leaves it: it offers only Apple
+ * Remote Desktop sign-in (security type 30), sends Diffie-Hellman parameters,
+ * and records the length of the viewer's encrypted answer as a
+ * `screen_ard_answer` request. `refuse` is a host-reported failure, given as
+ * the host's own message.
  */
-export type ScreenScript = { rfb: { desktopName: string } } | { refuse: string };
+export type ScreenScript = { rfb: { desktopName: string; ard?: boolean } } | { refuse: string };
 
 export type RuntimeFixtureOptions = {
   /** Whether the Coven CLI answers. Default true. */
@@ -291,7 +295,7 @@ export async function installRuntimeFixture(
       let relayCount = 0;
       const screens = screen ? (Array.isArray(screen) ? screen : [screen]) : [];
       let connects = 0;
-      const openRelay = (channel: unknown, desktopName: string): string => {
+      const openRelay = (channel: unknown, desktopName: string, ard: boolean): string => {
         const callback = channelCallback(channel);
         let index = 0;
         // The host answers after a network round trip, never inside the call
@@ -310,9 +314,27 @@ export async function installRuntimeFixture(
           value & 255,
         ];
         // RFB 3.8 (RFC 6143 §7.1–7.3): version, security type None, result, ServerInit.
-        let stage: 'version' | 'security' | 'init' | 'normal' = 'version';
+        // With `ard`, type 30 instead, whose answer is 128 bytes of encrypted
+        // credentials and the viewer's 128-byte public key.
+        let stage: 'version' | 'security' | 'ard' | 'init' | 'normal' = 'version';
         let pending: number[] = [];
-        const need = { version: 12, security: 1, init: 1, normal: Number.POSITIVE_INFINITY };
+        const need = {
+          version: 12,
+          security: 1,
+          ard: 256,
+          init: 1,
+          normal: Number.POSITIVE_INFINITY,
+        };
+        // The 1024-bit MODP prime of RFC 2409 §6.2, as Apple's servers send.
+        const prime = Array.from(
+          (
+            'FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74020BBEA63B139B22514A08798E3404DD' +
+            'EF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7ED' +
+            'EE386BFB5A899FA5AE9F24117C4B1FE649286651ECE65381FFFFFFFFFFFFFFFF'
+          ).match(/../g) ?? [],
+          (byte) => Number.parseInt(byte, 16),
+        );
+        const serverKey = [...new Array(127).fill(0), 2];
         const id = `screen-${++relayCount}`;
         frame(1);
         frame(0, ascii('RFB 003.008\n'));
@@ -320,11 +342,16 @@ export async function installRuntimeFixture(
           send(bytes) {
             pending = [...pending, ...bytes];
             while (stage !== 'normal' && pending.length >= need[stage]) {
+              const received = pending.length;
               pending = pending.slice(need[stage]);
               if (stage === 'version') {
-                frame(0, [1, 1]);
+                frame(0, ard ? [1, 30] : [1, 1]);
                 stage = 'security';
-              } else if (stage === 'security') {
+              } else if (stage === 'security' && ard) {
+                frame(0, [...u16(2), ...u16(prime.length), ...prime, ...serverKey]);
+                stage = 'ard';
+              } else if (stage === 'security' || stage === 'ard') {
+                if (stage === 'ard') record('screen_ard_answer', { bytes: received });
                 frame(0, u32(0));
                 stage = 'init';
               } else {
@@ -767,7 +794,7 @@ export async function installRuntimeFixture(
                 const server = screens[Math.min(connects++, screens.length - 1)];
                 if (!server) throw new Error('Unexpected native command: coven_screen_connect');
                 if ('refuse' in server) throw new Error(server.refuse);
-                return openRelay(args.onFrame, server.rfb.desktopName);
+                return openRelay(args.onFrame, server.rfb.desktopName, server.rfb.ard === true);
               }
               case 'coven_screen_send': {
                 const relay = relays.get(String(args.id));

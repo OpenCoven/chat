@@ -25,6 +25,7 @@ export const AGENT_DOCS = Object.freeze([
 
 // Gitignored or machine-local locations that docs may name but CI never has.
 const LOCAL_PREFIXES = [
+  '.claude/claims.json',
   '.worktrees/',
   '.artifacts/',
   'artifacts/',
