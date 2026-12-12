@@ -13,6 +13,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { flushSync } from 'react-dom';
 import {
   Disclosure,
   FamButton,
@@ -49,7 +50,7 @@ import { ChatLifecycleActions, ChatLifecycleControls } from './chat-lifecycle';
 import { CompanionPanel } from './companion-panel';
 import { ContextPicker } from './context-picker';
 import { CopyButton } from './copy-button';
-import type { ChatMessage, RunBudgetEvidence } from './events';
+import type { ChatMessage, ResearchAction, RunBudgetEvidence } from './events';
 import { LinkReviewContext } from './external-link-review';
 import { FamiliarAvatar } from './familiar-avatar';
 import { FamiliarPortrait } from './familiar-portrait';
@@ -213,6 +214,7 @@ export type ChatLayoutProps = Readonly<{
   onHandOff?: ((toFamiliarId: string, brief: string, options: RunOptions) => void) | undefined;
   /** Handoffs a familiar sent or received; absent, the Handoffs tab says so. */
   listHandoffs?: ((familiarId: string) => Promise<CovenHandoff[]>) | undefined;
+  onResumeResearch?: ((task: ResearchAction, options: RunOptions) => void) | undefined;
   /** The model the conversation's latest run reported; absent or empty when none did. */
   model?: string | undefined;
   onCancel: () => void;
@@ -472,6 +474,8 @@ type TranscriptBlockProps = Readonly<{
   onShowCard: () => void;
   /** Opens another familiar's chat, from a handed-off message's label. */
   onOpenFamiliar?: (familiarId: string) => void;
+  onDraftNextStep: (() => void) | undefined;
+  onResumeResearch: ((task: ResearchAction) => void) | undefined;
 }>;
 
 /** Two tool rows show the same thing. */
@@ -515,6 +519,23 @@ export function sameBlock(a: TranscriptBlockData, b: TranscriptBlockData): boole
     x.text === y.text &&
     x.handoff?.fromFamiliarId === y.handoff?.fromFamiliarId &&
     x.handoff?.fromName === y.handoff?.fromName &&
+    x.notice === y.notice &&
+    x.report === y.report &&
+    x.progressStart === y.progressStart &&
+    x.researchActions?.length === y.researchActions?.length &&
+    (x.researchActions ?? []).every((a, i) => {
+      const b = y.researchActions?.[i];
+      return (
+        b &&
+        a.id === b.id &&
+        a.name === b.name &&
+        a.resetAt === b.resetAt &&
+        a.requested === b.requested &&
+        a.outcome === b.outcome
+      );
+    }) &&
+    x.workProgress?.length === y.workProgress?.length &&
+    (x.workProgress ?? []).every((line, i) => line === y.workProgress?.[i]) &&
     xs.length === ys.length &&
     xs.every((file, index) => {
       const other = ys[index];
@@ -526,6 +547,46 @@ export function sameBlock(a: TranscriptBlockData, b: TranscriptBlockData): boole
         other.source?.index === file.source?.index
       );
     })
+  );
+}
+
+function ResumeResearch({
+  task,
+  onResume,
+}: Readonly<{ task: ResearchAction; onResume: ((task: ResearchAction) => void) | undefined }>) {
+  const [now, setNow] = useState(Date.now);
+  const due = (task.resetAt ?? 0) * 1000;
+  useEffect(() => {
+    if (due <= now) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(due - now + 50, 2147483647));
+    return () => clearTimeout(timer);
+  }, [due, now]);
+  if (task.outcome === 'completed')
+    return <output>{task.name} finished. Its result is saved in this conversation.</output>;
+  if (task.outcome === 'stopped')
+    return (
+      <output>
+        Recovery stopped for {task.name}. Review its saved progress before continuing.
+      </output>
+    );
+  if (task.outcome === 'unconfirmed')
+    return (
+      <output>
+        The provider did not confirm completion of {task.name}. Review the saved work or draft a
+        follow-up.
+      </output>
+    );
+  if (task.requested)
+    return (
+      <output>
+        The Mac recorded a recovery request for {task.name}. Refresh to check progress or review the
+        saved work.
+      </output>
+    );
+  return (
+    <button type="button" disabled={!onResume || now < due} onClick={() => onResume?.(task)}>
+      {`Resume ${task.name}`}
+    </button>
   );
 }
 
@@ -543,6 +604,8 @@ const TranscriptBlock = memo(
     cardOpen,
     onShowCard,
     onOpenFamiliar,
+    onDraftNextStep,
+    onResumeResearch,
   }: TranscriptBlockProps) {
     const handoff = block.kind === 'tools' ? undefined : block.message.handoff;
     const blockId = block.kind === 'tools' ? block.id : block.message.id;
@@ -559,6 +622,61 @@ const TranscriptBlock = memo(
           </div>
         </div>
       </div>
+    ) : block.message.notice === 'interruption' ? (
+      <section
+        className="coven-notice coven-notice--diagnostic"
+        aria-label="Interrupted run"
+        data-block-id={blockId}
+      >
+        <h3>Run interrupted</h3>
+        <p>{block.message.text}</p>
+        {block.message.workProgress?.length ? (
+          <ul aria-label="Recorded research progress">
+            {block.message.workProgress.map((line, index) => (
+              <li key={`${index}-${line}`}>{line}</li>
+            ))}
+          </ul>
+        ) : (
+          <p>
+            Review the saved replies and tool activity above. The provider did not report which
+            researchers finished. You can name the remaining work in a follow-up.
+          </p>
+        )}
+        {block.message.progressStart && (
+          <button
+            type="button"
+            onClick={(event) => {
+              const start = event.currentTarget
+                .closest('.fr-transcript')
+                ?.querySelector<HTMLElement>(`[data-block-id="${block.message.progressStart}"]`);
+              if (start) {
+                start.focus({ preventScroll: true });
+                start.scrollIntoView({ block: 'start' });
+              }
+            }}
+          >
+            Review this turn from the beginning
+          </button>
+        )}
+        {block.message.researchActions?.map((task) => (
+          <ResumeResearch key={task.id} task={task} onResume={onResumeResearch} />
+        ))}
+        {onDraftNextStep && (
+          <button type="button" onClick={onDraftNextStep}>
+            Draft a follow-up
+          </button>
+        )}
+        {block.message.report && (
+          <Disclosure label="View diagnostic report">
+            <pre>{block.message.report}</pre>
+            <CopyButton
+              className="coven-notice-copy"
+              text={block.message.report}
+              label="Copy report"
+            />
+          </Disclosure>
+        )}
+      </section>
     ) : block.message.role === 'output' ? (
       // Raw engine output: text the runtime printed outside the
       // protocol. Shown as it came, attributed to no one.
@@ -579,7 +697,7 @@ const TranscriptBlock = memo(
         {block.message.text}
       </p>
     ) : block.message.role === 'user' ? (
-      <div className="fr-user fr-msg" data-block-id={blockId}>
+      <div className="fr-user fr-msg" tabIndex={-1} data-block-id={blockId}>
         <div className="fr-user-body">
           {handoff ? (
             <p className="coven-handoff-from">
@@ -684,6 +802,8 @@ const TranscriptBlock = memo(
     previous.onReadAttachment === next.onReadAttachment &&
     previous.onShowCard === next.onShowCard &&
     previous.onOpenFamiliar === next.onOpenFamiliar &&
+    previous.onDraftNextStep === next.onDraftNextStep &&
+    previous.onResumeResearch === next.onResumeResearch &&
     sameBlock(previous.block, next.block),
 );
 
@@ -822,6 +942,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   const shellRef = useRef<HTMLDivElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
   const inspectorRef = useRef<HTMLElement>(null);
+  const threadRef = useRef<HTMLElement>(null);
   const sidebarOpener = useRef<HTMLElement | null>(null);
   const inspectorOpener = useRef<HTMLElement | null>(null);
   useFocusReturn('sidebar', sidebar, sidebarOpener, shellRef, sidebarRef);
@@ -869,6 +990,17 @@ export function ChatLayout(props: ChatLayoutProps) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [scrim, drawers]);
+  // The control that opened a drawer is now covered or hidden, so focus moves into
+  // the drawer. Focus already in a panel, the avatar column included, stays put.
+  useEffect(() => {
+    if (!scrim) return;
+    const inPanel = [sidebarRef, inspectorRef].some((rail) =>
+      rail.current?.contains(document.activeElement),
+    );
+    if (inPanel || document.querySelector('dialog[open]')) return;
+    const panel = (drawers && sidebar ? sidebarRef : inspectorRef).current;
+    panel?.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled)')?.focus();
+  }, [scrim, drawers, sidebar]);
   function openSidebar() {
     sidebarOpener.current = activeControl();
     setSidebar(true);
@@ -937,7 +1069,12 @@ export function ChatLayout(props: ChatLayoutProps) {
   // An existing chat keeps the harness it started on. Before the harness could
   // be chosen, Chat started every chat on Coven Code.
   const chatHarness = session ? (session.harness ?? 'coven-code') : undefined;
-  const run = runOptions(preferences, chatHarness);
+  const run = useMemo(() => runOptions(preferences, chatHarness), [preferences, chatHarness]);
+  const { onResumeResearch } = props;
+  const resumeResearch = useCallback(
+    (task: ResearchAction) => onResumeResearch?.(task, run),
+    [onResumeResearch, run],
+  );
   // Only Coven Code takes attached files; the host refuses them for the others.
   const onAttach = canAttach(run, chatHarness) ? props.onAttach : undefined;
   const name = familiar?.name ?? 'Coven';
@@ -1083,6 +1220,11 @@ export function ChatLayout(props: ChatLayoutProps) {
     },
   };
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const draftNextStep = useCallback(() => {
+    const field = composerRef.current;
+    field?.focus();
+    field?.scrollIntoView?.({ block: 'nearest' });
+  }, []);
   // The field turns off while a run stops and while the chat is read again after a
   // run, and that drops focus. If the field had it, give it back when the field comes
   // on again, unless focus has already gone somewhere else. Chromium takes focus off
@@ -1108,6 +1250,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   useTypeToCompose((key) => {
     const field = composerRef.current;
     if (composerDisabled || !field) return false;
+    // A drawer covers the field, which can't take focus until the drawer closes.
+    if (scrim) flushSync(closeDrawers);
     props.onDraft(props.draft + key);
     field.focus();
     // WebKit doesn't bring a focused field into view on its own, and a permission
@@ -1242,12 +1386,15 @@ export function ChatLayout(props: ChatLayoutProps) {
   const activeMatch =
     findOpen && matches.length ? matches[Math.min(findAt, matches.length - 1)] : undefined;
   const openFind = useCallback(() => {
+    // The find bar is part of the chat, so a drawer covering it closes first.
+    if (drawers) setSidebar(false);
+    if (inspectorOverlay) setInspector(false);
     setFindOpen(true);
     requestAnimationFrame(() => {
       findRef.current?.focus();
       findRef.current?.select();
     });
-  }, []);
+  }, [drawers, inspectorOverlay]);
   useFindShortcut(openFind);
   function closeFind() {
     setFindOpen(false);
@@ -1714,7 +1861,18 @@ export function ChatLayout(props: ChatLayoutProps) {
             </div>
           </div>
         </aside>
-        <main className="fr-thread" {...dropProps} data-dragging={dragging || undefined}>
+        {/* Outside the chat, so a run is still announced while a drawer makes the chat inert. */}
+        <output className="coven-sr-only" aria-live="polite" aria-label="Run announcements">
+          {announcement.n ? <span key={announcement.n}>{announcement.text}</span> : null}
+        </output>
+        <main
+          ref={threadRef}
+          className="fr-thread"
+          {...dropProps}
+          data-dragging={dragging || undefined}
+          // A drawer covers the chat: its controls leave the Tab order until it closes.
+          inert={scrim}
+        >
           {dragging ? (
             <div className="coven-drop-zone" aria-hidden="true">
               <span>
@@ -1724,9 +1882,6 @@ export function ChatLayout(props: ChatLayoutProps) {
               </span>
             </div>
           ) : null}
-          <output className="coven-sr-only" aria-live="polite" aria-label="Run announcements">
-            {announcement.n ? <span key={announcement.n}>{announcement.text}</span> : null}
-          </output>
           <header className="fr-thread-header">
             <div className="fr-thread-header-lead">
               {!drawers && !inspector ? (
@@ -1954,6 +2109,12 @@ export function ChatLayout(props: ChatLayoutProps) {
                   cardOpen={inspector && tab === 'overview'}
                   onShowCard={onShowCard}
                   onOpenFamiliar={onOpenFamiliar}
+                  onDraftNextStep={composerDisabled ? undefined : draftNextStep}
+                  onResumeResearch={
+                    props.ready && !props.busy && !props.loading && onResumeResearch
+                      ? resumeResearch
+                      : undefined
+                  }
                 />
               </LinkReviewContext.Provider>
               {props.budget?.unfinished ? (

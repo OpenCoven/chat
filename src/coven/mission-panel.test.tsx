@@ -80,6 +80,19 @@ async function compose() {
 }
 
 describe('Missions tab', () => {
+  it('recovers the original mission after an ambiguous initial submission', async () => {
+    const api = client({ submit: vi.fn().mockResolvedValue({ kind: 'mismatch', missionId: ID }) });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    await compose();
+    fireEvent.click(screen.getByRole('button', { name: 'Send mission' }));
+    const check = await screen.findByRole('button', { name: 'Check again' });
+    expect(screen.queryByRole('button', { name: 'Send mission' })).not.toBeInTheDocument();
+    fireEvent.click(check);
+    expect(await screen.findByText('Couldn’t run')).toBeVisible();
+    expect(api.get).toHaveBeenCalledWith(ID);
+    expect(api.submit).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps every mission field out of browser storage', async () => {
     // SECURITY.md: no mission content reaches localStorage or sessionStorage.
     // This guards the whole tab: composing, reviewing, sending and showing
@@ -154,6 +167,7 @@ describe('Missions tab', () => {
     render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
     await compose();
     const review = screen.getByRole('region', { name: 'Review mission' });
+    expect(review).toHaveTextContent('Read the last CI log.');
     expect(review).toHaveTextContent('Sage, version 4');
     expect(review).toHaveTextContent(REVISION);
     expect(review).toHaveTextContent('/work/chat');
@@ -166,6 +180,8 @@ describe('Missions tab', () => {
         'Nothing ran. This version of Coven records missions but can’t run them yet.',
       ),
     ).toBeVisible();
+    expect(screen.getByText('Owner')).toBeVisible();
+    expect(screen.getByText(`principal:coven-local-owner:${'c'.repeat(32)}`)).toBeVisible();
     expect(screen.getByText('Coven reported no usage.')).toBeVisible();
     expect(api.submit).toHaveBeenCalledWith({
       familiarId: 'sage',
@@ -297,6 +313,159 @@ describe('Missions tab', () => {
     // Medium date and short time, as Overview shows it; no numeric date or seconds.
     expect(sent.textContent).toMatch(/^Oct 18, 2026\b/);
     expect(sent.textContent).not.toBe(new Date('2026-10-18T12:00:00.000Z').toLocaleString());
+  });
+
+  it.each([
+    { state: 'cancelling', cancellation: 'pending' },
+    { state: 'reconciling', cancellation: 'recovery_required' },
+  ] as const)(
+    'checks the same mission for a $cancellation cancellation receipt',
+    async (receipt) => {
+      const recovering = {
+        ...queued(),
+        ...receipt,
+      };
+      const api = client({
+        list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'committed' }]),
+        get: vi.fn().mockResolvedValue({ kind: 'view', mission: recovering }),
+      });
+      render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+      expect(
+        await screen.findByText(
+          'Coven received the stop request. The mission may still be running.',
+        ),
+      ).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Cancel mission' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+      await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
+      expect(api.get).toHaveBeenLastCalledWith(ID);
+      expect(api.cancel).not.toHaveBeenCalled();
+      expect(api.submit).not.toHaveBeenCalled();
+    },
+  );
+
+  it('shows cache-only usage on a recovered completed mission', async () => {
+    const mission = view({
+      state: 'completed',
+      attempts: 1,
+      result: {
+        outcome: 'completed',
+        settledAt: '2026-10-18T12:01:00.000Z',
+        observation: 'complete',
+        reports: 1,
+        usage: { cacheReadTokens: 450, cacheWriteTokens: 0 },
+      },
+    });
+    delete mission.reason;
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+      get: vi.fn().mockResolvedValue({ kind: 'view', mission }),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    expect(await screen.findByText('450 cache read tokens · 0 cache write tokens')).toBeVisible();
+    expect(api.submit).not.toHaveBeenCalled();
+  });
+
+  it('hides completed siblings and ignores late actions until fresh owner reads', async () => {
+    const sibling = `mission-${'d'.repeat(32)}`;
+    let publish: (answer: MissionAnswer) => void = () => {};
+    let rejectCancel: (reason: Error) => void = () => {};
+    let submit: (answer: MissionAnswer) => void = () => {};
+    const api = client({
+      list: vi.fn().mockResolvedValue([
+        { missionId: ID, phase: 'committed' },
+        { missionId: sibling, phase: 'terminal' },
+      ]),
+      get: vi.fn(async (id: string) => ({
+        kind: 'view' as const,
+        mission:
+          id === ID
+            ? queued()
+            : view({
+                missionId: sibling,
+                statement: 'Private sibling',
+                projectCwd: '/private/sibling',
+              }),
+      })),
+      watch: vi.fn((_id: string, callback: (answer: MissionAnswer) => void) => {
+        publish = callback;
+        return new Promise<void>(() => {});
+      }),
+      cancel: vi.fn(
+        () =>
+          new Promise<MissionAnswer>((_, reject) => {
+            rejectCancel = reject;
+          }),
+      ),
+      submit: vi.fn(
+        () =>
+          new Promise<MissionAnswer>((resolve) => {
+            submit = resolve;
+          }),
+      ),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    expect(await screen.findByText('Private sibling')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel mission' }));
+    await compose();
+    fireEvent.click(screen.getByRole('button', { name: 'Send mission' }));
+    act(() => publish({ kind: 'mismatch', missionId: ID }));
+    expect(screen.queryByText('Private sibling')).not.toBeInTheDocument();
+    await act(async () => {
+      publish({ kind: 'view', mission: queued() });
+      rejectCancel(new Error('old private error'));
+      submit({ kind: 'view', mission: view({ statement: 'old private submission' }) });
+    });
+    expect(
+      screen.queryByText(
+        /old private|Private sibling|Owner|Couldn’t run|Waiting to start|private\/sibling/,
+      ),
+    ).not.toBeInTheDocument();
+    const checks = screen.getAllByRole('button', { name: 'Check again' });
+    expect(checks).toHaveLength(2);
+    for (const check of checks) fireEvent.click(check);
+    expect(await screen.findByText('Private sibling')).toBeVisible();
+    expect(await screen.findByText('Waiting to start')).toBeVisible();
+    expect(api.get).toHaveBeenCalledTimes(4);
+  });
+
+  it('drops prior watch and get replies after an owner mismatch and restores on a fresh get', async () => {
+    let publish: (answer: MissionAnswer) => void = () => {};
+    let finishGet: (answer: MissionAnswer) => void = () => {};
+    const checked = { kind: 'view', mission: queued() } as const;
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'sending' }]),
+      get: vi
+        .fn()
+        .mockResolvedValueOnce({ kind: 'checking', missionId: ID })
+        .mockImplementationOnce(
+          () =>
+            new Promise<MissionAnswer>((resolve) => {
+              finishGet = resolve;
+            }),
+        )
+        .mockResolvedValueOnce(checked),
+      watch: vi.fn((_id: string, onAnswer: (answer: MissionAnswer) => void) => {
+        publish = onAnswer;
+        return new Promise<void>(() => {});
+      }),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Check again' }));
+    const oldWatch = publish;
+    act(() => oldWatch({ kind: 'mismatch', missionId: ID }));
+    await act(async () => {
+      finishGet(checked);
+      oldWatch(checked);
+    });
+    expect(
+      screen.getByText('Restore the original Coven setup to view this mission.'),
+    ).toBeVisible();
+    expect(screen.queryByText('Owner')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(await screen.findByText('Waiting to start')).toBeVisible();
+    act(() => oldWatch({ kind: 'mismatch', missionId: ID }));
+    expect(screen.getByText('Owner')).toBeVisible();
   });
 
   it('shows missions kept from before a restart and removes a finished one', async () => {

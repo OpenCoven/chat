@@ -21,6 +21,9 @@ use crate::coven::{CovenHealth, NativeCovenHealth};
 #[path = "chat_legacy_history.rs"]
 mod legacy_history;
 
+#[path = "session_ledger.rs"]
+mod session_ledger;
+
 #[path = "chat_run_budget.rs"]
 mod run_budget;
 
@@ -50,9 +53,11 @@ pub(crate) use companion_adapter::{
 
 const OUTPUT_LIMIT: usize = 4 * 1024 * 1024;
 pub(crate) const TRANSCRIPT_LIMIT: usize = OUTPUT_LIMIT + 256 * 1024;
-const LEDGER_METADATA_LIMIT: usize = 16 * 1024 * 1024;
 const ERROR_LIMIT: usize = 8192;
+pub(crate) const RUN_ACTIVE: &str =
+    "A Coven run is already active. Cancel it or wait for completion.";
 pub(crate) const RUN_CANCELLED: &str = "Coven run cancelled.";
+const TIMED_OUT: &str = "Coven operation timed out.";
 pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(20);
 const RUN_TIMEOUT: Duration = Duration::from_secs(600);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(25);
@@ -155,7 +160,7 @@ impl CovenRuntimeState {
             return Err("Coven is shutting down; new runs are disabled.".into());
         }
         if !runs.is_empty() {
-            return Err("A Coven run is already active. Cancel it or wait for completion.".into());
+            return Err(RUN_ACTIVE.into());
         }
         let cancel = Arc::new(AtomicBool::new(false));
         runs.insert(id.to_owned(), cancel.clone());
@@ -277,6 +282,7 @@ impl Drop for CovenRuntimeState {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct SendInput {
     run_id: String,
+    recovery_id: Option<String>,
     prompt: String,
     session_id: Option<String>,
     familiar_id: Option<String>,
@@ -713,6 +719,21 @@ fn run_process_input(
     input_file: Option<File>,
     diagnostics: Option<&mut ProcessReport>,
 ) -> Result<Vec<u8>, String> {
+    execute_command_bounded(
+        prepare_runtime_command(args, cwd, input_file)?,
+        cancel,
+        timeout,
+        on_event,
+        OUTPUT_LIMIT,
+        diagnostics,
+    )
+}
+
+fn prepare_runtime_command(
+    args: &[String],
+    cwd: Option<&Path>,
+    input_file: Option<File>,
+) -> Result<Command, String> {
     let mut command = runtime_command(&resolve_cli()?, args);
     command
         .args(args)
@@ -733,19 +754,7 @@ fn run_process_input(
             command.env("COVEN_CODE_CLAUDE_BIN", claude);
         }
     }
-    let output_limit = if args == ["sessions", "--all", "--json"] {
-        LEDGER_METADATA_LIMIT
-    } else {
-        OUTPUT_LIMIT
-    };
-    execute_command_bounded(
-        command,
-        cancel,
-        timeout,
-        on_event,
-        output_limit,
-        diagnostics,
-    )
+    Ok(command)
 }
 
 #[cfg(test)]
@@ -766,13 +775,32 @@ struct ProcessReport {
 }
 
 fn execute_command_bounded(
+    command: Command,
+    cancel: &AtomicBool,
+    timeout: Duration,
+    on_event: Option<&mut dyn FnMut(Value) -> Result<(), String>>,
+    output_limit: usize,
+    diagnostics: Option<&mut ProcessReport>,
+) -> Result<Vec<u8>, String> {
+    let mut output = Vec::new();
+    execute_command_output(command, cancel, timeout, on_event, diagnostics, |bytes| {
+        if output.len() + bytes.len() > output_limit {
+            return Err("Coven output exceeded the local safety limit.".into());
+        }
+        output.extend_from_slice(bytes);
+        Ok(())
+    })?;
+    Ok(output)
+}
+
+fn execute_command_output(
     mut command: Command,
     cancel: &AtomicBool,
     timeout: Duration,
     mut on_event: Option<&mut dyn FnMut(Value) -> Result<(), String>>,
-    output_limit: usize,
     mut diagnostics: Option<&mut ProcessReport>,
-) -> Result<Vec<u8>, String> {
+    mut on_output: impl FnMut(&[u8]) -> Result<(), String>,
+) -> Result<(), String> {
     if let Some(sink) = diagnostics.as_deref_mut() {
         *sink = ProcessReport::default();
     }
@@ -797,7 +825,6 @@ fn execute_command_bounded(
     let _stderr =
         pipe_reader(stderr, true, sender).map_err(|_| "Cannot read Coven diagnostics.")?;
     let deadline = Instant::now() + timeout;
-    let mut output = Vec::new();
     let mut errors = Vec::new();
     let mut pending = Vec::new();
     let mut ended = 0;
@@ -807,7 +834,7 @@ fn execute_command_bounded(
             return Err(RUN_CANCELLED.into());
         }
         if Instant::now() >= deadline {
-            return Err("Coven operation timed out.".into());
+            return Err(TIMED_OUT.into());
         }
         status = child
             .0
@@ -828,10 +855,7 @@ fn execute_command_bounded(
                     }
                     continue;
                 }
-                if output.len() + bytes.len() > output_limit {
-                    return Err("Coven output exceeded the local safety limit.".into());
-                }
-                output.extend_from_slice(&bytes);
+                on_output(&bytes)?;
                 if let Some(callback) = on_event.as_mut() {
                     pending.extend_from_slice(&bytes);
                     while let Some(end) = pending.iter().position(|b| *b == b'\n') {
@@ -867,7 +891,7 @@ fn execute_command_bounded(
     if !status.is_some_and(|status| status.success()) {
         return Err(format!("Coven command failed. {diagnostic}"));
     }
-    Ok(output)
+    Ok(())
 }
 
 /// The process's stderr as a readable report: control characters other than
@@ -1137,7 +1161,7 @@ fn run_arguments(
     if let Some(speed) = &input.speed {
         args.extend(["--speed".into(), speed.clone()]);
     }
-    if input.attachments.is_empty() {
+    if input.attachments.is_empty() && input.recovery_id.is_none() {
         args.extend(["--".into(), prompt.to_owned()]);
     } else {
         if harness != "coven-code" {
@@ -1320,7 +1344,7 @@ pub(crate) async fn coven_runtime_sessions(
             let _storage = crate::chat_lifecycle::STORAGE_LOCK
                 .lock()
                 .map_err(|_| "Chat's archive and delete records are unavailable.")?;
-            let value = cli_json(&["sessions", "--all", "--json"])?;
+            let value = chat_session_listing(&data)?;
             let visible = visible_sessions(&data, &value)?;
             (value, visible)
         };
@@ -1356,6 +1380,19 @@ fn sweep_once(
         Ok(()) => swept.store(true, Ordering::SeqCst),
         Err(error) => eprintln!("{error}"),
     }
+}
+
+fn chat_session_listing(data: &Path) -> Result<Value, String> {
+    let lifecycle = crate::chat_lifecycle::load(data)?;
+    session_ledger::read(|session| {
+        let id = string(session, "id")?;
+        // The canonical projection needs Chat-owned rows and tombstones.
+        // Cleanup also only removes files belonging to Chat-owned rows.
+        Ok(
+            lifecycle.get(id) == Some(&crate::chat_lifecycle::Lifecycle::Deleted)
+                || crate::chat_origin::has_chat_origin(data, id)?,
+        )
+    })
 }
 
 fn visible_sessions(data: &Path, value: &Value) -> Result<Value, String> {
@@ -1484,6 +1521,31 @@ fn read_session(data: &Path, id: &str, budget: Budget) -> Result<Value, String> 
 }
 
 fn read_session_contents(data: &Path, selected: &Value, budget: Budget) -> Result<Value, String> {
+    let mut history = read_saved_history(data, selected, budget)?;
+    if let Some(events) = history["events"].as_array_mut() {
+        crate::chat_recovery::present_offers(events, || require_recovery_mode(selected));
+    }
+    Ok(history)
+}
+
+fn live_recovery_available(budgeted: bool) -> Result<(), String> {
+    if budgeted {
+        Err(crate::chat_recovery::BUDGET_UNSUPPORTED.into())
+    } else {
+        crate::setup::require_task_recovery()
+    }
+}
+
+fn require_recovery_mode(selected: &Value) -> Result<(), String> {
+    crate::chat_recovery::require_legacy_session(
+        string(selected, "id")?,
+        legacy_history::group(selected)?,
+        string(selected, "familiar_id")?,
+    )?;
+    crate::setup::require_task_recovery()
+}
+
+fn read_saved_history(data: &Path, selected: &Value, budget: Budget) -> Result<Value, String> {
     let deadline = Instant::now() + Duration::from_secs(60);
     if let Some((events, has_more)) = read_captured_history(data, selected, budget, get_session)? {
         return Ok(
@@ -1495,7 +1557,18 @@ fn read_session_contents(data: &Path, selected: &Value, budget: Budget) -> Resul
         .and_then(Value::as_str)
         .is_some()
     {
-        let listing = cli_json(&["sessions", "--all", "--json"])?;
+        let group = string(selected, "conversation_id")?;
+        let workspace = string(selected, "project_root")?;
+        let harness = string(selected, "harness")?;
+        let selected_id = string(selected, "id")?;
+        let listing = session_ledger::read(|candidate| {
+            let id = string(candidate, "id")?;
+            Ok((id == selected_id
+                || id == group
+                || candidate["conversation_id"].as_str() == Some(group))
+                && candidate["project_root"].as_str() == Some(workspace)
+                && candidate["harness"].as_str() == Some(harness))
+        })?;
         history_sessions(
             selected,
             listing
@@ -2041,6 +2114,7 @@ fn granted_input(
         speed,
         max_turns: None,
         attachments: Vec::new(),
+        recovery_id: None,
         grant: Some(grant),
         handoff: None,
     }
@@ -2269,6 +2343,37 @@ fn send_turn(
     send_turn_with_history(data, input, cancel, on_event, None)
 }
 
+/// The harness a chat starts on when the send names none. The webview never
+/// names Coven Code (it sends no harness for it), and the iPhone companion
+/// never names one, so this default decides where those chats run (#839).
+const DEFAULT_CHAT_HARNESS: &str = "coven-code";
+
+fn new_chat_harness(input: &SendInput) -> String {
+    input
+        .harness
+        .clone()
+        .unwrap_or_else(|| DEFAULT_CHAT_HARNESS.into())
+}
+
+/// The harness and familiar a resumed session keeps. A chat never changes
+/// harness or familiar once it has started; a request that names another one
+/// is refused rather than moved (#839).
+fn resumed_target(session: &Value, input: &SendInput) -> Result<(String, Option<String>), String> {
+    if let Some(requested) = &input.harness {
+        if requested != string(session, "harness")? {
+            return Err("A resumed session must use its original harness.".into());
+        }
+    }
+    let familiar = session
+        .get("familiar_id")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    if input.familiar_id.is_some() && input.familiar_id != familiar {
+        return Err("A resumed session must use its original familiar.".into());
+    }
+    Ok((string(session, "harness")?.to_owned(), familiar))
+}
+
 fn send_turn_with_history(
     data: &Path,
     input: SendInput,
@@ -2287,7 +2392,7 @@ fn send_turn_with_history(
             .lock()
             .map_err(|_| "Chat's archive and delete records are unavailable.")?;
         if !crate::chat_canonical::load(data)?.contains_key(&selected_familiar) {
-            visible_sessions(data, &cli_json(&["sessions", "--all", "--json"])?)?;
+            visible_sessions(data, &chat_session_listing(data)?)?;
             crate::chat_canonical::ensure_empty(data, &selected_familiar)?;
         }
         if crate::chat_canonical::head(data, &selected_familiar)? != input.session_id {
@@ -2324,21 +2429,10 @@ fn send_turn_with_history(
     }
     let (harness, workspace, resumed) = if let Some(id) = &input.session_id {
         let session = get_session(id)?;
-        if let Some(requested) = &input.harness {
-            if requested != string(&session, "harness")? {
-                return Err("A resumed session must use its original harness.".into());
-            }
-        }
-        let familiar = session
-            .get("familiar_id")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        if input.familiar_id.is_some() && input.familiar_id != familiar {
-            return Err("A resumed session must use its original familiar.".into());
-        }
+        let (harness, familiar) = resumed_target(&session, &input)?;
         input.familiar_id = familiar;
         (
-            string(&session, "harness")?.to_owned(),
+            harness,
             PathBuf::from(string(&session, "project_root")?),
             Some(session),
         )
@@ -2352,7 +2446,7 @@ fn send_turn_with_history(
             .find(|f| f.get("id").and_then(Value::as_str) == Some(id))
             .ok_or("The selected familiar is not installed in Coven.")?;
         (
-            input.harness.clone().unwrap_or_else(|| "coven-code".into()),
+            new_chat_harness(&input),
             PathBuf::from(string(familiar, "workspace")?),
             None,
         )
@@ -2431,6 +2525,28 @@ fn send_turn_with_history(
             &input.attachments,
         )?)
     };
+    let recovery = if let Some(id) = &input.recovery_id {
+        if harness != "coven-code"
+            || !input.attachments.is_empty()
+            || input.grant.is_some()
+            || id.len() != 64
+            || !id.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err("Reopen the interrupted research task and choose Resume there.".into());
+        }
+        let selected = resumed
+            .as_ref()
+            .ok_or("Open the saved conversation to resume this task.")?;
+        require_recovery_mode(selected)?;
+        let (history, _) = read_captured_history(data, selected, Budget::BASE, get_session)?
+            .ok_or(
+                "The saved task is unavailable. Review the remaining work in this conversation.",
+            )?;
+        args.extend(["--".into(), "Continue one unfinished research task.".into()]);
+        Some((history, id))
+    } else {
+        None
+    };
     if let Some((directory, _, _)) = &staged {
         args.extend([
             "--add-dir".into(),
@@ -2487,8 +2603,17 @@ fn send_turn_with_history(
         }
         Ok(())
     };
-    let mut observe = |event: Value| -> Result<(), String> {
+    let mut observe = |mut event: Value| -> Result<(), String> {
         streamed.set(true);
+        // A protocol-1 recovery must first see Coven refuse the budgeted
+        // command before execution. No checkpoint has been spent or supplied.
+        if recovery.is_some() && budgeted.get() {
+            return Err(crate::chat_recovery::BUDGET_UNSUPPORTED.into());
+        }
+        crate::chat_recovery::capture_clock(
+            &mut event,
+            (crate::chat_approvals::now_ms() / 1000) as i64,
+        );
         // Text holding Chat's note can only be the echo, whatever session it names.
         if is_cli_input_echo(&event, &sent_prompt)
             || (staged.is_some() && is_cli_input_echo(&event, echo_prompt))
@@ -2607,6 +2732,7 @@ fn send_turn_with_history(
         }
         Ok(())
     };
+    let mut admission = None;
     let mut process_report = ProcessReport::default();
     let mut run = run_process_input(
         &args,
@@ -2628,7 +2754,10 @@ fn send_turn_with_history(
         && run.as_ref().is_err_and(|error| error != RUN_CANCELLED)
         && run_budget::refused_unobserved(&process_report.stderr)
     {
-        if let Some(selected) = resumed.as_ref().filter(|_| input.grant.is_none()) {
+        if let Some(selected) = resumed
+            .as_ref()
+            .filter(|_| input.grant.is_none() && recovery.is_none())
+        {
             if let Some(legacy) = legacy_history::prepare(data, selected, &conversation)? {
                 if staged.is_some() {
                     attachments::remove(data, &input.run_id)?;
@@ -2641,17 +2770,89 @@ fn send_turn_with_history(
         }
         budgeted.set(false);
         process_report = ProcessReport::default();
+        let retry_input = if let Some((history, id)) = &recovery {
+            if cancel.load(Ordering::SeqCst) {
+                return Err(RUN_CANCELLED.into());
+            }
+            let (frame, ticket) = crate::chat_recovery::reserve(
+                data,
+                history,
+                id,
+                &input.run_id,
+                (crate::chat_approvals::now_ms() / 1000) as i64,
+            )?;
+            admission = Some(ticket);
+            Some(frame)
+        } else {
+            input_file()?
+        };
         run = run_process_input(
             &run_budget::without_budget(&args),
             Some(&workspace),
             cancel,
             RUN_TIMEOUT,
             Some(&mut observe),
-            input_file()?,
+            retry_input,
             Some(&mut process_report),
         );
     }
     record_actions(action_reader.finish())?;
+    let run = if let Some(ticket) = admission {
+        let confirmed = run.is_ok()
+            && input_session
+                .as_deref()
+                .is_some_and(|s| ticket.completed(&events, s))
+            && events.iter().any(|event| {
+                event["type"] == "result"
+                    && event["is_error"] == false
+                    && event["provider_task_recovered"] == true
+            })
+            && !events
+                .iter()
+                .any(|event| event["type"] == "result" && event["is_error"] == true);
+        let stopped = matches!(&run, Err(e) if e == RUN_CANCELLED);
+        ticket.finish(if confirmed {
+            "completed"
+        } else if stopped {
+            "stopped"
+        } else {
+            "unconfirmed"
+        })?;
+        if !confirmed && run.is_ok() {
+            Err("The provider did not confirm this research result. Review the saved work or draft a follow-up.".to_owned())
+        } else {
+            run
+        }
+    } else {
+        run
+    };
+    let stopped = matches!(&run, Err(e) if e == RUN_CANCELLED)
+        && events
+            .iter()
+            .any(|e| e["type"] == "provider_task" && e["version"] == 1);
+    let limited = events
+        .iter()
+        .any(|e| e["type"] == "provider_limit" && e["version"] == 1);
+    if let Some((file, session)) = transcript
+        .as_mut()
+        .zip(input_session.as_deref())
+        .filter(|_| stopped || limited)
+    {
+        let progress = crate::chat_recovery::progress(&events, session);
+        let actions = crate::chat_recovery::actions(&events, session);
+        let mut summary = json!({"type":"system","subtype":"progress","source":"chat-recovery","session_id":session,
+            "interruptionKind":if stopped {"stopped"}else{"provider"},"workProgress":progress,"recoverableTasks":actions});
+        serde_json::to_writer(&mut *file, &summary)
+            .map_err(|_| "Cannot save research progress.")?;
+        file.write_all(b"\n")
+            .and_then(|()| file.flush())
+            .map_err(|_| "Cannot save research progress.")?;
+        crate::chat_recovery::present_offers(std::slice::from_mut(&mut summary), || {
+            live_recovery_available(budgeted.get())
+        });
+        events.push(summary.clone());
+        on_event(summary)?;
+    }
     // Stopping a run is the user's own action; it leaves no report behind.
     if matches!(&run, Err(error) if error == RUN_CANCELLED) {
         return Err(RUN_CANCELLED.into());
@@ -2732,9 +2933,13 @@ fn send_turn_with_history(
     // Before the CLI names a session there is no chat line to keep a report
     // on, so the error itself carries what is known, as it always did.
     let Some((file, id)) = transcript.as_mut().zip(input_session.as_deref()) else {
-        return Err(run.err().unwrap_or_else(|| NO_TERMINAL_RESULT.into()));
+        return Err(failure_before_session(&failure, &process_report.stderr));
     };
-    let (notice, message) = record_run_failure(file, id, &failure, &process_report.stderr)?;
+    let (mut notice, message) =
+        record_run_failure(file, id, &failure, &process_report.stderr, &events)?;
+    crate::chat_recovery::present_offers(std::slice::from_mut(&mut notice), || {
+        live_recovery_available(budgeted.get())
+    });
     events.push(notice.clone());
     on_event(notice)?;
     Err(message)
@@ -2761,18 +2966,44 @@ fn result_error(result: &Value) -> Option<String> {
         .map(|error| error.chars().take(2048).collect())
 }
 
-/// The report kept for a failed run, in order of preference: what the engine
-/// said, then what it printed to stderr, then what the runner saw. A non-zero
-/// exit with nothing on stderr says only that it failed, which is no report.
-fn run_failure_report(failure: &RunFailure, stderr: &str) -> Option<String> {
-    if let Some(error) = &failure.engine_error {
-        return Some(format!("Coven reported: {}", readable_report(error)));
+/// Why a run Chat itself stopped at `RUN_TIMEOUT` ended, and what to do next.
+fn run_limit_report() -> String {
+    format!(
+        "Chat stopped it at the {}-minute limit for one message. Ask for a smaller step and send again.",
+        RUN_TIMEOUT.as_secs() / 60
+    )
+}
+
+fn failure_before_session(failure: &RunFailure, stderr: &str) -> String {
+    if failure.run_error.as_deref() == Some(TIMED_OUT) {
+        return run_failure_notice(run_failure_report(failure, stderr).as_deref());
     }
-    if !stderr.is_empty() {
-        return Some(format!(
-            "Coven's error output:\n{}",
-            readable_report(stderr)
-        ));
+    failure
+        .run_error
+        .clone()
+        .unwrap_or_else(|| NO_TERMINAL_RESULT.into())
+}
+
+/// When Chat ended the process, lead with the limit and keep any earlier
+/// diagnostics. For natural failures prefer the engine's report, then stderr,
+/// then the runner's error.
+fn run_failure_report(failure: &RunFailure, stderr: &str) -> Option<String> {
+    let reported = failure
+        .engine_error
+        .as_ref()
+        .map(|error| format!("Coven reported: {}", readable_report(error)));
+    let printed =
+        (!stderr.is_empty()).then(|| format!("Coven's error output:\n{}", readable_report(stderr)));
+    if failure.run_error.as_deref() == Some(TIMED_OUT) {
+        let mut reason = run_limit_report();
+        for detail in reported.into_iter().chain(printed) {
+            reason.push('\n');
+            reason.push_str(&detail);
+        }
+        return Some(reason);
+    }
+    if let Some(reason) = reported.or(printed) {
+        return Some(reason);
     }
     failure.run_error.as_deref().and_then(|error| {
         let text = error
@@ -2921,17 +3152,32 @@ fn record_run_failure(
     session_id: &str,
     failure: &RunFailure,
     stderr: &str,
+    events: &[Value],
 ) -> Result<(Value, String), String> {
     let report = run_failure_report(failure, stderr);
-    let notice = json!({
+    let mut notice = json!({
         "type": "system", "subtype": "notice", "source": RUN_FAILURE_SOURCE, "session_id": session_id,
         "message": {"role": "system", "content": [{"type": "text", "text": run_failure_notice(report.as_deref())}]},
     });
+    let progress = crate::chat_recovery::progress(events, session_id);
+    let actions = crate::chat_recovery::actions(events, session_id);
+    if !actions.is_empty() {
+        notice["recoverableTasks"] = json!(actions);
+    }
+    if !progress.is_empty() {
+        notice["interruptionKind"] = json!("research");
+        notice["workProgress"] = json!(progress);
+    }
     serde_json::to_writer(&mut *file, &notice).map_err(|_| "Cannot save Coven transcript.")?;
     file.write_all(b"\n")
         .map_err(|_| "Cannot save Coven transcript.")?;
     file.flush().map_err(|_| "Cannot save Coven transcript.")?;
-    Ok((notice, run_failure_message(report.as_deref())))
+    let message = if failure.run_error.as_deref() == Some(TIMED_OUT) {
+        run_failure_notice(Some(&run_limit_report()))
+    } else {
+        run_failure_message(report.as_deref())
+    };
+    Ok((notice, message))
 }
 
 #[tauri::command]
@@ -3323,6 +3569,7 @@ mod tests {
                 name: "notes.txt".into(),
                 bytes: b"secret".to_vec(),
             }],
+            recovery_id: None,
             grant: None,
             handoff: None,
         };
@@ -3774,6 +4021,7 @@ mod tests {
         };
         let input = |session: Option<&str>| SendInput {
             run_id: "journey-guard".into(),
+            recovery_id: None,
             prompt: "Do not run a model".into(),
             session_id: session.map(str::to_owned),
             familiar_id: Some("f".into()),
@@ -3859,6 +4107,7 @@ mod tests {
             speed: None,
             max_turns: None,
             attachments: vec![],
+            recovery_id: None,
             grant: None,
             handoff: None,
         };
@@ -3943,6 +4192,7 @@ mod tests {
             speed: None,
             max_turns: None,
             attachments: vec![],
+            recovery_id: None,
             grant: None,
             handoff: None,
         };
@@ -4018,6 +4268,7 @@ mod tests {
             speed: None,
             max_turns: None,
             attachments: vec![],
+            recovery_id: None,
             grant: None,
             handoff: None,
         };
@@ -4568,6 +4819,90 @@ mod tests {
     }
 
     #[test]
+    fn a_run_failure_at_the_limit_names_the_limit_before_anything_logged() {
+        let stopped = RunFailure {
+            engine_error: None,
+            run_error: Some(TIMED_OUT.into()),
+        };
+        let limit = "Chat stopped it at the 10-minute limit for one message. Ask for a smaller step and send again.";
+        assert_eq!(run_failure_report(&stopped, "").as_deref(), Some(limit));
+        // A warning the engine happened to print isn't why the run ended.
+        let logged = "2026-12-12T08:00:00.000000Z  WARN coven_code::fetch: retrying request";
+        assert_eq!(
+            run_failure_report(&stopped, logged).unwrap(),
+            format!("{limit}\nCoven's error output:\n{logged}")
+        );
+        // A result can arrive before a process stalls during shutdown.
+        let reported = RunFailure {
+            engine_error: Some("Rate limited".into()),
+            run_error: Some(TIMED_OUT.into()),
+        };
+        assert_eq!(
+            run_failure_report(&reported, logged).as_deref(),
+            Some(
+                format!("{limit}\nCoven reported: Rate limited\nCoven's error output:\n{logged}")
+                    .as_str()
+            )
+        );
+        assert_eq!(
+            failure_before_session(&stopped, logged),
+            format!("This run failed. {limit}\nCoven's error output:\n{logged}")
+        );
+        let natural = RunFailure {
+            engine_error: Some("Rate limited".into()),
+            run_error: Some("Coven command failed.".into()),
+        };
+        assert_eq!(
+            failure_before_session(&natural, logged),
+            "Coven command failed."
+        );
+        assert_eq!(
+            run_failure_report(&natural, logged).as_deref(),
+            Some("Coven reported: Rate limited")
+        );
+        // The process runner reports a command that overran in these words.
+        #[cfg(unix)]
+        {
+            let mut command = Command::new("/bin/sh");
+            command.args(["-c", "echo busy >&2; sleep 30"]);
+            let mut diagnostics = ProcessReport::default();
+            let error = execute_command_bounded(
+                command,
+                &AtomicBool::new(false),
+                Duration::from_millis(300),
+                None,
+                OUTPUT_LIMIT,
+                Some(&mut diagnostics),
+            )
+            .unwrap_err();
+            assert_eq!(error, TIMED_OUT);
+            assert_eq!(diagnostics.stderr, "busy");
+            assert_eq!(diagnostics.exit_code, None);
+        }
+    }
+
+    #[test]
+    fn run_failure_timeout_takes_priority_over_a_network_warning_in_both_messages() {
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut file = File::create(&path).unwrap();
+        let stopped = RunFailure {
+            engine_error: None,
+            run_error: Some(TIMED_OUT.into()),
+        };
+        let warning = "error sending request for url (https://example.org/)";
+        let (notice, message) =
+            record_run_failure(&mut file, "session", &stopped, warning, &[]).unwrap();
+        drop(file);
+        let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(saved, notice);
+        assert_eq!(message, format!("This run failed. {}", run_limit_report()));
+        let line = notice["message"]["content"][0]["text"].as_str().unwrap();
+        assert!(line.starts_with(&message));
+        assert!(line.ends_with(warning));
+    }
+
+    #[test]
     fn record_run_failure_keeps_each_report_on_the_transcript() {
         let data = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         fs::create_dir_all(&data).unwrap();
@@ -4603,7 +4938,8 @@ mod tests {
             ),
         ];
         for (failure, stderr, text, has_report) in &cases {
-            let (notice, message) = record_run_failure(&mut file, "run", failure, stderr).unwrap();
+            let (notice, message) =
+                record_run_failure(&mut file, "run", failure, stderr, &[]).unwrap();
             assert_eq!(notice["type"], "system");
             assert_eq!(notice["subtype"], "notice");
             assert_eq!(notice["source"], RUN_FAILURE_SOURCE);
@@ -4709,6 +5045,7 @@ mod tests {
             speed: None,
             max_turns: None,
             attachments: vec![],
+            recovery_id: None,
             grant: None,
             handoff: None,
         };
@@ -4741,6 +5078,7 @@ mod tests {
             speed: None,
             max_turns: None,
             attachments: vec![],
+            recovery_id: None,
             grant: None,
             handoff: None,
         };
@@ -4805,6 +5143,7 @@ mod tests {
                 speed: None,
                 max_turns: None,
                 attachments: vec![],
+                recovery_id: None,
                 grant: None,
                 handoff: None,
             },
@@ -4867,6 +5206,7 @@ mod tests {
                 speed: None,
                 max_turns: None,
                 attachments: vec![],
+                recovery_id: None,
                 grant: None,
                 handoff: None,
             },
@@ -4914,6 +5254,117 @@ mod tests {
                     session_id.is_some()
                 );
             }
+        }
+    }
+
+    // Characterization for #839 (moving Chat off the Coven Code engine): these
+    // pin what Chat does today, so a migration changes each on purpose.
+
+    #[test]
+    fn a_chat_that_names_no_harness_starts_on_coven_code() {
+        // The webview sends no harness for Coven Code, and the iPhone companion
+        // never sends one, so this default places both on the engine. This pins
+        // the default itself; that each sender leaves the harness out is read
+        // from `sendOptions` and `companion/runtime.rs`, not tested here.
+        assert_eq!(new_chat_harness(&run_input(json!({}))), "coven-code");
+        for harness in ["coven-code", "codex", "claude"] {
+            let input = run_input(json!({ "harness": harness }));
+            assert_eq!(new_chat_harness(&input), harness);
+        }
+        let phone = run_input(json!({ "familiarId": "sage" }));
+        let args = run_arguments(&phone, &new_chat_harness(&phone), Path::new("/w"), "hi").unwrap();
+        assert_eq!(&args[..2], ["run", "coven-code"]);
+        assert!(args.windows(2).any(|pair| pair == ["--max-turns", "50"]));
+    }
+
+    #[test]
+    fn a_resumed_chat_keeps_its_harness_and_familiar() {
+        let session = json!({ "id": "s-1", "harness": "coven-code", "familiar_id": "sage" });
+        for options in [
+            json!({}),
+            json!({ "harness": "coven-code", "familiarId": "sage" }),
+        ] {
+            assert_eq!(
+                resumed_target(&session, &run_input(options)).unwrap(),
+                ("coven-code".to_owned(), Some("sage".to_owned()))
+            );
+        }
+        for harness in ["codex", "claude"] {
+            assert_eq!(
+                resumed_target(&session, &run_input(json!({ "harness": harness }))).unwrap_err(),
+                "A resumed session must use its original harness."
+            );
+        }
+        assert_eq!(
+            resumed_target(&session, &run_input(json!({ "familiarId": "onyx" }))).unwrap_err(),
+            "A resumed session must use its original familiar."
+        );
+    }
+
+    #[test]
+    fn a_chat_recorded_on_a_harness_chat_does_not_know_cannot_continue() {
+        // A session that Coven reports on any other runtime is carried as is
+        // and then refused, so a migrated chat needs Chat to accept its runtime.
+        let session = json!({ "id": "s-1", "harness": "coven-native", "familiar_id": "sage" });
+        let input = run_input(json!({ "sessionId": "s-1", "familiarId": "sage" }));
+        let (harness, _) = resumed_target(&session, &input).unwrap();
+        assert_eq!(harness, "coven-native");
+        assert_eq!(
+            run_arguments(&input, &harness, Path::new("/w"), "hi").unwrap_err(),
+            "This harness is not supported in Chat. Use Coven Code, Codex or Claude."
+        );
+    }
+
+    #[test]
+    fn engine_only_capabilities_by_harness() {
+        // (harness, attachments, model rounds, think longer, speed)
+        let matrix = [
+            ("coven-code", true, true, true, true),
+            ("codex", false, false, false, false),
+            ("claude", false, false, true, true),
+        ];
+        const CODEX: &str = "Codex doesn't support Think longer or Speed. Turn them off in Settings › Model to send to this chat.";
+        for (harness, attachments, rounds, think, speed) in matrix {
+            // What each option adds to the command, or the words it is refused with.
+            let cases = [
+                (
+                    json!({ "attachments": [{ "name": "note.txt", "bytes": [65] }] }),
+                    attachments,
+                    vec!["--stream-json-input"],
+                    "Attachments are currently supported only with Coven Code.",
+                ),
+                (
+                    json!({ "maxTurns": 7 }),
+                    rounds,
+                    vec!["--max-turns", "7"],
+                    "This engine does not support model-round budgets. Choose Coven Code in Settings › Model.",
+                ),
+                (json!({ "think": true }), think, vec!["--think"], CODEX),
+                (json!({ "speed": "fast" }), speed, vec!["--speed", "fast"], CODEX),
+            ];
+            for (options, supported, sent, refusal) in cases {
+                let input = run_input(options.clone());
+                match run_arguments(&input, harness, Path::new("/w"), &input.prompt) {
+                    Ok(args) => {
+                        assert!(supported, "{harness} accepted {options}");
+                        assert!(
+                            args.windows(sent.len()).any(|part| part == sent),
+                            "{harness} never told Coven about {options}: {args:?}"
+                        );
+                    }
+                    Err(error) => {
+                        assert!(!supported, "{harness} refused {options}: {error}");
+                        assert_eq!(error, refusal);
+                    }
+                }
+            }
+            let input = run_input(json!({}));
+            let plain = run_arguments(&input, harness, Path::new("/w"), &input.prompt).unwrap();
+            assert_eq!(
+                plain.iter().any(|arg| arg == "--max-turns"),
+                harness == "coven-code",
+                "{harness} always budgeted"
+            );
         }
     }
 
@@ -5015,8 +5466,14 @@ mod tests {
         assert!(String::from_utf8_lossy(&version).contains("coven"));
         assert!(cli_json(&["engine", "status", "--json"]).unwrap()["installed"].is_boolean());
         assert!(cli_json(&["familiars", "--json"]).unwrap().is_array());
-        assert!(cli_json(&["sessions", "--json"]).unwrap()["sessions"].is_array());
-        assert!(cli_json(&["sessions", "--all", "--json"]).unwrap()["sessions"].is_array());
+        let mut count = 0;
+        session_ledger::read(|session| {
+            string(session, "id")?;
+            count += 1;
+            Ok(false)
+        })
+        .unwrap();
+        eprintln!("Read {count} Coven session records.");
     }
 
     #[test]
@@ -5111,6 +5568,7 @@ mod tests {
                 speed: None,
                 max_turns: None,
                 attachments: vec![],
+                recovery_id: None,
                 grant: None,
                 handoff: None,
             };
@@ -5259,6 +5717,7 @@ mod tests {
                 name: "marker.txt".into(),
                 bytes: format!("{marker}\n").into_bytes(),
             }],
+            recovery_id: None,
             grant: None,
             handoff: None,
         };
@@ -5371,6 +5830,7 @@ mod tests {
             speed: None,
             max_turns: None,
             attachments: vec![],
+            recovery_id: None,
             grant: None,
             handoff: Some(HandoffInput {
                 from_familiar_id: sender.clone(),
