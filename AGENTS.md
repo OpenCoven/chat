@@ -18,7 +18,7 @@ Run `pnpm agent:doctor` for a read-only preflight. See the [agent preflight guid
    habits, the `ci:full` label gap, known flaky CI rows, and local test failures that aren't
    yours.
 
-`docs/agent-notes.md` explains the chat transport's continuity gap in depth. The
+`docs/agent-notes.md` records the continuity gap Chat had before v0.1.4. The
 `chat-app-orientation` skill (`.claude/skills/chat-app-orientation/SKILL.md`) is a short version of
 this file for Claude Code.
 

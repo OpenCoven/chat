@@ -2189,13 +2189,10 @@ fn new_chat_harness(input: &SendInput) -> String {
 /// harness or familiar once it has started; a request that names another one
 /// is refused rather than moved (#839).
 fn resumed_target(session: &Value, input: &SendInput) -> Result<(String, Option<String>), String> {
-    let harness = string(session, "harness")?;
-    if input
-        .harness
-        .as_deref()
-        .is_some_and(|requested| requested != harness)
-    {
-        return Err("A resumed session must use its original harness.".into());
+    if let Some(requested) = &input.harness {
+        if requested != string(session, "harness")? {
+            return Err("A resumed session must use its original harness.".into());
+        }
     }
     let familiar = session
         .get("familiar_id")
@@ -2204,7 +2201,7 @@ fn resumed_target(session: &Value, input: &SendInput) -> Result<(String, Option<
     if input.familiar_id.is_some() && input.familiar_id != familiar {
         return Err("A resumed session must use its original familiar.".into());
     }
-    Ok((harness.to_owned(), familiar))
+    Ok((string(session, "harness")?.to_owned(), familiar))
 }
 
 fn send_turn_with_history(
@@ -4699,13 +4696,15 @@ mod tests {
     #[test]
     fn a_chat_that_names_no_harness_starts_on_coven_code() {
         // The webview sends no harness for Coven Code, and the iPhone companion
-        // never sends one, so this default places both on the engine.
+        // never sends one, so this default places both on the engine. This pins
+        // the default itself; that each sender leaves the harness out is read
+        // from `sendOptions` and `companion/runtime.rs`, not tested here.
         assert_eq!(new_chat_harness(&run_input(json!({}))), "coven-code");
         for harness in ["coven-code", "codex", "claude"] {
             let input = run_input(json!({ "harness": harness }));
             assert_eq!(new_chat_harness(&input), harness);
         }
-        let phone = run_input(json!({ "familiarId": "sage", "sessionId": "s-1" }));
+        let phone = run_input(json!({ "familiarId": "sage" }));
         let args = run_arguments(&phone, &new_chat_harness(&phone), Path::new("/w"), "hi").unwrap();
         assert_eq!(&args[..2], ["run", "coven-code"]);
         assert!(args.windows(2).any(|pair| pair == ["--max-turns", "50"]));
@@ -4757,39 +4756,43 @@ mod tests {
             ("codex", false, false, false, false),
             ("claude", false, false, true, true),
         ];
-        let attach = json!([{ "name": "note.txt", "bytes": [65] }]);
+        const CODEX: &str = "Codex doesn't support Think longer or Speed. Turn them off in Settings › Model to send to this chat.";
         for (harness, attachments, rounds, think, speed) in matrix {
-            let send = |options: Value| {
-                let input = run_input(options);
-                run_arguments(&input, harness, Path::new("/w"), &input.prompt)
-            };
-            let attached = send(json!({ "attachments": attach }));
-            assert_eq!(attached.is_ok(), attachments, "{harness} attachments");
-            if !attachments {
-                assert_eq!(
-                    attached.unwrap_err(),
-                    "Attachments are currently supported only with Coven Code."
-                );
+            // What each option adds to the command, or the words it is refused with.
+            let cases = [
+                (
+                    json!({ "attachments": [{ "name": "note.txt", "bytes": [65] }] }),
+                    attachments,
+                    vec!["--stream-json-input"],
+                    "Attachments are currently supported only with Coven Code.",
+                ),
+                (
+                    json!({ "maxTurns": 7 }),
+                    rounds,
+                    vec!["--max-turns", "7"],
+                    "This engine does not support model-round budgets. Choose Coven Code in Settings › Model.",
+                ),
+                (json!({ "think": true }), think, vec!["--think"], CODEX),
+                (json!({ "speed": "fast" }), speed, vec!["--speed", "fast"], CODEX),
+            ];
+            for (options, supported, sent, refusal) in cases {
+                let input = run_input(options.clone());
+                match run_arguments(&input, harness, Path::new("/w"), &input.prompt) {
+                    Ok(args) => {
+                        assert!(supported, "{harness} accepted {options}");
+                        assert!(
+                            args.windows(sent.len()).any(|part| part == sent),
+                            "{harness} never told Coven about {options}: {args:?}"
+                        );
+                    }
+                    Err(error) => {
+                        assert!(!supported, "{harness} refused {options}: {error}");
+                        assert_eq!(error, refusal);
+                    }
+                }
             }
-            let budgeted = send(json!({ "maxTurns": 7 }));
-            assert_eq!(budgeted.is_ok(), rounds, "{harness} model rounds");
-            if !rounds {
-                assert_eq!(
-                    budgeted.unwrap_err(),
-                    "This engine does not support model-round budgets. Choose Coven Code in Settings › Model."
-                );
-            }
-            assert_eq!(
-                send(json!({ "think": true })).is_ok(),
-                think,
-                "{harness} think"
-            );
-            assert_eq!(
-                send(json!({ "speed": "fast" })).is_ok(),
-                speed,
-                "{harness} speed"
-            );
-            let plain = send(json!({})).unwrap();
+            let input = run_input(json!({}));
+            let plain = run_arguments(&input, harness, Path::new("/w"), &input.prompt).unwrap();
             assert_eq!(
                 plain.iter().any(|arg| arg == "--max-turns"),
                 harness == "coven-code",

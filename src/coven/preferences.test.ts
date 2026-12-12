@@ -116,8 +116,11 @@ describe('what a send carries', () => {
   // engine's model list, sends no options for that chat, and offers no attach;
   // the host then refuses the send as an unsupported harness.
   it('sends nothing for a chat on a runtime Chat does not know', () => {
-    const options = runOptions({ ...DEFAULT_PREFERENCES, ...chosen }, 'coven-native');
-    expect(options.harness).toBe('codex');
+    // A model the preferred engine really has, so a leaked one would show.
+    const preferred = { ...chosen, harness: 'claude', model: 'claude-opus-5-5' } as const;
+    const options = runOptions({ ...DEFAULT_PREFERENCES, ...preferred }, 'coven-native');
+    expect(options.harness).toBe('claude');
+    expect(options.model).toBe('claude-opus-5-5');
     expect(sendOptions(options, 'coven-native')).toEqual({});
     expect(canAttach(options, 'coven-native')).toBe(false);
   });
