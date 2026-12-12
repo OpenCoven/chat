@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 
 /// The Coven release Chat installs. Moving it means updating every digest
 /// below from that release's `SHA256SUMS`.
-pub(crate) const COVEN_VERSION: &str = "0.5.2";
+pub(crate) const COVEN_VERSION: &str = "0.5.3";
 /// Larger than any Coven release asset; a bigger response is refused.
 const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
@@ -41,27 +41,27 @@ pub(crate) fn release_for(os: &str, arch: &str) -> Option<Release> {
     };
     match (os, arch) {
         ("macos", "aarch64") => Some(release(
-            "coven-v0.5.2-macos-aarch64.tar.gz",
-            "c73e5e1076ea2865e5bcd27ed91f7dbf86ad368ca801e34b0529abcdf36273d6",
-            18_755_223,
+            "coven-v0.5.3-macos-aarch64.tar.gz",
+            "6cebbdd6cf25f615b4deddfb8a0ce34a3c6cdc63bf1699bf41774646b2d189b8",
+            19_863_820,
             &["coven", "coven-afs-serve"],
         )),
         ("macos", "x86_64") => Some(release(
-            "coven-v0.5.2-macos-x64.tar.gz",
-            "454a6589211e3f98f14376f12a88f5d7c6840ce27bf285b078e218bb94a76b20",
-            19_469_234,
+            "coven-v0.5.3-macos-x64.tar.gz",
+            "7b702774a00d130bde1c8ca7ac752c005c7b8b0cb4be3e021a39d37967a38c8e",
+            20_632_315,
             &["coven", "coven-afs-serve"],
         )),
         ("linux", "x86_64") => Some(release(
-            "coven-v0.5.2-linux-x64.tar.gz",
-            "9639342c6714d72cb84fc141069305dfe2c46f95a963bc380e22fd65769dab97",
-            18_360_660,
+            "coven-v0.5.3-linux-x64.tar.gz",
+            "cb2b7ee1abb4cd66c2af9bea9898f8e5d4a707e52122c045106f0177f080e88e",
+            19_595_554,
             &["coven"],
         )),
         ("windows", "x86_64") => Some(release(
-            "coven-v0.5.2-windows-x64.zip",
-            "e857f6b8ad72141b52c04f5228e2455f409c3c3ba75057bd79eb48cfbd8e4e3b",
-            47_824_500,
+            "coven-v0.5.3-windows-x64.zip",
+            "7bc9f1cb886f47c8c09ac3f87ca0d1cbcf42d26825353f2cbbf3e11c0bb3a224",
+            51_081_844,
             &["coven.exe"],
         )),
         _ => None,
