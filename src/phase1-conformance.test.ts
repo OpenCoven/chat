@@ -21,7 +21,7 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 
-import { describe, expect, test, vi } from 'vitest';
+import { beforeAll, describe, expect, test, vi } from 'vitest';
 
 import { verifyFrozenPackedConsumer } from '../scripts/contract-canary.mjs';
 import {
@@ -896,31 +896,37 @@ describe('Phase 1 real-authority conformance harness', () => {
     30_000,
   );
 
-  test('keeps workflow producer HEAD distinct from the historical executable harness', () => {
+  describe.sequential('Chat authority checkouts', () => {
     const lock = readPhase1ConformanceLock();
-    let workflowRevision = execFileSync('git', ['rev-parse', 'HEAD'], {
-      cwd: projectRoot,
-      encoding: 'utf8',
-    }).trim();
-    let workflowTree = execFileSync('git', ['rev-parse', 'HEAD^{tree}'], {
-      cwd: projectRoot,
-      encoding: 'utf8',
-    }).trim();
     const root = resolve(projectRoot, 'test-results', 'phase1-distinct-authorities', randomUUID());
     const harnessRoot = resolve(root, 'harness');
-    const producerRoot = resolve(root, 'producer');
-    try {
+
+    function checkout(path: string, revision: string) {
+      execFileSync('git', ['clone', '--quiet', '--no-checkout', projectRoot, path]);
+      execFileSync('git', ['checkout', '--quiet', '--detach', revision], { cwd: path });
+    }
+
+    // Both contracts use the same read-only harness. The producer and
+    // frozen production tree stay separate, real, detached Git checkouts.
+    beforeAll(() => {
       mkdirSync(root, { recursive: true });
-      const checkouts: Array<readonly [string, string]> = [
-        [harnessRoot, lock.harness.revision],
-        [producerRoot, workflowRevision],
-      ];
-      for (const [destination, revision] of checkouts) {
-        execFileSync('git', ['clone', '--quiet', '--no-checkout', projectRoot, destination]);
-        execFileSync('git', ['checkout', '--quiet', '--detach', revision], {
-          cwd: destination,
-        });
+      const cleanup = () => rmSync(root, { recursive: true, force: true });
+      try {
+        checkout(harnessRoot, lock.harness.revision);
+        return cleanup;
+      } catch (error) {
+        cleanup();
+        throw error;
       }
+    }, 30_000);
+
+    test('keeps workflow producer HEAD distinct from the historical executable harness', () => {
+      const sourceRevision = execFileSync('git', ['rev-parse', 'HEAD'], {
+        cwd: projectRoot,
+        encoding: 'utf8',
+      }).trim();
+      const producerRoot = resolve(root, `producer-${randomUUID()}`);
+      checkout(producerRoot, sourceRevision);
       // Use a distinct producer fixture even while a local pin update names HEAD.
       writeFileSync(resolve(producerRoot, 'producer-fixture.txt'), 'distinct producer tree\n');
       execFileSync('git', ['add', 'producer-fixture.txt'], { cwd: producerRoot });
@@ -940,14 +946,17 @@ describe('Phase 1 real-authority conformance harness', () => {
         ],
         { cwd: producerRoot },
       );
-      workflowRevision = execFileSync('git', ['rev-parse', 'HEAD'], {
-        cwd: producerRoot,
-        encoding: 'utf8',
-      }).trim();
-      workflowTree = execFileSync('git', ['rev-parse', 'HEAD^{tree}'], {
-        cwd: producerRoot,
-        encoding: 'utf8',
-      }).trim();
+      const [workflowRevision, workflowTree] = execFileSync(
+        'git',
+        ['rev-parse', 'HEAD', 'HEAD^{tree}'],
+        {
+          cwd: producerRoot,
+          encoding: 'utf8',
+        },
+      )
+        .trim()
+        .split(/\s+/u);
+      if (!workflowRevision || !workflowTree) throw new Error('Missing producer identity.');
       expect(workflowRevision).not.toBe(lock.harness.revision);
       const result = validateSchemaV2AuthorityCheckouts({
         lock,
@@ -970,10 +979,30 @@ describe('Phase 1 real-authority conformance harness', () => {
           producerIdentity: { revision: workflowRevision, tree: workflowTree },
         }),
       ).toThrow(/harness|producer/u);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  }, 30_000);
+    }, 30_000);
+
+    test.skipIf(process.platform === 'win32')(
+      'accepts exact frozen Chat production authority independently of harness ancestry',
+      () => {
+        const roots = {
+          chatRoot: resolve(root, `chat-${randomUUID()}`),
+          chatHarnessRoot: harnessRoot,
+        };
+        checkout(roots.chatRoot, lock.chat.revision);
+        expect(() => assertProductionChatAuthority(roots, lock)).not.toThrow();
+        // Reuse the clean checkout already at the wrong production revision.
+        const substituted = { ...roots, chatRoot: roots.chatHarnessRoot };
+        expect(() => assertProductionChatAuthority(substituted, lock)).toThrow(
+          'Production Chat identity does not match the immutable authority lock.',
+        );
+        appendFileSync(resolve(roots.chatRoot, 'src-tauri/src/coven.rs'), '\n// substituted\n');
+        expect(() => assertProductionChatAuthority(roots, lock)).toThrow(
+          'Production Chat is dirty',
+        );
+      },
+      30_000,
+    );
+  });
 
   test('scrubs OIDC and GitHub bearer variables before evidence work begins', () => {
     const environment = {
@@ -3506,107 +3535,115 @@ describe('Phase 1 real-authority conformance harness', () => {
     },
   );
 
-  test('binds SDK candidate and evidence independently and rejects substituted authority', () => {
+  describe.sequential('SDK candidate and evidence authority', () => {
     const lock = structuredClone(readPhase1ConformanceLock());
-    const root = mkdtempSync(resolve(tmpdir(), 'sdk-authority-'));
-    const roots = {
-      sdkRoot: resolve(root, 'candidate'),
-      sdkEvidenceRoot: resolve(root, 'evidence'),
-    };
-    const git = (cwd: string, args: string[]) =>
-      execFileSync('git', args, {
-        cwd,
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-      }).trim();
-    try {
-      for (const path of Object.values(roots)) {
-        mkdirSync(path);
-        git(path, ['init', '--initial-branch=main']);
-        git(path, ['config', 'user.name', 'OpenCoven test']);
-        git(path, ['config', 'user.email', 'opencoven-test@example.com']);
-        git(path, ['config', 'commit.gpgsign', 'false']);
+    let roots: { sdkRoot: string; sdkEvidenceRoot: string };
+    beforeAll(() => {
+      const root = mkdtempSync(resolve(tmpdir(), 'sdk-authority-'));
+      roots = {
+        sdkRoot: resolve(root, 'candidate'),
+        sdkEvidenceRoot: resolve(root, 'evidence'),
+      };
+      const cleanup = () => rmSync(root, { recursive: true, force: true });
+      const git = (cwd: string, args: string[]) =>
+        execFileSync('git', args, {
+          cwd,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        }).trim();
+      try {
+        for (const path of Object.values(roots)) {
+          mkdirSync(path);
+          git(path, ['init', '--initial-branch=main']);
+        }
+        for (const [directory, name] of [
+          ['core', '@opencoven/sdk-core'],
+          ['cave', '@opencoven/cave-client'],
+          ['coven', '@opencoven/coven-client'],
+          ['sdk', '@opencoven/sdk'],
+        ] as const) {
+          const path = resolve(roots.sdkRoot, 'packages', directory);
+          mkdirSync(path, { recursive: true });
+          writeFileSync(
+            resolve(path, 'package.json'),
+            JSON.stringify({ name, version: lock.release.sdkManifest.version }),
+          );
+        }
+        for (const key of ['assertionRegistry', 'schema', 'contract'] as const) {
+          const entry = lock.evidence[key];
+          const bytes = `fixture ${key}\n`;
+          const path = resolve(roots.sdkEvidenceRoot, entry.path);
+          mkdirSync(dirname(path), { recursive: true });
+          writeFileSync(path, bytes);
+          entry.sha256 = createHash('sha256').update(bytes).digest('hex');
+        }
+        for (const path of Object.values(roots)) {
+          git(path, ['add', '.']);
+          git(path, [
+            '-c',
+            'user.name=OpenCoven test',
+            '-c',
+            'user.email=opencoven-test@example.com',
+            '-c',
+            'commit.gpgsign=false',
+            'commit',
+            '-m',
+            'fixture authority',
+          ]);
+        }
+        lock.sdk.revision = git(roots.sdkRoot, ['rev-parse', 'HEAD']);
+        lock.evidence.revision = git(roots.sdkEvidenceRoot, ['rev-parse', 'HEAD']);
+        return cleanup;
+      } catch (error) {
+        cleanup();
+        throw error;
       }
-      for (const [directory, name] of [
-        ['core', '@opencoven/sdk-core'],
-        ['cave', '@opencoven/cave-client'],
-        ['coven', '@opencoven/coven-client'],
-        ['sdk', '@opencoven/sdk'],
-      ] as const) {
-        const path = resolve(roots.sdkRoot, 'packages', directory);
-        mkdirSync(path, { recursive: true });
-        writeFileSync(
-          resolve(path, 'package.json'),
-          JSON.stringify({ name, version: lock.release.sdkManifest.version }),
-        );
-      }
-      for (const key of ['assertionRegistry', 'schema', 'contract'] as const) {
-        const entry = lock.evidence[key];
-        const bytes = `fixture ${key}\n`;
-        const path = resolve(roots.sdkEvidenceRoot, entry.path);
-        mkdirSync(dirname(path), { recursive: true });
-        writeFileSync(path, bytes);
-        entry.sha256 = createHash('sha256').update(bytes).digest('hex');
-      }
-      for (const path of Object.values(roots)) {
-        git(path, ['add', '.']);
-        git(path, ['commit', '-m', 'fixture authority']);
-      }
-      lock.sdk.revision = git(roots.sdkRoot, ['rev-parse', 'HEAD']);
-      lock.evidence.revision = git(roots.sdkEvidenceRoot, ['rev-parse', 'HEAD']);
+    }, 30_000);
+
+    test('accepts the locked SDK candidate and independent evidence', () => {
       expect(() => assertSdkCandidateProvenance(roots, lock)).not.toThrow();
-      for (const key of ['sdk', 'evidence'] as const) {
+    }, 30_000);
+
+    test.each(['sdk', 'evidence'] as const)(
+      'rejects a substituted %s revision',
+      (key) => {
         const wrong = structuredClone(lock);
         wrong[key].revision = 'f'.repeat(40);
         expect(() => assertSdkCandidateProvenance(roots, wrong)).toThrow('identity does not match');
-      }
-      for (const key of ['assertionRegistry', 'schema', 'contract'] as const) {
+      },
+      30_000,
+    );
+
+    test.each(['assertionRegistry', 'schema', 'contract'] as const)(
+      'rejects a substituted %s digest',
+      (key) => {
         const wrong = structuredClone(lock);
         wrong.evidence[key].sha256 = 'f'.repeat(64);
-        expect(() => assertSdkCandidateProvenance(roots, wrong)).toThrow();
-      }
-      appendFileSync(resolve(roots.sdkRoot, 'packages/core/package.json'), '\n');
-      expect(() => assertSdkCandidateProvenance(roots, lock)).toThrow();
-      git(roots.sdkRoot, ['checkout', '--', '.']);
-      appendFileSync(resolve(roots.sdkEvidenceRoot, lock.evidence.contract.path), '\n');
-      expect(() => assertSdkCandidateProvenance(roots, lock)).toThrow();
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  }, 30_000);
-
-  test.skipIf(process.platform === 'win32')(
-    'accepts exact frozen Chat production authority independently of harness ancestry',
-    () => {
-      const lock = readPhase1ConformanceLock();
-      const root = mkdtempSync(resolve(tmpdir(), 'chat-packaged-authority-'));
-      const roots = { chatRoot: resolve(root, 'chat'), chatHarnessRoot: resolve(root, 'harness') };
-      try {
-        for (const [path, revision] of [
-          [roots.chatRoot, lock.chat.revision],
-          [roots.chatHarnessRoot, lock.harness.revision],
-        ] as const) {
-          execFileSync('git', ['clone', '--quiet', '--no-checkout', projectRoot, path]);
-          execFileSync('git', ['checkout', '--quiet', '--detach', revision], { cwd: path });
-        }
-        expect(() => assertProductionChatAuthority(roots, lock)).not.toThrow();
-        execFileSync('git', ['checkout', '--quiet', '--detach', lock.harness.revision], {
-          cwd: roots.chatRoot,
-        });
-        expect(() => assertProductionChatAuthority(roots, lock)).toThrow(
-          'Production Chat identity does not match the immutable authority lock.',
+        expect(() => assertSdkCandidateProvenance(roots, wrong)).toThrow(
+          'does not match the immutable conformance lock',
         );
-        execFileSync('git', ['checkout', '--quiet', '--detach', lock.chat.revision], {
-          cwd: roots.chatRoot,
-        });
-        appendFileSync(resolve(roots.chatRoot, 'src-tauri/src/coven.rs'), '\n// substituted\n');
-        expect(() => assertProductionChatAuthority(roots, lock)).toThrow();
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    },
-    30_000,
-  );
+      },
+      30_000,
+    );
+
+    test.each(['candidate', 'evidence'])(
+      'rejects a dirty SDK %s checkout',
+      (name) => {
+        const path =
+          name === 'candidate'
+            ? resolve(roots.sdkRoot, 'packages/core/package.json')
+            : resolve(roots.sdkEvidenceRoot, lock.evidence.contract.path);
+        const original = readFileSync(path);
+        try {
+          appendFileSync(path, '\n');
+          expect(() => assertSdkCandidateProvenance(roots, lock)).toThrow('is dirty');
+        } finally {
+          writeFileSync(path, original);
+        }
+      },
+      30_000,
+    );
+  });
 
   test('builds the conformance driver around production adapter bytes from the locked Chat commit', () => {
     const source = readFileSync(
