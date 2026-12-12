@@ -653,15 +653,14 @@ const TranscriptBlock = memo(
           </button>
         )}
         {block.message.report && (
-          <details>
-            <summary>View diagnostic report</summary>
+          <Disclosure label="View diagnostic report">
             <pre>{block.message.report}</pre>
             <CopyButton
               className="coven-notice-copy"
               text={block.message.report}
               label="Copy report"
             />
-          </details>
+          </Disclosure>
         )}
       </section>
     ) : block.message.role === 'output' ? (
