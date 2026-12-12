@@ -3,15 +3,21 @@
 .fr-shell.coven-onboarding {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  place-items: center;
-  height: auto;
-  min-height: 100vh;
+  /* The window never scrolls (html, body and #root clip), so setup scrolls
+     itself: it takes the window's height and no more. The card is centred by
+     its auto margins rather than by place-items, so a card taller than the
+     window starts at the top instead of spilling above it, out of reach. */
+  justify-items: center;
+  align-items: start;
+  height: 100%;
+  min-height: 0;
   min-width: 0;
   overflow: auto;
   padding: 32px 16px;
 }
 
 .coven-onboarding-card {
+  margin-block: auto;
   width: min(560px, 100%);
   display: grid;
   gap: 20px;
@@ -146,13 +152,7 @@
   color: var(--color-danger, var(--text-primary));
 }
 
-.coven-onboarding-manual summary {
-  cursor: pointer;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.coven-onboarding-manual[open] {
+.coven-onboarding-manual .fr-disclosure-panel:not([hidden]) {
   display: grid;
   gap: 6px;
 }

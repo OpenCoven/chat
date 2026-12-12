@@ -12,12 +12,12 @@ happen. You don't need Cave, a Cave pairing, or a separate demo build.
 
 ### Availability
 
-The published **[v0.1.3 prerelease](https://github.com/OpenCoven/chat/releases/tag/v0.1.3)** provides the following desktop packages (verified November 23, 2026):
+Download the installers and checksums for the [v0.1.8 prerelease](https://github.com/OpenCoven/chat/releases/tag/v0.1.8).
 
 | Platform | Package | Before installing |
 | --- | --- | --- |
 | macOS, Apple silicon or Intel | `.dmg` for your processor | Signed and notarized |
-| Windows, x64 | `.exe` or `.msi` | Unsigned; read the release's installation notes |
+| Windows, x64 | `.exe` or `.msi` | Both installers are Authenticode-signed and timestamped. See the release notes for installation instructions. |
 | Linux, x64 | `.deb` or `.AppImage` | Unsigned. Needs glibc 2.39 or newer (Ubuntu 24.04 or later, for example) and the ALSA library (`libasound2t64` on Ubuntu); on older systems such as Ubuntu 22.04 or Debian 12, setup can't finish |
 | iPhone companion | Distributed separately through TestFlight | Requires a paired, awake Mac on the same local network; [companion guide](docs/iphone-companion.md) |
 | Browser preview | Developer UI preview only | Cannot reach Coven or run chats; use the desktop app |
@@ -68,24 +68,43 @@ The window title names the familiar you're viewing, such as `Astra — Coven Cha
 have ended in other chats you haven't opened yet, the title leads with a count, so a window in the
 background shows that a reply is waiting.
 
-Closed rails stay on screen as 28px full-height tabs: **Familiars** on the left and the selected
-familiar's name on the right. Click anywhere along a tab to reopen its rail. The tabs reserve their
-own space instead of covering chat content, with opaque smoky surfaces, subtle depth, and visible
-keyboard focus.
+Every familiar's portrait stays on screen. On the wide and medium tiers, the familiar list folds
+to a 60px column of avatars on the left, one round avatar per familiar. Choose an avatar to switch
+to that familiar. The selected familiar's avatar has a ring, the familiar answering now has a
+softly pulsing ring, and an avatar carries a dot for a finished run you haven't opened yet (red
+for a failed run). Rest the pointer on the column,
+or move keyboard focus into it, and the rest of the list (names, previews, search and Settings)
+slides out over the panels beside it, with the avatars staying where they are. Move away and it
+folds back. A tap on a touch screen chooses a familiar without leaving the names open.
+
+The **Familiars** button at the top of the list pins it open. Pinned, the list takes its own
+272px column and moves the panels over instead of covering them; press it again to unpin. Its
+accessible name says whether it pins or unpins, and gives the count of finished runs you haven't
+opened.
+
+On the compact tier, the closed list is a 28px full-height **Familiars** tab that opens it as a
+drawer, and the closed details panel is a tab on the right with the selected familiar's name. Click
+anywhere along a tab to reopen its drawer. On the wide and medium tiers the details panel opens
+from the **Show inspector** button at the start of the conversation's header.
+
+On the wide tier the details panel sits between the familiar list and the conversation, which
+overlaps it by its rounded corner. On the medium tier it opens as a drawer beside the avatar column,
+so the avatars stay usable while it is open. The list, the panel and their contents move on a
+slower curve opening than closing; with **Reduce motion** on, they appear and disappear at once.
 
 Replies and the composer share a responsive reading column up to 1200px wide (36% wider than the
 previous 880px limit), while the app frame stays still. The window can shrink to 480×520:
 
-- above 1100px, both rails stay in the grid;
-- below that, the inspector folds into a drawer;
+- above 1100px, the avatar column and the details panel stay in the grid;
+- below that, the details panel opens as a drawer beside the avatar column;
 - at 760px or less, both rails become drawers that open one at a time.
 
-While both rails are in the grid, the inspector can be resized. Drag its left edge, or Tab to the
-**Resize inspector** handle on that edge and press **Left** or **Right** (16px a step; the keys
-mirror in a right-to-left layout), or **Home** and **End** for the ends. The handle gives screen readers
+While the details panel is in the grid, it can be resized. Drag the edge between it and the
+conversation, or Tab to the **Resize inspector** handle on that edge and press **Right** to widen
+it or **Left** to narrow it (16px a step; the keys mirror in a right-to-left layout), or **Home** and **End** for the ends. The handle gives screen readers
 its width in pixels. It ranges from 280px to
-600px, and the conversation column always keeps at least 440px, so a narrower window or an open
-familiars list can hold the inspector under your choice for a while; the width you chose comes back
+600px, and the conversation column always keeps at least 440px, so a narrower window or a pinned
+familiar list can hold the inspector under your choice for a while; the width you chose comes back
 when there is room. The default is 360px, and Settings → General shows the current width with a
 **Reset**. Only that number is remembered on this device. In the drawer layouts there is no
 handle; drawers keep their own width.
@@ -94,9 +113,9 @@ handle; drawers keep their own width.
 
 | Shortcut | What it does |
 | --- | --- |
-| **Cmd/Ctrl+\\** | Show or hide the familiar list |
+| **Cmd/Ctrl+\\** | Pin or unpin the familiar list (on the compact tier, open or close its drawer) |
 | **Cmd/Ctrl+Shift+\\** | Show or hide the inspector |
-| **Cmd/Ctrl+K** | Go to the familiar search, opening the list if it's closed |
+| **Cmd/Ctrl+K** | Go to the familiar search, revealing the list if it's folded |
 | **Cmd/Ctrl+[** and **Cmd/Ctrl+]** | Step to the previous or next familiar, in the list's own order and filter |
 | **Cmd/Ctrl+F** | Open a find bar over the conversation that counts the messages and tool calls containing your text |
 | **Escape** | Stop the run in progress, as the composer's **esc · stop** control says |
@@ -140,7 +159,7 @@ uses. Chat doesn't infer them from familiar directories or chat history. Read-on
 are labeled separately, and only the selected familiar's granted projects appear. Chat reads this
 local metadata without needing Cave to run, and it doesn't import conversations or modify
 permissions. Without a configured registry and grants, Chat assumes no project access. Choose
-**Refresh Coven** after you change grants.
+**Refresh local data** at the bottom of the details panel's **Overview** after you change grants.
 
 The composer is one framed box: the message field, then a toolbar with attach (**+**, in Coven
 Code chats) and **Add context** on the left and **Send** on the right, then a details row. The details row shows what
@@ -178,13 +197,17 @@ A run belongs to the familiar it was sent to. If you switch to another familiar 
 - the thread you're viewing doesn't claim the run.
 
 When that run ends, their row reads **New reply** (or **Run failed**) until you open them again. A
-run you stop yourself leaves no marker. While the familiar list is collapsed, its tab carries a
-count of these runs so you don't miss them.
+run you stop yourself leaves no marker. While the familiar list is folded, you still see them.
+On the wide and medium tiers, each such familiar's avatar carries a dot, and the **Familiars**
+pin's accessible name gives the count. On the compact tier, the
+**Familiars** tab carries the count. During a familiar's first message, before Coven lists its
+chat, its row reads **Starting your conversation** and the details panel's Chat row reads
+**Starting**.
 
 ## Errors and connection details
 
-Connection diagnostics stay collapsed during normal use. The collapsed connection details have a
-**Copy** control, for a bug report.
+When Coven is ready, Chat shows no connection details in the transcript. When it isn't, a **Coven
+setup required** section shows the status and is open by default.
 
 Error notices have **Copy** and dismiss controls. A notice also clears on your next send, when you
 switch familiars, or when you refresh. When a chat's history couldn't be read, its notice offers
@@ -228,10 +251,14 @@ engine isn't installed, the empty thread also shows the one command that install
 (`npm install -g @opencoven/cli` or `coven engine install`) with a **Copy** control. Chat never
 runs it for you: run it in a terminal, then choose **Check again**.
 
+The inspector's Overview follows the same states while no familiar is selected. Without a connected
+CLI it says to connect, and with none configured it says to configure one; both point at **Refresh
+local data** just below. It asks you to select a familiar only when there is one to select.
+
 ## Settings
 
-Open **Settings** with the gear above the familiar list or in the thread header,
-or press **Cmd/Ctrl+,**. It has seven sections:
+Open **Settings** with the settings (sliders) button above the familiar list or in the thread
+header, or press **Cmd/Ctrl+,**. It has seven sections:
 
 - **General:** text size and **Group tool calls**.
 - **Model:** what new chats run on, and the model, reasoning and speed each message asks for.
@@ -259,7 +286,7 @@ The presets include GPT-6 Astra, GPT-6.1 Sol, GPT-6.1 Terra and GPT-6 Luna, plus
 
 ### Updates
 
-Chat checks for a newer release a few seconds after it opens, and again whenever you choose **Check for updates** under **About**. When one is available, a dot appears on the gear, and **About** shows the new version and its notes. Nothing installs until you choose **Restart to update**. Chat then downloads the update, checks its signature against the key built into the app, installs it, and restarts. **Restart to update** waits while a reply is running, because restarting would end it. If a check or an install fails, **About** says so in plain words, and **Copy update details** copies the full error.
+Chat checks for a newer release a few seconds after it opens, and again whenever you choose **Check for updates** under **About**. When one is available, a dot appears on the settings (sliders) button above the familiar list, and **About** shows the new version and its notes. Nothing installs until you choose **Restart to update**. Chat then downloads the update, checks its signature against the key built into the app, installs it, and restarts. **Restart to update** waits while a reply is running, because restarting would end it. If a check or an install fails, **About** says so in plain words, and **Copy update details** copies the full error.
 
 Chat looks for updates in one place: the `updater` release on [GitHub](https://github.com/OpenCoven/chat/releases). Versions before the first release with the updater can't update themselves, so install that release by hand.
 
@@ -368,7 +395,10 @@ The search box matches a familiar's name, identity, or purpose. From the search 
 opens the first match, **Escape** clears the filter, and the arrow keys move into and along the
 list. A search that matches nothing offers **Clear search**. Choosing a familiar, by click or by
 **Enter**, puts the cursor in the composer as soon as their thread is ready. A row whose familiar
-has unsent text leads its preview with **Draft:** and that text.
+has unsent text leads its preview with **Draft:** and that text. Each row's accessible name says
+what the row shows beside the familiar's name: responding, stopping, asks for permission, new reply,
+work unfinished, run failed, or unsent draft, for example "Astra (responding, unsent draft)". Its
+description is the draft, or else the last message.
 
 The thread header captions the familiar's name with when their chat last moved (hover for the full
 timestamp). An empty thread shows the familiar's purpose under its heading.
@@ -378,6 +408,11 @@ The inspector's Overview shows:
 - the familiar's purpose, identity, and workspace, each path with its own **Copy** control;
 - whether their chat is active, archived, or not yet started;
 - the chat's last activity.
+
+**Refresh local data**, at the bottom of the Overview, reloads the familiars and chats from Coven.
+**Settings › About** has the same button. The thread header has no refresh button: it holds just
+the settings button and, for an archived chat, **Restore chat**. A message that asks you to
+refresh names the details panel's button.
 
 Activity reports the run state, and how the most recent run in this window ended and how long it
 took. It also counts the messages you sent, the replies, and the tool calls (with failures and a
@@ -398,12 +433,14 @@ Claude Code and Codex threads continue from the harness's own session store. Cov
 
 When a Coven Code message exhausts its model-round allowance, Chat keeps partial output and marks the work unfinished. **Continue saved work** appears only after the native runtime settles and confirms saved backing history; it starts another finite allowance on the same engine conversation. Stop, provider and authentication failures remain separate outcomes.
 
-The chat's actions live behind the **Chat actions** control, the ⋯ in the thread header. Focus
-returns there after the delete dialog closes. **Archive chat** keeps the saved history and removes
+**Archive chat** and **Delete chat** sit at the bottom of the details panel's **Overview**, and
+only once the familiar has a chat. Focus returns to **Delete chat** after its dialog closes.
+**Archive chat** keeps the saved history and removes
 the familiar from the familiar list. An archived chat shows **Restore chat** in the header itself,
 since restoring is what lets you send again. The familiar list shows active chats; turn on **Show
-archived chats** in **Settings › Chats** to list archived ones instead. Archived history is
-preserved, and archive state survives refreshes and app restarts.
+archived chats** in **Settings › Chats** to list archived ones instead. Restoring a chat from that
+list turns the archived view off and keeps the restored familiar selected, ready for a message.
+Archived history is preserved, and archive state survives refreshes and app restarts.
 
 **Delete chat** asks for confirmation and is strictly app-local. It removes every saved transcript
 the chat is made of (Chat saves one per message you send), the attachments sent in the chat, and
@@ -453,8 +490,10 @@ Wide code and tables scroll inside the message. Raw HTML is disabled, and remote
 aren't fetched automatically. Only web (`http` and `https`) links and in-page `#` links stay links;
 any other destination shows as plain text. Each reply has a **Copy** control that copies its
 Markdown source, and so do your own messages. Each fenced code block names its language and has its
-own **Copy** control for the code alone. The control reports "Copied" only after the clipboard
-accepts the text, and "Copy failed" when it doesn't.
+own **Copy** control for the code alone. Copy controls are icon buttons, named for what they copy.
+A control shows a check and reports "Copied" only after the clipboard accepts the text, and shows a
+warning and reports "Copy failed" when it doesn't. The outcome appears as the icon and its tooltip,
+and screen readers announce it.
 
 A web link in a reply never opens straight from the message. A click, a middle or modifier click,
 or Enter on a focused link first shows **Open this link?**. It names the site on its own line, shows
@@ -483,7 +522,7 @@ Reload, Save as, Print and the like) out of that menu, since they would reload o
 own window, so a right-click with no text to act on, such as on a link with nothing selected, opens
 no menu there. Chat keeps no address after the review closes.
 
-Each table in a reply has two controls above it. **Copy table Markdown** copies that table's
+Each table in a reply has two icon controls above it. **Copy table Markdown** copies that table's
 source exactly as the reply wrote it, escapes, alignment markers, links and inline code included,
 and reports "Copied" or "Copy failed" like the other Copy controls. **Expand table** opens the
 table in a sheet over the window, labeled as the table as it read when you expanded it: the reply
@@ -543,7 +582,9 @@ refuses it, and Chat asks you to review it again.
 
 When the familiar can't take a mission, the tab says why and offers **Try again**. That happens
 when Coven is too old to have missions, isn't running, or doesn't know the familiar yet. For the
-last case, the tab shows the `coven familiar-ledger register` command to run.
+last case, the tab shows the `coven familiar-ledger register` command to run. When Chat can't
+check the familiar or load its earlier missions at all, the tab shows one error card with **Try
+again**. The raw errors stay folded under **Technical details**, with a copy control.
 
 Chat keeps each mission's keys in a private folder, so it shows the mission again after a
 restart and can still learn the outcome of one it was sending when it closed (see
@@ -554,12 +595,12 @@ storage.
 
 ## Remote screen (VNC)
 
-The **Show screen** button in the thread header opens a viewer pane above the transcript. Enter the
+The details panel's **Screen** tab, after Overview, Activity and Missions, opens the viewer. Enter the
 WebSocket address of a VNC server that speaks the noVNC transport (for example, the `websockify`
 endpoint of a Daytona sandbox, with its access token in the query string) and an optional password,
 then choose **Connect**. The desktop appears scaled to fit and starts in **view only** mode; clear
 that toggle to send mouse and keyboard input. The status line names the desktop the server
-reports. A failure names the reason the host saw: an HTTP status instead of a WebSocket upgrade, a
+reports, or the familiar when the server names none. A failure names the reason the host saw: an HTTP status instead of a WebSocket upgrade, a
 refused or timed-out connection, a handshake that didn't complete, or a server that rejected the
 password.
 
@@ -572,9 +613,11 @@ forwards opaque frames both ways, and reports the close. The host:
 - holds at most two screens per window.
 
 Its error messages never repeat the address, because the address may carry a token. The address
-and password live only in the pane while it's open. Closing the pane, switching away, or closing
-the window drops the connection, and nothing is written to browser storage. In the browser
-(`pnpm dev`), the pane says that screen viewing needs the desktop app.
+and password live only in the viewer while it's open. Moving to another tab of the details panel,
+or closing the details panel, keeps the connection, so you can come back to it. Choosing another
+familiar ends it. So do **Close screen** (which returns the panel to Overview) and closing the
+window. Nothing is written to browser storage. In the browser (`pnpm dev`), the viewer says that screen viewing needs
+the desktop app.
 
 The VNC client is [noVNC](https://github.com/novnc/noVNC) 1.7.0, vendored
 under `src/vendor/novnc` (MPL-2.0); see its `README.md` for provenance.

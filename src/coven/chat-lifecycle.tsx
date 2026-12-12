@@ -1,23 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Icon } from '../design/minimal-icons';
 import type { ChatLifecycle } from '../lib/coven-runtime';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '../ui/dropdown-menu';
 import './chat-lifecycle.css';
 
-export function ChatLifecycleControls({
-  id,
-  title,
-  archived,
-  disabled,
-  pending,
-  error,
-  onChange,
-}: {
+type LifecycleProps = {
   id: string;
   title: string;
   archived: boolean;
@@ -25,10 +10,38 @@ export function ChatLifecycleControls({
   pending: boolean;
   error: string;
   onChange: (next: ChatLifecycle) => void;
-}) {
+};
+
+/** The header's share of the lifecycle: only what lets an archived chat send again. */
+export function ChatLifecycleControls({ archived, disabled, onChange }: LifecycleProps) {
+  if (!archived) return null;
+  return (
+    <div className="coven-lifecycle">
+      <span className="coven-archived-label">Archived · restore to send</span>
+      <button
+        type="button"
+        className="fr-btn fr-btn--secondary"
+        disabled={disabled}
+        onClick={() => onChange('active')}
+      >
+        Restore chat
+      </button>
+    </div>
+  );
+}
+
+/** Archive and Delete, at the bottom of the details panel's Overview. */
+export function ChatLifecycleActions({
+  id,
+  title,
+  archived,
+  disabled,
+  pending,
+  error,
+  onChange,
+}: LifecycleProps) {
   const dialog = useRef<HTMLDialogElement>(null);
-  // The menu item that opens the dialog is gone by the time it closes, so
-  // focus goes back to the control that opened the menu.
+  // Focus goes back to the Delete button once the dialog closes.
   const trigger = useRef<HTMLButtonElement>(null);
   const [confirming, setConfirming] = useState(false);
   useEffect(() => {
@@ -40,39 +53,28 @@ export function ChatLifecycleControls({
     if (id) setConfirming(false);
   }, [id]);
   return (
-    <div className="coven-lifecycle">
-      {archived && <span className="coven-archived-label">Archived · restore to send</span>}
-      {/* Restoring is what lets the reader send again, so it stays in view;
-          the rarer actions wait in the menu. */}
-      {archived && (
+    <div className="coven-lifecycle-actions">
+      <div className="coven-lifecycle-buttons">
+        {!archived && (
+          <button
+            type="button"
+            className="fr-btn fr-btn--secondary fr-btn--sm"
+            disabled={disabled}
+            onClick={() => onChange('archived')}
+          >
+            Archive chat
+          </button>
+        )}
         <button
-          type="button"
-          className="fr-btn fr-btn--secondary"
-          disabled={disabled}
-          onClick={() => onChange('active')}
-        >
-          Restore chat
-        </button>
-      )}
-      <DropdownMenu>
-        <DropdownMenuTrigger
           ref={trigger}
-          className="fr-icon-btn fr-icon-btn--sm coven-lifecycle-trigger"
-          aria-label="Chat actions"
-          title="Chat actions"
+          type="button"
+          className="fr-btn fr-btn--secondary fr-btn--sm coven-lifecycle-danger"
           disabled={disabled}
+          onClick={() => setConfirming(true)}
         >
-          <Icon name="dots-three" size={16} />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          {!archived && (
-            <DropdownMenuItem onClick={() => onChange('archived')}>Archive chat</DropdownMenuItem>
-          )}
-          <DropdownMenuItem className="coven-lifecycle-danger" onClick={() => setConfirming(true)}>
-            Delete chat
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+          Delete chat
+        </button>
+      </div>
       <dialog
         ref={dialog}
         className="coven-delete-dialog"
@@ -107,7 +109,7 @@ export function ChatLifecycleControls({
         <p>{title}</p>
         <p id="coven-delete-description">
           This permanently removes this chat and its saved local transcript from Chat. It cannot be
-          restored. Original CLI/Cave history is untouched. This does not cancel a running agent.
+          restored. Coven keeps its own record of the session. This does not cancel a running agent.
         </p>
         {confirming && error && <p role="alert">{error}</p>}
         <div className="coven-delete-actions">

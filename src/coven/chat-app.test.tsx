@@ -30,7 +30,9 @@ function MockLayout(props: ChatLayoutProps) {
       {props.familiars
         .filter(
           (familiar) =>
-            !props.sessions.find((session) => session.familiarId === familiar.id)?.archived,
+            Boolean(
+              props.sessions.find((session) => session.familiarId === familiar.id)?.archived,
+            ) === Boolean(props.archivedFilter),
         )
         .map((familiar) => (
           <button type="button" key={familiar.id} onClick={() => props.onFamiliar(familiar.id)}>
@@ -49,6 +51,14 @@ function MockLayout(props: ChatLayoutProps) {
           >{`Decline ${approval.summary}`}</button>
         </div>
       ))}
+      <label>
+        <input
+          type="checkbox"
+          checked={Boolean(props.archivedFilter)}
+          onChange={(event) => props.onArchivedFilter?.(event.target.checked)}
+        />
+        Show archived
+      </label>
       <output data-testid="head">{props.sessionId}</output>
       <output data-testid="familiar">{props.familiarId}</output>
       <output data-testid="run-familiar">{props.busy ? props.runFamiliarId : 'idle'}</output>
@@ -772,6 +782,34 @@ describe('canonical familiar controller', () => {
     expect(stored.find((session) => session.id === 'one')).toEqual({ ...first, archived: true });
   });
 
+  it('keeps a restored familiar selected and lists it with the active chats (#806)', async () => {
+    const api = runtime();
+    let stored = [first, { ...second, archived: true }];
+    vi.mocked(api.listSessions).mockImplementation(async () => stored);
+    vi.mocked(api.changeChatLifecycle).mockImplementation(async (id, state) => {
+      stored = stored.map((session) =>
+        session.id === id ? { ...session, archived: state === 'archived' } : session,
+      );
+    });
+    await ready(api);
+    expect(screen.queryByRole('button', { name: 'Other familiar' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show archived' }));
+    await waitFor(() => expect(screen.getByTestId('familiar')).toHaveTextContent('g'));
+    expect(screen.getByRole('textbox')).toBeDisabled();
+    click('Restore');
+    await waitFor(() =>
+      expect(api.changeChatLifecycle).toHaveBeenCalledExactlyOnceWith('two', 'active'),
+    );
+    // The familiar just restored stays selected and can be messaged at once…
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    expect(screen.getByTestId('familiar')).toHaveTextContent('g');
+    expect(screen.getByTestId('head')).toHaveTextContent('two');
+    // …and the list is back to the active chats, where it now appears.
+    expect(screen.getByRole('checkbox', { name: 'Show archived' })).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Other familiar' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'First familiar' })).toBeInTheDocument();
+  });
+
   it('deletes the app thread but retains the familiar and starts fresh after reload', async () => {
     const api = runtime();
     let stored = [first, second];
@@ -824,7 +862,9 @@ describe('canonical familiar controller', () => {
     draft('work');
     click('Send');
     await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent('Refresh Coven before sending again'),
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Refresh local data in the details panel before sending again',
+      ),
     );
     expect(screen.getByRole('textbox')).toBeDisabled();
     expect(api.send).toHaveBeenCalledOnce();
@@ -855,6 +895,9 @@ describe('canonical familiar controller', () => {
     click('Send');
     await waitFor(() =>
       expect(screen.getByRole('alert')).toHaveTextContent("Coven couldn't load this chat"),
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Refresh local data in the details panel to try again',
     );
     expect(screen.getByRole('textbox')).toBeDisabled();
     expect(screen.getByRole('textbox')).toHaveValue('retained message');

@@ -114,7 +114,7 @@ const WINDOWS_TYPES = {
 const LINUX_ROLES = {
   'push button': 'button',
   'toggle button': 'button',
-  // WebKitGTK reports a button with aria-haspopup (Settings, Chat actions) as a combo box.
+  // WebKitGTK reports a button with aria-haspopup (Settings) as a combo box.
   'combo box': 'button',
   link: 'link',
   entry: 'textbox',
@@ -225,11 +225,34 @@ export function matches(node, role, name, { exact = true } = {}) {
   return exact ? node.name === name : node.name.includes(name);
 }
 
+/**
+ * The name of a familiar's rail row. The row is named for the familiar plus
+ * whatever it is showing, in brackets: "Astra", "Astra (unsent draft)",
+ * "Astra (responding, unsent draft)". Pass this to one() or all() in place of
+ * the bare name so a draft or a run does not hide the row.
+ */
+export function familiarRow(familiar) {
+  const escaped = familiar.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^${escaped}(?: \\([^()]+\\))?$`);
+}
+
 export function center(node) {
   const f = node?.frame;
   if (!f || !(f.w > 0) || !(f.h > 0))
     throw new Error(`${node?.role} "${node?.name}" has no on-screen frame`);
   return [Math.round(f.x + f.w / 2), Math.round(f.y + f.h / 2)];
+}
+
+/**
+ * Where a person clicks a familiar: its avatar. Off a compact window the
+ * familiar list folds to a column of avatars and its rows run on under the
+ * panel beside it, so a row's centre is not on the row at all. The avatar sits
+ * 24px in from the row's leading edge (6px padding, a 36px face).
+ */
+export function avatar(node) {
+  const [, cy] = center(node);
+  const { x, w } = node.frame;
+  return [Math.round(x + Math.min(24, w / 2)), cy];
 }
 
 /** A compact outline of a tree, for failure notes and for learning a platform's tree. */
@@ -463,6 +486,14 @@ export class App {
       await this.native.must({ cmd: 'click', at, button, mods, count });
     }
     await sleep(250);
+  }
+
+  /** Picks a familiar as a person does, by its avatar (see `avatar`). */
+  async chooseFamiliar(name, options = {}) {
+    // The row's name may carry its state, such as "(unsent draft)" (#808).
+    await this.click(
+      avatar(await this.visible(await this.one('button', familiarRow(name), options))),
+    );
   }
 
   /** Reacquire a stable, uncovered target; scroll only while it is covered. */

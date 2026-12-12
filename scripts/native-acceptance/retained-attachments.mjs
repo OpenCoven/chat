@@ -15,7 +15,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { App, Native, outline, sleep, until, walk } from './driver.mjs';
+import { App, familiarRow, Native, outline, sleep, until, walk } from './driver.mjs';
 import { startModelFixture } from './fixture.mjs';
 
 const [phase, binary, directory, cli] = process.argv.slice(2);
@@ -76,6 +76,11 @@ const accessibleText = (root) =>
   [...walk(root)]
     .map((node) => [node.name, node.value, node.raw.text].filter(Boolean).join(' '))
     .join('\n');
+// Archive and Delete sit at the bottom of the details panel's Overview.
+async function showInspector() {
+  if (await app.count('button', 'Show inspector')) await press('button', 'Show inspector');
+}
+
 async function press(role, name) {
   const target = await app.one(role, name, { timeout: 45000 });
   await app.click(target);
@@ -127,7 +132,8 @@ async function open() {
         return false;
       }
       return (
-        (await app.all('button', names[0])).length || (await app.all('button', names[1])).length
+        (await app.all('button', familiarRow(names[0]))).length ||
+        (await app.all('button', familiarRow(names[1]))).length
       );
     },
     phase === 'verify' ? 20 * 60000 : 150000,
@@ -305,8 +311,8 @@ try {
       if (!launch) await close();
     }
     await select(0);
-    await press('button', 'Chat actions');
-    await press('menuitem', 'Archive chat');
+    await showInspector();
+    await press('button', 'Archive chat');
     await toggleArchived();
     await select(0);
     await preview(0, 'Return');
@@ -323,8 +329,8 @@ try {
     await preview(1);
     const survivingFile = files.find((path) => existsSync(path));
     assert.ok(survivingFile && readFileSync(survivingFile, 'utf8') === contents[1]);
-    await press('button', 'Chat actions');
-    await press('menuitem', 'Delete chat');
+    await showInspector();
+    await press('button', 'Delete chat');
     await press('button', 'Delete from Chat');
     await until('deleted chat removed its retained bytes', () => !existsSync(survivingFile));
     await close();

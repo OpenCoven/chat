@@ -8,7 +8,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { PLATFORM, sleep, until, walk } from './driver.mjs';
-import { listen, Row, showFamiliars, shownText } from './rows.mjs';
+import { listen, Row, refreshLocalData, showFamiliars, shownText } from './rows.mjs';
 
 export const THIRD = 'Wren';
 export const UNREADABLE = "Coven couldn't load this chat";
@@ -108,10 +108,10 @@ async function alertText(app) {
   return said.join(' | ');
 }
 
-async function refreshCoven(lane) {
+async function refreshDetails(lane) {
   await lane.front();
   await showFamiliars(lane);
-  await lane.app.click(await lane.app.one('button', 'Refresh Coven'));
+  await refreshLocalData(lane.app);
   await sleep(1_500);
 }
 
@@ -141,8 +141,8 @@ export async function unavailableRow(lane, familiar) {
       staged = true;
       row.note('staged', `${THIRD}'s recorded chat is ${missing}, which Coven never issued`);
 
-      await refreshCoven(lane);
-      const openThird = async () => app.click(await app.one('button', THIRD, { timeout: 30_000 }));
+      await refreshDetails(lane);
+      const openThird = async () => app.chooseFamiliar(THIRD, { timeout: 30_000 });
       // What the screen reader says as the chat opens is how its user learns
       // why the composer is locked: focus goes to the alert that gives it. Orca
       // is judged (#592). VoiceOver and NVDA are recorded, including whether
@@ -180,7 +180,7 @@ export async function unavailableRow(lane, familiar) {
       lane.shot('unavailable-chat');
 
       await showFamiliars(lane);
-      await app.click(await app.one('button', familiar));
+      await app.chooseFamiliar(familiar);
       const open = await until(
         `${familiar}'s composer to be enabled`,
         async () => {
@@ -207,7 +207,7 @@ export async function unavailableRow(lane, familiar) {
         rewrite(record, (heads) =>
           withoutUnreadableChat(heads, familiarId(lane.cli, THIRD), missing),
         );
-        await refreshCoven(lane).catch(() => undefined);
+        await refreshDetails(lane).catch(() => undefined);
       }
     }
   });

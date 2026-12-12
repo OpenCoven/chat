@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { FamButton } from '../design/familiars-ui';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Disclosure, FamButton } from '../design/familiars-ui';
+import { Icon } from '../design/minimal-icons';
 import type { CovenFamiliar } from '../lib/coven-runtime';
 import {
   defaultMissions,
@@ -10,6 +11,8 @@ import {
   type Missions,
   type MissionView,
 } from '../lib/missions';
+import { CopyButton } from './copy-button';
+import { formatAbsoluteTime } from './relative-time';
 import './mission-panel.css';
 
 /**
@@ -154,7 +157,10 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
   const id = useId();
   const familiarId = familiar.id;
   const [preparation, setPreparation] = useState<MissionPreparation>();
+  // Raw messages from the readiness check and the mission list. They show only
+  // behind "Technical details" in the one error card.
   const [loadError, setLoadError] = useState('');
+  const [listError, setListError] = useState('');
   const [tracked, setTracked] = useState<Tracked[]>([]);
   const [statement, setStatement] = useState('');
   const [prompt, setPrompt] = useState('');
@@ -165,11 +171,18 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState('');
   const [attempt, setAttempt] = useState(0);
+  // The attempt each load last finished for; behind `attempt` means in flight.
+  const [preparedFor, setPreparedFor] = useState(-1);
+  const [listedFor, setListedFor] = useState(-1);
+  const intro = useRef<HTMLDivElement>(null);
   // The familiar this panel currently shows. A late answer for another one is
   // dropped (M-11 b).
   const current = useRef(familiarId);
   current.current = familiarId;
-  const watched = useRef(new Set<string>());
+  // Each open watch, keyed by mission, with a token for that one watch. A watch
+  // the list effect stopped can settle after a retry has followed the same
+  // mission again; the token keeps it from removing the newer entry.
+  const watched = useRef(new Map<string, symbol>());
 
   const record = useCallback((missionId: string, answer: MissionAnswer) => {
     const view = viewOf(answer);
@@ -186,7 +199,8 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
   const follow = useCallback(
     (missionId: string) => {
       if (watched.current.has(missionId)) return;
-      watched.current.add(missionId);
+      const token = Symbol(missionId);
+      watched.current.set(missionId, token);
       const owner = current.current;
       void missions
         .watch(missionId, (answer) => {
@@ -195,33 +209,41 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
         .catch((reason: unknown) => {
           if (current.current === owner) setNotice(message(reason));
         })
-        .finally(() => watched.current.delete(missionId));
+        .finally(() => {
+          if (watched.current.get(missionId) === token) watched.current.delete(missionId);
+        });
     },
     [missions, record],
   );
 
   // Load what this familiar can do now: again after Try again, or after Coven
   // said the reviewed revision or envelope is out of date.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` is the reload trigger.
+  // A failed check stays on screen until a retry succeeds, so the error card
+  // (and the focus on its Try again) holds through the retry.
   useEffect(() => {
     let alive = true;
     setPreparation(undefined);
-    setLoadError('');
     setReviewing(false);
     void missions
       .prepare(familiarId)
       .then((value) => {
-        if (alive) setPreparation(value);
+        if (!alive) return;
+        setPreparation(value);
+        setLoadError('');
       })
       .catch((reason: unknown) => {
         if (alive) setLoadError(message(reason));
+      })
+      .finally(() => {
+        if (alive) setPreparedFor(attempt);
       });
     return () => {
       alive = false;
     };
   }, [familiarId, missions, attempt]);
 
-  // Load the missions Chat sent this familiar, and follow the open ones.
+  // Load the missions Chat sent this familiar, and follow the open ones: again
+  // after Try again.
   useEffect(() => {
     let alive = true;
     void missions
@@ -236,18 +258,28 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
           }),
         ),
       )
+      .then(() => {
+        if (alive) setListError('');
+      })
       .catch((reason: unknown) => {
-        if (alive) setNotice(message(reason));
+        if (alive) setListError(message(reason));
+      })
+      .finally(() => {
+        if (alive) setListedFor(attempt);
       });
     const following = watched.current;
     return () => {
       alive = false;
-      for (const missionId of following) void missions.stopWatch(missionId).catch(() => {});
+      for (const missionId of following.keys()) void missions.stopWatch(missionId).catch(() => {});
       following.clear();
     };
-  }, [familiarId, missions, record, follow]);
+  }, [familiarId, missions, record, follow, attempt]);
+
+  const retrying = preparedFor < attempt || listedFor < attempt;
 
   function retry() {
+    // One retry at a time: a click while both loads are still out does nothing.
+    if (retrying) return;
     setNotice('');
     setAttempt((value) => value + 1);
   }
@@ -346,32 +378,43 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
 
   return (
     <div className="fr-stack coven-missions">
-      <div className="coven-details fr-card fr-card--lift">
+      {/* Focus lands here when the error card goes away under it. */}
+      <div
+        ref={intro}
+        className="coven-details coven-missions-intro fr-card fr-card--lift"
+        tabIndex={-1}
+      >
         <p>
           Ask {name} to look into something in a project. A mission runs on this computer and only
           reads: it can’t change files, run commands, or use paid cloud services.
         </p>
       </div>
-      {loadError ? (
-        <div className="coven-missions-gate fr-card fr-card--lift" role="alert">
-          <p>Chat couldn’t check whether Coven can take missions. {loadError}</p>
-          <FamButton size="sm" onClick={retry}>
-            Try again
-          </FamButton>
-        </div>
-      ) : !preparation ? (
+      {loadError || listError ? (
+        <MissionErrorCard
+          heading={
+            loadError
+              ? 'Missions aren’t available right now'
+              : 'Chat couldn’t load earlier missions'
+          }
+          // The same message from both loads shows once.
+          detail={[...new Set([loadError, listError].filter(Boolean))]}
+          busy={retrying ? (attempt > 0 ? 'Trying again…' : 'Checking…') : undefined}
+          onRetry={retry}
+          onFocusLost={() => intro.current?.focus()}
+        />
+      ) : null}
+      {loadError ? null : !preparation ? (
         <output className="coven-missions-status" aria-live="polite">
           Checking whether Coven can take a mission for {name}…
         </output>
       ) : preparation.status === 'unavailable' ? (
         <div className="coven-missions-gate fr-card fr-card--lift">
           <p>{unavailableText(preparation, familiar, name)}</p>
-          {preparation.detail ? (
-            <p className="coven-missions-detail">{preparation.detail}</p>
-          ) : null}
           <FamButton size="sm" onClick={retry}>
             Try again
           </FamButton>
+          {/* Last, as in the error card: the plain words and the fix come first. */}
+          {preparation.detail ? <TechnicalDetails detail={[preparation.detail]} /> : null}
         </div>
       ) : reviewing ? (
         <section
@@ -525,6 +568,89 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
   );
 }
 
+/**
+ * The one card for a failed readiness check, a failed mission list, or both.
+ * Plain words up top; the raw messages wait behind "Technical details".
+ */
+function MissionErrorCard({
+  heading,
+  detail,
+  busy,
+  onRetry,
+  onFocusLost,
+}: {
+  heading: string;
+  detail: string[];
+  /** Set while a load is still out: the button says so and ignores clicks. */
+  busy?: string | undefined;
+  onRetry: () => void;
+  onFocusLost: () => void;
+}) {
+  const card = useRef<HTMLElement>(null);
+  const headingId = useId();
+  const focusLost = useRef(onFocusLost);
+  focusLost.current = onFocusLost;
+  // When a retry succeeds the card unmounts under the focused Try again.
+  // React runs this cleanup before it removes the card's nodes, so focus can
+  // still be seen inside it and moved somewhere that stays.
+  useLayoutEffect(() => {
+    const node = card.current;
+    return () => {
+      if (node?.contains(document.activeElement)) focusLost.current();
+    };
+  }, []);
+  return (
+    // Only the heading and body are the alert. The busy label, the copy
+    // outcome and the opened details change inside the card, and inside an
+    // (atomic, assertive) alert each change would re-read all of it.
+    // biome-ignore lint/a11y/useSemanticElements: a labelled card, not a form fieldset; a fieldset's min-content width would also stop the raw details wrapping.
+    <section
+      ref={card}
+      className="coven-missions-error fr-card"
+      role="group"
+      aria-labelledby={headingId}
+    >
+      <span className="coven-missions-error-icon" aria-hidden="true">
+        <Icon name="warning-circle-fill" size={16} />
+      </span>
+      <div className="coven-missions-error-copy" role="alert">
+        <p id={headingId} className="coven-missions-error-title">
+          {heading}
+        </p>
+        <p className="coven-missions-error-body">
+          Check that Coven is running, then choose Try again.
+        </p>
+      </div>
+      <div className="coven-missions-error-actions">
+        <FamButton size="sm" onClick={onRetry} aria-disabled={busy ? true : undefined}>
+          {busy ?? 'Try again'}
+        </FamButton>
+      </div>
+      <TechnicalDetails detail={detail} />
+    </section>
+  );
+}
+
+/** Raw messages from Coven, closed by default, under the plain words that explain them. */
+function TechnicalDetails({ detail }: { detail: string[] }) {
+  return (
+    <Disclosure label="Technical details" className="coven-missions-error-details">
+      <div className="coven-missions-error-raw">
+        {detail.map((text) => (
+          <pre key={text} className="coven-missions-error-pre">
+            {text}
+          </pre>
+        ))}
+        <CopyButton
+          text={detail.join('\n\n')}
+          label="Copy technical details"
+          className="coven-missions-error-copy-button"
+        />
+      </div>
+    </Disclosure>
+  );
+}
+
 function MissionCard({
   answer,
   name,
@@ -598,7 +724,7 @@ function MissionCard({
         <div className="fr-row">
           <span className="fr-row-label">Sent</span>
           <time className="fr-row-value" dateTime={view.submittedAt}>
-            {new Date(view.submittedAt).toLocaleString()}
+            {formatAbsoluteTime(view.submittedAt)}
           </time>
         </div>
         {view.result ? (

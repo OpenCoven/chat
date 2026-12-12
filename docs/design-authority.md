@@ -206,8 +206,51 @@ token added to the mention panel's stylesheet must also be added to that list.
 ## Chat's own tokens
 
 `src/coven/chat-app.css` declares layout tokens on `.coven-chat` (line 15):
-`--coven-rail-tab-w` and the rail tabs' three fills, which the light scheme
-redeclares (line 956), and it rebinds the shell's `--fr-sidebar-w` and
-`--fr-inspector-w` to values `chat-layout.tsx` sets inline. These size the
-chat; they do not add colour roles beyond the rail tabs, and any new one
-belongs in the shell.
+
+- `--coven-rail-tab-w`, the compact tier's 28px drawer tabs;
+- `--coven-avatar-rail-w`, the 60px avatar column the familiar list folds
+  to on the wide and medium tiers;
+- the rail tabs' three fills, `--coven-rail-tab-bg`, `--coven-rail-tab-hover`
+  and `--coven-rail-tab-active`, which the light scheme redeclares (line 1225).
+
+It also rebinds the shell's `--fr-sidebar-w` and `--fr-inspector-w` to values
+`chat-layout.tsx` sets inline.
+
+The inset frame adds five more on `.coven-chat` (line 61), and the light
+scheme redeclares the frame, card and shadow values (line 72):
+
+- `--coven-inset`, the 8px gap between the window edge and the card;
+- `--coven-card-radius`, the card's 12px corner radius;
+- `--coven-frame-bg`, the frame behind the card: `--bg-base` in dark,
+  `--bg-sunken` in light;
+- `--coven-card-bg`, the chat and details card: `--bg-panel` in dark,
+  `--bg-base` in light;
+- `--coven-card-shadow`, the card's one-pixel lift.
+
+The layered left rail (the section `layered left rail`, at the end of the
+file) adds its own on `.coven-chat`:
+
+- `--coven-reveal-w`, the 272px the list reveals to, and the track it takes
+  when pinned; `REVEAL_WIDTH` in `chat-layout.tsx` must match it;
+- `--coven-layer-bg` and `--coven-layer-shadow`, the revealed list's and the
+  details panel's surface: `--bg-sunken` in dark, `--bg-panel` in light;
+- `--coven-ease-out`, `--coven-ease-in` and `--coven-ease-spring`, and the
+  durations `--coven-dur-open` (340ms), `--coven-dur-close` (200ms) and
+  `--coven-dur-layout` (380ms). Openings ease out on the longer duration and
+  closings ease in on the shorter one.
+
+Motion in the rail animates `clip-path`, `opacity` and `transform` only; the
+grid tracks reflow once per open or close. `src/coven/chat-app.css.test.ts`
+holds that, the avatar alignment on the 60px column, and the reduced-motion
+block. `src/design/design-system.test.ts` keeps icons on the Phosphor light
+kit through `minimal-icons.tsx` and type on Inter's optical-size build.
+
+These size and place the chat. The frame and card colours alias the shell's
+existing roles rather than adding new ones, so the rail tabs' fills remain the
+only colours Chat declares itself. Any new colour role belongs in the shell.
+
+## Disclosures
+
+Use the shared disclosure control for every expandable section. Give the entire row a clear label, visible keyboard focus, and an expanded or collapsed state. Show a short summary when it helps users decide whether to open it, such as Exact values · 2 missions. Hide browser-default triangles and prohibit icon-only disclosure triggers. Build every disclosure with the shared `Disclosure`: its trigger is a `<button>` with `aria-expanded` and `aria-controls` pointing at the panel. Don't use `<details>` and `<summary>`.
+
+The control is `Disclosure` in `src/design/familiars-ui.tsx` (styles: `.fr-disclosure*` in `src/design/familiars-shell.css`). The rule is enforced by `src/design/disclosure-rule.test.ts`, which fails when a component outside the design system uses raw `<details>` or `<summary>`.

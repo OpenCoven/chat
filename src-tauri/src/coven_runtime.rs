@@ -1442,7 +1442,7 @@ fn read_session(data: &Path, id: &str, budget: Budget) -> Result<Value, String> 
     let familiar = crate::chat_canonical::require_current(data, id)?;
     let selected = get_session(id)?;
     if selected.get("familiar_id").and_then(Value::as_str) != Some(familiar.as_str()) {
-        return Err("This chat is no longer recorded as belonging to the familiar you selected. Refresh Coven and open the familiar again.".into());
+        return Err("This chat is no longer recorded as belonging to the familiar you selected. Choose Refresh local data in the details panel, then open the familiar again.".into());
     }
     read_session_contents(data, &selected, budget)
 }
@@ -3583,6 +3583,104 @@ mod tests {
         )
         .unwrap();
         assert!(!transcripts.join("owned.jsonl").exists());
+        fs::remove_file(data.join("chat-lifecycle-v1.json")).unwrap();
+        fs::remove_file(data.join("chat-canonical-v1.json")).unwrap();
+        fs::remove_dir(transcripts).unwrap();
+        fs::remove_dir(data).unwrap();
+    }
+
+    // The host half of two user journeys (e2e/journeys/steering-a-run.spec.ts
+    // and tidying-up.spec.ts): one run at a time until the run's registration
+    // is released, then archive, restore and delete with the exact words the
+    // window shows, and a fresh chat after a delete.
+    #[test]
+    fn runs_one_at_a_time_then_archive_restore_and_delete_for_good() {
+        use crate::chat_lifecycle::Lifecycle;
+        let data = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let transcripts = data.join("coven-transcripts");
+        fs::create_dir_all(&transcripts).unwrap();
+        for id in ["owned", "fresh"] {
+            fs::write(
+                transcripts.join(format!("{id}.jsonl")),
+                json!({"type":"user","source":"chat-input","session_id":id}).to_string(),
+            )
+            .unwrap();
+        }
+        crate::chat_canonical::advance(&data, "f", None, "owned").unwrap();
+        let state = CovenRuntimeState::default();
+
+        // Steering: a second run waits until the first one's registration is gone.
+        let (cancel, registration) = state.register_run("first").unwrap();
+        assert_eq!(
+            state.register_run("second").err().as_deref(),
+            Some("A Coven run is already active. Cancel it or wait for completion.")
+        );
+        cancel.store(true, Ordering::SeqCst);
+        assert!(state.register_run("second").is_err());
+        drop(registration);
+        let (_, registration) = state.register_run("second").unwrap();
+        drop(registration);
+
+        let change = |lifecycle| {
+            change_chat_lifecycle(&data, &state.runs, &state.shutting_down, "owned", lifecycle)
+        };
+        let input = |session: Option<&str>| SendInput {
+            run_id: "journey-guard".into(),
+            prompt: "Do not run a model".into(),
+            session_id: session.map(str::to_owned),
+            familiar_id: Some("f".into()),
+            harness: None,
+            model: None,
+            think: false,
+            speed: None,
+            max_turns: None,
+            attachments: vec![],
+            grant: None,
+        };
+        let no_cancel = AtomicBool::new(false);
+        let mut no_events = |_| panic!("Refused inputs must never execute a model");
+
+        // Archive keeps the chat readable in the archived view, but refuses sends.
+        change(Lifecycle::Archived).unwrap();
+        assert_eq!(
+            send_local(&data, input(Some("owned")), &no_cancel, &mut no_events).unwrap_err(),
+            "Restore this archived chat before sending a message."
+        );
+        crate::chat_lifecycle::require_visible(&data, "owned").unwrap();
+        change(Lifecycle::Active).unwrap();
+        crate::chat_lifecycle::require_active(&data, "owned").unwrap();
+
+        // Delete is for good: not readable, not restorable, and not the head.
+        change(Lifecycle::Deleted).unwrap();
+        let deleted = "This chat was deleted from Chat. Coven keeps its own record of the session.";
+        assert_eq!(
+            read_session(&data, "owned", Budget::at_depth(1).unwrap()).unwrap_err(),
+            deleted
+        );
+        assert_eq!(
+            crate::chat_lifecycle::change(&data, "owned", Lifecycle::Active).unwrap_err(),
+            "Deleted chats cannot be restored."
+        );
+        assert_eq!(change(Lifecycle::Active).unwrap_err(), "This conversation is no longer this familiar's current chat. Reopen the familiar from the sidebar to continue.");
+        assert_eq!(crate::chat_canonical::head(&data, "f").unwrap(), None);
+        assert!(
+            send_local(&data, input(Some("owned")), &no_cancel, &mut no_events)
+                .unwrap_err()
+                .contains("chat has changed since this view loaded")
+        );
+
+        // The familiar's next message starts a fresh chat.
+        crate::chat_canonical::advance(&data, "f", None, "fresh").unwrap();
+        assert_eq!(
+            crate::chat_canonical::head(&data, "f").unwrap().as_deref(),
+            Some("fresh")
+        );
+        assert_eq!(
+            read_session(&data, "owned", Budget::at_depth(1).unwrap()).unwrap_err(),
+            deleted
+        );
+
+        fs::remove_file(transcripts.join("fresh.jsonl")).unwrap();
         fs::remove_file(data.join("chat-lifecycle-v1.json")).unwrap();
         fs::remove_file(data.join("chat-canonical-v1.json")).unwrap();
         fs::remove_dir(transcripts).unwrap();
