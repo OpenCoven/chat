@@ -167,7 +167,12 @@ final class CompanionFlowTests: XCTestCase {
     app.buttons["recovered-drafts"].tap()
     XCTAssertTrue(recoveredEditor.waitForExistence(timeout: 5))
     XCTAssertEqual(recoveredEditor.value as? String, editedRecovery)
-    app.buttons["Add to Current Draft"].tap()
+    // A cached draft can be visible before the Mac confirms its destination.
+    let addToDraft = app.buttons["Add to Current Draft"]
+    let canRestore = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "enabled == true AND hittable == true"), object: addToDraft)
+    await fulfillment(of: [canRestore], timeout: 20)
+    addToDraft.tap()
     // The sheet closes first and the composer updates after.
     waitForValue(of: composer, containing: "Draft from the previous chat", in: app)
     let afterRecovery = try await control.change()
@@ -241,6 +246,7 @@ final class CompanionFlowTests: XCTestCase {
     // Cached and refreshed histories lay out differently. Keep the reconnect tap clear of the area Resume crosses.
     XCTAssertFalse(offlineResume.union(resume.frame).contains(tappedPoint))
     let stats = try await control.change()
+    print("Reconnect regression: offline tap \(tappedPoint), host send count \(stats.sendCount)")
     XCTAssertEqual(stats.sendCount, 0)
     XCTAssertTrue(resume.isEnabled)
   }
