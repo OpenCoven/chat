@@ -106,18 +106,21 @@ fn open(data: &Path, familiar: &str) -> Result<Connection> {
     }
     let db = Connection::open(file).map_err(|_| STORE)?;
     db.execute_batch("PRAGMA temp_store=MEMORY; PRAGMA secure_delete=ON; PRAGMA max_page_count=131072; PRAGMA cache_size=-4096;").map_err(|_|STORE)?;
-    match db
+    let version = db
         .query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))
-        .map_err(|_| STORE)?
-    {
+        .map_err(|_| STORE)?;
+    match version {
         0 => db
             .execute_batch(include_str!("recall.sql"))
             .map_err(|_| STORE)?,
-        1 => (),
-        2 => return Ok(db),
+        1 | 2 => (),
+        3 => return Ok(db),
         _ => return Err("This Recall library requires a newer Chat version.".into()),
     }
-    sql(db.execute_batch(include_str!("recall_v2.sql")))?;
+    if version < 2 {
+        sql(db.execute_batch(include_str!("recall_v2.sql")))?;
+    }
+    sql(db.execute_batch(include_str!("recall_v3.sql")))?;
     Ok(db)
 }
 
@@ -330,7 +333,7 @@ impl<'a> Library<'a> {
         let lifecycle = chat_lifecycle::load(self.data)?;
         let tx = sql(self.db.transaction())?;
         if rebuild {
-            sql(tx.execute_batch("DELETE FROM passage; DELETE FROM source; DELETE FROM progress;"))?;
+            sql(tx.execute_batch("DELETE FROM passage; DELETE FROM source; DELETE FROM progress; DELETE FROM group_count;"))?;
         }
         let previous: Option<(Option<String>, bool)> = sql(tx
             .query_row(
@@ -339,6 +342,8 @@ impl<'a> Library<'a> {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional())?;
+        let first_batch = previous.is_none();
+        let mut verified = Vec::new();
         let (mut cursor, mut partial) = previous.unwrap_or((Some(self.head.id.clone()), false));
         let start = std::time::Instant::now();
         for _ in 0..128 {
@@ -391,6 +396,7 @@ impl<'a> Library<'a> {
                 "UPDATE source SET verified=?,stamp=? WHERE session=?",
                 params![self.epoch, stamp, id],
             ))?;
+            verified.push(id.clone());
             let Some(parent) = input["parent_session_id"].as_str() else {
                 partial |= !input["parent_session_id"].is_null();
                 break;
@@ -438,6 +444,22 @@ impl<'a> Library<'a> {
                 break;
             }
         }
+        if first_batch {
+            sql(tx.execute("DELETE FROM group_count WHERE generation<>?", [&self.epoch]))?;
+        }
+        {
+            let mut add = sql(tx.prepare_cached(
+                "INSERT INTO group_count
+                 SELECT ?1,l.axis,l.name,1,max(p.day)
+                 FROM passage p JOIN label l ON p.id=l.passage
+                 WHERE p.session=?2 GROUP BY l.axis,l.name
+                 ON CONFLICT(generation,axis,name) DO UPDATE SET
+                   sessions=sessions+1, latest=max(latest,excluded.latest)",
+            ))?;
+            for id in verified {
+                sql(add.execute(params![self.epoch, id]))?;
+            }
+        }
         sql(tx.execute("DELETE FROM progress", []))?;
         sql(tx.execute(
             "INSERT INTO progress VALUES(?,?,?,?)",
@@ -472,7 +494,21 @@ impl<'a> Library<'a> {
             .map(|w| format!("\"{}\"*", w.replace('"', "\"\"")))
             .collect::<Vec<_>>()
             .join(" AND ");
-        let (join, order) = if terms.is_empty() {
+        // For dense matches visit the date index first and stop after a
+        // page. This avoids ranking every occurrence of a common word.
+        let dense = !terms.is_empty()
+            && q.view != "Memory"
+            && sql(self.db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM words WHERE words MATCH ? LIMIT 1 OFFSET 255)",
+                [&terms],
+                |r| r.get::<_, bool>(0),
+            ))?;
+        let (join, order) = if dense {
+            (
+                "CROSS JOIN words ON words.rowid=p.id AND words MATCH :terms",
+                "",
+            )
+        } else if terms.is_empty() {
             ("", "")
         } else if q.view == "Memory" {
             // Rank matches on explicit notes above lexical suggestions. A
@@ -498,7 +534,12 @@ impl<'a> Library<'a> {
         } else {
             "AND (:tokens IS NOT NULL)"
         };
-        let query=format!("SELECT p.session,s.hash,p.first,p.day,k.kind,k.body,CASE WHEN k.expires!='' AND k.expires<date('now') AND k.state IN ('pinned','corrected') THEN 'expired' ELSE k.state END,k.changed,p.suggestion,k.subject,k.expires,p.id FROM passage p JOIN source s USING(session) {join}
+        let source = if dense {
+            "passage p INDEXED BY by_time CROSS JOIN source s USING(session)"
+        } else {
+            "passage p JOIN source s USING(session)"
+        };
+        let query=format!("SELECT p.session,s.hash,p.first,p.day,k.kind,k.body,CASE WHEN k.expires!='' AND k.expires<date('now') AND k.state IN ('pinned','corrected') THEN 'expired' ELSE k.state END,k.changed,p.suggestion,k.subject,k.expires,p.id FROM {source} {join}
             LEFT JOIN knowledge k ON k.session=p.session AND k.hash=s.hash AND k.first=p.first
             WHERE s.verified=:epoch AND p.day>=:after AND p.day<:until AND (:terms='' OR 1)
             AND (:topic='' OR EXISTS(SELECT 1 FROM groups_view WHERE passage=p.id AND axis='topic' AND name=:topic))
@@ -550,7 +591,19 @@ impl<'a> Library<'a> {
     }
 
     fn groups(&self, axis: &str) -> Result<Value> {
-        let mut stmt=sql(self.db.prepare("SELECT name,count(DISTINCT p.session),max(p.day) FROM groups_view g JOIN passage p ON p.id=g.passage JOIN source s USING(session) WHERE s.verified=? AND g.axis=? AND name!='' GROUP BY name ORDER BY count(DISTINCT p.session) DESC,max(p.day) DESC,name LIMIT 80"))?;
+        // A merge may combine two labels on the same exchange. Recount
+        // distinct sessions only when that axis has manual refinements.
+        let refined = sql(self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM refinement WHERE axis=?)",
+            [axis],
+            |r| r.get::<_, bool>(0),
+        ))?;
+        let query = if !refined {
+            "SELECT name,sessions,latest FROM group_count WHERE generation=? AND axis=? ORDER BY sessions DESC,latest DESC,name LIMIT 80"
+        } else {
+            "SELECT name,count(DISTINCT p.session),max(p.day) FROM groups_view g JOIN passage p ON p.id=g.passage JOIN source s USING(session) WHERE s.verified=? AND g.axis=? AND name!='' GROUP BY name ORDER BY count(DISTINCT p.session) DESC,max(p.day) DESC,name LIMIT 80"
+        };
+        let mut stmt = sql(self.db.prepare(query))?;
         let rows=sql(stmt.query_map(params![self.epoch,axis],|r|Ok(json!({"name":r.get::<_,String>(0)?,"count":r.get::<_,u32>(1)?,"day":r.get::<_,String>(2)?}))))?;
         Ok(Value::Array(sql(rows.collect())?))
     }
@@ -875,6 +928,35 @@ mod tests {
         ledger.push(duplicate);
         f.catalog.refresh(&json!({"sessions":ledger}));
         assert!(Library::load(&f.root, &f.catalog, &f.q).is_err());
+    }
+
+    #[test]
+    fn broad_search_and_groups_keep_dates_and_counts_across_rebuild() {
+        let f = Fixture::new(300);
+        f.sync();
+        let page = f.find("repository");
+        assert_eq!(page["hits"].as_array().unwrap().len(), 20);
+        assert!(page["hits"][0]["day"]
+            .as_str()
+            .unwrap()
+            .starts_with("2026-01-28"));
+        let before = f.library().groups("project").unwrap();
+        assert_eq!(before[0]["count"], 300);
+        f.library().step(true).unwrap();
+        f.sync();
+        assert_eq!(f.library().groups("project").unwrap(), before);
+    }
+
+    #[test]
+    fn interrupted_delete_retries_cleanup_even_without_a_ledger_record() {
+        let f = Fixture::new(3);
+        f.sync();
+        let file = path(&f.root, "fox");
+        assert!(file.exists());
+        fs::write(f.root.join("chat-lifecycle-v1.json"), r#"{"3":"deleted"}"#).unwrap();
+        assert!(Library::load(&f.root, &f.catalog, &f.q).is_err());
+        chat_lifecycle::sweep_deleted_leftovers(&f.root, &json!({"sessions":[]})).unwrap();
+        assert!(!file.exists());
     }
 
     #[test]

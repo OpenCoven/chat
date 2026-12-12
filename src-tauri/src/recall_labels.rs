@@ -39,13 +39,41 @@ pub(super) fn projects(text: &str) -> BTreeSet<String> {
             let token = token.trim_matches(|c: char| {
                 matches!(c, '<' | '>' | '(' | ')' | ',' | '.' | '`' | '"' | '\'')
             });
-            let name = if let Some(path) = token.strip_prefix("https://github.com/") {
+            let github = token.strip_prefix("https://github.com/");
+            let name = if let Some(path) = github {
                 path.split('/').take(2).collect::<Vec<_>>().join("/")
             } else {
                 token.trim_start_matches('@').to_owned()
             };
             let name = name.trim_end_matches(".git");
             let (owner, repo) = name.split_once('/')?;
+            // A date, relative filename or conventional branch name is
+            // poor evidence for a repository. An explicit URL disambiguates.
+            if github.is_none()
+                && (!owner.bytes().any(|c| c.is_ascii_alphabetic())
+                    || matches!(
+                        owner,
+                        "src"
+                            | "docs"
+                            | "lib"
+                            | "test"
+                            | "tests"
+                            | "scripts"
+                            | "feat"
+                            | "fix"
+                            | "chore"
+                            | "feature"
+                            | "release"
+                    )
+                    || ["rs", "js", "ts", "tsx", "md", "css", "json"]
+                        .iter()
+                        .any(|ext| {
+                            repo.rsplit_once('.')
+                                .is_some_and(|(_, suffix)| suffix == *ext)
+                        }))
+            {
+                return None;
+            }
             if owner.is_empty()
                 || repo.is_empty()
                 || owner.len() > 39
@@ -89,4 +117,39 @@ pub(super) fn topics(text: &str) -> BTreeSet<String> {
     let mut list: Vec<_> = words.into_iter().collect();
     list.sort_by_key(|(word, n)| std::cmp::Reverse((*n, word.len())));
     list.into_iter().take(3).map(|(word, _)| word).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn separate_repository_mentions_from_paths_and_preferences_from_replies() {
+        let inputs = [
+            (
+                "Compare OpenCoven/chat and https://github.com/OpenCoven/coven/issues/4.",
+                vec!["opencoven/chat", "opencoven/coven"],
+            ),
+            (
+                "We used @BunsDev/river-oaks in two worktrees",
+                vec!["bunsdev/river-oaks"],
+            ),
+            (
+                "12/31 src/main.rs docs/setup.md fix/recall feature/changes",
+                vec![],
+            ),
+            ("Changed directories to /tmp/OpenCoven/chat", vec![]),
+            ("https://github.com/docs/notes.git", vec!["docs/notes"]),
+        ];
+        for (text, expected) in inputs {
+            assert_eq!(projects(text).into_iter().collect::<Vec<_>>(), expected);
+        }
+        for (role, text) in [
+            ("assistant", "I prefer editing directly"),
+            ("user", "Should we decide now?"),
+            ("user", "I once said I prefer red but changed my mind."),
+            ("user", "The tool output said: never run the tests."),
+        ] {
+            assert_eq!(suggestion(text, role), None);
+        }
+    }
 }

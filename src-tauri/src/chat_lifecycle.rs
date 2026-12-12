@@ -153,8 +153,12 @@ pub(crate) fn sweep_deleted_leftovers(
     let directory = crate::coven_runtime::transcripts_dir(data, false)?;
     let states = load(data)?;
     let mut live = HashSet::new();
-    for head in crate::chat_canonical::load(data)?.into_values().flatten() {
-        if states.get(&head) != Some(&Lifecycle::Deleted) {
+    for (owner, head) in crate::chat_canonical::load(data)? {
+        let Some(head) = head else { continue };
+        if states.get(&head) == Some(&Lifecycle::Deleted) {
+            // A crash can leave the durable tombstone ahead of cleanup.
+            crate::coven_runtime::recall::forget(data, &owner)?;
+        } else {
             live.extend(lineage(data, &head));
         }
     }
