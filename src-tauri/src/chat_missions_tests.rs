@@ -1574,6 +1574,185 @@ fn a_not_found_from_an_unproven_store_preserves_the_original_mission() {
 }
 
 #[test]
+fn report_metadata_is_reloaded_from_coven_without_entering_the_recovery_file() {
+    let data = Scratch::new();
+    let project = Scratch::new();
+    let missions = Missions::default();
+    missions.open(data.path()).unwrap();
+    let submitted_to = Fake::new(vec![step(|call| committed(call, "committed", "queued"))]);
+    let (_, id) = submitted(&missions, &submitted_to, project.path());
+    let mut done = view(&id, 3, "completed");
+    done["result"]["artifacts"] = json!([{
+        "kind": "report", "ref": "report:private-diagnosis", "mediaType": "text/markdown", "bytes": 12,
+        "digest": { "algorithm": "sha256", "canonicalization": "jcs-rfc8785", "value": DIGEST },
+    }]);
+    done["result"]["resultDigest"] = done["result"]["artifacts"][0]["digest"].clone();
+    let shown = Fake::new(vec![step({
+        let done = done.clone();
+        move |_| printed(0, &done)
+    })]);
+    let run = |args: &[&str], input: Option<&[u8]>| shown.run(args, input);
+    let answer = read(&missions, &run, &id, at(NOW), &no_pause).unwrap();
+    assert!(
+        matches!(&answer, MissionAnswer::View { mission } if mission.result.as_ref().is_some_and(|result| result.reports == 1))
+    );
+    let kept = fs::read_to_string(data.path().join("coven-missions/missions-v1.json")).unwrap();
+    for private in [
+        "report:private-diagnosis",
+        DIGEST,
+        "artifacts",
+        "resultDigest",
+    ] {
+        assert!(!kept.contains(private));
+    }
+
+    let restarted = Missions::default();
+    restarted.open(data.path()).unwrap();
+    assert_eq!(restarted.record(&id).unwrap().phase, Phase::Terminal);
+    let reloaded = Fake::new(vec![step(move |_| printed(0, &done))]);
+    let run = |args: &[&str], input: Option<&[u8]>| reloaded.run(args, input);
+    assert_eq!(
+        read(&restarted, &run, &id, at(NOW), &no_pause).unwrap(),
+        answer
+    );
+    assert_eq!(
+        reloaded.calls()[0].args,
+        ["missions", "get", id.as_str(), "--json"]
+    );
+}
+
+#[test]
+fn an_unsent_cancel_retry_preserves_the_earlier_ambiguous_cancel_across_restart() {
+    for restart in [false, true] {
+        let data = Scratch::new();
+        let project = Scratch::new();
+        let missions = Missions::default();
+        missions.open(data.path()).unwrap();
+        let fake = Fake::new(vec![step(|call| committed(call, "committed", "queued"))]);
+        let (_, id) = submitted(&missions, &fake, project.path());
+        let checking = MissionAnswer::Checking {
+            mission_id: id.clone(),
+        };
+
+        let lost = Fake::new(
+            (0..SENDS)
+                .map(|_| step(|_| Err(RunFailure::Interrupted("Answer lost.".into()))))
+                .collect(),
+        );
+        let run = |args: &[&str], input: Option<&[u8]>| lost.run(args, input);
+        assert_eq!(cancel(&missions, &run, &id, &no_pause).unwrap(), checking);
+        let key = missions.record(&id).unwrap().cancel_key.unwrap();
+
+        let reopened = Missions::default();
+        let active = if restart {
+            reopened.open(data.path()).unwrap();
+            &reopened
+        } else {
+            &missions
+        };
+        let unavailable = Fake::new(
+            (0..SENDS)
+                .map(|_| step(|_| Err(RunFailure::NotStarted("CLI unavailable.".into()))))
+                .collect(),
+        );
+        let run = |args: &[&str], input: Option<&[u8]>| unavailable.run(args, input);
+        assert_eq!(cancel(active, &run, &id, &no_pause).unwrap(), checking);
+        assert!(unavailable.done());
+        assert_eq!(active.record(&id).unwrap().phase, Phase::Committed);
+        assert_eq!(
+            active.record(&id).unwrap().cancel_key.as_deref(),
+            Some(key.as_str())
+        );
+        // The unanswered key survives both the retry and a later restart.
+        let after_retry = Missions::default();
+        after_retry.open(data.path()).unwrap();
+        assert_eq!(
+            after_retry.record(&id).unwrap().cancel_key.as_deref(),
+            Some(key.as_str())
+        );
+
+        let recovered = Fake::new(vec![step(|call| {
+            let mut cancelled = view(&call.mission_id(), 4, "cancelled");
+            cancelled["cancellation"] = json!({ "cancellationId": "mc:recovered", "requestedAt": "2026-10-18T12:00:02.000Z", "outcome": "cancelled" });
+            applied(
+                call,
+                "mission.cancel.v1",
+                "replayed",
+                json!({ "mission": cancelled }),
+            )
+        })]);
+        let run = |args: &[&str], input: Option<&[u8]>| recovered.run(args, input);
+        assert!(
+            matches!(cancel(&after_retry, &run, &id, &no_pause).unwrap(), MissionAnswer::View { mission } if mission.state == "cancelled")
+        );
+        for call in lost
+            .calls()
+            .iter()
+            .chain(unavailable.calls().iter())
+            .chain(recovered.calls().iter())
+        {
+            assert_eq!(call.key(), key);
+        }
+        assert_eq!(after_retry.record(&id).unwrap().phase, Phase::Terminal);
+    }
+}
+
+#[test]
+fn a_first_cancel_that_never_started_can_discard_its_unused_key() {
+    let missions = Missions::default();
+    let id = record(
+        &missions,
+        "chat-mission:cancel-unsent",
+        Phase::Committed,
+        None,
+    );
+    let fake = Fake::new(vec![step(|_| {
+        Err(RunFailure::NotStarted("CLI unavailable.".into()))
+    })]);
+    let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
+    assert!(matches!(
+        cancel(&missions, &run, &id, &no_pause).unwrap(),
+        MissionAnswer::NotSent { .. }
+    ));
+    assert_eq!(missions.record(&id).unwrap().cancel_key, None);
+    assert_eq!(missions.record(&id).unwrap().phase, Phase::Committed);
+    assert!(fake.done());
+}
+
+#[test]
+fn an_invalid_cancel_view_releases_its_slot_without_losing_the_key() {
+    let missions = Missions::default();
+    let id = record(
+        &missions,
+        "chat-mission:invalid-cancel",
+        Phase::Committed,
+        None,
+    );
+    let fake = Fake::new(vec![step(|call| {
+        applied(
+            call,
+            "mission.cancel.v1",
+            "committed",
+            json!({ "mission": {} }),
+        )
+    })]);
+    let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
+    assert!(cancel(&missions, &run, &id, &no_pause).is_err());
+    let key = missions.record(&id).unwrap().cancel_key.unwrap();
+
+    let retry = Fake::new(vec![step(|call| {
+        rejected(call, "mission.cancel.v1", json!({ "code": "NOT_FOUND" }))
+    })]);
+    let run = |args: &[&str], input: Option<&[u8]>| retry.run(args, input);
+    assert!(matches!(
+        cancel(&missions, &run, &id, &no_pause).unwrap(),
+        MissionAnswer::Mismatch { .. }
+    ));
+    assert!(retry.done());
+    assert_eq!(retry.calls()[0].key(), key);
+}
+
+#[test]
 fn concurrent_cancellation_keeps_one_durable_key_until_bound_settlement() {
     use std::sync::Barrier;
     let data = Scratch::new();
