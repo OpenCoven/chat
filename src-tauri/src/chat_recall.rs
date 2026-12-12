@@ -469,16 +469,21 @@ impl<'a> Library<'a> {
         Ok(json!({"more":cursor.is_some(),"partial":partial}))
     }
 
+    fn verified_events(&self, id: &str, hash: &str) -> Result<Vec<Value>> {
+        let events = read_local_events(self.data, id)?.ok_or(STALE)?;
+        if digest(&events) != hash {
+            return Err(STALE.into());
+        }
+        Ok(events)
+    }
+
     fn evidence(&self, id: &str, hash: &str, first: usize) -> Result<(Vec<Value>, Passage)> {
         let valid:bool=sql(self.db.query_row("SELECT EXISTS(SELECT 1 FROM source JOIN passage USING(session) WHERE session=? AND hash=? AND verified=? AND first=?)",params![id,hash,self.epoch,first],|r|r.get(0)))?;
         if !valid {
             return Err(STALE.into());
         }
         chat_lifecycle::require_visible(self.data, id)?;
-        let events = read_local_events(self.data, id)?.ok_or(STALE)?;
-        if digest(&events) != hash {
-            return Err(STALE.into());
-        }
+        let events = self.verified_events(id, hash)?;
         let part = passages(&events)
             .into_iter()
             .find(|p| p.start == first)
@@ -565,13 +570,19 @@ impl<'a> Library<'a> {
             AND (:kind='' OR COALESCE(k.kind,p.suggestion)=:kind)
             AND (:memory=0 OR (k.state IN ('pinned','corrected') AND (k.expires='' OR k.expires>=date('now'))) OR (k.state IS NULL AND p.suggestion IS NOT NULL AND NOT EXISTS(SELECT 1 FROM knowledge prior WHERE prior.session=p.session AND prior.first=p.first)))
             {wildcard_filter} {note_filter} ORDER BY {order} p.day DESC,p.id DESC LIMIT 21 OFFSET :offset");
-        let mut stmt = sql(self.db.prepare(&query))?;
+        let mut stmt = sql(self.db.prepare_cached(&query))?;
         let until = if q.before.is_empty() {
             "~".to_owned()
         } else {
             format!("{}~", q.before)
         };
         let mut rows=sql(stmt.query(rusqlite::named_params!{":terms":terms,":tokens":json!(note_tokens).to_string(),":epoch":self.epoch,":after":q.after,":until":until,":offset":q.offset,":topic":q.topic,":project":q.project,":kind":q.kind,":memory":q.view=="Memory"}))?;
+        // STORAGE_LOCK covers this page. The query has already joined the
+        // exact passage and source at this epoch. Recheck lifecycle once
+        // per page and the original bytes once per adjacent group of hits.
+        // Never retain transcript data across requests or cache a whole page.
+        let lifecycle = chat_lifecycle::load(self.data)?;
+        let mut previous: Option<(String, String, Vec<Passage>)> = None;
         let mut hits = vec![];
         let mut stale = false;
         let mut more = false;
@@ -585,7 +596,27 @@ impl<'a> Library<'a> {
             let id: String = sql(row.get(0))?;
             let hash: String = sql(row.get(1))?;
             let first: usize = sql(row.get(2))?;
-            let Ok((_, part)) = self.evidence(&id, &hash, first) else {
+            if lifecycle.get(&id) == Some(&chat_lifecycle::Lifecycle::Deleted) {
+                stale = true;
+                continue;
+            }
+            if previous
+                .as_ref()
+                .is_none_or(|(session, digest, _)| session != &id || digest != &hash)
+            {
+                previous = None;
+                let Ok(events) = self.verified_events(&id, &hash) else {
+                    stale = true;
+                    continue;
+                };
+                previous = Some((id.clone(), hash.clone(), passages(&events)));
+            }
+            let Some(part) = previous.as_ref().and_then(|(_, _, parts)| {
+                parts
+                    .binary_search_by_key(&first, |p| p.start)
+                    .ok()
+                    .map(|i| &parts[i])
+            }) else {
                 stale = true;
                 continue;
             };
@@ -965,6 +996,43 @@ mod tests {
         f.library().step(true).unwrap();
         f.sync();
         assert_eq!(f.library().groups("project").unwrap(), before);
+    }
+
+    #[test]
+    fn adjacent_hits_keep_exact_sources_and_revalidate_on_the_next_search() {
+        let f = Fixture::new(300);
+        f.sync();
+        let lib = f.library();
+        let q = Request {
+            query: "repository".into(),
+            ..Default::default()
+        };
+        let page = lib.search(&q).unwrap();
+        let hits = page["hits"].as_array().unwrap();
+        assert_eq!(hits.len(), 20);
+        for pair in hits.chunks_exact(2) {
+            assert_eq!(pair[0]["session"], pair[1]["session"]);
+            assert_eq!(pair[0]["first"], 5);
+            assert_eq!(pair[1]["first"], 1);
+            assert_eq!(pair[0]["role"], "assistant");
+            assert_eq!(pair[1]["role"], "user");
+        }
+        let removed = hits[0]["session"].as_str().unwrap();
+        let changed = hits[2]["session"].as_str().unwrap();
+        let archived = hits[4]["session"].as_str().unwrap();
+        fs::write(
+            f.root.join("chat-lifecycle-v1.json"),
+            json!({(removed):"deleted",(archived):"archived"}).to_string(),
+        )
+        .unwrap();
+        fs::write(
+            f.root.join(format!("coven-transcripts/{changed}.jsonl")),
+            "{}",
+        )
+        .unwrap();
+        let again = lib.search(&q).unwrap();
+        assert_eq!(again["stale"], true);
+        assert_eq!(again["hits"].as_array().unwrap(), &hits[4..]);
     }
 
     #[test]
