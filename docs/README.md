@@ -1,5 +1,7 @@
 # Docs index
 
+[Start the searchable Chat manual](../manual/README.md) for installation, everyday workflows, implementation guides and Markdown exports.
+
 What each page in `docs/` is for, and whether it describes the repo today or records how it got
 here. Open work lives in [GitHub issues](https://github.com/OpenCoven/chat/issues), not in these
 pages. Agents start at [`AGENTS.md`](../AGENTS.md).
@@ -12,6 +14,7 @@ to the history table.
 
 | Page | What it covers |
 | --- | --- |
+| [Chat manual](../manual/README.md) | Build, browse, verify and maintain the user, developer and agent guides |
 | [Agent preflight](agents/preflight.md) | Inspect local readiness, issue ownership, PR coverage and shipping evidence |
 | [Recall](recall.md) | Historical evidence, search storage and recovery |
 | [canary-token.md](canary-token.md) | The `CANARY_TOKEN` cross-repository checkouts in CI |
