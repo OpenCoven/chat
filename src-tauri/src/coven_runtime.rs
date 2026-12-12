@@ -3841,6 +3841,7 @@ mod tests {
         };
         let input = |session: Option<&str>| SendInput {
             run_id: "journey-guard".into(),
+            recovery_id: None,
             prompt: "Do not run a model".into(),
             session_id: session.map(str::to_owned),
             familiar_id: Some("f".into()),
