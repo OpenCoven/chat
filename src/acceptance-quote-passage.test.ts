@@ -14,6 +14,9 @@ async function setup(...selections: string[]) {
   });
   const link = { focus: vi.fn() };
   const select = vi.fn((_script: string) => selections.shift());
+  // The earlier reply starts above the viewport, then shifts once more.
+  const positions = [null, '10:20', '12:22', '12:22'];
+  const measure = vi.fn(() => positions.shift());
   const session = {
     press: vi.fn(),
     one: async (role: string, name: string) => {
@@ -23,12 +26,13 @@ async function setup(...selections: string[]) {
     },
     isActive: async (node: unknown) => node === link && link.focus.mock.calls.length === 1,
     execute: async (script: string) => {
+      if (script.includes('elementFromPoint')) return measure();
       if (script.includes('selection.addRange')) return select(script);
       throw new Error('unexpected script');
     },
   };
   const row = await quoteRow(session, 'Sage', vi.fn());
-  return { action, select, row, link };
+  return { action, select, row, link, measure };
 }
 
 test('records the WebKitGTK newline and establishes the passage before looking for the action', async () => {
@@ -78,4 +82,10 @@ test('keeps a missing action visible after the first valid selection', async () 
   expect(select).toHaveBeenCalledOnce();
   expect(action).toHaveBeenCalledOnce();
   expect(row.error).toBe('action unavailable');
+});
+
+test('requires two stable visible samples before making any selection', async () => {
+  const { measure, select } = await setup(passage);
+  expect(measure).toHaveBeenCalledTimes(4);
+  expect(measure.mock.invocationCallOrder[3]).toBeLessThan(select.mock.invocationCallOrder[0] ?? 0);
 });

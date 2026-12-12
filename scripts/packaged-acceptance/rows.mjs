@@ -355,8 +355,36 @@ export async function quoteRow(s, familiar, requests) {
   try {
     const composer = await composerOf(s, familiar);
     await clearComposer(s, composer);
-    const passage = `const bubble = [...document.querySelectorAll('.fr-bubble--familiar')]
-        .find((node) => node.textContent.includes('three steps'));
+    const reply = `const bubble = [...document.querySelectorAll('.fr-bubble--familiar')]
+        .find((node) => node.textContent.includes('three steps'));`;
+    // The resize and Settings can leave this earlier reply above the
+    // transcript viewport, even after its link has received focus.
+    let previousBounds = null;
+    const bounds = await until(
+      'both ends of the quote passage to be visible and stable',
+      async () => {
+        const current = await s.execute(`${reply}
+          const first = bubble.querySelector('p');
+          const last = bubble.querySelector('li [role="link"]');
+          const boxes = [first, last].map(node => node.getBoundingClientRect());
+          const visible = [first, last].every((node, i) => {
+            const { left, top, width, height } = boxes[i];
+            return width > 0 && height > 0 &&
+              node.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+          });
+          if (!visible) {
+            bubble.scrollIntoView({ block: 'center', behavior: 'instant' });
+            return null;
+          }
+          return boxes.map(b => Math.round(b.top)).join(':');`);
+        const stable = current !== null && current === previousBounds;
+        previousBounds = current;
+        return stable && current;
+      },
+      5_000,
+    );
+    row.note('paragraph and link positions before selection', bounds);
+    const passage = `${reply}
       const items = bubble.querySelectorAll('li');
       range.setStart(bubble.querySelector('p'), 0);
       range.setEnd(items[0], items[0].childNodes.length);`;
