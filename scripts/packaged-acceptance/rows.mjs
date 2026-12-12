@@ -569,6 +569,35 @@ async function resize(s, width, height) {
   );
 }
 
+export async function waitForTableLayout(s) {
+  // WebKit can report the new window size while React still shows the wide
+  // inspector. Its bounds can hold still long enough to pass all five polls.
+  let last = null;
+  let steady = 0;
+  const settled = Date.now();
+  await until(
+    'the compact layout to settle at 480x520',
+    async () => {
+      const now = await s.execute(`
+        const shell = document.querySelector(
+          '.coven-chat[data-tier="compact"][data-sidebar="closed"][data-inspector="closed"]'
+        );
+        const thread = shell?.querySelector('.fr-thread');
+        const inspector = shell?.querySelector('.fr-inspector');
+        if (!thread || !inspector || shell.querySelector('.coven-inspector-resizer')) return null;
+        return [thread, inspector].map((el) => {
+          const box = el.getBoundingClientRect();
+          return [box.left, box.width].map(Math.round).join(',');
+        }).join(';');`);
+      steady = now !== null && now === last ? steady + 1 : 0;
+      last = now;
+      return steady >= 5 && Date.now() - settled >= 1_000;
+    },
+    10_000,
+    200,
+  );
+}
+
 /** Row 5: tables at 480x520 with Larger text. */
 export async function tableRow(s, familiar) {
   const row = new Row('504-5', 'Tables and Copy table Markdown at 480x520 with Larger text');
@@ -591,23 +620,7 @@ export async function tableRow(s, familiar) {
     await send(s, familiar, '[[table]] Show me the table.', 'button', 'Expand table');
     const size = await resize(s, 480, 520);
     row.note('viewport after resizing to 480x520', size);
-    // The rails collapse with a transition; judge the layout once it holds still.
-    let last = '';
-    let steady = 0;
-    const settled = Date.now();
-    await until(
-      'the layout to settle at 480x520',
-      async () => {
-        const now = await s.execute(
-          "return [...document.querySelectorAll('.fr-inspector, .coven-inspector-resizer, .fr-thread')].map((el) => { const b = el.getBoundingClientRect(); return [b.left, b.width].map(Math.round).join(','); }).join(';');",
-        );
-        steady = now === last ? steady + 1 : 0;
-        last = now;
-        return steady >= 5 && Date.now() - settled >= 1_000;
-      },
-      10_000,
-      200,
-    );
+    await waitForTableLayout(s);
     row.note(
       'inspector and its resize handle at 480x520',
       await s.execute(`const aside = document.querySelector('.fr-inspector');
