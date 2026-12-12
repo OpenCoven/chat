@@ -78,6 +78,19 @@ for (const width of [1440, 900, 480]) {
         await page.locator('.fr-inspector-panel').evaluate((e) => e.scrollWidth - e.clientWidth),
       ).toBeLessThanOrEqual(1);
       expect(await contrastFailures(page)).toEqual([]);
+      if (width === 1440) {
+        // Editing a quote makes it ordinary draft text. Adding its source
+        // again must not strip the beginning of that edited block.
+        await page.getByRole('button', { name: 'Memory and context' }).click();
+        const quote = await page.locator('.fr-inspector-panel article pre').innerText();
+        const edited = `Unsent follow-up\n\n${quote} Until tomorrow.`;
+        await composer.fill(edited);
+        await page.getByRole('button', { name: 'Add quote to draft' }).click();
+        await expect(composer).toHaveValue(`${edited}\n\n${quote}`);
+        await page.getByRole('button', { name: 'Remove quote from draft' }).click();
+        await expect(composer).toHaveValue(edited);
+        await composer.fill('Unsent follow-up');
+      }
       await hit.focus();
       await page.keyboard.press('Enter');
       const log = page.getByRole('log', { name: 'Messages' });

@@ -79,25 +79,47 @@ export function quoteRecall(hit: Hit) {
     .slice(0, 2000);
 }
 
+// Only remove a whole block. A quote can also be the prefix of a longer
+// hit on the same day, or appear inside text the writer has since edited.
+export function draftQuote(draft: string, quote: string) {
+  if (!quote) return { included: false, toggle: () => draft };
+  const separator = '\n\n';
+  for (let at = draft.indexOf(quote); at >= 0; at = draft.indexOf(quote, at + 1)) {
+    const end = at + quote.length;
+    if (at !== 0 && !draft.endsWith(separator, at)) continue;
+    if (end !== draft.length && !draft.startsWith(separator, end)) continue;
+    return {
+      included: true,
+      toggle: () =>
+        at === 0
+          ? draft.slice(end + separator.length)
+          : draft.slice(0, at - separator.length) + draft.slice(end),
+    };
+  }
+  return { included: false, toggle: () => (draft ? draft + separator + quote : quote) };
+}
+
 function Entry({
   hit,
   open,
   save,
-  include,
-  included,
+  draft,
+  onDraft,
   archived,
 }: {
   hit: Hit;
   open: () => void;
   save: (kind: string, body: string, state: string, subject?: string, expires?: string) => void;
-  include: () => void;
-  included: boolean;
+  draft: string;
+  onDraft: (draft: string) => void;
   archived: boolean;
 }) {
   const [kind, setKind] = useState(hit.memory?.kind ?? hit.suggestion ?? 'Decision');
   const [subject, setSubject] = useState(hit.memory?.subject ?? '');
   const [expires, setExpires] = useState(hit.memory?.expires ?? '');
   const [body, setBody] = useState(evidence(hit));
+  const quote = quoteRecall(hit);
+  const action = draftQuote(draft, quote);
   return (
     <article>
       <button type="button" className="recall-hit" onClick={open}>
@@ -121,9 +143,9 @@ function Entry({
       <Disclosure label="Memory and context">
         {!archived && (
           <>
-            <pre>{quoteRecall(hit)}</pre>
-            <button type="button" onClick={include}>
-              {included ? 'Remove quote from draft' : 'Add quote to draft'}
+            <pre>{quote}</pre>
+            <button type="button" onClick={() => onDraft(action.toggle())}>
+              {action.included ? 'Remove quote from draft' : 'Add quote to draft'}
             </button>
           </>
         )}
@@ -179,14 +201,14 @@ export function Recall({
   head,
   archived,
   onOpen,
-  onQuote,
+  onDraft,
   draft,
 }: {
   familiar: string;
   head: string;
   archived: boolean;
   onOpen: (location: Location) => void;
-  onQuote: (quote: string) => void;
+  onDraft: (draft: string) => void;
   draft: string;
 }) {
   const [query, setQuery] = useState('');
@@ -530,8 +552,8 @@ export function Recall({
           hit={hit}
           archived={archived}
           open={() => void open(hit).catch((e) => setError(String(e)))}
-          included={draft.includes(quoteRecall(hit))}
-          include={() => onQuote(quoteRecall(hit))}
+          draft={draft}
+          onDraft={onDraft}
           save={(kind, body, state, subject, expires) =>
             void recall(scope, 'remember', {
               ...reference(hit),
