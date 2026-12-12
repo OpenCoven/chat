@@ -120,3 +120,9 @@
   width: 100% !important;
   height: 100% !important;
 }
+
+/* The Mac's sign-in request takes its own line above the two fields. */
+.coven-screen-prompt {
+  flex: 1 1 100%;
+  margin: 0;
+}
