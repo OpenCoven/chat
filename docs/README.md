@@ -14,9 +14,9 @@ to the history table.
 | --- | --- |
 | [Agent preflight](agents/preflight.md) | Inspect local readiness, issue ownership, PR coverage and shipping evidence |
 | [Recall](recall.md) | Historical evidence, search storage and recovery |
-| [agent-notes.md](agent-notes.md) | Why long, tool-heavy turns drop when an agent works through the Chat UI |
 | [canary-token.md](canary-token.md) | The `CANARY_TOKEN` cross-repository checkouts in CI |
 | [design-authority.md](design-authority.md) | Which design tokens rule each visual role in the window |
+| [engine-migration.md](engine-migration.md) | Moving Chat off the Coven Code engine: what depends on it, the evidence matrix and the gates (#839) |
 | [developer-toolchains.md](developer-toolchains.md) | Pinned tool versions, dev ports, CI image credentials |
 | [iphone-companion.md](iphone-companion.md) | How the iPhone companion pairs and works |
 | [mission-storage-design.md](mission-storage-design.md) | How Chat stores mission records (approved 2026-10-19, #155) |
@@ -32,6 +32,7 @@ These are true as of their date. Refresh anything they say before you act on it.
 
 | Page | Date | What it records |
 | --- | --- | --- |
+| [agent-notes.md](agent-notes.md) | Before v0.1.4 | The text-only replay that made long turns fragile; removed in v0.1.4 (#654) |
 | [project-coordination.md](project-coordination.md) | 2026-11-20 | Inventory of worktrees, branches, PRs and issue gates, with ownership |
 | [mission-m0-integration-checkpoint.md](mission-m0-integration-checkpoint.md) | 2026-10-22 | Mission producer and release prerequisites for #155 |
 | [archive/2026-09-conformance-log.md](archive/2026-09-conformance-log.md) | 2026-09-07 to 2026-09-16 | Conformance and consolidation checkpoints (was `roadmap.md`) |

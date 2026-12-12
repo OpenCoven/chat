@@ -13,6 +13,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { flushSync } from 'react-dom';
 import {
   Disclosure,
   FamButton,
@@ -798,6 +799,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   const shellRef = useRef<HTMLDivElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
   const inspectorRef = useRef<HTMLElement>(null);
+  const threadRef = useRef<HTMLElement>(null);
   const sidebarOpener = useRef<HTMLElement | null>(null);
   const inspectorOpener = useRef<HTMLElement | null>(null);
   useFocusReturn('sidebar', sidebar, sidebarOpener, shellRef, sidebarRef);
@@ -845,6 +847,17 @@ export function ChatLayout(props: ChatLayoutProps) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [scrim, drawers]);
+  // The control that opened a drawer is now covered or hidden, so focus moves into
+  // the drawer. Focus already in a panel, the avatar column included, stays put.
+  useEffect(() => {
+    if (!scrim) return;
+    const inPanel = [sidebarRef, inspectorRef].some((rail) =>
+      rail.current?.contains(document.activeElement),
+    );
+    if (inPanel || document.querySelector('dialog[open]')) return;
+    const panel = (drawers && sidebar ? sidebarRef : inspectorRef).current;
+    panel?.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled)')?.focus();
+  }, [scrim, drawers, sidebar]);
   function openSidebar() {
     sidebarOpener.current = activeControl();
     setSidebar(true);
@@ -1080,6 +1093,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   useTypeToCompose((key) => {
     const field = composerRef.current;
     if (composerDisabled || !field) return false;
+    // A drawer covers the field, which can't take focus until the drawer closes.
+    if (scrim) flushSync(closeDrawers);
     props.onDraft(props.draft + key);
     field.focus();
     // WebKit doesn't bring a focused field into view on its own, and a permission
@@ -1231,12 +1246,15 @@ export function ChatLayout(props: ChatLayoutProps) {
   const activeMatch =
     findOpen && matches.length ? matches[Math.min(findAt, matches.length - 1)] : undefined;
   const openFind = useCallback(() => {
+    // The find bar is part of the chat, so a drawer covering it closes first.
+    if (drawers) setSidebar(false);
+    if (inspectorOverlay) setInspector(false);
     setFindOpen(true);
     requestAnimationFrame(() => {
       findRef.current?.focus();
       findRef.current?.select();
     });
-  }, []);
+  }, [drawers, inspectorOverlay]);
   useFindShortcut(openFind);
   function closeFind() {
     setFindOpen(false);
@@ -1703,7 +1721,18 @@ export function ChatLayout(props: ChatLayoutProps) {
             </div>
           </div>
         </aside>
-        <main className="fr-thread" {...dropProps} data-dragging={dragging || undefined}>
+        {/* Outside the chat, so a run is still announced while a drawer makes the chat inert. */}
+        <output className="coven-sr-only" aria-live="polite" aria-label="Run announcements">
+          {announcement.n ? <span key={announcement.n}>{announcement.text}</span> : null}
+        </output>
+        <main
+          ref={threadRef}
+          className="fr-thread"
+          {...dropProps}
+          data-dragging={dragging || undefined}
+          // A drawer covers the chat: its controls leave the Tab order until it closes.
+          inert={scrim}
+        >
           {dragging ? (
             <div className="coven-drop-zone" aria-hidden="true">
               <span>
@@ -1713,9 +1742,6 @@ export function ChatLayout(props: ChatLayoutProps) {
               </span>
             </div>
           ) : null}
-          <output className="coven-sr-only" aria-live="polite" aria-label="Run announcements">
-            {announcement.n ? <span key={announcement.n}>{announcement.text}</span> : null}
-          </output>
           <header className="fr-thread-header">
             <div className="fr-thread-header-lead">
               {!drawers && !inspector ? (
