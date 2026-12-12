@@ -167,7 +167,12 @@ final class CompanionFlowTests: XCTestCase {
     app.buttons["recovered-drafts"].tap()
     XCTAssertTrue(recoveredEditor.waitForExistence(timeout: 5))
     XCTAssertEqual(recoveredEditor.value as? String, editedRecovery)
-    app.buttons["Add to Current Draft"].tap()
+    // A cached draft can be visible before the Mac confirms its destination.
+    let addToDraft = app.buttons["Add to Current Draft"]
+    let canRestore = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "enabled == true AND hittable == true"), object: addToDraft)
+    await fulfillment(of: [canRestore], timeout: 20)
+    addToDraft.tap()
     // The sheet closes first and the composer updates after.
     waitForValue(of: composer, containing: "Draft from the previous chat", in: app)
     let afterRecovery = try await control.change()
@@ -200,6 +205,50 @@ final class CompanionFlowTests: XCTestCase {
     app.terminate()
     app.launch()
     XCTAssertTrue(app.buttons["Pair with your Mac"].waitForExistence(timeout: 10))
+  }
+
+  @MainActor func testReconnectTapCannotBecomeAResearchResume() async throws {
+    continueAfterFailure = false
+    guard let url = Bundle(for: Self.self).url(forResource: "LocalPairing", withExtension: "json")
+    else { throw XCTSkip("Run Scripts/test-e2e.sh") }
+    let fixture = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: url))
+    let control = try FixtureControl(fixture)
+    _ = try await control.change(["reset": true, "offline": false, "interrupted": true])
+    addTeardownBlock {
+      _ = try? await control.change(["offline": false, "interrupted": false, "stopActive": true])
+      control.invalidate()
+    }
+
+    let app = XCUIApplication()
+    app.launch()
+    if app.buttons["Connection options"].waitForExistence(timeout: 3) { forgetMac(in: app) }
+    let pairingLink = try XCTUnwrap(fixture["pairingLink"])
+    app.open(try XCTUnwrap(URL(string: pairingLink)))
+    app.buttons["connect"].tap()
+    let resume = app.buttons["Resume Check reading order"]
+    XCTAssertTrue(resume.waitForExistence(timeout: 30))
+
+    _ = try await control.change(["offline": true])
+    app.terminate()
+    app.launch()
+    let reconnect = app.buttons["Reconnect to Mac"]
+    XCTAssertTrue(reconnect.waitForExistence(timeout: 30))
+    XCTAssertFalse(resume.isEnabled)
+    let offlineResume = resume.frame
+    let tappedPoint = CGPoint(x: reconnect.frame.midX, y: reconnect.frame.midY)
+
+    _ = try await control.change(["offline": false])
+    let online = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: resume)
+    await fulfillment(of: [online], timeout: 40)
+    // Deliver the touch where the user saw Reconnect, after the host returned.
+    let origin = app.coordinate(withNormalizedOffset: .zero)
+    origin.withOffset(CGVector(dx: tappedPoint.x - app.frame.minX, dy: tappedPoint.y - app.frame.minY)).tap()
+    // Cached and refreshed histories lay out differently. Keep the reconnect tap clear of the area Resume crosses.
+    XCTAssertFalse(offlineResume.union(resume.frame).contains(tappedPoint))
+    let stats = try await control.change()
+    print("Reconnect regression: offline tap \(tappedPoint), host send count \(stats.sendCount)")
+    XCTAssertEqual(stats.sendCount, 0)
+    XCTAssertTrue(resume.isEnabled)
   }
 
   private func forgetMac(in app: XCUIApplication) {
