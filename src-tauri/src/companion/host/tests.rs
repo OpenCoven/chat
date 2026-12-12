@@ -185,6 +185,31 @@ async fn accepted_send_is_idempotent_changed_replays_fail_and_stop_uses_same_run
     std::fs::remove_dir_all(root).unwrap();
 }
 #[tokio::test]
+async fn the_phone_cannot_choose_a_harness_for_a_fresh_or_resumed_chat() {
+    let root = temp();
+    let backend = Arc::new(FixtureBackend::default());
+    let host = Host::start(&root, Ipv4Addr::LOCALHOST, backend.clone()).unwrap();
+    let alias = crate::companion::backend::session_alias("saved");
+    for (id, session) in [("fresh", Value::Null), ("resume", json!(alias))] {
+        let mut input = send(id);
+        input["sessionId"] = session;
+        serde_json::from_value::<SendRequest>(input.clone())
+            .unwrap()
+            .validate()
+            .unwrap();
+        input["harness"] = json!("codex");
+        assert_eq!(
+            request(&host, "POST", "/v1/send", Some(input), "").await.0,
+            400,
+            "{id} must reject a harness override"
+        );
+    }
+    assert_eq!(backend.starts.load(Ordering::SeqCst), 0);
+    host.disable();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
 async fn parser_bounds_and_unknown_fields_fail_before_execution() {
     let root = temp();
     let backend = Arc::new(FixtureBackend::default());
