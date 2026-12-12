@@ -3512,6 +3512,42 @@ mod tests {
     }
 
     #[test]
+    fn history_lookup_keeps_lineage_and_filters_unavailable_recovery() {
+        let data =
+            std::env::temp_dir().join(format!("chat-history-recovery-{}", uuid::Uuid::new_v4()));
+        let transcripts = data.join("coven-transcripts");
+        fs::create_dir_all(&transcripts).unwrap();
+        let first = json!({"id":"first","conversation_id":null,"project_root":"/work","harness":"coven-code"});
+        let second = json!({"id":"second","conversation_id":"first","project_root":"/work","harness":"coven-code","status":"completed","updated_at":"now"});
+        let first_input = json!({"type":"user","source":"chat-input","session_id":"first","parent_session_id":null});
+        let second_input = json!({"type":"user","source":"chat-input","session_id":"second","parent_session_id":"first"});
+        let offer =
+            json!({"type":"system","session_id":"second","recoverableTasks":[{"id":"task"}]});
+        fs::write(transcripts.join("first.jsonl"), first_input.to_string()).unwrap();
+        fs::write(
+            transcripts.join("second.jsonl"),
+            format!("{second_input}\n{offer}"),
+        )
+        .unwrap();
+
+        let history = contents_with_lookup(&data, &second, Budget::BASE, |id| {
+            assert_eq!(id, "first");
+            Ok(first.clone())
+        })
+        .unwrap();
+        let events = history["events"].as_array().unwrap();
+        assert_eq!(events[0], first_input);
+        assert_eq!(events[1], second_input);
+        assert_eq!(events[2]["recoverableTasks"], json!([]));
+        assert_eq!(events[2]["workProgress"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            read_local_events(&data, "second").unwrap().unwrap()[1],
+            offer
+        );
+        fs::remove_dir_all(data).unwrap();
+    }
+
+    #[test]
     fn durable_lineage_reopens_both_turns_without_ledger_enumeration() {
         let data = std::env::temp_dir().join(format!("opencoven-lineage-{}", uuid::Uuid::new_v4()));
         let transcripts = data.join("coven-transcripts");
