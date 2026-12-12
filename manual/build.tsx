@@ -1,10 +1,21 @@
-import { mkdirSync, writeFileSync, existsSync, copyFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import Markdown from 'react-markdown';
 import gfm from 'remark-gfm';
-import { subtopics, pages, source, repo, rev, terms, reviewed, platforms, latest } from './book.js';
-import { tasks, flows } from './reference.js';
+import {
+  latest,
+  pages,
+  platforms,
+  repo,
+  requirements,
+  rev,
+  reviewed,
+  source,
+  subtopics,
+  terms,
+} from './book.js';
 import { lessons } from './lessons.js';
+import { flows, tasks } from './reference.js';
 
 const root = 'manual/dist';
 rmSync(root, { recursive: true, force: true });
@@ -98,6 +109,11 @@ const index = pages.map(({ id, title, status, section, files }) => ({
 }));
 json('index', index);
 json('glossary', terms);
+json('requirements', {
+  reviewed,
+  revision: rev,
+  requirements: requirements.map((row) => ({ ...row, url: '/requirements/#' + slug(row.title) })),
+});
 json(
   'verification',
   tasks.map(([task, paths, command, verify, boundary]) => ({
@@ -156,6 +172,11 @@ for (const [i, page] of pages.entries()) {
     .replaceAll(':x:', 'No');
   const headings = [...body.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
 
+  const contents = [...headings, 'Sources'].map((h) => (
+    <a key={h} href={'#' + slug(h)}>
+      {h}
+    </a>
+  ));
   const md =
     '# ' +
     title +
@@ -178,7 +199,7 @@ for (const [i, page] of pages.entries()) {
       url: href(id) + (isHeading ? '#' + slug(heading) : ''),
       body: part
         .replace(/\]\([^)]+\)/g, ']')
-        .replace(/[*#`~\[\]]/g, '')
+        .replace(/[*#`~[\]]/g, '')
         .replace(/\s+/g, ' '),
       section,
     });
@@ -200,26 +221,27 @@ for (const [i, page] of pages.entries()) {
           return flow ? diagram(flow[1]) : <p>{children}</p>;
         },
         table: ({ children }) => (
-          <div className="table" role="region" aria-label="Scrollable table" tabIndex={0}>
+          <section className="table" aria-label="Scrollable table">
             <table>{children}</table>
-          </div>
+          </section>
         ),
         pre: ({ children }) => (
           <div className="sample">
             <button type="button" aria-live="polite">
               Copy
             </button>
-            <pre tabIndex={0}>{children}</pre>
+            <pre>{children}</pre>
           </div>
         ),
         code: ({ children, className }) => (
           <code className={className}>
             {className
-              ? String(children)
-                  .split(
-                    /(\b(?:pnpm|git|const|cargo|node|expect|it|gh|corepack|Get-FileHash|sha256sum|shasum)\b|--?[\w-]+)/g,
-                  )
-                  .map((x, n) => (n % 2 ? <b key={n}>{x}</b> : x))
+              ? Array.from(
+                  String(children).matchAll(
+                    /(\b(?:pnpm|git|const|cargo|node|expect|it|gh|corepack|Get-FileHash|sha256sum|shasum)\b|--?[\w-]+)|[^\w-]+|[\w-]+/g,
+                  ),
+                  (match) => (match[1] ? <b key={match.index}>{match[0]}</b> : match[0]),
+                )
               : children}
           </code>
         ),
@@ -247,14 +269,14 @@ for (const [i, page] of pages.entries()) {
             Skip to content
           </a>
           <header>
-            <button className="menu" aria-expanded="false" aria-controls="sections">
+            <button type="button" className="menu" aria-expanded="false" aria-controls="sections">
               Menu
             </button>
             <a className="brand" href="/">
               <img src="/icon.svg" width="33" height="33" alt="" />
               Coven Chat <small>Manual</small>
             </a>
-            <button id="find">
+            <button type="button" id="find">
               Search <kbd>⌘ K</kbd>
             </button>
             <select aria-label="Theme" id="theme">
@@ -287,6 +309,12 @@ for (const [i, page] of pages.entries()) {
               <article className={home ? 'home' : ''}>
                 <div className="eyebrow">{status}</div>
                 <h1>{title}</h1>
+                {headings.length >= 3 && !home && (
+                  <details className="contents">
+                    <summary>On this page</summary>
+                    {contents}
+                  </details>
+                )}
                 {home && (
                   <>
                     <p className="intro">{body.split('\n')[0]}</p>
@@ -299,13 +327,13 @@ for (const [i, page] of pages.entries()) {
                 {id === 'install' ? (
                   <>
                     {render(body.split('## macOS')[0])}
-                    <div className="tabs" aria-label="Installation platform" role="group">
+                    <fieldset className="tabs" aria-label="Installation platform">
                       {platforms.map((p) => (
-                        <button key={p} data-tab={slug(p)}>
+                        <button type="button" key={p} data-tab={slug(p)}>
                           {p}
                         </button>
                       ))}
-                    </div>
+                    </fieldset>
                     {platforms.map((p, n) => (
                       <section key={p} data-panel={slug(p)}>
                         {render(
@@ -357,11 +385,7 @@ for (const [i, page] of pages.entries()) {
             </main>
             <aside>
               <strong>On this page</strong>
-              {[...headings, 'Sources'].map((h) => (
-                <a key={h} href={'#' + slug(h)}>
-                  {h}
-                </a>
-              ))}
+              {contents}
               <hr />
               <a href="/troubleshoot/">Troubleshooting</a>
               <a href="/releases/">{latest} notes</a>
@@ -375,9 +399,9 @@ for (const [i, page] of pages.entries()) {
                 placeholder="Search the manual…"
                 autoComplete="off"
               />
-              <button>Close</button>
+              <button type="submit">Close</button>
             </form>
-            <div role="status" />
+            <output />
             <div id="results" />
           </dialog>
         </body>
@@ -394,7 +418,7 @@ for (const [i, page] of pages.entries()) {
 json('search', search);
 write(
   'llms.txt',
-  '# Coven Chat\n\n[Agent orientation](/agents.md) · [Full text](/llms-full.txt)\n\n' +
+  '# Coven Chat\n\n[Agent orientation](/agents.md) · [Coven requirements](/requirements.json) · [Full text](/llms-full.txt)\n\n' +
     index.map((p) => '- [' + p.title + '](' + p.markdown + ') · ' + p.status).join('\n'),
 );
 write('llms-full.txt', full.join('\n\n---\n\n'));

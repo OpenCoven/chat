@@ -1,7 +1,8 @@
-import { chromium, webkit, expect } from '@playwright/test';
-import { server } from './serve.mjs';
-import { once } from 'node:events';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { chromium, expect, webkit } from '@playwright/test';
+import { server } from './serve.mjs';
+
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 const baseURL = 'http://127.0.0.1:' + server.address().port;
@@ -12,8 +13,46 @@ try {
     return response;
   };
   const pages = await (await get('/index.json')).json();
+  const text = async (path) => (await get(path)).text();
+  const json = async (path) => (await get(path)).json();
+  const full = await text('/llms-full.txt');
+  const short = await text('/llms.txt');
+  const search = await json('/search.json');
+  const guide = await json('/requirements.json');
+  assert.equal(guide.revision, pages.find((p) => p.id === 'requirements').revision);
+  assert(short.includes('/requirements.json'));
+  const markdown = await text('/requirements.md');
+  for (const row of guide.requirements) {
+    assert(search.some((s) => s.url === row.url && s.title.endsWith(row.title)));
+    assert(
+      row.owner && row.status && row.behavior && row.verify && Object.keys(row.sources).length,
+    );
+    for (const value of [
+      row.owner,
+      row.status,
+      row.behavior,
+      row.verify,
+      ...Object.values(row.sources),
+    ])
+      assert(markdown.includes(value), value);
+  }
+  for (const feature of await json('/feature-map.json')) {
+    const page = pages.find((p) => p.url === feature.url);
+    assert.equal(feature.feature, page.title);
+    assert.deepEqual(
+      feature.sources,
+      page.files.map(
+        (file) => 'https://github.com/OpenCoven/chat/blob/' + page.revision + '/' + file,
+      ),
+    );
+  }
+  const tasks = await text('/tasks.md');
+  for (const { task, command } of await json('/verification.json')) {
+    assert(tasks.includes(task) && tasks.includes(command), task);
+  }
   for (const page of pages) {
     const md = await (await get(page.markdown)).text();
+    assert(full.includes(md.trim()) && short.includes(page.markdown), page.id);
     assert(md.startsWith('# ' + page.title));
   }
   for (const p of [
@@ -125,6 +164,40 @@ try {
           await page.locator('#results a').first().waitFor();
           await page.keyboard.press('Enter');
           await expect(page).toHaveURL(/\/recall\//);
+          if (width === 390) {
+            await page.goto('/drafts/');
+            await page.locator('.menu').click();
+            await page.keyboard.press('Control+k');
+            await field.fill('quote a passage');
+            await expect(page.locator('#results a').first()).toHaveAttribute(
+              'href',
+              '/drafts/#quote-a-passage',
+            );
+            await field.press('Enter');
+            await expect(page).toHaveURL(/drafts\/#quote-a-passage$/);
+            await expect(page.locator('.menu')).toHaveAttribute('aria-expanded', 'false');
+            await expect(page.locator('main')).toHaveJSProperty('inert', false);
+            await expect(page.locator('#quote-a-passage')).toBeInViewport();
+          }
+          await page.keyboard.press('Control+k');
+          for (const [query, href] of [
+            ['installation guide', '/install/'],
+            ['phase 1', '/requirements/#phase-1-packaged-conformance'],
+            ['phase 0', '/requirements/#phase-0-contract-canary'],
+          ]) {
+            await field.fill(query);
+            await expect(page.locator('#results a').first()).toHaveAttribute('href', href);
+          }
+          await field.press('Enter');
+          await expect(page.locator('#phase-0-contract-canary')).toBeInViewport();
+          await check();
+          await shot('requirements');
+          if (width <= 1120) await page.locator('.contents summary').click();
+          await page
+            .locator(width <= 1120 ? '.contents' : 'aside')
+            .getByText('Phase 1 packaged conformance')
+            .click();
+          await expect(page.locator('#phase-1-packaged-conformance')).toBeInViewport();
           await page.goto('/architecture/');
           await check();
           await expect(page.locator('svg.flow')).toHaveCount(10);

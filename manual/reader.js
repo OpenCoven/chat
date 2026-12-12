@@ -28,18 +28,21 @@ const dialog = $('dialog'),
   results = $('#results');
 let entries;
 function search() {
-  const words = input.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const query = input.value.toLowerCase().trim().replace(/\s+/g, ' ');
+  const words = query.split(' ').filter(Boolean);
   const matches = entries
     .map((entry) => {
       const title = entry.title.toLowerCase(),
         body = entry.body.toLowerCase();
       const score = words.map((word) => (title.includes(word) ? 10 : body.includes(word) ? 1 : 0));
-      return { entry, rank: score.includes(0) ? -1 : score.reduce((a, b) => a + b, 0) };
+      // Prefer a whole task heading to unrelated matches like “phase” and a year containing “0”.
+      const phrase = query && title.includes(query) ? 20 : query && body.includes(query) ? 5 : 0;
+      return { entry, rank: score.includes(0) ? -1 : score.reduce((a, b) => a + b, phrase) };
     })
     .filter((x) => x.rank >= 0)
     .sort((a, b) => b.rank - a.rank);
   results.replaceChildren();
-  $('dialog [role=status]').textContent = matches.length
+  $('dialog output').textContent = matches.length
     ? matches.length + ' sections'
     : 'No matches. Try “setup”, “draft” or “engine”.';
   for (const { entry } of matches) {
@@ -50,7 +53,10 @@ function search() {
     const start = Math.max(0, entry.body.toLowerCase().indexOf(words[0]) - 36);
     snippet.textContent = (start ? '…' : '') + entry.body.slice(start, start + 125) + '…';
     a.append(snippet);
-    a.onclick = () => dialog.close();
+    a.onclick = () => {
+      dialog.close();
+      if ($('#sections').classList.contains('open')) menu.click();
+    };
     results.append(a);
   }
   results.scrollTop = 0;
@@ -64,7 +70,7 @@ $('#find').onclick = async () => {
     input.oninput = search;
     search();
   } catch {
-    $('dialog [role=status]').textContent = 'Search unavailable. Use the section menu.';
+    $('dialog output').textContent = 'Search unavailable. Use the section menu.';
   }
 };
 document.addEventListener('keydown', (e) => {
@@ -88,7 +94,9 @@ for (const button of all('.sample button')) {
     } catch {
       button.textContent = 'Select code to copy';
     }
-    setTimeout(() => (button.textContent = 'Copy'), 2200);
+    setTimeout(() => {
+      button.textContent = 'Copy';
+    }, 2200);
   };
 }
 const tabs = all('[data-tab]');
@@ -108,3 +116,12 @@ for (const button of tabs)
   };
 addEventListener('hashchange', syncTab);
 syncTab();
+
+// Give keyboard users a scroll target only while the content overflows.
+const overflow = new ResizeObserver((entries) => {
+  for (const { target } of entries) {
+    if (target.scrollWidth > target.clientWidth) target.tabIndex = 0;
+    else target.removeAttribute('tabindex');
+  }
+});
+for (const element of all('pre, .table')) overflow.observe(element);

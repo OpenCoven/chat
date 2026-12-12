@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+
 const links = readFileSync('.artifacts/manual/links.txt', 'utf8').trim().split('\n');
 const checked = new Set();
 const api = (path) =>
@@ -19,23 +20,34 @@ for (const link of links) {
     const [, org, project, kind, id, ...parts] = pathname.split('/');
     const repo = org + '/' + project;
     if (kind === 'blob') {
-      if (!snapshots.has(id))
+      const key = repo + '/' + id;
+      if (!snapshots.has(key))
         snapshots.set(
-          id,
+          key,
           new Set(api(repo + '/git/trees/' + id + '?recursive=1').tree.map((x) => x.path)),
         );
-      if (!snapshots.get(id).has(parts.join('/'))) throw Error('Missing source');
+      if (!snapshots.get(key).has(parts.join('/'))) throw Error('Missing source');
       if (
         hash &&
-        !readFileSync(parts.join('/'), 'utf8')
+        !Buffer.from(api(repo + '/contents/' + parts.join('/') + '?ref=' + id).content, 'base64')
+          .toString('utf8')
           .split('\n')
           .some(
             (s) =>
               s.startsWith('#') &&
-              '#' + s.replace(/^#+ /, '').toLowerCase().replaceAll(' ', '-') === hash,
+              '#' + s.replace(/^#+ /, '').replaceAll('`', '').toLowerCase().replaceAll(' ', '-') ===
+                hash,
           )
       )
         throw Error('Missing anchor');
+    } else if (kind === 'actions' && id === 'runs') {
+      const [run, type, job] = parts;
+      if (type === 'job') {
+        const record = api(repo + '/actions/jobs/' + job);
+        if (String(record.run_id) !== run || record.conclusion !== 'success')
+          throw Error('Check passing job evidence');
+      } else if (api(repo + '/actions/runs/' + run).conclusion !== 'success')
+        throw Error('Check passing run evidence');
     } else if (kind === 'releases') {
       if (!id) continue;
       const release = releases.find((r) => r.tag_name === parts[0]);
