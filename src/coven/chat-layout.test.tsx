@@ -4728,7 +4728,7 @@ describe('handing off (#782)', () => {
   });
 
   it('opens Hand off… from the composer with the draft as the brief, and sends with the run options', () => {
-    const onHandOff = vi.fn();
+    const onHandOff = vi.fn().mockResolvedValue(true);
     render(
       <ChatLayout
         {...layoutProps()}

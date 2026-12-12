@@ -2176,11 +2176,12 @@ fn handoff_sender(familiars: &Value, handoff: &HandoffInput) -> Result<HandoffSe
         .iter()
         .find(|f| f.get("id").and_then(Value::as_str) == Some(handoff.from_familiar_id.as_str()))
         .ok_or("The familiar handing this off is no longer installed in Coven. Refresh Coven, then try again.")?;
-    // The same name the window shows the person, so the review matches.
-    let name = familiar
-        .get("name")
-        .and_then(Value::as_str)
-        .filter(|name| !name.trim().is_empty())
+    // The same name the window shows the person (`displayName || name` in
+    // `chat-app.tsx`), so the review matches. Coven's `name` is a lowercase slug.
+    let name = ["display_name", "name"]
+        .into_iter()
+        .filter_map(|key| familiar.get(key).and_then(Value::as_str))
+        .find(|name| !name.trim().is_empty())
         .ok_or("Coven returned invalid familiars.")?;
     Ok(HandoffSender {
         id: handoff.from_familiar_id.clone(),
@@ -4090,7 +4091,8 @@ mod tests {
         );
         let familiars = json!([
             {"id": "astra", "name": "Astra\u{7}", "display_name": "Astra the Bright"},
-            {"id": "cody", "name": "", "display_name": "Cody"},
+            {"id": "cody", "name": "cody", "display_name": ""},
+            {"id": "echo", "name": "", "display_name": ""},
         ]);
         let from = |id: &str| HandoffInput {
             from_familiar_id: id.into(),
@@ -4099,10 +4101,14 @@ mod tests {
         let astra = handoff_sender(&familiars, &from("astra")).unwrap();
         assert_eq!(
             (astra.name.as_str(), astra.session_id.as_deref()),
-            ("Astra", Some("s1"))
+            ("Astra the Bright", Some("s1"))
         );
         assert_eq!(
-            handoff_sender(&familiars, &from("cody")).err().as_deref(),
+            handoff_sender(&familiars, &from("cody")).unwrap().name,
+            "cody"
+        );
+        assert_eq!(
+            handoff_sender(&familiars, &from("echo")).err().as_deref(),
             Some("Coven returned invalid familiars.")
         );
         assert!(handoff_sender(&familiars, &from("nova"))

@@ -1128,7 +1128,7 @@ describe('handing off to another familiar', () => {
     await ready(api);
     click('Hand off to other');
     expect(screen.getByTestId('error')).toHaveTextContent(
-      'Restore other’s chat before handing work to it.',
+      'Restore Other familiar’s chat before handing work to it.',
     );
     expect(api.send).not.toHaveBeenCalled();
   });

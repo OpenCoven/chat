@@ -600,44 +600,58 @@ export function ChatApp({
   /**
    * Hand off (#782): run the brief as a turn in another familiar's chat, on
    * this chat's behalf. The receiver's chat opens, so its run is the one in
-   * view; the host checks both chats again before anything starts.
+   * view; the host checks both chats again before anything starts. Resolves to
+   * whether the turn started, so the layout can keep a brief that went nowhere.
    */
-  async function handOff(toFamiliarId: string, brief: string, options: RunOptions) {
+  async function handOff(
+    toFamiliarId: string,
+    brief: string,
+    options: RunOptions,
+  ): Promise<boolean> {
     const current = navigationRef.current;
     const from = current.familiarId;
     const sender = sessions.find((item) => item.id === current.sessionId);
     const receiver = familiars.find((item) => item.id === toFamiliarId);
     const target = sessions.find((item) => item.familiarId === toFamiliarId);
-    if (lifecyclePending.current || selecting.current || !available || loading) return;
+    if (lifecyclePending.current || selecting.current || !available || loading) {
+      setError(
+        'Chat was still loading, so the handoff wasn’t sent. Choose Hand off… to try again.',
+      );
+      return false;
+    }
     if (activeRun.current || phoneRunRef.current) {
       setError('A run is going. Wait for it to finish or stop it, then hand off again.');
-      return;
+      return false;
     }
-    if (!from || !receiver || toFamiliarId === from || !brief.trim()) return;
+    if (!from || !receiver || toFamiliarId === from || !brief.trim()) {
+      setError('That familiar can’t take this handoff. Choose Hand off… and pick another.');
+      return false;
+    }
+    const receiverName = receiver.displayName || receiver.name;
     if (archivedRef.current || sender?.archived) {
       setError('Restore this archived chat before handing work off from it.');
-      return;
+      return false;
     }
     if (target?.archived) {
-      setError(`Restore ${receiver.name}’s chat before handing work to it.`);
-      return;
+      setError(`Restore ${receiverName}’s chat before handing work to it.`);
+      return false;
     }
     if (target?.unavailable) {
-      setError(`${receiver.name}’s chat can’t be read right now. Open it to see why.`);
-      return;
+      setError(`${receiverName}’s chat can’t be read right now. Open it to see why.`);
+      return false;
     }
     if (!isValidModel(options.model)) {
       setError(
         "The model in Settings › Model isn't a model id. Correct it, or clear it to use the engine's default.",
       );
-      return;
+      return false;
     }
     if (
       (target?.harness ?? options.harness) === 'coven-code' &&
       !isValidMaxTurns(options.maxTurns ?? DEFAULT_MAX_TURNS)
     ) {
       setError('Choose a whole number of model rounds from 1 to 4294967295 in Settings › Model.');
-      return;
+      return false;
     }
     setError('');
     setFinished((previous) => {
@@ -654,7 +668,8 @@ export function ChatApp({
       ),
     );
     const receiving = navigationRef.current;
-    if (receiving.familiarId !== toFamiliarId) return;
+    if (receiving.familiarId !== toFamiliarId) return false;
+    let started = false;
     await runTurn({
       keepsDraft: true,
       prompt: brief,
@@ -672,9 +687,13 @@ export function ChatApp({
             },
             ...sendOptions(options, target?.harness),
           },
-          onEvent,
+          (event) => {
+            started = true;
+            onEvent(event);
+          },
         ),
     });
+    return started;
   }
 
   /**
@@ -1238,7 +1257,7 @@ export function ChatApp({
         return true;
       }}
       onSend={(options) => void send(options)}
-      onHandOff={(to, brief, options) => void handOff(to, brief, options)}
+      onHandOff={handOff}
       listHandoffs={listHandoffs}
       model={projection.model}
       onCancel={() => void cancel()}

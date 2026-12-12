@@ -10,7 +10,9 @@ export const HANDOFF_PROMPT_LIMIT_BYTES = 32 * 1024;
  * review shows, and both are pinned by tests to the same words.
  */
 export function handoffLine(name: string, id: string): string {
-  return `Handoff from ${name} (${id}):`;
+  // `handoff_sender` drops control characters, then keeps 80 characters.
+  const shown = [...name.replace(/\p{Cc}/gu, '')].slice(0, 80).join('');
+  return `Handoff from ${shown} (${id}):`;
 }
 
 /** Exactly what the receiving familiar is given. */

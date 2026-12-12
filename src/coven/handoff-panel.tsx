@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Disclosure, FamButton } from '../design/familiars-ui';
 import type { CovenHandoff } from '../lib/coven-runtime';
 import { handoffStatusText, handoffTurn } from './handoff';
@@ -41,7 +41,9 @@ export function HandoffPanel({
     return familiar ? familiar.name : id;
   };
 
+  const cancelRead = useRef(() => {});
   const read = useCallback(() => {
+    cancelRead.current();
     let current = true;
     setLoad((previous) => (previous.kind === 'ready' ? previous : { kind: 'loading' }));
     listHandoffs(familiarId).then(
@@ -56,9 +58,10 @@ export function HandoffPanel({
           });
       },
     );
-    return () => {
+    cancelRead.current = () => {
       current = false;
     };
+    return cancelRead.current;
   }, [familiarId, listHandoffs]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a run ending is the signal to read again.

@@ -210,7 +210,9 @@ export type ChatLayoutProps = Readonly<{
   /** Sends the draft with the run options the reader set in Settings › Model. */
   onSend: (options: RunOptions) => void;
   /** Hands a brief from this familiar's chat to another familiar (#782). */
-  onHandOff?: ((toFamiliarId: string, brief: string, options: RunOptions) => void) | undefined;
+  onHandOff?:
+    | ((toFamiliarId: string, brief: string, options: RunOptions) => Promise<boolean>)
+    | undefined;
   /** Handoffs a familiar sent or received; absent, the Handoffs tab says so. */
   listHandoffs?: ((familiarId: string) => Promise<CovenHandoff[]>) | undefined;
   /** The model the conversation's latest run reported; absent or empty when none did. */
@@ -891,6 +893,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   openFamiliarRef.current = props.onFamiliar;
   const onOpenFamiliar = useCallback((id: string) => openFamiliarRef.current(id), []);
   const [handoffOpen, setHandoffOpen] = useState(false);
+  /** Briefs whose handoff never started, by sender. In memory only, like drafts. */
+  const unsentBriefs = useRef(new Map<string, string>());
   function showFamiliarCard() {
     setTab('overview');
     openInspector();
@@ -2609,14 +2613,19 @@ export function ChatLayout(props: ChatLayoutProps) {
           <HandoffDialog
             from={{ id: familiar.id, name }}
             familiars={props.familiars}
-            initialBrief={props.draft}
+            initialBrief={unsentBriefs.current.get(familiar.id) ?? props.draft}
             {...(props.busy
               ? {
                   blocked:
                     'A run is going. Chat runs one at a time, so wait for it to finish or stop it, then send the handoff.',
                 }
               : {})}
-            onSend={(to, brief) => props.onHandOff?.(to, brief, run)}
+            onSend={(to, brief) => {
+              unsentBriefs.current.set(familiar.id, brief);
+              void props.onHandOff?.(to, brief, run).then((started) => {
+                if (started) unsentBriefs.current.delete(familiar.id);
+              });
+            }}
             onClose={() => {
               setHandoffOpen(false);
               composerRef.current?.focus();

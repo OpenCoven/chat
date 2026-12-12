@@ -35,7 +35,7 @@ function handoffSender(event: CovenRunEvent): ChatMessage['handoff'] {
   if (typeof handoff !== 'object' || handoff === null || Array.isArray(handoff)) return undefined;
   const { from_familiar_id: id, from_name: name } = handoff as Record<string, unknown>;
   if (typeof id !== 'string' || !id || id.length > 128) return undefined;
-  if (typeof name !== 'string' || !name || name.length > 80) return undefined;
+  if (typeof name !== 'string' || !name || [...name].length > 80) return undefined;
   return { fromFamiliarId: id, fromName: name };
 }
 
