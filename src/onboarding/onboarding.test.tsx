@@ -161,14 +161,14 @@ describe('first-run setup', () => {
 
   it('updates a Coven too old for run budgets, as Chat v0.1.3 left it, and holds the chat back until then', async () => {
     const outdated = report({
-      coven: { ok: false, installed: true, version: 'coven v0.4.10', required: '0.5.2' },
+      coven: { ok: false, installed: true, version: 'coven v0.4.10', required: '0.5.3' },
     });
     const run = vi.fn(async () => {});
     const setup = { ...setupReturning(outdated, report()), run };
     await renderWith(setup);
     const coven = step('Coven');
     expect(coven).toHaveTextContent(
-      'This computer has coven v0.4.10. Chat needs Coven 0.5.2 or newer.',
+      'This computer has coven v0.4.10. Chat needs Coven 0.5.3 or newer.',
     );
     expect(coven).toHaveTextContent(
       'Update Coven to use model-round allowances and send another message after Stop',
@@ -189,7 +189,7 @@ describe('first-run setup', () => {
     await renderWith({
       ...setupReturning(
         report({
-          coven: { ok: false, installed: true, version: 'coven v0.5.0', required: '0.5.2', path },
+          coven: { ok: false, installed: true, version: 'coven v0.5.0', required: '0.5.3', path },
           engine: { ok: false, installed: false },
         }),
       ),
