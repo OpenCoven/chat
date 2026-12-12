@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { FamButton, FamIconButton } from '../design/familiars-ui';
 import type { ScreenChannel, ScreenRelay } from '../lib/screen-relay';
 import type RFB from '../vendor/novnc/core/rfb.js';
@@ -95,21 +95,33 @@ export function ScreenViewer({
   const channelRef = useRef<ScreenChannel | null>(null);
   const generation = useRef(0);
 
-  function teardown() {
+  const teardown = useCallback(() => {
     generation.current += 1;
     rfbRef.current?.disconnect();
     rfbRef.current = null;
     channelRef.current?.close();
     channelRef.current = null;
     setAsked(null);
-  }
+  }, []);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the host connection must not outlive the pane.
-  useEffect(() => () => teardown(), []);
+  useEffect(() => teardown, [teardown]);
 
   useEffect(() => {
     if (rfbRef.current) rfbRef.current.viewOnly = viewOnly;
   }, [viewOnly]);
+
+  // The host bounds socket setup. Also bound the rest of the noVNC handshake,
+  // including a server that stalls after asking for credentials. Pause for input.
+  useEffect(() => {
+    if (phase.kind !== 'connecting' || asked) return;
+    const attempt = generation.current;
+    const timer = window.setTimeout(() => {
+      if (generation.current !== attempt) return;
+      teardown();
+      setPhase({ kind: 'ended', reason: 'The screen server did not finish connecting in time.' });
+    }, 30_000);
+    return () => window.clearTimeout(timer);
+  }, [phase.kind, asked, teardown]);
 
   async function connect(event: FormEvent) {
     event.preventDefault();
@@ -173,7 +185,7 @@ export function ScreenViewer({
     rfb.addEventListener('credentialsrequired', (event) => {
       const { types } = (event as RfbCredentialsRequiredEvent).detail;
       if (!live()) return;
-      const answer = answerFor(types, username, password);
+      const answer = answerFor(types, direct ? username : '', password);
       if (answer) {
         rfb.sendCredentials(answer);
         return;
@@ -245,7 +257,11 @@ export function ScreenViewer({
             placeholder="vnc://mac.your-tailnet.ts.net or wss://…"
             value={address}
             disabled={busy || !relay?.available}
-            onChange={(event) => setAddress(event.target.value)}
+            onChange={(event) => {
+              setUsername('');
+              setPassword('');
+              setAddress(event.target.value);
+            }}
           />
           {direct ? (
             <>

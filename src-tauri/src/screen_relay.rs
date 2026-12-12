@@ -82,6 +82,16 @@ pub(crate) struct ScreenRelayState {
 
 type Sessions = Arc<Mutex<HashMap<String, mpsc::UnboundedSender<Upstream>>>>;
 
+// URL normalization drops the colon from an explicitly empty port.
+fn invalid_port(input: &str, url: &url::Url) -> bool {
+    url.port() == Some(0)
+        || input.trim().split_once("://").is_some_and(|(_, rest)| {
+            rest.split(['/', '?', '#'])
+                .next()
+                .is_some_and(|authority| authority.ends_with(':'))
+        })
+}
+
 /// Accepts a `ws:`/`wss:` URL and returns the `http:`/`https:` form the
 /// upgrade request is sent to. Refuses anything that would add authority the
 /// host does not mean to lend: other schemes, userinfo, or a missing host.
@@ -98,6 +108,9 @@ pub(crate) fn upgrade_target(input: &str) -> Result<url::Url, String> {
         "wss" => "https",
         _ => return Err("The screen address must start with vnc://, ws:// or wss://.".into()),
     };
+    if invalid_port(input, &target) {
+        return Err("Enter a port between 1 and 65535 or leave the port out.".into());
+    }
     if target.host_str().is_none_or(str::is_empty) {
         return Err("The screen address needs a host.".into());
     }
@@ -535,11 +548,19 @@ pub(crate) async fn coven_screen_connect(
             ));
         }
     }
+    // Share one deadline across lookup, all address attempts and the RFB gate.
+    let deadline = tokio::time::Instant::now() + CONNECT_TIMEOUT;
     let opened = match target {
-        Target::WebSocket(target) => Opened::WebSocket(open_socket(target).await?),
-        Target::Direct(target) => {
-            Opened::Direct(direct::open_direct(&target, direct::TAILNET).await?)
-        }
+        Target::WebSocket(target) => Opened::WebSocket(
+            tokio::time::timeout_at(deadline, open_socket(target))
+                .await
+                .map_err(|_| "The screen server did not answer in time.".to_string())??,
+        ),
+        Target::Direct(target) => Opened::Direct(
+            tokio::time::timeout_at(deadline, direct::open_direct(&target, direct::TAILNET))
+                .await
+                .map_err(|_| direct::TIMED_OUT.to_string())??,
+        ),
     };
     let id = uuid::Uuid::new_v4().to_string();
     let (sender, receiver) = mpsc::unbounded_channel();
@@ -571,6 +592,7 @@ pub(crate) async fn coven_screen_connect(
                 receiver,
                 on_frame,
                 sessions,
+                deadline,
             ));
         }
     }
@@ -666,6 +688,9 @@ mod tests {
             "ftp://sandbox.example/",
             "wss://user:pw@sandbox.example/",
             "wss://user@sandbox.example/",
+            "ws://sandbox.example:0",
+            "wss://sandbox.example:/",
+            "wss://sandbox.example:65536/",
             "wss:",
             "not a url",
             "",

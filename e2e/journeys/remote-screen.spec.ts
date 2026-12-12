@@ -153,6 +153,15 @@ test('remote screen: a Mac on the tailnet signs in with its user name and passwo
     await expect(viewer.getByLabel('User name')).toBeVisible();
   });
 
+  await test.step('Editing the address clears both credentials', async () => {
+    await viewer.getByLabel('User name').fill('previous');
+    await viewer.getByLabel('Password', { exact: true }).fill('previous-password');
+    await viewer.getByLabel('Screen address').fill(address);
+    await expect(viewer.getByLabel('Password', { exact: true })).toHaveValue('');
+    await viewer.getByLabel('Screen address').fill(mac);
+    await expect(viewer.getByLabel('User name')).toHaveValue('');
+  });
+
   await test.step('The sign-in is answered from the fields, and the Mac is shown', async () => {
     await viewer.getByLabel('User name').fill('val');
     await viewer.getByLabel('Password', { exact: true }).fill('secret-mac-password');

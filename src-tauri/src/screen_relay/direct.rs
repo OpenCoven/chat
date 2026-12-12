@@ -9,8 +9,8 @@
 //!   closed;
 //! - the host connects only to the addresses it checked, so a second lookup
 //!   cannot send it elsewhere;
-//! - the host's own end of the socket must be a Tailscale address too, which
-//!   shows the route went through the tailnet;
+//! - the host's own socket address must be in the same allowed ranges;
+//!   neither endpoint proves which network carried the traffic;
 //! - only Apple Remote Desktop sign-in (RFB security type 30) is offered to
 //!   the viewer. A server that offers only no sign-in or a plain VNC password
 //!   is refused, and so is a viewer that picks any other type.
@@ -34,8 +34,8 @@ use tokio::{
 };
 
 use super::{
-    close_payload, deliver, Sessions, Upstream, CONNECT_TIMEOUT, MAX_URL_LEN, READ_CHUNK,
-    TAG_CLOSE, TAG_DATA, TAG_ERROR,
+    close_payload, deliver, Sessions, Upstream, MAX_URL_LEN, READ_CHUNK, TAG_CLOSE, TAG_DATA,
+    TAG_ERROR,
 };
 
 /// The Screen Sharing port, used when a `vnc://` address names none.
@@ -51,15 +51,15 @@ pub(super) const USERINFO: &str =
 pub(super) const NOT_FOUND: &str =
     "Could not find that Mac. Check the name and that Tailscale is connected on this computer.";
 pub(super) const NOT_TAILNET: &str =
-    "Chat opens a Mac's screen only over Tailscale, and that address is not on your tailnet. Use the Mac's Tailscale name or its 100.x address.";
+    "That address is outside the ranges used by Tailscale. Use the Mac's Tailscale name or its 100.x address.";
 pub(super) const NOT_ROUTED: &str =
-    "The connection did not go through Tailscale. Check that Tailscale is connected on this computer, then try again.";
+    "The local connection does not have a Tailscale address. Check that Tailscale is connected on this computer, then try again.";
 pub(super) const UNREACHABLE: &str =
     "Could not reach the Mac's screen. Check that Screen Sharing is on and that both computers are connected to Tailscale.";
 pub(super) const TIMED_OUT: &str = "The Mac did not answer in time.";
 pub(super) const NOT_VNC: &str = "That address did not answer as a VNC screen server.";
-pub(super) const OLD_VERSION: &str =
-    "This screen server uses an older VNC version, which vnc:// addresses do not accept.";
+pub(super) const UNSUPPORTED_VERSION: &str =
+    "This screen server uses an unsupported VNC version. Use a server that speaks RFB 3.7 or a later 3.x version.";
 pub(super) const NO_ARD: &str =
     "This screen server does not offer Apple Remote Desktop sign-in, which vnc:// addresses require. On the Mac, turn on Screen Sharing in System Settings > General > Sharing. For another VNC server, use its wss:// websockify address.";
 pub(super) const WRONG_CHOICE: &str =
@@ -78,8 +78,7 @@ pub(super) struct DirectTarget {
 /// `fd7a:115c:a1e0::/48`. An IPv4-mapped IPv6 address is judged as IPv4.
 ///
 /// `100.64.0.0/10` is also the carrier-grade NAT range, so an ISP's address
-/// can pass. The local-address check narrows that, but it is a route check,
-/// not proof of which machine answered.
+/// can pass. The local-address check narrows that, but cannot establish a tunnel or peer identity.
 pub(super) fn is_tailscale(ip: IpAddr) -> bool {
     match ip.to_canonical() {
         IpAddr::V4(v4) => {
@@ -123,7 +122,7 @@ pub(super) fn direct_target(input: &str) -> Result<DirectTarget, String> {
         return Err("The screen address is too long.".into());
     }
     let target = url::Url::parse(input.trim()).map_err(|_| BAD_ADDRESS.to_string())?;
-    if target.scheme() != "vnc" {
+    if target.scheme() != "vnc" || super::invalid_port(input, &target) {
         return Err(BAD_ADDRESS.into());
     }
     if !target.username().is_empty() || target.password().is_some() {
@@ -151,11 +150,7 @@ async fn resolve_checked(
     policy: RoutePolicy,
 ) -> Result<Vec<SocketAddr>, String> {
     let lookup = tokio::net::lookup_host((target.host.as_str(), target.port));
-    let addresses: Vec<SocketAddr> = tokio::time::timeout(CONNECT_TIMEOUT, lookup)
-        .await
-        .map_err(|_| TIMED_OUT.to_string())?
-        .map_err(|_| NOT_FOUND.to_string())?
-        .collect();
+    let addresses: Vec<SocketAddr> = lookup.await.map_err(|_| NOT_FOUND.to_string())?.collect();
     if addresses.is_empty() {
         return Err(NOT_FOUND.into());
     }
@@ -175,22 +170,17 @@ pub(super) async fn open_direct(
     policy: RoutePolicy,
 ) -> Result<TcpStream, String> {
     let addresses = resolve_checked(target, policy).await?;
-    let mut problem = UNREACHABLE;
     for address in addresses {
-        match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(address)).await {
-            Ok(Ok(stream)) => {
-                let local = stream.local_addr().map_err(|_| UNREACHABLE.to_string())?;
-                if !(policy.local)(local.ip()) {
-                    return Err(NOT_ROUTED.into());
-                }
-                let _ = stream.set_nodelay(true);
-                return Ok(stream);
+        if let Ok(stream) = TcpStream::connect(address).await {
+            let local = stream.local_addr().map_err(|_| UNREACHABLE.to_string())?;
+            if !(policy.local)(local.ip()) {
+                return Err(NOT_ROUTED.into());
             }
-            Ok(Err(_)) => problem = UNREACHABLE,
-            Err(_) => problem = TIMED_OUT,
+            let _ = stream.set_nodelay(true);
+            return Ok(stream);
         }
     }
-    Err(problem.into())
+    Err(UNREACHABLE.into())
 }
 
 /// Reads `RFB 003.008\n` and accepts major version 3, minor 7 or later
@@ -215,7 +205,7 @@ fn check_version(bytes: &[u8]) -> Result<(), String> {
         return Err(NOT_VNC.into());
     };
     if major != 3 || minor < 7 {
-        return Err(OLD_VERSION.into());
+        return Err(UNSUPPORTED_VERSION.into());
     }
     Ok(())
 }
@@ -248,6 +238,11 @@ pub(super) struct RfbGate {
 }
 
 impl RfbGate {
+    /// The viewer has selected ARD and the server has offered it.
+    fn settled(&self) -> bool {
+        self.server == ServerStep::Through && self.client == ClientStep::Through
+    }
+
     /// Bytes from the screen server; returns what the viewer may see.
     pub(super) fn server_bytes(&mut self, mut input: &[u8]) -> Result<Vec<u8>, String> {
         let mut out = Vec::new();
@@ -341,13 +336,23 @@ pub(super) async fn pump_direct(
     mut upstream: mpsc::UnboundedReceiver<Upstream>,
     channel: Channel<InvokeResponseBody>,
     sessions: Sessions,
+    deadline: tokio::time::Instant,
 ) {
     let (mut reader, mut writer) = stream.into_split();
     let mut gate = RfbGate::default();
     let mut chunk = vec![0u8; READ_CHUNK];
     let mut announced_close: Option<(u16, String)> = None;
+    // The sign-in choice needs no one at the keyboard, so a server that has
+    // not got that far by now will not. The viewer bounds subsequent sign-in.
+    let handshake = tokio::time::sleep_until(deadline);
+    tokio::pin!(handshake);
     'session: loop {
         tokio::select! {
+            () = &mut handshake, if !gate.settled() => {
+                deliver(&channel, TAG_ERROR, TIMED_OUT.as_bytes());
+                announced_close = Some((1008, TIMED_OUT.into()));
+                break 'session;
+            }
             read = reader.read(&mut chunk) => {
                 let count = match read {
                     Ok(0) | Err(_) => {
@@ -402,11 +407,12 @@ pub(super) async fn pump_direct(
 
 #[cfg(test)]
 mod tests {
+    use super::super::CONNECT_TIMEOUT;
     use super::*;
+    use std::time::Duration;
     use std::{
         net::{Ipv4Addr, Ipv6Addr},
         sync::{Arc, Mutex},
-        time::Duration,
     };
     use tokio::io::AsyncReadExt;
 
@@ -474,6 +480,9 @@ mod tests {
             "vnc://mac.ts.net/desktop",
             "vnc://mac.ts.net?token=1",
             "vnc://mac.ts.net#frag",
+            "vnc://mac.ts.net:0",
+            "vnc://mac.ts.net:",
+            "vnc://[fd7a:115c:a1e0::1]:0",
             "vnc://mac.ts.net:99999",
             "vnc:mac.ts.net",
             "wss://mac.ts.net",
@@ -614,13 +623,13 @@ mod tests {
             RfbGate::default()
                 .server_bytes(b"RFB 003.003\n")
                 .unwrap_err(),
-            OLD_VERSION
+            UNSUPPORTED_VERSION
         );
         assert_eq!(
             RfbGate::default()
                 .server_bytes(b"RFB 004.000\n")
                 .unwrap_err(),
-            OLD_VERSION
+            UNSUPPORTED_VERSION
         );
         assert_eq!(
             RfbGate::default()
@@ -638,7 +647,7 @@ mod tests {
             RfbGate::default()
                 .client_bytes(b"RFB 003.003\n")
                 .unwrap_err(),
-            OLD_VERSION
+            UNSUPPORTED_VERSION
         );
         // Nothing is released before the version is whole.
         assert!(RfbGate::default()
@@ -727,6 +736,7 @@ mod tests {
             receiver,
             channel,
             Arc::clone(&sessions),
+            tokio::time::Instant::now() + CONNECT_TIMEOUT,
         ));
 
         sender
@@ -734,7 +744,16 @@ mod tests {
             .unwrap();
         sender.send(Upstream::Data(vec![30])).unwrap();
         sender.send(Upstream::Data(b"sign-in".to_vec())).unwrap();
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        tokio::time::timeout(CONNECT_TIMEOUT, async {
+            while !split(&collected.lock().unwrap())
+                .0
+                .ends_with(b"ard-parameters")
+            {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("viewer did not receive sign-in parameters");
         sender.send(Upstream::Close).unwrap();
         relay.await.unwrap();
         let (client_version, choice, rest) = server.await.unwrap();
@@ -781,7 +800,18 @@ mod tests {
             receiver,
             channel,
             Arc::clone(&sessions),
+            tokio::time::Instant::now() + CONNECT_TIMEOUT,
         ));
+        // The viewer answers the server's version, as noVNC does. Sent sooner,
+        // both server messages can arrive in one read, and the refusal then
+        // drops the version too.
+        tokio::time::timeout(CONNECT_TIMEOUT, async {
+            while split(&collected.lock().unwrap()).0.len() < VERSION_LEN {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("viewer did not receive the server version");
         sender
             .send(Upstream::Data(b"RFB 003.008\n".to_vec()))
             .unwrap();
@@ -795,6 +825,31 @@ mod tests {
         );
         assert_eq!(errors, vec![NO_ARD.to_string()]);
         assert_eq!(close, Some((1008, NO_ARD.into())));
+        assert!(sessions.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_server_that_never_speaks_is_closed_in_time() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let (_silent, _) = listener.accept().await.unwrap();
+        let (channel, collected) = collecting_channel();
+        let (sender, receiver) = mpsc::unbounded_channel();
+        let sessions: Sessions = Arc::default();
+        sessions.lock().unwrap().insert("s".into(), sender);
+        pump_direct(
+            "s".into(),
+            stream,
+            receiver,
+            channel,
+            Arc::clone(&sessions),
+            tokio::time::Instant::now() + Duration::from_millis(50),
+        )
+        .await;
+        let (_, errors, close) = split(&collected.lock().unwrap());
+        assert_eq!(errors, vec![TIMED_OUT.to_string()]);
+        assert_eq!(close, Some((1008, TIMED_OUT.into())));
         assert!(sessions.lock().unwrap().is_empty());
     }
 
@@ -813,7 +868,15 @@ mod tests {
         let sessions: Sessions = Arc::default();
         sessions.lock().unwrap().insert("s".into(), sender);
         server.await.unwrap();
-        pump_direct("s".into(), stream, receiver, channel, Arc::clone(&sessions)).await;
+        pump_direct(
+            "s".into(),
+            stream,
+            receiver,
+            channel,
+            Arc::clone(&sessions),
+            tokio::time::Instant::now() + CONNECT_TIMEOUT,
+        )
+        .await;
         let (_, _, close) = split(&collected.lock().unwrap());
         assert_eq!(close, Some((1006, ENDED.into())));
         assert!(sessions.lock().unwrap().is_empty());

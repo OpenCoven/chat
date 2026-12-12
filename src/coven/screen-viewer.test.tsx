@@ -356,6 +356,56 @@ describe('ScreenViewer', () => {
     expect(screen.getByText(reason)).toBeVisible();
   });
 
+  it('bounds sign-in without timing out the person entering a password', async () => {
+    vi.useFakeTimers();
+    try {
+      const { relay, channels } = fakeRelay();
+      const { rfbs } = renderViewer(relay);
+      await connectTo('wss://sandbox/');
+      const rfb = rfbs[0];
+      if (!rfb) throw new Error('no client');
+      act(() => rfb.emit('credentialsrequired', { types: ['password'] }));
+      act(() => vi.advanceTimersByTime(60_000));
+      expect(rfb.disconnect).not.toHaveBeenCalled();
+      fireEvent.change(screen.getByLabelText('The screen server asks for a password.'), {
+        target: { value: 'example' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Send password' }));
+      act(() => vi.advanceTimersByTime(30_000));
+      expect(rfb.disconnect).toHaveBeenCalledOnce();
+      expect(channels[0]?.close).toHaveBeenCalledOnce();
+      expect(screen.getByText(/did not finish connecting in time/)).toBeVisible();
+      act(() => rfb.emit('connect', {}));
+      expect(screen.getByRole('button', { name: 'Connect' })).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['vnc://first', 'vnc://second'],
+    ['vnc://first', 'wss://second/'],
+    ['wss://first/', 'wss://second/'],
+    ['wss://first/', 'vnc://second'],
+  ])('clears credentials when changing %s to %s', async (from, to) => {
+    const { relay } = fakeRelay();
+    const { rfbs } = renderViewer(relay);
+    fireEvent.change(screen.getByLabelText('Screen address'), { target: { value: from } });
+    if (from.startsWith('vnc:')) {
+      fireEvent.change(screen.getByLabelText('User name'), { target: { value: 'val' } });
+    }
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret' } });
+    await connectTo(to);
+    const rfb = rfbs[0];
+    if (!rfb) throw new Error('no client');
+    expect(rfb.options).not.toHaveProperty('credentials');
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+    if (to.startsWith('vnc:')) expect(screen.getByLabelText('User name')).toHaveValue('');
+    act(() => rfb.emit('credentialsrequired', { types: ['password'] }));
+    act(() => rfb.emit('credentialsrequired', { types: ['username', 'password'] }));
+    expect(rfb.sendCredentials).not.toHaveBeenCalled();
+  });
+
   it("asks a WebSocket server's sign-in without calling it a Mac", async () => {
     const { relay } = fakeRelay();
     const { rfbs } = renderViewer(relay);

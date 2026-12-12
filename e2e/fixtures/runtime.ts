@@ -342,6 +342,7 @@ export async function installRuntimeFixture(
           send(bytes) {
             pending = [...pending, ...bytes];
             while (stage !== 'normal' && pending.length >= need[stage]) {
+              const received = pending.length;
               pending = pending.slice(need[stage]);
               if (stage === 'version') {
                 frame(0, ard ? [1, 30] : [1, 1]);
@@ -350,7 +351,7 @@ export async function installRuntimeFixture(
                 frame(0, [...u16(2), ...u16(prime.length), ...prime, ...serverKey]);
                 stage = 'ard';
               } else if (stage === 'security' || stage === 'ard') {
-                if (stage === 'ard') record('screen_ard_answer', { bytes: need.ard });
+                if (stage === 'ard') record('screen_ard_answer', { bytes: received });
                 frame(0, u32(0));
                 stage = 'init';
               } else {
