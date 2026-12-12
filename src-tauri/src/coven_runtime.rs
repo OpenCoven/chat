@@ -2217,6 +2217,37 @@ fn send_turn(
     send_turn_with_history(data, input, cancel, on_event, None)
 }
 
+/// The harness a chat starts on when the send names none. The webview never
+/// names Coven Code (it sends no harness for it), and the iPhone companion
+/// never names one, so this default decides where those chats run (#839).
+const DEFAULT_CHAT_HARNESS: &str = "coven-code";
+
+fn new_chat_harness(input: &SendInput) -> String {
+    input
+        .harness
+        .clone()
+        .unwrap_or_else(|| DEFAULT_CHAT_HARNESS.into())
+}
+
+/// The harness and familiar a resumed session keeps. A chat never changes
+/// harness or familiar once it has started; a request that names another one
+/// is refused rather than moved (#839).
+fn resumed_target(session: &Value, input: &SendInput) -> Result<(String, Option<String>), String> {
+    if let Some(requested) = &input.harness {
+        if requested != string(session, "harness")? {
+            return Err("A resumed session must use its original harness.".into());
+        }
+    }
+    let familiar = session
+        .get("familiar_id")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    if input.familiar_id.is_some() && input.familiar_id != familiar {
+        return Err("A resumed session must use its original familiar.".into());
+    }
+    Ok((string(session, "harness")?.to_owned(), familiar))
+}
+
 fn send_turn_with_history(
     data: &Path,
     input: SendInput,
@@ -2262,21 +2293,10 @@ fn send_turn_with_history(
     }
     let (harness, workspace, resumed) = if let Some(id) = &input.session_id {
         let session = get_session(id)?;
-        if let Some(requested) = &input.harness {
-            if requested != string(&session, "harness")? {
-                return Err("A resumed session must use its original harness.".into());
-            }
-        }
-        let familiar = session
-            .get("familiar_id")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        if input.familiar_id.is_some() && input.familiar_id != familiar {
-            return Err("A resumed session must use its original familiar.".into());
-        }
+        let (harness, familiar) = resumed_target(&session, &input)?;
         input.familiar_id = familiar;
         (
-            string(&session, "harness")?.to_owned(),
+            harness,
             PathBuf::from(string(&session, "project_root")?),
             Some(session),
         )
@@ -2290,7 +2310,7 @@ fn send_turn_with_history(
             .find(|f| f.get("id").and_then(Value::as_str) == Some(id))
             .ok_or("The selected familiar is not installed in Coven.")?;
         (
-            input.harness.clone().unwrap_or_else(|| "coven-code".into()),
+            new_chat_harness(&input),
             PathBuf::from(string(familiar, "workspace")?),
             None,
         )
@@ -4711,6 +4731,117 @@ mod tests {
                     session_id.is_some()
                 );
             }
+        }
+    }
+
+    // Characterization for #839 (moving Chat off the Coven Code engine): these
+    // pin what Chat does today, so a migration changes each on purpose.
+
+    #[test]
+    fn a_chat_that_names_no_harness_starts_on_coven_code() {
+        // The webview sends no harness for Coven Code, and the iPhone companion
+        // never sends one, so this default places both on the engine. This pins
+        // the default itself; that each sender leaves the harness out is read
+        // from `sendOptions` and `companion/runtime.rs`, not tested here.
+        assert_eq!(new_chat_harness(&run_input(json!({}))), "coven-code");
+        for harness in ["coven-code", "codex", "claude"] {
+            let input = run_input(json!({ "harness": harness }));
+            assert_eq!(new_chat_harness(&input), harness);
+        }
+        let phone = run_input(json!({ "familiarId": "sage" }));
+        let args = run_arguments(&phone, &new_chat_harness(&phone), Path::new("/w"), "hi").unwrap();
+        assert_eq!(&args[..2], ["run", "coven-code"]);
+        assert!(args.windows(2).any(|pair| pair == ["--max-turns", "50"]));
+    }
+
+    #[test]
+    fn a_resumed_chat_keeps_its_harness_and_familiar() {
+        let session = json!({ "id": "s-1", "harness": "coven-code", "familiar_id": "sage" });
+        for options in [
+            json!({}),
+            json!({ "harness": "coven-code", "familiarId": "sage" }),
+        ] {
+            assert_eq!(
+                resumed_target(&session, &run_input(options)).unwrap(),
+                ("coven-code".to_owned(), Some("sage".to_owned()))
+            );
+        }
+        for harness in ["codex", "claude"] {
+            assert_eq!(
+                resumed_target(&session, &run_input(json!({ "harness": harness }))).unwrap_err(),
+                "A resumed session must use its original harness."
+            );
+        }
+        assert_eq!(
+            resumed_target(&session, &run_input(json!({ "familiarId": "onyx" }))).unwrap_err(),
+            "A resumed session must use its original familiar."
+        );
+    }
+
+    #[test]
+    fn a_chat_recorded_on_a_harness_chat_does_not_know_cannot_continue() {
+        // A session that Coven reports on any other runtime is carried as is
+        // and then refused, so a migrated chat needs Chat to accept its runtime.
+        let session = json!({ "id": "s-1", "harness": "coven-native", "familiar_id": "sage" });
+        let input = run_input(json!({ "sessionId": "s-1", "familiarId": "sage" }));
+        let (harness, _) = resumed_target(&session, &input).unwrap();
+        assert_eq!(harness, "coven-native");
+        assert_eq!(
+            run_arguments(&input, &harness, Path::new("/w"), "hi").unwrap_err(),
+            "This harness is not supported in Chat. Use Coven Code, Codex or Claude."
+        );
+    }
+
+    #[test]
+    fn engine_only_capabilities_by_harness() {
+        // (harness, attachments, model rounds, think longer, speed)
+        let matrix = [
+            ("coven-code", true, true, true, true),
+            ("codex", false, false, false, false),
+            ("claude", false, false, true, true),
+        ];
+        const CODEX: &str = "Codex doesn't support Think longer or Speed. Turn them off in Settings › Model to send to this chat.";
+        for (harness, attachments, rounds, think, speed) in matrix {
+            // What each option adds to the command, or the words it is refused with.
+            let cases = [
+                (
+                    json!({ "attachments": [{ "name": "note.txt", "bytes": [65] }] }),
+                    attachments,
+                    vec!["--stream-json-input"],
+                    "Attachments are currently supported only with Coven Code.",
+                ),
+                (
+                    json!({ "maxTurns": 7 }),
+                    rounds,
+                    vec!["--max-turns", "7"],
+                    "This engine does not support model-round budgets. Choose Coven Code in Settings › Model.",
+                ),
+                (json!({ "think": true }), think, vec!["--think"], CODEX),
+                (json!({ "speed": "fast" }), speed, vec!["--speed", "fast"], CODEX),
+            ];
+            for (options, supported, sent, refusal) in cases {
+                let input = run_input(options.clone());
+                match run_arguments(&input, harness, Path::new("/w"), &input.prompt) {
+                    Ok(args) => {
+                        assert!(supported, "{harness} accepted {options}");
+                        assert!(
+                            args.windows(sent.len()).any(|part| part == sent),
+                            "{harness} never told Coven about {options}: {args:?}"
+                        );
+                    }
+                    Err(error) => {
+                        assert!(!supported, "{harness} refused {options}: {error}");
+                        assert_eq!(error, refusal);
+                    }
+                }
+            }
+            let input = run_input(json!({}));
+            let plain = run_arguments(&input, harness, Path::new("/w"), &input.prompt).unwrap();
+            assert_eq!(
+                plain.iter().any(|arg| arg == "--max-turns"),
+                harness == "coven-code",
+                "{harness} always budgeted"
+            );
         }
     }
 
