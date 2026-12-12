@@ -1,7 +1,7 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ChatLayout } from './chat-layout';
-import { draftQuote, quoteRecall, sourceRow } from './recall';
+import { draftQuote, quoteRecall, Recall, sourceRow } from './recall';
 
 const call = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', async (importOriginal) => ({
@@ -11,6 +11,7 @@ vi.mock('@tauri-apps/api/core', async (importOriginal) => ({
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   call.mockReset();
 });
 const hit = {
@@ -172,4 +173,169 @@ it('toggles whole quotes in either order without changing adjacent prose or edit
     expect(draftQuote(edited, short).included).toBe(false);
     expect(draftQuote(edited + '\n\n' + short, short).toggle()).toBe(edited);
   }
+});
+
+function deferred() {
+  let resolve!: (value: unknown) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<unknown>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+type Request = { action: string; offset?: number; query?: string };
+async function showRecall(handler?: (request: Request) => unknown) {
+  vi.useFakeTimers();
+  const onOpen = vi.fn();
+  call.mockImplementation(async (_, { request }) => {
+    if (request.action === 'step') return { more: false, partial: true };
+    if (request.action === 'groups') return { topics: [], projects: [] };
+    return handler?.(request) ?? { hits: [hit], more: false };
+  });
+  await act(async () => {
+    render(
+      <Recall
+        familiar="f"
+        head="current"
+        archived={false}
+        onOpen={onOpen}
+        onDraft={vi.fn()}
+        draft="Unsent"
+      />,
+    );
+  });
+  await settle();
+  return onOpen;
+}
+
+const settle = () =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(200);
+  });
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const change = (input: HTMLElement, value: string) =>
+  fireEvent.change(input, { target: { value } });
+const requests = (action: string) =>
+  call.mock.calls.map(([, data]) => data.request as Request).filter((q) => q.action === action);
+
+it('keeps results when reselecting a view or the same date range', async () => {
+  await showRecall();
+  fireEvent.click(button('Timeline'));
+  expect(button(/Original decision/)).toBeVisible();
+  fireEvent.click(button('Last week'));
+  await settle();
+  fireEvent.click(button('Last week'));
+  await settle();
+  expect(button(/Original decision/)).toBeVisible();
+  expect(requests('search')).toHaveLength(2);
+});
+
+it('does not search inverted dates or oversized UTF-8 queries and clears filters in one search', async () => {
+  await showRecall();
+  fireEvent.click(button('Filter by date'));
+  change(screen.getByLabelText('From'), '2026-03-11');
+  change(screen.getByLabelText('Through'), '2026-03-10');
+  await settle();
+  expect(requests('search')).toHaveLength(1);
+  expect(screen.getByRole('alert')).toHaveTextContent('end date');
+  expect(screen.queryByText('Searching…')).toBeNull();
+  change(screen.getByRole('searchbox'), '🦊'.repeat(129));
+  change(screen.getByLabelText('Through'), '2026-03-12');
+  await settle();
+  expect(screen.getByRole('alert')).toHaveTextContent('512');
+  expect(requests('search')).toHaveLength(1);
+  fireEvent.click(button('Clear filters'));
+  await settle();
+  expect(requests('search')).toHaveLength(2);
+  expect(requests('search').at(-1)).toMatchObject({ query: '', after: '', before: '', offset: 0 });
+  expect(screen.getByRole('searchbox')).toHaveFocus();
+});
+
+it.each(['resolved', 'rejected'])(
+  'ignores a %s exchange after the reader changes search',
+  async (state) => {
+    const pending = deferred();
+    const open = await showRecall((q) => (q.action === 'window' ? pending.promise : undefined));
+    fireEvent.click(button(/Original decision/));
+    change(screen.getByRole('searchbox'), 'other');
+    if (state === 'resolved')
+      pending.resolve({
+        events: [
+          { type: 'system', subtype: 'init', session_id: 'old' },
+          { type: 'text_delta', text: 'Outdated' },
+        ],
+      });
+    else pending.reject(Error('Old failure'));
+    await settle();
+    expect(open).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).toBeNull();
+  },
+);
+
+it('shows the next page once and moves focus to its first result', async () => {
+  await showRecall((q) => ({
+    hits: [{ ...hit, excerpt: q.offset ? 'Second page' : 'First page' }],
+    more: !q.offset,
+  }));
+  fireEvent.click(button('Next results'));
+  expect(screen.queryByText('First page')).toBeNull();
+  await settle();
+  expect(button(/Second page/)).toHaveFocus();
+  expect(screen.getByRole('status')).toHaveTextContent('Page 2');
+  fireEvent.click(button('Previous'));
+  await settle();
+  expect(button(/First page/)).toHaveFocus();
+  expect(requests('search').map((q) => q.offset)).toEqual([0, 20, 0]);
+});
+
+it('prevents double submissions and keeps edits on a failed memory save', async () => {
+  const write = deferred();
+  await showRecall((q) => (q.action === 'remember' ? write.promise : undefined));
+  fireEvent.click(button('Memory and context'));
+  const note = screen.getByLabelText('Note for this familiar');
+  change(note, 'Revised decision');
+  fireEvent.click(button('Pin memory'));
+  fireEvent.click(button('Pin memory'));
+  expect(requests('remember')).toHaveLength(1);
+  expect(button('Dismiss')).toBeDisabled();
+  write.reject(Error('Save failed'));
+  await settle();
+  expect(note).toHaveValue('Revised decision');
+  expect(button('Pin memory')).toBeEnabled();
+  expect(screen.getByRole('alert')).toHaveTextContent('Save failed');
+});
+
+it('checks memory limits in bytes before asking the host to save', async () => {
+  await showRecall();
+  fireEvent.click(button('Memory and context'));
+  const note = screen.getByLabelText('Note for this familiar');
+  change(note, '🌿'.repeat(1025));
+  expect(button('Pin memory')).toBeDisabled();
+  change(note, '🌿'.repeat(1024));
+  expect(button('Pin memory')).toBeEnabled();
+  change(screen.getByLabelText(/Subject/), 'é'.repeat(65));
+  expect(button('Pin memory')).toBeDisabled();
+});
+
+it('matches a prefix in the right prose row after a tool', () => {
+  const rows = [
+    { id: '1', role: 'assistant', text: 'Search this' },
+    { id: '1-1', role: 'assistant', text: 'Archived material' },
+  ];
+  expect(sourceRow(rows, 1, 'arch*')?.id).toBe('1-1');
+});
+
+it('keeps failed write feedback after switching to the Memory view', async () => {
+  const write = deferred();
+  await showRecall((q) => (q.action === 'remember' ? write.promise : undefined));
+  fireEvent.click(button('Memory and context'));
+  fireEvent.click(button('Pin memory'));
+  fireEvent.click(button('Memory'));
+  await settle();
+  write.reject(Error('Write failed'));
+  await settle();
+  expect(screen.getByRole('alert')).toHaveTextContent('Write failed');
+  expect(screen.getByText('Some earlier exchanges are unavailable.')).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('Page 1');
 });
