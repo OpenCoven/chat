@@ -403,6 +403,10 @@ description is the draft, or else the last message.
 The thread header captions the familiar's name with when their chat last moved (hover for the full
 timestamp). An empty thread shows the familiar's purpose under its heading.
 
+Open **Recall** in the details panel to search this familiar’s saved exchanges. Browse Topics, Projects, Timeline or Memory and combine the filters with a date range. Selecting a result opens its original turn. **Latest** returns to the current conversation. You can keep reading an earlier exchange as a reply arrives.
+
+Expand **Memory and context** to review a quote before adding it to your draft. Edit or remove the text before sending. Pin a note, correct it or retract it without changing the original exchange. A suggested memory needs your review. Repository mentions grant no access. See [Recall and recovery](docs/recall.md).
+
 The inspector's Overview shows:
 
 - the familiar's purpose, identity, and workspace, each path with its own **Copy** control;

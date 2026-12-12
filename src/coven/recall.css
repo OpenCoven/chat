@@ -1,0 +1,93 @@
+.fr-tabs .fr-segmented {
+  flex-wrap: wrap;
+}
+.recall,
+.recall label,
+.recall article {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.recall {
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+}
+.recall article {
+  border-top: 1px solid var(--border-hairline);
+  padding-block: 12px;
+}
+.recall summary {
+  cursor: pointer;
+}
+.recall p,
+.recall pre {
+  margin: 6px 0;
+  white-space: pre-wrap;
+  font: inherit;
+}
+.recall input,
+.recall textarea,
+.recall select,
+.recall button,
+.recall-nav button {
+  border: 1px solid var(--border-hairline);
+  border-radius: 7px;
+  background: var(--bg-sunken);
+  color: var(--text-primary);
+  font: inherit;
+  padding: 7px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.recall button,
+.recall-nav button {
+  cursor: pointer;
+}
+.recall .recall-hit {
+  display: grid;
+  gap: 4px;
+  text-align: start;
+  background: transparent;
+  border-color: transparent;
+}
+.recall .recall-hit:hover {
+  background: var(--bg-sunken);
+}
+.recall small {
+  color: var(--text-secondary);
+}
+.recall-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.recall-nav {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  padding: 6px;
+  background: var(--bg-sunken);
+  border-radius: 10px;
+}
+.recall-target {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+.recall-views {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.recall-views [aria-pressed="true"] {
+  font-weight: 600;
+  border-color: var(--text-secondary);
+}

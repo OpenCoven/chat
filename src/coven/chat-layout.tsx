@@ -85,6 +85,7 @@ import {
   useTypeToCompose,
   useWindowEscape,
 } from './rail-shortcuts';
+import { type Location, Recall } from './recall';
 import {
   activityTime,
   formatAbsoluteTime,
@@ -753,6 +754,10 @@ export function ChatLayout(props: ChatLayoutProps) {
   }
   const [inspector, setInspector] = useState(() => tier === 'wide');
   const [query, setQuery] = useState('');
+  const [visits, setVisits] = useState<Location[]>([]);
+  const visit = visits.at(-1);
+  const reviewing = visit?.familiar === props.familiarId && Boolean(props.sessionId);
+  if (visit && !reviewing) setVisits([]);
   const [tab, setTab] = useState<InspectorTab>('overview');
   // The familiar whose Screen tab has been opened. Its viewer stays mounted,
   // hidden, while another tab shows, so the connection survives the switch.
@@ -1144,6 +1149,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   const previousSession = useRef(props.sessionId);
   // biome-ignore lint/correctness/useExhaustiveDependencies: new messages and the live row change the transcript's scroll height; a passage waiting to be quoted holds it, and letting go of one is no reason to scroll.
   useEffect(() => {
+    if (reviewing) return;
     if (previousSession.current !== props.sessionId) {
       // A position held for an earlier-turns read belongs to the old chat.
       keepFromBottom.current = null;
@@ -1160,7 +1166,23 @@ export function ChatLayout(props: ChatLayoutProps) {
     }
     if (transcript && nearBottom.current && !quote.holding)
       transcript.scrollTop = transcript.scrollHeight;
-  }, [props.messages, props.sessionId, props.busy, props.loading]);
+  }, [props.messages, props.sessionId, props.busy, props.loading, reviewing]);
+  useEffect(() => {
+    if (!visit) return;
+    const node = transcriptRef.current?.querySelector<HTMLElement>(
+      `[data-block-id="${visit.first}"]`,
+    );
+    if (!node) return;
+    node.tabIndex = -1;
+    node.focus({ preventScroll: true });
+    node.scrollIntoView?.({ block: 'center' });
+    node.classList.add('recall-target');
+    const timer = setTimeout(() => node.classList.remove('recall-target'), 2400);
+    return () => {
+      clearTimeout(timer);
+      node.classList.remove('recall-target');
+    };
+  }, [visit]);
   const unseen = showLatest ? Math.max(0, props.messages.length - seenCount.current) : 0;
   const lastMessage = props.messages[props.messages.length - 1];
   const counts = useMemo(() => activityCounts(props.messages), [props.messages]);
@@ -1175,7 +1197,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   // keystroke.
   const blocks = useMemo(() => {
     const built: TranscriptBlockData[] = [];
-    for (const message of props.messages) {
+    for (const message of reviewing && visit ? visit.messages : props.messages) {
       const last = built[built.length - 1];
       if (message.tool) {
         const row: ToolRow = {
@@ -1193,12 +1215,12 @@ export function ChatLayout(props: ChatLayoutProps) {
       }
     }
     const tail = built[built.length - 1];
-    if (runningTool && tail?.kind === 'tools') {
+    if (!reviewing && runningTool && tail?.kind === 'tools') {
       const row = tail.rows[tail.rows.length - 1];
       if (row) tail.rows[tail.rows.length - 1] = { ...row, running: true };
     }
     return built;
-  }, [props.messages, runningTool]);
+  }, [props.messages, runningTool, reviewing, visit]);
   // Find in the conversation. Matches are marked on the page element itself,
   // so stepping through them does not re-render the memoised history.
   const [findOpen, setFindOpen] = useState(false);
@@ -1828,6 +1850,36 @@ export function ChatLayout(props: ChatLayoutProps) {
             }}
           >
             <div className="fr-column">
+              {reviewing && visit && (
+                <div className="recall-nav">
+                  <span>Reading {visit.day.slice(0, 10)}</span>
+                  {visits.length > 1 && (
+                    <button type="button" onClick={() => setVisits((v) => v.slice(0, -1))}>
+                      Back
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab('recall');
+                      openInspector();
+                    }}
+                  >
+                    Results
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      nearBottom.current = true;
+                      setVisits([]);
+                      setShowLatest(false);
+                      transcriptRef.current?.focus();
+                    }}
+                  >
+                    Latest
+                  </button>
+                </div>
+              )}
               {props.status && !props.ready ? (
                 <Disclosure label="Coven setup required" defaultOpen className="coven-connection">
                   <div className="coven-status-row">
@@ -1840,7 +1892,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                   </div>
                 </Disclosure>
               ) : null}
-              {props.partialHistory ? (
+              {!reviewing && props.partialHistory ? (
                 <div className="coven-notice coven-history-notice" role="note">
                   {props.onLoadEarlier ? (
                     <>
@@ -1941,7 +1993,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                   )}
                 </div>
               ) : null}
-              {liveRow ? (
+              {!reviewing && liveRow ? (
                 <div className="fr-thinking-row coven-live-row">
                   <FamiliarAvatar name={name} avatarUrl={familiar?.avatarUrl} size={22} />
                   <ThinkingIndicator label={liveRow} />
@@ -1949,7 +2001,11 @@ export function ChatLayout(props: ChatLayoutProps) {
               ) : null}
               {/* A chat Coven couldn't load isn't a new one: its error says what
                 happened, and "the start of your conversation" would contradict it. */}
-              {!props.messages.length && !props.loading && !runHere && !session?.unavailable ? (
+              {!reviewing &&
+              !props.messages.length &&
+              !props.loading &&
+              !runHere &&
+              !session?.unavailable ? (
                 <div className="fr-thread-empty">
                   {familiar ? (
                     <FamiliarAvatar name={name} avatarUrl={familiar.avatarUrl} size={36} ring />
@@ -1977,7 +2033,7 @@ export function ChatLayout(props: ChatLayoutProps) {
           </div>
           <div className="fr-composer-wrap">
             <div className="fr-composer-inner" ref={composerAreaRef}>
-              {showLatest && (
+              {!reviewing && showLatest && (
                 <button
                   type="button"
                   className="coven-jump-latest"
@@ -2270,6 +2326,26 @@ export function ChatLayout(props: ChatLayoutProps) {
               />
             </div>
             <section className="fr-inspector-panel" aria-label={titleCase(tab)}>
+              {tab === 'recall' &&
+                (session && familiar && !session.unavailable ? (
+                  <Recall
+                    key={`${familiar.id}:${session.id}`}
+                    familiar={familiar.id}
+                    head={session.id}
+                    archived={!!session.archived}
+                    onOpen={(location) => {
+                      setVisits((v) => [...v.slice(-4), location]);
+                      if (inspectorOverlay) closeDrawers();
+                    }}
+                    onQuote={(text) => {
+                      if (!props.draft.includes(text))
+                        props.onDraft([props.draft, text].filter(Boolean).join('\n\n'));
+                      if (inspectorOverlay) closeDrawers();
+                    }}
+                  />
+                ) : (
+                  <p>Open a saved conversation to explore its history.</p>
+                ))}
               {tab === 'overview' ? (
                 <div className="fr-stack">
                   {familiar ? (
