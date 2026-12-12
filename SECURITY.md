@@ -26,6 +26,7 @@ In either repository, use its private vulnerability reporting rather than a publ
 
 OpenCoven Chat does not persist authenticated conversation bodies in IndexedDB, `localStorage`, or `sessionStorage`. The window keeps only your selected familiar and your Settings choices in `localStorage`: display preferences, and the harness, model, reasoning and speed your messages ask for. Desktop window drafts stay in memory; native iPhone storage is described below. On Windows the window turns WebView2's general autofill off, and every text field is marked `autocomplete="off"`, so what you type is not kept in the web view's own autofill data either. Versions before v0.0.9 left that autofill on, so each time Chat starts on Windows it clears the web view's saved autofill data. It clears nothing else: your selected familiar and Settings stay. The desktop host keeps the following in Chat's local app data folder (on macOS, `~/Library/Application Support/ai.opencoven.chat`):
 
+- **Recall.** Each familiar’s local SQLite library contains sensitive search tokens, source identifiers, grouping labels, notes and retraction records. Recall reads excerpts from the saved transcripts. Rebuilding the index preserves user edits. Deleting the chat removes its Recall library. Quoted text added to a draft is shared with the selected runtime when you send it.
 - **Transcripts.** Chat saves one transcript per message you send, as
   `coven-transcripts/<session-id>.jsonl`, so your history survives restarts.
   On macOS and Linux each file is readable and writable only by your user

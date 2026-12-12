@@ -172,6 +172,11 @@ pub(crate) fn advance(
     crate::chat_origin::require_chat_origin(data, id)?;
     chat_lifecycle::require_active(data, id)?;
     let mut heads = load(data)?;
+    // Starting over after a crash must not inherit the previous chat's
+    // refinements. Normal deletion clears this entry after removing Recall.
+    if parent.is_none() && heads.get(familiar).is_some_and(Option::is_some) {
+        crate::coven_runtime::recall::forget(data, familiar)?;
+    }
     heads.insert(familiar.to_owned(), Some(id.to_owned()));
     save(data, &heads)
 }

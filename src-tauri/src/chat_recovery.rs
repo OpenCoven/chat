@@ -100,7 +100,10 @@ pub(crate) fn present_offers(events: &mut [Value], available: impl FnOnce() -> R
         let Some(session) = event["session_id"].as_str().map(str::to_owned) else {
             continue;
         };
-        let Some(actions) = event["recoverableTasks"].as_array_mut() else {
+        let Some(actions) = event
+            .get_mut("recoverableTasks")
+            .and_then(Value::as_array_mut)
+        else {
             continue;
         };
         let pending = |a: &Value| {
@@ -545,6 +548,18 @@ mod tests {
         report["surfaces"][1]["status"] = json!("resolved");
         report["surfaces"][1]["path"] = json!("relative/coven.sqlite3");
         assert_eq!(check(&report).err().as_deref(), Some(MODE_UNKNOWN));
+    }
+
+    #[test]
+    fn ordinary_events_remain_unchanged_when_checking_for_offers() {
+        let original = vec![
+            json!({"type":"user","session_id":"s"}),
+            json!({"type":"assistant","session_id":"s","recoverableTasks":"unknown"}),
+            json!({"type":"result","session_id":"s","recoverableTasks":[]}),
+        ];
+        let mut events = original.clone();
+        present_offers(&mut events, || panic!("no actionable offers"));
+        assert_eq!(events, original);
     }
 
     #[test]
