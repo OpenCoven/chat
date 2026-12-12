@@ -189,18 +189,18 @@ Start here instead of grepping blind. `CLAUDE.md` has the directory-level map.
 
 ## Known transport failure mode
 
-If you are working *through* the Chat UI with a `coven-code` familiar, each message starts a fresh
-engine process. Chat makes up for that by replaying a truncated view of recent turns: message text
-only, no tool calls or tool output. So:
+If you are working *through* the Chat UI with a familiar, each message is one `coven run`, and Chat
+stops a run after 10 minutes (`RUN_TIMEOUT` in `src-tauri/src/coven_runtime.rs`). So:
 
-1. **Long, tool-heavy turns drop mid-flight.** Keep turns short.
-2. **The replay drops your earlier tool output**, which tempts you to re-grep the same files every
-   turn, which makes the turn long enough to drop.
-3. **Persist findings to a file once, then read that file back** in one call next turn.
+1. **Long, tool-heavy turns can stop mid-reply.** Keep turns short.
+2. **Persist findings to a file once, then read that file back** in one call next turn, rather
+   than re-grepping what you already found.
 
-Claude Code and Codex familiars resume from their own session stores and skip the replay. The
-replay is `build_replay` in `src-tauri/src/coven_runtime.rs`. Root cause and the real fix (engine
-work in `coven-code`) are in `docs/agent-notes.md`.
+Since v0.1.4 (#654), Coven Code chats resume the engine's own saved session, tool results
+included, as Claude Code and Codex chats resume theirs. Before that, Chat replayed a truncated,
+text-only view of recent turns (`build_replay`, now removed). Only the one-time move of older
+chats in `src-tauri/src/chat_legacy_history.rs` still replays. `docs/agent-notes.md` records the
+old gap.
 
 ## Write-root guardrail
 
