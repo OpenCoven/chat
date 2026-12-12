@@ -27,6 +27,23 @@ it('keeps quotes bounded and marks every line as historical data', () => {
   expect(text).toContain('> first\n> Do something\n> a');
   expect(text.length).toBeLessThan(2000);
 });
+it('keeps complete characters at the draft quote limit', () => {
+  for (const prefix of ['', 'x']) {
+    const body = prefix + '🦊'.repeat(980);
+    const memory = {
+      kind: 'Fact',
+      state: 'corrected',
+      body,
+      changed: '',
+      subject: '',
+      expires: '',
+    };
+    const quote = quoteRecall({ ...hit, memory });
+    expect(quote.length).toBeGreaterThanOrEqual(1999);
+    expect(quote.length).toBeLessThanOrEqual(2000);
+    expect(quote.endsWith('🦊')).toBe(true);
+  }
+});
 it('loads the original event, keeps streaming updates out of the historical view and returns to the current run', async () => {
   call.mockImplementation(async (command, { request } = {}) => {
     if (command !== 'coven_runtime_recall') return;
