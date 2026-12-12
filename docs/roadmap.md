@@ -1,11 +1,8 @@
 # Roadmap
 
-> **Status (2026-12-11).** Each issue’s latest owner update takes precedence over this roadmap. Refresh the release section when the candidate or its publication status changes.
+> **Status (2026-12-12).** Each issue’s latest owner update takes precedence over this roadmap. Refresh the release section when the candidate or its publication status changes.
 
-This page is for maintainers and agents. It is the plan: what has shipped, what the next
-release is, and what each open item is waiting on. It links each issue instead of copying
-it. The September 2026 conformance log that used to live here is archived in
-[`archive/2026-09-conformance-log.md`](archive/2026-09-conformance-log.md).
+Use this plan to distinguish published features, work on main and remaining acceptance checks. See the [September conformance log](archive/2026-09-conformance-log.md) for the earlier consolidation work.
 
 Run the [agent preflight](agents/preflight.md) to refresh issue ownership and PR evidence before selecting work.
 
@@ -17,60 +14,46 @@ Published Chat v0.1.5 reopened the original attachment on macOS, Windows and Ubu
 
 GitHub published **v0.1.8** as a prerelease on December 11. It fixes a duplicate VoiceOver inspector button on macOS. The release includes both macOS DMGs, Windows MSI and setup installers, Linux AppImage and Debian packages, updater artifacts and checksums. [Downloads](https://github.com/OpenCoven/chat/releases/tag/v0.1.8) · [Verification record](verification/2026-12-11-release-v0.1.8.md)
 
-**v0.1.7** introduced the inset shell and layered familiar rail. Linux users can resize the inspector with the keyboard, but Orca's spoken width is still under investigation. [Release notes](release-notes/v0.1.7.md) · [Orca issue](https://github.com/OpenCoven/chat/issues/829)
+**v0.1.7** introduced the inset shell and layered familiar rail. [Release notes](release-notes/v0.1.7.md)
 
-## After v0.1.8
+## Preparing v0.1.9
 
-The desktop sweep landed local calendar dates, first-reply status, clearer Missions guidance, restored-chat selection, setup scrolling and a single Settings control in the compact familiar list. Familiar rows now announce responding and unsent-draft states. A VoiceOver listener still needs to check those row names. [Desktop sweep](https://github.com/OpenCoven/chat/issues/793) · [VoiceOver check](https://github.com/OpenCoven/chat/issues/808)
+[Draft #872](https://github.com/OpenCoven/chat/pull/872) covers changes through #864. [Release coordination](https://github.com/OpenCoven/chat/issues/866) tracks the refreshed candidate and [operator instructions](https://github.com/OpenCoven/chat/issues/866#issuecomment-7653474795). Val owns the preparation merge and publication.
 
-The cancellation, engine setup and restart journeys passed 60 browser cases on main at `3bfdf79d`. Linux native acceptance can fall back to another Ubuntu mirror during installation. Its first attempt installed Orca and launched the published Debian app. The inspector-width speech regression remains open. [Journey results](https://github.com/OpenCoven/chat/issues/824#issuecomment-7631056826) · [Linux results](https://github.com/OpenCoven/chat/issues/838#issuecomment-7631132312) · [Orca investigation](https://github.com/OpenCoven/chat/issues/829)
+1. Refresh the release branch against verified main and check every intervening change. Include the [large session list fix](https://github.com/OpenCoven/chat/pull/819), [legacy conversation recovery](https://github.com/OpenCoven/chat/pull/875) and [Recall](https://github.com/OpenCoven/chat/pull/876). Check the four version declarations and update the notes. The [Recall repin](https://github.com/OpenCoven/chat/pull/879) covers the functional merge before the version bump.
+2. Keep the current Coven 0.5.2 installer pin pending Val’s decision on [#871](https://github.com/OpenCoven/chat/pull/871). The [CLI rehearsal](https://github.com/OpenCoven/chat/pull/871#issuecomment-7652721181) documents the rollback limitation, dependency review and Missions compatibility gap. Chat can resume legacy conversations for users who installed 0.5.3 separately.
+3. Verify [Screen on a real Mac](https://github.com/OpenCoven/chat/issues/818#issuecomment-7651240978), review outstanding accessibility checks and run full CI on the refreshed draft. [Recall measurements](https://github.com/OpenCoven/chat/pull/876#issuecomment-7655443514) cover synthetic local history. Allow time for initial indexing on large histories.
+4. Follow [Releasing](releasing.md). The version change needs its own separate authority update after the preparation merge reaches main. Verify that revision before tagging, then check the published installers and updater feed.
 
-The runtime migration requires desktop and paired-mobile continuity across upgrades and restarts, including permissions and saved tool results. Its parent rollout owns the replacement runtime and cutover decisions. [Chat migration](https://github.com/OpenCoven/chat/issues/839) · [Runtime rollout](https://github.com/OpenCoven/coven/issues/1994)
+The [desktop sweep](https://github.com/OpenCoven/chat/issues/793) also delivered local calendar dates, first-reply status, clearer Missions guidance, restored-chat selection, setup scrolling and a single Settings control in the compact familiar list. Earlier verification covered [cancellation, engine setup and restart](https://github.com/OpenCoven/chat/issues/824#issuecomment-7631056826) and [Linux native acceptance](https://github.com/OpenCoven/chat/issues/838#issuecomment-7631132312).
 
-## Waiting on a decision from Val
+## Decisions for Val
 
-Each issue here states its question in its State block or newest comment.
-
-| Issue | The decision |
+| Work | Decision |
 | --- | --- |
-| [#640](https://github.com/OpenCoven/chat/issues/640) | Was closing #645 on 2026-12-03 deliberate? [#741](https://github.com/OpenCoven/chat/pull/741), merged, lets it merge without a TestFlight upload |
-| [#573](https://github.com/OpenCoven/chat/issues/573) | Go-ahead for the switched-on qualification of asking. It waited for v0.1.4's engine, which shipped |
-| [#533](https://github.com/OpenCoven/chat/issues/533) | Prose width, supporting text and spacing (findings 2, 4 and 5): adopt draft [#746](https://github.com/OpenCoven/chat/pull/746)'s treatment or keep today's |
-| [#154](https://github.com/OpenCoven/chat/issues/154), [#155](https://github.com/OpenCoven/chat/issues/155) | Missions: the remote-execution staging window is NO-GO until a build is authorized, a rollback operator is named and a window is budgeted |
-| [#575](https://github.com/OpenCoven/chat/pull/575) (draft) | Held since 2026-11-14 and now conflicting with `main`: keep holding, or close |
+| [One-message legacy chats](https://github.com/OpenCoven/chat/issues/870) | Decide when a missing replay marker is enough to restart a chat. A newer interrupted first turn can look the same. |
+| [Handoffs](https://github.com/OpenCoven/chat/issues/782) | Choose how results return, who can initiate, whether runs can overlap and whether to rewrite old records. |
+| [Design review](https://github.com/OpenCoven/chat/issues/533) and [three UI proposals](https://github.com/OpenCoven/chat/issues/799) | Choose prose width, failure text and spacing. Review setup repetition, tool counts and narrow Settings tabs separately. |
+| [Permission asking](https://github.com/OpenCoven/chat/issues/573) and [draft #575](https://github.com/OpenCoven/chat/pull/575) | Keep asking off until Val authorizes qualification. |
+| [Runtime migration](https://github.com/OpenCoven/chat/issues/839) | Decide the replacement, default and rollback with the [runtime owner](https://github.com/OpenCoven/coven/issues/1994). Preserve desktop and paired-mobile sessions, permissions and saved tool results across restarts. |
+| [Mission review](https://github.com/OpenCoven/chat/issues/154) and [local execution](https://github.com/OpenCoven/chat/issues/155) | Require an authorized build, rollback operator and budget window before staging. The producer must certify the [local runtime tuple](https://github.com/OpenCoven/coven/issues/1608). Verify remote principal, revision and usage receipts separately. |
+| [iPhone menu](https://github.com/OpenCoven/chat/issues/640) | Confirm whether to revisit the closed #645. The [failed tap](https://github.com/OpenCoven/chat/issues/640#issuecomment-7653870783) reached neither the action nor the sheet. |
+| [Windows signing](https://github.com/OpenCoven/chat/issues/411) | Decide whether to keep the PFX fallback. Both v0.1.8 installer signatures and timestamps [verified](https://github.com/OpenCoven/chat/issues/411#issuecomment-7650075336). |
 
-## Waiting on a person
+## Checks that need an operator
 
-These need someone at an installed app, a phone or an account. Each issue has a current checklist.
-
-| Issue | What to do |
+| Work | Next observation |
 | --- | --- |
-| [#539](https://github.com/OpenCoven/chat/issues/539) | Apple silicon, Windows MSI, Debian and [Linux AppImage](https://github.com/OpenCoven/chat/issues/539#issuecomment-7438273309) passed through v0.1.5. Nsis-dec04 owns Windows setup. An Intel Mac operator owns that architecture. The historical v0.1.3 current-version check remains open. |
-| [#520](https://github.com/OpenCoven/chat/issues/520), [#515](https://github.com/OpenCoven/chat/issues/515) | The published installers and link review on each desktop, from the [v0.1.3 operator plan](verification/v0.1.3-operator-plan.md) |
-| [#411](https://github.com/OpenCoven/chat/issues/411) | Both published Windows installer formats passed digest, signature and timestamp verification on v0.1.4 and v0.1.5. Val records the PFX fallback decision before closure. [Installer receipts](https://github.com/OpenCoven/chat/issues/411#issuecomment-7438050333) |
-| [#465](https://github.com/OpenCoven/chat/issues/465) | Pairing and Local Network on a physical iPhone, TestFlight 0.3.0 (1910) |
-| [#612](https://github.com/OpenCoven/chat/issues/612) | Coven's mobile transport ([coven#1744](https://github.com/OpenCoven/coven/issues/1744)), a relay and APNs operator, and a phone check |
-| [#692](https://github.com/OpenCoven/chat/issues/692) | Recovering interrupted research on the paired iPhone; also blocked on [coven-code#631](https://github.com/OpenCoven/coven-code/pull/631), which isn't in v0.9.4 |
+| [Familiar rows](https://github.com/OpenCoven/chat/issues/808) and [drawers](https://github.com/OpenCoven/chat/issues/851) | A VoiceOver user checks activity and unsent draft announcements, completed replies behind each drawer and Escape focus restoration. On the [installed Debian candidate](https://github.com/OpenCoven/chat/issues/829#issuecomment-7648236289), Orca announced the width and resize keys on first focus. |
+| [Surface claims](https://github.com/OpenCoven/chat/issues/780) | Confirm that a real Claude Code session rooted in Chat records an edit in the primary ledger. |
+| [Installers](https://github.com/OpenCoven/chat/issues/520) and [link review](https://github.com/OpenCoven/chat/issues/515) | Use the [v0.1.3 operator plan](verification/v0.1.3-operator-plan.md) on each desktop. Record browser addresses and focus. |
+| [Updater](https://github.com/OpenCoven/chat/issues/539) | Windows NSIS and the historical v0.1.3 “Up to date” observation remain open. Apple silicon, [Intel Mac](https://github.com/OpenCoven/chat/issues/539#issuecomment-7452888756), Windows MSI, Debian and AppImage have upgrade receipts through v0.1.5. |
+| [iPhone pairing](https://github.com/OpenCoven/chat/issues/465) and [mobile program](https://github.com/OpenCoven/chat/issues/612) | Run the five physical checks on TestFlight 0.3.0 (1910) with Chat v0.1.3. Remote access, media, sharing and notifications also need [mobile transport](https://github.com/OpenCoven/coven/issues/1744), relay and APNs configuration. |
 
-The iPhone menu and draft changes from [#678](https://github.com/OpenCoven/chat/pull/678) passed both UI flows on the first main push. Switch-trace-30 owns the separate privacy-switch investigation in [#665](https://github.com/OpenCoven/chat/issues/665). [Simulator results](https://github.com/OpenCoven/chat/actions/runs/47486553504)
+## Integration and ownership
 
-## Open pull requests
-
-The desktop sweep issue records integration results. GitHub lists the current PR heads, bases and checks. [Desktop sweep](https://github.com/OpenCoven/chat/issues/793) · [Open PRs](https://github.com/OpenCoven/chat/pulls)
-
-| PR | Draft | For | Waiting on |
-| --- | --- | --- | --- |
-| [#781](https://github.com/OpenCoven/chat/pull/781) | no | [#780](https://github.com/OpenCoven/chat/issues/780) | Review |
-| [#787](https://github.com/OpenCoven/chat/pull/787) | no | [#782](https://github.com/OpenCoven/chat/issues/782) | Owner review, a hand-run of the sender and receiver flow, and the decisions in #782 |
-| [#788](https://github.com/OpenCoven/chat/pull/788) | no | (none) | A README update: rebase its visual changes on `main` and keep the published v0.1.6 link ([review](https://github.com/OpenCoven/chat/pull/788)) |
-| [#778](https://github.com/OpenCoven/chat/pull/778), [#786](https://github.com/OpenCoven/chat/pull/786) | yes | [#776](https://github.com/OpenCoven/chat/issues/776), [#783](https://github.com/OpenCoven/chat/issues/783) (both closed) | Review #778 with the recovery stack under #155 and #786 with the desktop mission candidate in #746 |
-| [#707](https://github.com/OpenCoven/chat/pull/707), [#743](https://github.com/OpenCoven/chat/pull/743) | yes | [#692](https://github.com/OpenCoven/chat/issues/692) | The owners qualify #707 against current main, then recheck the stacked reconnect fix and both iPhone UI flows. #692 still needs the engine change from coven-code#631 and physical-device evidence. [Failed run and owner handoff](https://github.com/OpenCoven/chat/pull/743#issuecomment-7438143667) |
-| [#730](https://github.com/OpenCoven/chat/pull/730), [#733](https://github.com/OpenCoven/chat/pull/733) | yes | [#155](https://github.com/OpenCoven/chat/issues/155) | The producer's local-inference runtime and installed qualification |
-
-## Later
-
-| Issue | What it is | Waiting on |
-| --- | --- | --- |
-| [#612](https://github.com/OpenCoven/chat/issues/612) | The mobile experience upgrade: remote access, photos, share-to-compose, alerts | Coven's mobile transport, a relay and APNs operator, a phone check |
-| [#154](https://github.com/OpenCoven/chat/issues/154), [#155](https://github.com/OpenCoven/chat/issues/155) | Familiar missions, then optional cloud execution | The producer-owned mission binding in Coven and coven-agents, and Val's staging decision |
-| [#573](https://github.com/OpenCoven/chat/issues/573) | Asking for permission, back on | Its go-ahead and Val's hand rows |
+- [#787](https://github.com/OpenCoven/chat/pull/787) stays with chat-80. Preserve the [handoff corrections](https://github.com/OpenCoven/chat/issues/782#issuecomment-7655438828), then complete the human walkthrough and check [daemon completion](https://github.com/OpenCoven/coven/issues/1914). Never merge [rehearsal #855](https://github.com/OpenCoven/chat/pull/855).
+- [Desktop research recovery](https://github.com/OpenCoven/chat/pull/864) landed. Preserve [#707](https://github.com/OpenCoven/chat/pull/707) and [#743](https://github.com/OpenCoven/chat/pull/743) with their owners. Hold [#865](https://github.com/OpenCoven/chat/pull/865) for Val because its production iPhone changes trigger TestFlight. [#692](https://github.com/OpenCoven/chat/issues/692) also needs [engine support](https://github.com/OpenCoven/coven-code/pull/631) and a physical Local Network check.
+- [#878](https://github.com/OpenCoven/chat/pull/878) waits for draft restoration after reconnect. Switch-trace-30 retains the [privacy switch investigation](https://github.com/OpenCoven/chat/issues/665). [#880](https://github.com/OpenCoven/chat/issues/880) tracks compact table readiness during desktop package checks.
+- The desktop [mission integration](https://github.com/OpenCoven/chat/pull/859) and [owner checks](https://github.com/OpenCoven/chat/pull/863) landed. #778 is reachable by ancestry. #733 closed with four commits outside main. Consult [#155](https://github.com/OpenCoven/chat/issues/155) before resuming that work.
+- Check [desktop coordination](https://github.com/OpenCoven/chat/issues/793), [current PRs](https://github.com/OpenCoven/chat/pulls) and the latest claims before changing branches or worktrees.
