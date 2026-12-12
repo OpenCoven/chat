@@ -37,6 +37,31 @@ export function endedText(code: number, reason: string, hostError: string): stri
   return 'The screen connection ended.';
 }
 
+/** A `vnc://` address: a Mac on the tailnet, which signs in with a user name too. */
+export function isDirectAddress(address: string): boolean {
+  return /^\s*vnc:\/\//i.test(address);
+}
+
+type Credentials = { username?: string; password?: string };
+
+/**
+ * The credentials noVNC asked for, when every one is already filled in, or
+ * null when the reader still has to supply some.
+ */
+export function answerFor(
+  types: readonly string[],
+  username: string,
+  password: string,
+): Credentials | null {
+  const answer: Credentials = {};
+  for (const type of types) {
+    if (type === 'username' && username) answer.username = username;
+    else if (type === 'password' && password) answer.password = password;
+    else return null;
+  }
+  return answer;
+}
+
 function describe(failure: unknown): string {
   return failure instanceof Error ? failure.message : String(failure);
 }
@@ -58,10 +83,13 @@ export function ScreenViewer({
 }: ScreenViewerProps) {
   const id = useId();
   const [address, setAddress] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [viewOnly, setViewOnly] = useState(true);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
-  const [needsPassword, setNeedsPassword] = useState(false);
+  // The credential types the server is waiting for, while the reader is asked.
+  const [asked, setAsked] = useState<readonly string[] | null>(null);
+  const direct = isDirectAddress(address);
   const screenRef = useRef<HTMLDivElement>(null);
   const rfbRef = useRef<RFB | null>(null);
   const channelRef = useRef<ScreenChannel | null>(null);
@@ -73,7 +101,7 @@ export function ScreenViewer({
     rfbRef.current = null;
     channelRef.current?.close();
     channelRef.current = null;
-    setNeedsPassword(false);
+    setAsked(null);
   }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the host connection must not outlive the pane.
@@ -109,9 +137,13 @@ export function ScreenViewer({
       return;
     }
     try {
+      const credentials: Credentials = {
+        ...(direct && username ? { username } : {}),
+        ...(password ? { password } : {}),
+      };
       rfb = new Rfb(target, channel, {
         shared: true,
-        ...(password ? { credentials: { password } } : {}),
+        ...(credentials.username || credentials.password ? { credentials } : {}),
       });
     } catch (failure) {
       channel.close();
@@ -141,11 +173,12 @@ export function ScreenViewer({
     rfb.addEventListener('credentialsrequired', (event) => {
       const { types } = (event as RfbCredentialsRequiredEvent).detail;
       if (!live()) return;
-      if (password && types.includes('password') && types.length === 1) {
-        rfb.sendCredentials({ password });
+      const answer = answerFor(types, username, password);
+      if (answer) {
+        rfb.sendCredentials(answer);
         return;
       }
-      setNeedsPassword(true);
+      setAsked(types);
     });
     rfb.addEventListener('securityfailure', (event) => {
       const { reason } = (event as RfbSecurityFailureEvent).detail;
@@ -156,7 +189,7 @@ export function ScreenViewer({
       const { clean } = (event as RfbDisconnectEvent).detail;
       if (!live()) return;
       rfbRef.current = null;
-      setNeedsPassword(false);
+      setAsked(null);
       setPhase((current) =>
         current.kind === 'ended'
           ? current
@@ -168,10 +201,11 @@ export function ScreenViewer({
     });
   }
 
-  function submitPassword(event: FormEvent) {
+  function submitCredentials(event: FormEvent) {
     event.preventDefault();
-    rfbRef.current?.sendCredentials({ password });
-    setNeedsPassword(false);
+    const answer: Credentials = asked?.includes('username') ? { username, password } : { password };
+    rfbRef.current?.sendCredentials(answer);
+    setAsked(null);
   }
 
   function disconnect() {
@@ -208,11 +242,30 @@ export function ScreenViewer({
             inputMode="url"
             autoComplete="off"
             spellCheck={false}
-            placeholder="wss://host/websockify?token=…"
+            placeholder="vnc://mac.your-tailnet.ts.net or wss://…"
             value={address}
             disabled={busy || !relay?.available}
             onChange={(event) => setAddress(event.target.value)}
           />
+          {direct ? (
+            <>
+              <label htmlFor={`${id}-username`} className="coven-screen-label">
+                User name
+              </label>
+              <input
+                id={`${id}-username`}
+                className="coven-screen-input"
+                type="text"
+                autoComplete="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                placeholder="Mac account"
+                value={username}
+                disabled={phase.kind === 'connecting' || !relay?.available}
+                onChange={(event) => setUsername(event.target.value)}
+              />
+            </>
+          ) : null}
           <label htmlFor={`${id}-password`} className="coven-screen-label">
             Password
           </label>
@@ -258,19 +311,50 @@ export function ScreenViewer({
       <output className="coven-screen-status" aria-live="polite">
         {status}
       </output>
-      {needsPassword ? (
-        <form className="coven-screen-password" onSubmit={submitPassword}>
-          <label htmlFor={`${id}-prompt`}>The screen server asks for a password.</label>
-          <input
-            id={`${id}-prompt`}
-            className="coven-screen-input"
-            type="password"
-            autoComplete="off"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
+      {asked ? (
+        <form className="coven-screen-password" onSubmit={submitCredentials}>
+          {asked.includes('username') ? (
+            <>
+              <p id={`${id}-prompt-text`} className="coven-screen-prompt">
+                {direct
+                  ? 'The Mac asks for a user name and password.'
+                  : 'The screen server asks for a user name and password.'}
+              </p>
+              <input
+                className="coven-screen-input"
+                type="text"
+                aria-label={direct ? 'Mac user name' : 'User name for the screen'}
+                aria-describedby={`${id}-prompt-text`}
+                autoComplete="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+              />
+              <input
+                className="coven-screen-input"
+                type="password"
+                aria-label={direct ? 'Mac password' : 'Password for the screen'}
+                autoComplete="off"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            </>
+          ) : (
+            <>
+              <label htmlFor={`${id}-prompt`}>The screen server asks for a password.</label>
+              <input
+                id={`${id}-prompt`}
+                className="coven-screen-input"
+                type="password"
+                autoComplete="off"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            </>
+          )}
           <FamButton size="sm" variant="primary" type="submit">
-            Send password
+            {asked.includes('username') ? 'Sign in' : 'Send password'}
           </FamButton>
         </form>
       ) : null}

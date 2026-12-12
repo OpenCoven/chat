@@ -595,25 +595,37 @@ storage.
 
 ## Remote screen (VNC)
 
-The details panel's **Screen** tab, after Overview, Activity and Missions, opens the viewer. Enter the
-WebSocket address of a VNC server that speaks the noVNC transport (for example, the `websockify`
-endpoint of a Daytona sandbox, with its access token in the query string) and an optional password,
-then choose **Connect**. The desktop appears scaled to fit and starts in **view only** mode; clear
+The details panel's **Screen** tab, after Overview, Activity and Missions, opens the viewer. It takes two kinds of address:
+
+- **A Mac on your tailnet:** `vnc://` and the Mac's Tailscale name or `100.x` address, such as `vnc://studio-mac.your-tailnet.ts.net`, with an optional port (5900 if you give none). Turn on Screen Sharing on the Mac (System Settings > General > Sharing), then enter the Mac account's **User name** and **Password**.
+- **A WebSocket bridge:** the WebSocket address of a VNC server that speaks the noVNC transport (for example, the `websockify` endpoint of a Daytona sandbox, with its access token in the query string) and an optional password.
+
+Then choose **Connect**. The desktop appears scaled to fit and starts in **view only** mode; clear
 that toggle to send mouse and keyboard input. The status line names the desktop the server
-reports, or the familiar when the server names none. A failure names the reason the host saw: an HTTP status instead of a WebSocket upgrade, a
+reports, or the familiar when the server names none. If the server asks for a sign-in you left
+blank, the viewer asks for it. A failure names the reason the host saw: an HTTP status instead of a WebSocket upgrade, a
 refused or timed-out connection, a handshake that didn't complete, or a server that rejected the
 password.
 
-The window never opens the connection itself. The desktop host performs the WebSocket upgrade,
-forwards opaque frames both ways, and reports the close. The host:
+The window never opens the connection itself. The desktop host makes it, forwards the screen's data both ways, and reports the close. The host:
 
 - adds no credentials or headers and follows no redirects;
-- refuses anything but `ws://` and `wss://`;
+- refuses anything but `vnc://`, `ws://` and `wss://`;
 - caps a message at 64 KiB upstream and 16 MiB downstream;
 - holds at most two screens per window.
 
-Its error messages never repeat the address, because the address may carry a token. The address
-and password live only in the viewer while it's open. Moving to another tab of the details panel,
+For a `vnc://` address the host also applies the connection rules of Coven Remote:
+
+- It looks the name up once and connects only if every address is a Tailscale address (`100.64.0.0/10` or `fd7a:115c:a1e0::/48`). A name that doesn't resolve is refused. It connects only to the addresses it checked.
+- Its own end of the connection must be a Tailscale address too, so the route goes through the tailnet. If Tailscale isn't connected on this computer, the viewer says so.
+- Only Apple Remote Desktop sign-in is allowed. To enforce that, the host reads the start of the VNC handshake (the two versions, the list of sign-in types the server offers, and the viewer's choice), offers the viewer Apple Remote Desktop alone, and closes the screen if the server doesn't offer it, if it offers only a VNC password or no sign-in, or if the viewer picks anything else. VNC versions older than 3.7, where the server picks the sign-in, are refused. After the handshake the host reads nothing it carries.
+
+VNC doesn't encrypt the screen or your input, so for a `vnc://` address Tailscale's encrypted tunnel is the only encryption. The route check is not proof of which machine answered, and `100.64.0.0/10` is also used for carrier-grade NAT. Connect only to Macs you trust. For a VNC server that signs in with a password alone, such as TigerVNC on Linux, put a `websockify` bridge in front of it and use its `wss://` address.
+
+The Screen tab is for you to watch a machine. A familiar doesn't see or drive it. Letting a familiar work on a Mac on your tailnet is engine work, tracked in [OpenCoven/coven-code#647](https://github.com/OpenCoven/coven-code/issues/647) and [OpenCoven/coven#1970](https://github.com/OpenCoven/coven/issues/1970).
+
+Its error messages never repeat the address, because the address may carry a token. The address,
+user name and password live only in the viewer while it's open. Moving to another tab of the details panel,
 or closing the details panel, keeps the connection, so you can come back to it. Choosing another
 familiar ends it. So do **Close screen** (which returns the panel to Overview) and closing the
 window. Nothing is written to browser storage. In the browser (`pnpm dev`), the viewer says that screen viewing needs

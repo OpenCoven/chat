@@ -1,7 +1,13 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ScreenChannel, ScreenRelay } from '../lib/screen-relay';
-import { endedText, type RfbClass, ScreenViewer } from './screen-viewer';
+import {
+  answerFor,
+  endedText,
+  isDirectAddress,
+  type RfbClass,
+  ScreenViewer,
+} from './screen-viewer';
 
 class FakeRfb extends EventTarget {
   static instances: FakeRfb[] = [];
@@ -74,6 +80,27 @@ describe('endedText', () => {
     expect(endedText(1001, 'going away', '')).toBe('going away');
     expect(endedText(1000, '', '')).toBe('Disconnected.');
     expect(endedText(1006, '', '')).toBe('The screen connection ended.');
+  });
+});
+
+describe('direct addresses', () => {
+  it('treats only vnc:// as a Mac on the tailnet', () => {
+    expect(isDirectAddress('vnc://mac.tail-1.ts.net')).toBe(true);
+    expect(isDirectAddress('  VNC://100.101.102.103:5901')).toBe(true);
+    expect(isDirectAddress('wss://sandbox/websockify')).toBe(false);
+    expect(isDirectAddress('mac.tail-1.ts.net')).toBe(false);
+  });
+
+  it('answers a credentials request only when every asked value is filled in', () => {
+    expect(answerFor(['username', 'password'], 'val', 'pw')).toEqual({
+      username: 'val',
+      password: 'pw',
+    });
+    expect(answerFor(['password'], 'val', 'pw')).toEqual({ password: 'pw' });
+    expect(answerFor(['username', 'password'], '', 'pw')).toBeNull();
+    expect(answerFor(['username', 'password'], 'val', '')).toBeNull();
+    expect(answerFor(['target'], 'val', 'pw')).toBeNull();
+    expect(answerFor([], '', '')).toEqual({});
   });
 });
 
@@ -258,5 +285,84 @@ describe('ScreenViewer', () => {
     view.unmount();
     expect(rfbs[0]?.disconnect).toHaveBeenCalled();
     expect(channels[0]?.close).toHaveBeenCalled();
+  });
+
+  it('asks for a user name only for a vnc:// address', () => {
+    renderViewer(fakeRelay().relay);
+    expect(screen.queryByLabelText('User name')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Screen address'), {
+      target: { value: 'wss://sandbox/websockify' },
+    });
+    expect(screen.queryByLabelText('User name')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Screen address'), {
+      target: { value: 'vnc://mac.tail-1.ts.net' },
+    });
+    expect(screen.getByLabelText('User name')).toBeEnabled();
+    expect(screen.getByLabelText('Password')).toBeEnabled();
+  });
+
+  it('signs in to a Mac with the user name and password given before connecting', async () => {
+    const { relay, channels } = fakeRelay();
+    const { rfbs } = renderViewer(relay);
+    fireEvent.change(screen.getByLabelText('Screen address'), {
+      target: { value: 'vnc://mac.tail-1.ts.net' },
+    });
+    fireEvent.change(screen.getByLabelText('User name'), { target: { value: 'val' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'pw' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    });
+    expect((channels[0] as { url?: string }).url).toBe('vnc://mac.tail-1.ts.net');
+    const rfb = rfbs[0];
+    if (!rfb) throw new Error('no client');
+    expect(rfb.options).toEqual({
+      shared: true,
+      credentials: { username: 'val', password: 'pw' },
+    });
+    act(() => rfb.emit('credentialsrequired', { types: ['username', 'password'] }));
+    expect(rfb.sendCredentials).toHaveBeenCalledWith({ username: 'val', password: 'pw' });
+    expect(
+      screen.queryByText('The Mac asks for a user name and password.'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('asks for the Mac sign-in when the user name is missing', async () => {
+    const { relay } = fakeRelay();
+    const { rfbs } = renderViewer(relay);
+    await connectTo('vnc://mac.tail-1.ts.net');
+    const rfb = rfbs[0];
+    if (!rfb) throw new Error('no client');
+    expect(rfb.options).toEqual({ shared: true });
+    act(() => rfb.emit('credentialsrequired', { types: ['username', 'password'] }));
+    expect(rfb.sendCredentials).not.toHaveBeenCalled();
+    expect(screen.getByText('The Mac asks for a user name and password.')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Mac user name'), { target: { value: 'val' } });
+    fireEvent.change(screen.getByLabelText('Mac password'), { target: { value: 'pw' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(rfb.sendCredentials).toHaveBeenCalledWith({ username: 'val', password: 'pw' });
+    expect(
+      screen.queryByText('The Mac asks for a user name and password.'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows why the host refused a Mac without Apple Remote Desktop sign-in', async () => {
+    const { relay, channels } = fakeRelay();
+    const { rfbs } = renderViewer(relay);
+    await connectTo('vnc://mac.tail-1.ts.net');
+    const reason =
+      'This screen server does not offer Apple Remote Desktop sign-in, which vnc:// addresses require.';
+    (channels[0] as { lastError: string }).lastError = reason;
+    act(() => rfbs[0]?.emit('disconnect', { clean: false }));
+    expect(screen.getByText(reason)).toBeVisible();
+  });
+
+  it("asks a WebSocket server's sign-in without calling it a Mac", async () => {
+    const { relay } = fakeRelay();
+    const { rfbs } = renderViewer(relay);
+    await connectTo('wss://sandbox/websockify');
+    act(() => rfbs[0]?.emit('credentialsrequired', { types: ['username', 'password'] }));
+    expect(screen.getByText('The screen server asks for a user name and password.')).toBeVisible();
+    expect(screen.getByLabelText('User name for the screen')).toBeInTheDocument();
+    expect(screen.getByLabelText('Password for the screen')).toBeInTheDocument();
   });
 });
