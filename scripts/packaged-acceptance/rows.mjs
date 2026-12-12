@@ -365,10 +365,21 @@ export async function quoteRow(s, familiar, requests) {
     // gets one more attempt, with the earlier reply brought into view.
     let selected = await selectText(s, passage);
     if (!selected.trim()) {
-      row.note('empty first selection before scrolling to the reply', selected);
+      row.note('empty first selection before focusing the reply', selected);
+      // Scrolling alone can leave the composer focused and the selection
+      // empty. Focus the fixture link without activating it, then select
+      // between text nodes in its reply instead of block boundaries.
+      const link = await s.one('link', 'Handoff check');
+      await link.focus();
+      row.expect('focus reaches the passage', await s.isActive(link), true);
       selected = await selectText(
         s,
-        `${passage} bubble.scrollIntoView({ block: 'center', behavior: 'instant' });`,
+        `const link = document.activeElement;
+        const bubble = link.closest('.fr-bubble--familiar');
+        const start = bubble.querySelector('p').firstChild;
+        const end = link.firstChild;
+        range.setStart(start, 0);
+        range.setEnd(end, end.length);`,
       );
     }
     row.note('selection across a paragraph break and a list item', selected);

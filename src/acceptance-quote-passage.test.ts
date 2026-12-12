@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { expect, test, vi } from 'vitest';
 
 const rows = '../scripts/packaged-acceptance/rows.mjs';
@@ -11,24 +12,50 @@ async function setup(...selections: string[]) {
   const action = vi.fn(() => {
     throw new Error('action unavailable');
   });
+  const link = { focus: vi.fn() };
   const select = vi.fn((_script: string) => selections.shift());
   const session = {
     press: vi.fn(),
-    one: async (role: string) => (role === 'textbox' ? composer : action()),
+    one: async (role: string, name: string) => {
+      if (role === 'textbox') return composer;
+      if (role === 'link' && name === 'Handoff check') return link;
+      return action();
+    },
+    isActive: async (node: unknown) => node === link && link.focus.mock.calls.length === 1,
     execute: async (script: string) => {
       if (script.includes('selection.addRange')) return select(script);
       throw new Error('unexpected script');
     },
   };
   const row = await quoteRow(session, 'Sage', vi.fn());
-  return { action, select, row };
+  return { action, select, row, link };
 }
 
 test('records the WebKitGTK newline and establishes the passage before looking for the action', async () => {
-  const { action, select, row } = await setup('\n', passage);
+  const { action, select, row, link } = await setup('\n', passage);
   expect(select).toHaveBeenCalledTimes(2);
-  expect(select.mock.calls[0]?.[0]).not.toContain('scrollIntoView');
-  expect(select.mock.calls[1]?.[0]).toContain('scrollIntoView');
+  expect(link.focus).toHaveBeenCalledOnce();
+  expect(link.focus.mock.invocationCallOrder[0]).toBeLessThan(
+    select.mock.invocationCallOrder[1] ?? 0,
+  );
+  // Execute the actual WebDriver probe. Neither the next list item nor
+  // the controls surrounding the reply should be part of the range.
+  const script = select.mock.calls[1]?.[0];
+  if (!script) throw new Error('No second selection');
+  const bubble = document.createElement('div');
+  bubble.className = 'fr-bubble--familiar';
+  bubble.innerHTML = `<p>The plan has three steps.</p>\n\n<p>First, read the source.</p>\n\n<ul><li><span role="link" tabindex="0">Handoff check</span></li><li>Plain address</li></ul>`;
+  document.body.append(bubble);
+  try {
+    bubble.querySelector('span')?.focus();
+    expect(new Function(script)()).toBe(passage);
+    const range = document.getSelection()?.getRangeAt(0);
+    expect(range?.startContainer).toBe(bubble.querySelector('p')?.firstChild);
+    expect(range?.endContainer).toBe(bubble.querySelector('span')?.firstChild);
+  } finally {
+    document.getSelection()?.removeAllRanges();
+    bubble.remove();
+  }
   expect(action).toHaveBeenCalledOnce();
   expect(row.error).toBe('action unavailable');
   expect(row.observations).toContainEqual(expect.objectContaining({ value: '\n' }));
@@ -46,7 +73,8 @@ test.each([['\n', '\n'], ['\n', 'wrong words'], ['First, read the source.']])(
 );
 
 test('keeps a missing action visible after the first valid selection', async () => {
-  const { action, select, row } = await setup(passage, passage);
+  const { action, select, row, link } = await setup(passage, passage);
+  expect(link.focus).not.toHaveBeenCalled();
   expect(select).toHaveBeenCalledOnce();
   expect(action).toHaveBeenCalledOnce();
   expect(row.error).toBe('action unavailable');
