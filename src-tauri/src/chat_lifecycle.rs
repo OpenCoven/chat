@@ -105,6 +105,11 @@ pub(crate) fn change(data: &Path, id: &str, next: Lifecycle) -> Result<(), Strin
     persist(data, "chat-lifecycle-v1.json", &bytes)?;
     if next == Lifecycle::Deleted {
         // Commit the tombstone before cleanup; imported files are never touched.
+        for (owner, head) in crate::chat_canonical::load(data)? {
+            if head.as_deref() == Some(id) {
+                crate::coven_runtime::recall::forget(data, &owner)?;
+            }
+        }
         remove_transcripts(data, id)?;
     }
     Ok(())

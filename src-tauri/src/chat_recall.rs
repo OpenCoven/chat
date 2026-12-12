@@ -1,0 +1,836 @@
+//! The ledger proves ownership, the captured parent links prove membership and
+//! the original transcript supplies every excerpt. No runtime resume calls.
+use super::{blocking, read_local_events, CovenRuntimeState};
+use crate::{chat_canonical, chat_lifecycle, chat_origin};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashMap,
+    fs::{self, OpenOptions},
+    path::{Path, PathBuf},
+};
+use tauri::{AppHandle, Manager, State};
+
+#[path = "recall_labels.rs"]
+mod labels;
+
+const STALE: &str = "History changed. Refresh local data and try Recall again.";
+const STORE: &str = "Cannot update Recall. Check available disk space and try again.";
+type Result<T> = std::result::Result<T, String>;
+
+#[derive(Default)]
+pub(super) struct Catalog {
+    rows: HashMap<String, Record>,
+    generation: String,
+}
+#[derive(Deserialize)]
+struct Record {
+    id: String,
+    familiar_id: String,
+    project_root: String,
+    harness: String,
+    conversation_id: Option<String>,
+    created_at: String,
+}
+impl Record {
+    fn group(&self) -> &str {
+        self.conversation_id.as_deref().unwrap_or(&self.id)
+    }
+}
+impl Catalog {
+    pub(super) fn refresh(&mut self, listing: &Value) {
+        self.generation = uuid::Uuid::new_v4().to_string();
+        self.rows.clear();
+        for row in listing["sessions"].as_array().into_iter().flatten() {
+            if let Ok(record) = Record::deserialize(row) {
+                self.rows.insert(record.id.clone(), record);
+            }
+        }
+    }
+}
+
+fn path(data: &Path, familiar: &str) -> PathBuf {
+    data.join(format!(
+        "recall-{:x}.sqlite",
+        Sha256::digest(familiar.as_bytes())
+    ))
+}
+
+pub(crate) fn forget(data: &Path, familiar: &str) -> Result<()> {
+    let db = path(data, familiar);
+    for file in [db.with_extension("sqlite-journal"), db] {
+        match fs::remove_file(file) {
+            Ok(()) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(_) => return Err("Could not remove Recall. Retry Delete chat.".into()),
+        }
+    }
+    Ok(())
+}
+
+fn open(data: &Path, familiar: &str) -> Result<Connection> {
+    let file = path(data, familiar);
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    if let Err(e) = options.open(&file) {
+        if e.kind() != std::io::ErrorKind::AlreadyExists
+            || !fs::symlink_metadata(&file).is_ok_and(|m| m.is_file())
+        {
+            return Err(STORE.into());
+        }
+    }
+    let db = Connection::open(file).map_err(|_| STORE)?;
+    db.execute_batch("PRAGMA temp_store=MEMORY; PRAGMA secure_delete=ON; PRAGMA max_page_count=131072; PRAGMA cache_size=-4096;").map_err(|_|STORE)?;
+    match db
+        .query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))
+        .map_err(|_| STORE)?
+    {
+        0 => db
+            .execute_batch(include_str!("recall.sql"))
+            .map_err(|_| STORE)?,
+        1 => (),
+        _ => return Err("This Recall library requires a newer Chat version.".into()),
+    }
+    Ok(db)
+}
+
+fn digest(events: &[Value]) -> String {
+    let mut hash = Sha256::new();
+    for event in events {
+        serde_json::to_writer(&mut hash, event).expect("JSON value");
+    }
+    format!("{:x}", hash.finalize())
+}
+
+#[derive(Debug)]
+struct Passage {
+    start: usize,
+    end: usize,
+    role: &'static str,
+    text: String,
+}
+fn passages(events: &[Value]) -> Vec<Passage> {
+    let mut out: Vec<Passage> = vec![];
+    for (i, e) in events.iter().enumerate() {
+        let role = match e["type"].as_str() {
+            Some("user") if e["source"] == "chat-input" => "user",
+            Some("assistant" | "text_delta" | "output") => "assistant",
+            _ => continue,
+        };
+        let text = if e["type"] == "text_delta" || e["type"] == "output" {
+            e["text"].as_str().unwrap_or_default().to_owned()
+        } else {
+            e["message"]["content"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|b| b["type"] == "text")
+                .filter_map(|b| b["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        if text.is_empty() {
+            continue;
+        }
+        if e["type"] == "text_delta" && i > 0 && events[i - 1]["type"] == "text_delta" {
+            if let Some(last) = out.last_mut().filter(|x| x.end + 1 == i) {
+                last.end = i;
+                last.text.push_str(&text);
+                continue;
+            }
+        }
+        out.push(Passage {
+            start: i,
+            end: i,
+            role,
+            text,
+        });
+    }
+    out.retain_mut(|part| {
+        if part.role == "assistant" {
+            part.text = crate::chat_approvals::strip_requests(&part.text);
+        }
+        !part.text.is_empty()
+    });
+    out
+}
+
+fn replace(db: &Connection, row: &Record, hash: &str, parts: &[Passage]) -> rusqlite::Result<()> {
+    db.execute("DELETE FROM passage WHERE session=?", [&row.id])?;
+    let mut insert = db.prepare_cached(
+        "INSERT INTO passage(session,first,last,role,day,suggestion) VALUES(?,?,?,?,?,?)",
+    )?;
+    let mut index = db.prepare_cached("INSERT INTO words(rowid,body) VALUES(?,?)")?;
+    let mut label = db.prepare_cached("INSERT INTO label VALUES(?,?,?)")?;
+    for part in parts {
+        insert.execute(params![
+            row.id,
+            part.start,
+            part.end,
+            part.role,
+            row.created_at,
+            labels::suggestion(&part.text, part.role)
+        ])?;
+        let id = db.last_insert_rowid();
+        index.execute(params![id, part.text])?;
+        for topic in labels::topics(&part.text) {
+            label.execute(params![id, "topic", topic])?;
+        }
+        let mut projects = labels::projects(&part.text);
+        if projects.is_empty() {
+            projects.insert("Ungrouped".into());
+        }
+        for repo in projects {
+            label.execute(params![id, "project", repo])?;
+        }
+    }
+    db.execute(
+        "INSERT OR REPLACE INTO source(session,hash) VALUES(?,?)",
+        params![row.id, hash],
+    )?;
+    Ok(())
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub(crate) struct Request {
+    familiar: String,
+    head: String,
+    action: String,
+    session: String,
+    hash: String,
+    first: usize,
+    query: String,
+    after: String,
+    before: String,
+    offset: u32,
+    topic: String,
+    project: String,
+    view: String,
+    kind: String,
+    body: String,
+    state: String,
+}
+
+struct Library<'a> {
+    data: &'a Path,
+    db: Connection,
+    catalog: &'a Catalog,
+    head: &'a Record,
+    epoch: String,
+}
+
+fn sql<T>(result: rusqlite::Result<T>) -> Result<T> {
+    result.map_err(|_| STORE.into())
+}
+
+impl<'a> Library<'a> {
+    fn load(data: &'a Path, catalog: &'a Catalog, q: &Request) -> Result<Self> {
+        if chat_canonical::head(data, &q.familiar)?.as_deref() != Some(&q.head) {
+            return Err(STALE.into());
+        }
+        chat_origin::require_chat_origin(data, &q.head)?;
+        let head = catalog
+            .rows
+            .get(&q.head)
+            .filter(|h| h.familiar_id == q.familiar)
+            .ok_or(STALE)?;
+        let epoch = format!("{}:{}", catalog.generation, head.id);
+        Ok(Self {
+            data,
+            db: open(data, &q.familiar)?,
+            catalog,
+            head,
+            epoch,
+        })
+    }
+
+    // Re-authorize newest first after a ledger refresh. Only this walk can
+    // mark sources readable. A transaction includes its next parent cursor.
+    fn step(&mut self, rebuild: bool) -> Result<Value> {
+        let lifecycle = chat_lifecycle::load(self.data)?;
+        let tx = sql(self.db.transaction())?;
+        if rebuild {
+            sql(tx.execute_batch("DELETE FROM passage; DELETE FROM source; DELETE FROM progress;"))?;
+        }
+        let previous: Option<(Option<String>, bool)> = sql(tx
+            .query_row(
+                "SELECT cursor,partial FROM progress WHERE head=? AND generation=?",
+                params![self.head.id, self.epoch],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional())?;
+        let (mut cursor, mut partial) = previous.unwrap_or((Some(self.head.id.clone()), false));
+        let start = std::time::Instant::now();
+        for _ in 0..128 {
+            let Some(id) = cursor.take() else { break };
+            let Some(row) = self.catalog.rows.get(&id) else {
+                partial = true;
+                break;
+            };
+            if lifecycle.get(&id) == Some(&chat_lifecycle::Lifecycle::Deleted) {
+                break;
+            }
+            let Some(input) = chat_origin::captured_input(self.data, &id)? else {
+                partial = true;
+                break;
+            };
+            let metadata = fs::symlink_metadata(
+                super::transcripts_dir(self.data, false)?.join(format!("{id}.jsonl")),
+            )
+            .map_err(|_| STALE)?;
+            if !metadata.is_file() {
+                return Err(STALE.into());
+            }
+            let stamp = format!(
+                "{}:{:?}:{}",
+                metadata.len(),
+                metadata.modified().map_err(|_| STALE)?,
+                row.created_at
+            );
+            let old: Option<(String, Option<String>, Option<String>)> = sql(tx
+                .query_row(
+                    "SELECT hash,verified,stamp FROM source WHERE session=?",
+                    [&id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional())?;
+            if old.as_ref().and_then(|(_, v, _)| v.as_ref()) == Some(&self.epoch) {
+                partial = true;
+                break;
+            }
+            if old.as_ref().and_then(|(_, _, s)| s.as_ref()) != Some(&stamp) {
+                let events = read_local_events(self.data, &id)?.ok_or(STALE)?;
+                if !events.iter().take(2).any(|e| *e == input) {
+                    return Err(STALE.into());
+                }
+                let hash = digest(&events);
+
+                sql(replace(&tx, row, &hash, &passages(&events)))?;
+            }
+            sql(tx.execute(
+                "UPDATE source SET verified=?,stamp=? WHERE session=?",
+                params![self.epoch, stamp, id],
+            ))?;
+            let Some(parent) = input["parent_session_id"].as_str() else {
+                partial |= !input["parent_session_id"].is_null();
+                break;
+            };
+            let Some(previous) = self.catalog.rows.get(parent) else {
+                partial = true;
+                break;
+            };
+            let group = match input["legacy_parent_group"].as_str() {
+                Some(group) if row.id == row.group() && row.harness == "coven-code" => group,
+                Some(_) => {
+                    partial = true;
+                    break;
+                }
+                None => row.group(),
+            };
+            if previous.familiar_id != self.head.familiar_id
+                || previous.project_root != self.head.project_root
+                || previous.harness != self.head.harness
+                || previous.group() != group
+            {
+                partial = true;
+                break;
+            }
+            cursor = Some(parent.to_owned());
+            if start.elapsed().as_millis() >= 15 {
+                break;
+            }
+        }
+        sql(tx.execute("DELETE FROM progress", []))?;
+        sql(tx.execute(
+            "INSERT INTO progress VALUES(?,?,?,?)",
+            params![self.head.id, self.epoch, cursor, partial],
+        ))?;
+        sql(tx.commit())?;
+        Ok(json!({"more":cursor.is_some(),"partial":partial}))
+    }
+
+    fn evidence(&self, id: &str, hash: &str, first: usize) -> Result<(Vec<Value>, Passage)> {
+        let valid:bool=sql(self.db.query_row("SELECT EXISTS(SELECT 1 FROM source JOIN passage USING(session) WHERE session=? AND hash=? AND verified=? AND first=?)",params![id,hash,self.epoch,first],|r|r.get(0)))?;
+        if !valid {
+            return Err(STALE.into());
+        }
+        chat_lifecycle::require_visible(self.data, id)?;
+        let events = read_local_events(self.data, id)?.ok_or(STALE)?;
+        if digest(&events) != hash {
+            return Err(STALE.into());
+        }
+        let part = passages(&events)
+            .into_iter()
+            .find(|p| p.start == first)
+            .ok_or(STALE)?;
+        Ok((events, part))
+    }
+
+    fn search(&self, q: &Request) -> Result<Value> {
+        let terms = q
+            .query
+            .split_whitespace()
+            .take(12)
+            .map(|w| format!("\"{}\"*", w.replace('"', "\"\"")))
+            .collect::<Vec<_>>()
+            .join(" AND ");
+        let (join, order) = if terms.is_empty() {
+            ("", "")
+        } else {
+            (
+                "JOIN words ON words.rowid=p.id AND words MATCH :terms",
+                "rank,",
+            )
+        };
+        let query=format!("SELECT p.session,s.hash,p.first,p.day,k.kind,k.body,k.state,k.changed,p.suggestion FROM passage p JOIN source s USING(session) {join}
+            LEFT JOIN knowledge k ON k.session=p.session AND k.hash=s.hash AND k.first=p.first
+            WHERE s.verified=:epoch AND p.day>=:after AND p.day<:until AND (:terms='' OR 1)
+            AND (:topic='' OR EXISTS(SELECT 1 FROM groups_view WHERE passage=p.id AND axis='topic' AND name=:topic))
+            AND (:project='' OR EXISTS(SELECT 1 FROM groups_view WHERE passage=p.id AND axis='project' AND name=:project))
+            AND (:kind='' OR COALESCE(k.kind,p.suggestion)=:kind)
+            AND (:memory=0 OR k.state IN ('pinned','corrected') OR (k.state IS NULL AND p.suggestion IS NOT NULL))
+            ORDER BY {order} p.day DESC,p.id DESC LIMIT 21 OFFSET :offset");
+        let mut stmt = sql(self.db.prepare(&query))?;
+        let until = if q.before.is_empty() {
+            "~".to_owned()
+        } else {
+            format!("{}~", q.before)
+        };
+        let mut rows=sql(stmt.query(rusqlite::named_params!{":terms":terms,":epoch":self.epoch,":after":q.after,":until":until,":offset":q.offset,":topic":q.topic,":project":q.project,":kind":q.kind,":memory":q.view=="Memory"}))?;
+        let mut hits = vec![];
+        let mut stale = false;
+        let mut more = false;
+        let mut count = 0;
+        while let Some(row) = sql(rows.next())? {
+            if count == 20 {
+                more = true;
+                break;
+            }
+            count += 1;
+            let id: String = sql(row.get(0))?;
+            let hash: String = sql(row.get(1))?;
+            let first: usize = sql(row.get(2))?;
+            let Ok((_, part)) = self.evidence(&id, &hash, first) else {
+                stale = true;
+                continue;
+            };
+            let mut hit = json!({"session":id,"hash":hash,"first":first,"last":part.end,"role":part.role,"day":sql(row.get::<_,String>(3))?,"excerpt":part.text.chars().take(320).collect::<String>()});
+            if let Some(kind) = sql(row.get::<_, Option<String>>(4))? {
+                hit["memory"] = json!({"kind":kind,"body":sql(row.get::<_,String>(5))?,"state":sql(row.get::<_,String>(6))?,"changed":sql(row.get::<_,String>(7))?});
+            }
+            if hit["memory"].is_null() {
+                hit["suggestion"] = json!(sql(row.get::<_, Option<String>>(8))?);
+            }
+            hits.push(hit);
+        }
+        Ok(json!({"hits":hits,"more":more,"stale":stale,"workspace":self.head.project_root}))
+    }
+
+    fn groups(&self, axis: &str) -> Result<Value> {
+        let mut stmt=sql(self.db.prepare("SELECT name,count(DISTINCT p.session),max(p.day) FROM groups_view g JOIN passage p ON p.id=g.passage JOIN source s USING(session) WHERE s.verified=? AND g.axis=? AND name!='' GROUP BY name ORDER BY count(DISTINCT p.session) DESC,max(p.day) DESC,name LIMIT 80"))?;
+        let rows=sql(stmt.query_map(params![self.epoch,axis],|r|Ok(json!({"name":r.get::<_,String>(0)?,"count":r.get::<_,u32>(1)?,"day":r.get::<_,String>(2)?}))))?;
+        Ok(Value::Array(sql(rows.collect())?))
+    }
+
+    fn execute(&mut self, q: &Request) -> Result<Value> {
+        match q.action.as_str() {
+            "step" | "rebuild" => self.step(q.action == "rebuild"),
+            "search" => self.search(q),
+            "groups" => {
+                Ok(json!({"topics":self.groups("topic")?,"projects":self.groups("project")?}))
+            }
+            "refine" => {
+                if !matches!(q.kind.as_str(), "topic" | "project")
+                    || q.body.len() > 100
+                    || q.query.is_empty()
+                {
+                    return Err("Choose a group and a shorter name.".into());
+                }
+                let tx = sql(self.db.transaction())?;
+                sql(tx.execute(
+                    "UPDATE refinement SET replacement=? WHERE axis=? AND replacement=?",
+                    params![q.body, q.kind, q.query],
+                ))?;
+                sql(tx.execute(
+                    "INSERT OR REPLACE INTO refinement VALUES(?,?,?)",
+                    params![q.kind, q.query, q.body],
+                ))?;
+                sql(tx.commit())?;
+                Ok(json!(true))
+            }
+            "window" => {
+                let (events, part) = self.evidence(&q.session, &q.hash, q.first)?;
+                Ok(json!({"events":events,"first":part.start,"last":part.end}))
+            }
+            "remember" => {
+                self.evidence(&q.session, &q.hash, q.first)?;
+                if !matches!(
+                    q.state.as_str(),
+                    "pinned" | "corrected" | "dismissed" | "retracted" | "superseded"
+                ) || !matches!(
+                    q.kind.as_str(),
+                    "Decision"
+                        | "Preference"
+                        | "Commitment"
+                        | "Constraint"
+                        | "Question"
+                        | "Fact"
+                        | "Solution"
+                ) || q.body.len() > 4096
+                {
+                    return Err("Choose a memory type and a shorter note.".into());
+                }
+                let body = if matches!(q.state.as_str(), "dismissed" | "retracted") {
+                    ""
+                } else {
+                    &q.body
+                };
+                sql(self.db.execute("INSERT OR REPLACE INTO knowledge(session,hash,first,kind,body,state,changed) VALUES(?,?,?,?,?,?,datetime('now'))",params![q.session,q.hash,q.first,q.kind,body,q.state]))?;
+                Ok(json!(true))
+            }
+            _ => Err(STALE.into()),
+        }
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn coven_runtime_recall(
+    app: AppHandle,
+    state: State<'_, CovenRuntimeState>,
+    request: Request,
+) -> Result<Value> {
+    if request.query.len() > 512 || request.after.len() > 10 || request.before.len() > 10 {
+        return Err("Shorten the search or check the dates.".into());
+    }
+    let data = app.path().app_local_data_dir().map_err(|_| STORE)?;
+    let catalog = state.recall.clone();
+    blocking(move || {
+        let _guard = chat_lifecycle::STORAGE_LOCK.lock().map_err(|_| STORE)?;
+        let records = catalog.lock().map_err(|_| STALE)?;
+        let mut library = Library::load(&data, &records, &request)?;
+        library.execute(&request)
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    struct Fixture {
+        root: PathBuf,
+        catalog: Catalog,
+        q: Request,
+    }
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+    impl Fixture {
+        fn new(n: usize) -> Self {
+            let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+            let dir = root.join("coven-transcripts");
+            fs::create_dir_all(&dir).unwrap();
+            let mut catalog = Catalog::default();
+            let mut sessions = vec![];
+            for i in 1..=n {
+                let id = i.to_string();
+                sessions.push(json!({"id":id,"familiar_id":"fox","project_root":"/repo","harness":"codex","conversation_id":"1","created_at":format!("2026-01-{:02}T00:00:00Z",1+i%28)}));
+                let parent = (i > 1).then(|| (i - 1).to_string());
+                let events = [
+                    json!({"type":"system","subtype":"init","session_id":id}),
+                    json!({"type":"user","source":"chat-input","session_id":id,"parent_session_id":parent,"message":{"content":[{"type":"text","text":format!("Find the original decision for repository Atlas issue ticket{i}")}]}}),
+                    json!({"type":"text_delta","text":"We decided to "}),
+                    json!({"type":"text_delta","text":"keep the workspace local."}),
+                    json!({"type":"tool_result","content":"hiddenSecret"}),
+                    json!({"type":"assistant","message":{"content":[{"type":"text","text":"Which repository?"}]}}),
+                    json!({"type":"output","text":"Review complete."}),
+                ];
+                fs::write(
+                    dir.join(format!("{id}.jsonl")),
+                    events
+                        .iter()
+                        .map(Value::to_string)
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                )
+                .unwrap();
+            }
+            catalog.refresh(&json!({"sessions":sessions}));
+            fs::write(
+                root.join("chat-canonical-v1.json"),
+                json!({"fox":n.to_string()}).to_string(),
+            )
+            .unwrap();
+            Self {
+                root,
+                catalog,
+                q: Request {
+                    head: n.to_string(),
+                    familiar: "fox".into(),
+                    ..Default::default()
+                },
+            }
+        }
+        fn library(&self) -> Library<'_> {
+            Library::load(&self.root, &self.catalog, &self.q).unwrap()
+        }
+        fn sync(&self) {
+            while self.library().step(false).unwrap()["more"] == true {}
+        }
+        fn find(&self, query: &str) -> Value {
+            self.library()
+                .search(&Request {
+                    query: query.into(),
+                    ..Default::default()
+                })
+                .unwrap()
+        }
+    }
+    #[test]
+    fn restart_rebuild_and_exact_evidence() {
+        let f = Fixture::new(150);
+        assert_eq!(f.library().step(false).unwrap()["more"], true);
+        f.sync();
+        let before = f.find("ticket100");
+        let hit = &before["hits"][0];
+        assert_eq!(hit["session"], "100");
+        assert_eq!(f.find("hiddenSecret")["hits"], json!([]));
+        assert_eq!(
+            f.find("decided")["hits"][0]["excerpt"],
+            "We decided to keep the workspace local."
+        );
+        let mut q = Request {
+            action: "remember".into(),
+            session: "100".into(),
+            hash: hit["hash"].as_str().unwrap().into(),
+            first: 1,
+            kind: "Decision".into(),
+            state: "corrected".into(),
+            body: "Use Atlas".into(),
+            ..Default::default()
+        };
+        f.library().execute(&q).unwrap();
+        assert_eq!(
+            f.find("ticket100")["hits"][0]["memory"]["body"],
+            "Use Atlas"
+        );
+        q.state = "retracted".into();
+        f.library().execute(&q).unwrap();
+        f.library().step(true).unwrap();
+        f.sync();
+        let after = f.find("ticket100");
+        assert_eq!(after["hits"].as_array().unwrap().len(), 1);
+        assert_eq!(after["hits"][0]["memory"]["state"], "retracted");
+        assert_eq!(after["hits"][0]["memory"]["body"], "");
+        q.action = "window".into();
+        assert_eq!(
+            f.library().execute(&q).unwrap()["events"][1]["session_id"],
+            "100"
+        );
+        let p = f.root.join("coven-transcripts/100.jsonl");
+        fs::copy(f.root.join("coven-transcripts/101.jsonl"), &p).unwrap();
+        assert!(f.library().execute(&q).is_err());
+        assert_eq!(f.find("ticket100")["stale"], true);
+        fs::remove_file(p).unwrap();
+        assert!(f.library().execute(&q).is_err());
+    }
+
+    #[test]
+    fn ownership_and_tombstones_bound_the_walk() {
+        for case in 0..3 {
+            let mut f = Fixture::new(3);
+            let row = f.catalog.rows.get_mut("2").unwrap();
+            match case {
+                0 => row.project_root = "/elsewhere".into(),
+                1 => row.familiar_id = "owl".into(),
+                _ => {
+                    fs::write(f.root.join("chat-lifecycle-v1.json"), r#"{"2":"deleted"}"#).unwrap()
+                }
+            }
+            f.sync();
+            assert_eq!(f.find("ticket1")["hits"], json!([]));
+            assert_eq!(f.find("ticket2")["hits"], json!([]));
+            assert_eq!(f.find("ticket3")["hits"][0]["session"], "3");
+            forget(&f.root, "fox").unwrap();
+            assert!(!path(&f.root, "fox").exists());
+            fs::write(f.root.join("chat-lifecycle-v1.json"), r#"{"3":"deleted"}"#).unwrap();
+            assert!(Library::load(&f.root, &f.catalog, &f.q).is_err());
+        }
+    }
+
+    #[test]
+    fn delete_during_index_and_stale_requests() {
+        use chat_lifecycle::{change, Lifecycle};
+        let f = Fixture::new(130);
+        assert_eq!(f.library().step(false).unwrap()["more"], true);
+        change(&f.root, "130", Lifecycle::Archived).unwrap();
+        assert_eq!(f.find("ticket130")["hits"][0]["session"], "130");
+        change(&f.root, "130", Lifecycle::Active).unwrap();
+        change(&f.root, "130", Lifecycle::Deleted).unwrap();
+        assert!(!path(&f.root, "fox").exists());
+        assert!(Library::load(&f.root, &f.catalog, &f.q).is_err());
+        assert!(!path(&f.root, "fox").exists());
+        assert!(change(&f.root, "130", Lifecycle::Active).is_err());
+    }
+
+    #[test]
+    fn labeled_discovery() {
+        let examples = [
+            (
+                "Decision: keep the Atlas schema migration reversible for OpenCoven/chat",
+                "atlas reversible",
+                Some("Decision"),
+            ),
+            (
+                "I prefer short notes on OpenCoven/chat reviews",
+                "short reviews",
+                Some("Preference"),
+            ),
+            (
+                "The fix was to rebuild the Atlas cache for OpenCoven/coven",
+                "atlas cache",
+                Some("Solution"),
+            ),
+            (
+                "Open question: is Atlas a project or a familiar?",
+                "atlas familiar",
+                Some("Question"),
+            ),
+            (
+                "I will verify the inspector in December",
+                "inspector december",
+                Some("Commitment"),
+            ),
+            (
+                "Never write drafts to browser storage",
+                "drafts storage",
+                Some("Constraint"),
+            ),
+            (
+                "Project fact: the ledger spans two years",
+                "ledger years",
+                Some("Fact"),
+            ),
+            (
+                "Read the older decision from last winter about Atlas",
+                "winter atlas",
+                None,
+            ),
+            (
+                "Atlas also appears in the other repository OpenCoven/coven",
+                "other repository",
+                None,
+            ),
+            (
+                "The migration discussion resumed after six months",
+                "migration months",
+                None,
+            ),
+        ];
+        let mut f = Fixture::new(examples.len());
+        for (i, (text, _, _)) in examples.iter().enumerate() {
+            let id = (i + 1).to_string();
+            f.catalog.rows.get_mut(&id).unwrap().created_at =
+                format!("2026-{:02}-01T00:00:00Z", i + 1);
+            let path = f.root.join(format!("coven-transcripts/{id}.jsonl"));
+            let mut event = chat_origin::captured_input(&f.root, &id).unwrap().unwrap();
+            event["message"]["content"][0]["text"] = json!(text);
+            fs::write(path, event.to_string()).unwrap();
+        }
+        f.sync();
+        let mut matched = 0;
+        let mut reciprocal = 0.;
+        for (i, (_, query, kind)) in examples.iter().enumerate() {
+            let page = f.find(query);
+            let hits = page["hits"].as_array().unwrap();
+            if let Some(rank) = hits
+                .iter()
+                .take(5)
+                .position(|h| h["session"] == (i + 1).to_string())
+            {
+                matched += 1;
+                reciprocal += 1. / (rank + 1) as f64;
+                assert_eq!(hits[rank]["suggestion"].as_str(), *kind);
+            }
+        }
+        println!("top5={matched}/10 MRR={}", reciprocal / 10.);
+        assert!(matched >= 9 && reciprocal >= 8.);
+        let mut lib = f.library();
+        let groups = lib.groups("project").unwrap();
+        assert_eq!(groups.as_array().unwrap().len(), 3);
+        let mut q = Request {
+            project: "opencoven/chat".into(),
+            ..Default::default()
+        };
+        assert_eq!(lib.search(&q).unwrap()["hits"].as_array().unwrap().len(), 2);
+        q.after = "2026-02-01".into();
+        assert_eq!(lib.search(&q).unwrap()["hits"].as_array().unwrap().len(), 1);
+        q.action = "refine".into();
+        q.kind = "project".into();
+        q.query = q.project.clone();
+        q.body = "Chat".into();
+        lib.execute(&q).unwrap();
+        q.kind.clear();
+        q.project = q.body.clone();
+        q.query.clear();
+        assert_eq!(lib.search(&q).unwrap()["hits"][0]["session"], "2");
+    }
+
+    #[test]
+    #[ignore = "creates a disposable 25k session corpus"]
+    fn recall_scale() {
+        use std::time::Instant;
+        let n = std::env::var("RECALL_SESSIONS").map_or(25000, |s| s.parse::<usize>().unwrap());
+        assert!((25000..=100000).contains(&n));
+        let f = Fixture::new(n);
+        let start = Instant::now();
+        let mut index = f.library();
+        let cold = start.elapsed();
+        while index.step(false).unwrap()["more"] == true {}
+        let elapsed = start.elapsed();
+        let count: i64 = index
+            .db
+            .query_row("SELECT count(*) FROM passage", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, n as i64 * 4);
+        let disk = fs::metadata(path(&f.root, "fox")).unwrap().len();
+        let mut search = vec![];
+        let mut jump = vec![];
+        for i in 0..100 {
+            let session = (n - i * 37).to_string();
+            let q = Request {
+                query: format!("ticket{session}"),
+                ..Default::default()
+            };
+            let t = Instant::now();
+            let result = index.search(&q).unwrap();
+            search.push(t.elapsed());
+            let hit = &result["hits"][0];
+            assert_eq!(hit["session"], session);
+            let t = Instant::now();
+            let window = index
+                .execute(&Request {
+                    action: "window".into(),
+                    session: session.clone(),
+                    hash: hit["hash"].as_str().unwrap().into(),
+                    first: 1,
+                    ..Default::default()
+                })
+                .unwrap();
+            assert_eq!(window["events"][1]["session_id"], session);
+            jump.push(t.elapsed());
+        }
+        search.sort();
+        jump.sort();
+        println!("sessions={n} messages={count} cold={cold:?} index={elapsed:?} db_bytes={disk} search_p95={:?} jump_p95={:?}",search[94],jump[94]);
+    }
+}

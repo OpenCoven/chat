@@ -21,6 +21,9 @@ use crate::coven::{CovenHealth, NativeCovenHealth};
 #[path = "chat_legacy_history.rs"]
 mod legacy_history;
 
+#[path = "chat_recall.rs"]
+pub(crate) mod recall;
+
 #[path = "chat_run_budget.rs"]
 mod run_budget;
 
@@ -95,6 +98,7 @@ type Runs = Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>;
 
 #[derive(Default)]
 pub(crate) struct CovenRuntimeState {
+    recall: Arc<Mutex<recall::Catalog>>,
     runs: Runs,
     shutting_down: Arc<AtomicBool>,
     exit_ready: Arc<AtomicBool>,
@@ -1278,6 +1282,7 @@ pub(crate) async fn coven_runtime_sessions(
         .map_err(|_| "Cannot locate local chat storage.")?;
     let runs = state.runs.clone();
     let shutdown = state.shutting_down.clone();
+    let catalog = state.recall.clone();
     let swept = state.swept.clone();
     blocking(move || {
         let (value, visible) = {
@@ -1286,6 +1291,9 @@ pub(crate) async fn coven_runtime_sessions(
                 .map_err(|_| "Chat's archive and delete records are unavailable.")?;
             let value = cli_json(&["sessions", "--all", "--json"])?;
             let visible = visible_sessions(&data, &value)?;
+            if let Ok(mut records) = catalog.lock() {
+                records.refresh(&value);
+            }
             (value, visible)
         };
         sweep_once(&data, &runs, &shutdown, &swept, &value);
