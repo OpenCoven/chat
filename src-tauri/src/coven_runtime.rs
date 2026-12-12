@@ -50,6 +50,7 @@ pub(crate) const TRANSCRIPT_LIMIT: usize = OUTPUT_LIMIT + 256 * 1024;
 const LEDGER_METADATA_LIMIT: usize = 16 * 1024 * 1024;
 const ERROR_LIMIT: usize = 8192;
 pub(crate) const RUN_CANCELLED: &str = "Coven run cancelled.";
+const TIMED_OUT: &str = "Coven operation timed out.";
 pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(20);
 const RUN_TIMEOUT: Duration = Duration::from_secs(600);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(25);
@@ -786,7 +787,7 @@ fn execute_command_bounded(
             return Err(RUN_CANCELLED.into());
         }
         if Instant::now() >= deadline {
-            return Err("Coven operation timed out.".into());
+            return Err(TIMED_OUT.into());
         }
         status = child
             .0
@@ -2585,7 +2586,11 @@ fn send_turn_with_history(
     // Before the CLI names a session there is no chat line to keep a report
     // on, so the error itself carries what is known, as it always did.
     let Some((file, id)) = transcript.as_mut().zip(input_session.as_deref()) else {
-        return Err(run.err().unwrap_or_else(|| NO_TERMINAL_RESULT.into()));
+        return Err(match run.err() {
+            Some(error) if error == TIMED_OUT => format!("This run failed. {}", run_limit_report()),
+            Some(error) => error,
+            None => NO_TERMINAL_RESULT.into(),
+        });
     };
     let (notice, message) = record_run_failure(file, id, &failure, &process_report.stderr)?;
     events.push(notice.clone());
@@ -2614,18 +2619,35 @@ fn result_error(result: &Value) -> Option<String> {
         .map(|error| error.chars().take(2048).collect())
 }
 
+/// Why a run Chat itself stopped at `RUN_TIMEOUT` ended, and what to do next.
+fn run_limit_report() -> String {
+    format!(
+        "Chat stopped it at the {}-minute limit for one message. Ask for a smaller step and send again.",
+        RUN_TIMEOUT.as_secs() / 60
+    )
+}
+
 /// The report kept for a failed run, in order of preference: what the engine
-/// said, then what it printed to stderr, then what the runner saw. A non-zero
-/// exit with nothing on stderr says only that it failed, which is no report.
+/// said, then that Chat stopped the run at its limit, then what the engine
+/// printed to stderr, then what the runner saw. A run stopped at the limit
+/// didn't fail because of what it had logged by then, so that comes after the
+/// reason. A non-zero exit with nothing on stderr says only that it failed,
+/// which is no report.
 fn run_failure_report(failure: &RunFailure, stderr: &str) -> Option<String> {
     if let Some(error) = &failure.engine_error {
         return Some(format!("Coven reported: {}", readable_report(error)));
     }
-    if !stderr.is_empty() {
-        return Some(format!(
-            "Coven's error output:\n{}",
-            readable_report(stderr)
-        ));
+    let printed =
+        (!stderr.is_empty()).then(|| format!("Coven's error output:\n{}", readable_report(stderr)));
+    if failure.run_error.as_deref() == Some(TIMED_OUT) {
+        let reason = run_limit_report();
+        return Some(match printed {
+            Some(printed) => format!("{reason}\n{printed}"),
+            None => reason,
+        });
+    }
+    if printed.is_some() {
+        return printed;
     }
     failure.run_error.as_deref().and_then(|error| {
         let text = error
@@ -4322,6 +4344,47 @@ mod tests {
             result_error(&json!({"type":"result","is_error":true,"error":" x "})).as_deref(),
             Some("x")
         );
+    }
+
+    #[test]
+    fn a_run_failure_at_the_limit_names_the_limit_before_anything_logged() {
+        let stopped = RunFailure {
+            engine_error: None,
+            run_error: Some(TIMED_OUT.into()),
+        };
+        let limit = "Chat stopped it at the 10-minute limit for one message. Ask for a smaller step and send again.";
+        assert_eq!(run_failure_report(&stopped, "").as_deref(), Some(limit));
+        // A warning the engine happened to print isn't why the run ended.
+        let logged = "2026-12-12T08:00:00.000000Z  WARN coven_code::fetch: retrying request";
+        assert_eq!(
+            run_failure_report(&stopped, logged).unwrap(),
+            format!("{limit}\nCoven's error output:\n{logged}")
+        );
+        // The engine's own verdict, when it gave one before the limit, still leads.
+        let reported = RunFailure {
+            engine_error: Some("Rate limited".into()),
+            run_error: Some(TIMED_OUT.into()),
+        };
+        assert_eq!(
+            run_failure_report(&reported, logged).as_deref(),
+            Some("Coven reported: Rate limited")
+        );
+        // The process runner reports a command that overran in these words.
+        #[cfg(unix)]
+        {
+            let mut command = Command::new("/bin/sh");
+            command.args(["-c", "echo busy >&2; sleep 30"]);
+            let error = execute_command_bounded(
+                command,
+                &AtomicBool::new(false),
+                Duration::from_millis(300),
+                None,
+                OUTPUT_LIMIT,
+                None,
+            )
+            .unwrap_err();
+            assert_eq!(error, TIMED_OUT);
+        }
     }
 
     #[test]
