@@ -19,6 +19,7 @@ to the history table.
 | [engine-migration.md](engine-migration.md) | Moving Chat off the Coven Code engine: what depends on it, the evidence matrix and the gates (#839) |
 | [developer-toolchains.md](developer-toolchains.md) | Pinned tool versions, dev ports, CI image credentials |
 | [iphone-companion.md](iphone-companion.md) | How the iPhone companion pairs and works |
+| [multi-session-coordination.md](multi-session-coordination.md) | The surface-claim hook that warns when two sessions edit the same file |
 | [mission-storage-design.md](mission-storage-design.md) | How Chat stores mission records (approved 2026-10-19, #155) |
 | [packaged-acceptance.md](packaged-acceptance.md) | The installed-app acceptance workflow and its rows |
 | [phase1-conformance.md](phase1-conformance.md) | The protected Phase 1 conformance lane and lock (long; read its status block first) |

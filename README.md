@@ -1,12 +1,12 @@
-<p align="center"><img src="assets/brand/chat-app-icon-rounded.svg" width="96" height="96" alt="Coven Chat logo: the OpenCoven crown inside a speech bubble"></p>
-
-# Coven Chat
+<h1><picture><source media="(max-width: 600px)" srcset="assets/brand/hero-mobile.svg" /><img src="assets/brand/hero.svg" width="100%" alt="Coven Chat" /></picture></h1>
 
 Coven Chat is a desktop app for chatting with your familiars through the Coven CLI installed
 on your computer. Each familiar has one ongoing chat, and the window shows real runs as they
 happen. You don't need Cave, a Cave pairing, or a separate demo build.
 
 ## Start here
+
+<p align="center"><a href="https://github.com/OpenCoven/chat/releases"><img src="assets/brand/download.svg" width="50%" alt="Download: Desktop prereleases" /></a><a href="#first-run-setup"><img src="assets/brand/setup.svg" width="50%" alt="First chat: Set up your familiar" /></a><a href="#developer-setup"><img src="assets/brand/build.svg" width="50%" alt="Build from source: Local developer setup" /></a><a href="SECURITY.md"><img src="assets/brand/access.svg" width="50%" alt="Know your access: Read the security notes" /></a></p>
 
 **[Download a desktop prerelease](https://github.com/OpenCoven/chat/releases)** · [First-run setup](#first-run-setup) · [Build from source](#developer-setup) · [Contribute](CONTRIBUTING.md) · [Report a problem](https://github.com/OpenCoven/chat/issues)
 
@@ -49,6 +49,8 @@ Chat finds a Coven CLI installed with `npm install -g @opencoven/cli` in npm's d
 macOS, Linux, and Windows), in any nvm-managed Node, or under an npm prefix on your `PATH`. It also
 looks in `~/.local/bin`, `~/.cargo/bin`, and your `PATH`, so a launch from Finder or the Start menu
 doesn't depend on your shell setup.
+
+<picture><source media="(max-width: 600px)" srcset="assets/brand/window-mobile.svg" /><img src="assets/brand/window.svg" width="100%" alt="" /></picture>
 
 ## The window
 
@@ -185,6 +187,8 @@ seconds without a sign of life, the row says it's still waiting, or still runnin
 
 **Jump to latest** returns you to new output after you scroll back, and counts the messages that
 arrived while you were reading.
+
+Chat stops a message after 10 minutes. The failure report gives the time limit first, followed by any engine diagnostics, so you can ask for a smaller step and send again.
 
 When a run ends, assistive technology announces how: the familiar's outcome and duration, or that
 a familiar replied or failed in another chat.
@@ -364,6 +368,8 @@ The checks start Coven, the engine, and Claude Code only to ask their status. Ch
 something only when you choose **Install Coven**, **Install the engine** or **Update the engine**.
 Sign-in always happens
 in your browser, with the provider; Chat never sees your password or keys.
+
+<picture><source media="(max-width: 600px)" srcset="assets/brand/runtime-mobile.svg" /><img src="assets/brand/runtime.svg" width="100%" alt="" /></picture>
 
 ## Local runtime
 
@@ -599,25 +605,31 @@ storage.
 
 ## Remote screen (VNC)
 
-The details panel's **Screen** tab, after Overview, Recall, Activity and Missions, opens the viewer. Enter the
-WebSocket address of a VNC server that speaks the noVNC transport (for example, the `websockify`
-endpoint of a Daytona sandbox, with its access token in the query string) and an optional password,
-then choose **Connect**. The desktop appears scaled to fit and starts in **view only** mode; clear
-that toggle to send mouse and keyboard input. The status line names the desktop the server
-reports, or the familiar when the server names none. A failure names the reason the host saw: an HTTP status instead of a WebSocket upgrade, a
-refused or timed-out connection, a handshake that didn't complete, or a server that rejected the
-password.
+The details panel's **Screen** tab, after Overview, Recall, Activity and Missions, opens the viewer. It takes two kinds of address:
 
-The window never opens the connection itself. The desktop host performs the WebSocket upgrade,
-forwards opaque frames both ways, and reports the close. The host:
+- **A Mac on your tailnet:** `vnc://` and the Mac's Tailscale name or `100.x` address, such as `vnc://studio-mac.your-tailnet.ts.net`, with an optional port from 1 to 65535 (5900 by default). Turn on Screen Sharing on the Mac (System Settings > General > Sharing), then enter the Mac account's **User name** and **Password**.
+- **A WebSocket bridge:** the WebSocket address of a VNC server that speaks the noVNC transport (for example, the `websockify` endpoint of a Daytona sandbox, with its access token in the query string) and an optional password.
+
+Editing the screen address clears both sign-in fields. Enter credentials only after checking the address. Choose **Connect**. The desktop appears scaled to fit and starts in **view only** mode. Clear that toggle to send mouse and keyboard input. The status line names the desktop the server reports, or the familiar when the server names none. If the server asks for a sign-in you left blank, the viewer asks for it. A failure message explains whether the host received an HTTP status instead of a WebSocket upgrade, the connection failed or timed out, the handshake stalled or the server rejected the password.
+
+The window never opens the connection itself. The desktop host makes it, forwards the screen's data both ways, and reports the close. The host:
 
 - adds no credentials or headers and follows no redirects;
-- refuses anything but `ws://` and `wss://`;
-- caps a message at 64 KiB upstream and 16 MiB downstream;
+- refuses anything but `vnc://`, `ws://` and `wss://`;
+- limits each send to 64 KiB and each incoming WebSocket message to 16 MiB;
 - holds at most two screens per window.
 
-Its error messages never repeat the address, because the address may carry a token. The address
-and password live only in the viewer while it's open. Moving to another tab of the details panel,
+For a `vnc://` address, Chat allows 15 seconds for name lookup, connection attempts and the initial sign-in negotiation. The viewer also closes a stalled connection after 30 seconds, pausing while it waits for you to enter credentials.
+
+- Chat resolves the name once. Every answer and the local end of the connected socket must fall within `100.64.0.0/10` or `fd7a:115c:a1e0::/48`. Chat connects only to the addresses it checked.
+- Chat accepts RFB 3.7 and later 3.x versions and offers the viewer only Apple Remote Desktop sign-in. It closes the connection if the server omits that option or the viewer selects another.
+
+**Confirm Tailscale is connected and check the Mac’s address before you sign in.** VNC leaves the screen and input unencrypted. You rely on Tailscale’s tunnel for encryption. Both address checks can pass on a network using carrier-grade NAT because it shares the IPv4 range. These checks cannot establish that traffic crossed the tunnel or identify the computer that answered. For a VNC server that signs in with a password alone, such as TigerVNC on Linux, put a `websockify` bridge in front of it and use its `wss://` address.
+
+The Screen tab is for you to watch a machine. A familiar doesn't see or drive it. Letting a familiar work on a Mac on your tailnet is engine work, tracked in [OpenCoven/coven-code#647](https://github.com/OpenCoven/coven-code/issues/647) and [OpenCoven/coven#1970](https://github.com/OpenCoven/coven/issues/1970).
+
+Its error messages never repeat the address, because the address may carry a token. The address,
+user name and password live only in the viewer while it's open. Moving to another tab of the details panel,
 or closing the details panel, keeps the connection, so you can come back to it. Choosing another
 familiar ends it. So do **Close screen** (which returns the panel to Overview) and closing the
 window. Nothing is written to browser storage. In the browser (`pnpm dev`), the viewer says that screen viewing needs
@@ -648,6 +660,8 @@ Earlier development builds kept chats and notes in an IndexedDB database
 named `opencoven-chat`. This app doesn't read, convert, or delete that
 database, and never sends its contents to a model. The production application
 identifier is still `ai.opencoven.chat`; no demo identity replaces it.
+
+<picture><source media="(max-width: 600px)" srcset="assets/brand/developers-mobile.svg" /><img src="assets/brand/developers.svg" width="100%" alt="" /></picture>
 
 ## Developer setup
 
@@ -748,6 +762,8 @@ Releases are cut from signed `v*` tags through
 [`.github/workflows/release.yml`](.github/workflows/release.yml). The
 [release guide](docs/releasing.md) covers platform bundles, signing,
 checksums, rehearsals, and recovery.
+
+<picture><source media="(max-width: 600px)" srcset="assets/brand/companion-mobile.svg" /><img src="assets/brand/companion.svg" width="100%" alt="" /></picture>
 
 ## iPhone companion
 
