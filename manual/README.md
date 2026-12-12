@@ -45,3 +45,15 @@ Run `pnpm build` and `node manual/capture.mjs` with Chromium installed. Port 436
 ## Design and accessibility
 
 The display serif and violet links follow the Coven documentation site. The dark shell, type, brand mark and focus treatment come from [Chat’s design system](../docs/design-authority.md). For visual changes inspect 390, 820 and 1440 px with both color preferences. Test the skip link, mobile menu, Cmd/Ctrl+K, empty results, keyboard selection, installer buttons, heading links, code copying and focus visibility. Test assistive technology separately from automated semantic checks.
+
+## Refresh Coven requirements
+
+Start at [Coven phases and requirements](http://127.0.0.1:4380/requirements/) after starting the local server. Use [requirements.ts](requirements.ts) for the owner, status, behavior, checks and sources behind each entry. The same records produce the page, Markdown, search sections and [requirements.json](http://127.0.0.1:4380/requirements.json). The JSON includes the review date, Chat revision, per-section URL and evidence links.
+
+Read both lockfiles and the latest issue decisions before updating a phase. Keep historical results attached to their tested revisions. Compare the job’s head, platform, consumer and harness to the new candidate before changing a status. The November 23 update in [the Phase 1 guide](../docs/phase1-conformance.md) predates subsequent harness changes. Recheck the exact [lock](../phase1-conformance.lock.json) even if an older run passed. Keep product, protected conformance, upstream orchestration and Threads decisions separate.
+
+## Stage the public manual
+
+Use a clean checkout of the reviewed merge on main. Run `node manual/run.mjs --test --links --stage`. After the checks pass, the command prints a new temporary directory containing the expected public pages, downloads, fonts, assets and a static Vercel configuration. Staging rejects unexpected files and symlinks. It does not contact Vercel. Keep screenshots, test logs, credentials and the repository outside that directory.
+
+Inspect the output and compare the page count, revision, release and evidence links with the approved change. With explicit publication authority, verify the existing `0xbuns/coven-chat-docs` project and link only that temporary directory to it. Deploy from the staged directory. Keep the previous deployment URL for rollback. Verify the production alias, desktop and mobile navigation, heading links, installer selection, search, JSON and Markdown exports and a real 404. Record the deployment URL and tested merge separately from the desktop release.

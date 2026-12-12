@@ -1,6 +1,6 @@
 # Docs index
 
-[Start the searchable Chat manual](../manual/README.md) for installation, everyday workflows, implementation guides and Markdown exports.
+[Start the searchable Chat manual](../manual/README.md) for installation, everyday workflows, implementation guides and Markdown exports. The [Coven requirements guide](../manual/requirements.ts) records implementation status, owners, focused checks and evidence for readers and agents.
 
 What each page in `docs/` is for, and whether it describes the repo today or records how it got
 here. Open work lives in [GitHub issues](https://github.com/OpenCoven/chat/issues), not in these
@@ -25,7 +25,7 @@ to the history table.
 | [multi-session-coordination.md](multi-session-coordination.md) | The surface-claim hook that warns when two sessions edit the same file |
 | [mission-storage-design.md](mission-storage-design.md) | How Chat stores mission records (approved 2026-10-19, #155) |
 | [packaged-acceptance.md](packaged-acceptance.md) | The installed-app acceptance workflow and its rows |
-| [phase1-conformance.md](phase1-conformance.md) | The protected Phase 1 conformance lane and lock (long; read its status block first) |
+| [phase1-conformance.md](phase1-conformance.md) | Protected Phase 1 procedure and dated run history. Check the [current lock](../phase1-conformance.lock.json) and [evidence](../manual/requirements.ts) before applying historical status to a new revision. |
 | [releasing.md](releasing.md) | How to cut, verify and roll back a release: the whole path from prep PR to verification record |
 | [v0.1.3 operator plan](verification/v0.1.3-operator-plan.md) | Hand-run installer, link review and updater checks on each desktop |
 | [roadmap.md](roadmap.md) | The plan: the next release and what each open issue waits on |

@@ -298,6 +298,11 @@ h3 {
   color: var(--soft);
   margin: 0;
 }
+.tabs {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
 .actions,
 .tabs {
   flex-wrap: wrap;
@@ -462,14 +467,30 @@ input {
   background: var(--panel);
 }
 #results small,
-dialog [role="status"] {
+dialog output {
   color: var(--soft);
   font-size: 13px;
 }
-dialog [role="status"] {
+dialog output {
+  display: block;
   margin-top: 14px;
 }
+.contents {
+  display: none;
+}
 @media (max-width: 1120px) {
+  .contents {
+    display: block;
+    padding: 6px 14px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    margin-bottom: 24px;
+  }
+  .contents a {
+    display: block;
+    padding: 9px 0;
+  }
   aside {
     display: none;
   }

@@ -1,11 +1,13 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 import { lessons } from './lessons.js';
-import { flows, tasks, problems } from './reference.js';
+import { flows, problems, tasks } from './reference.js';
+import { requirementsGuide } from './requirements.js';
 export const read = (file: string) => readFileSync(file, 'utf8');
-export const rev = '00a35194805fab2f0f62df7709399f29ef234a59';
+export const rev = '504fec884bc3159feed8cc36158c35c416be88cd';
 export const repo = 'https://github.com/OpenCoven/chat';
 export const source = (file: string) => repo + '/blob/' + rev + '/' + file;
+export const requirements = requirementsGuide(source);
 export const reviewed = '2026-12-12';
 export const releases: { date: string; tag: string; assets: string[]; preview: boolean }[] =
   JSON.parse(read('manual/releases.json'));
@@ -124,7 +126,7 @@ add(
 
 - **New to Chat?** [Install the desktop app](/install/), [set up Coven](/setup/) and [get a first reply](/first/).
 - **Already chatting?** [Explore the window](/window/), [review a file](/files/) or [recover a failed turn](/failure/).
-- **Building Chat?** [Run the source](/develop/) and [trace a message](/architecture/).
+- **Building Chat?** [Run the source](/develop/), [trace a message](/architecture/) and check [Coven requirements](/requirements/).
 - **Working as an agent?** [Start with ownership](/agents/) and [choose a task](/tasks/).
 
 ## What runs where?
@@ -140,7 +142,7 @@ Start with Settings → About. [Release history](/releases/) describes published
 add(
   'install',
   'Install Chat',
-  `Choose a platform below. Use a desktop installer from the [${latest} release](${repo}/releases/tag/${latest}). The updater archives, signatures and feed are for the application. For iPhone use [TestFlight](/companion/).
+  `Use this installation guide to choose a platform. Download a desktop installer from the [${latest} release](${repo}/releases/tag/${latest}). The updater archives, signatures and feed are for the application. For iPhone use [TestFlight](/companion/).
 
 ${installs.join('\n\n')}
 
@@ -266,7 +268,7 @@ add(
 
 ## Find the original
 
-1. Select a familiar and open the inspector’s Recall tab. Use Search this conversation to find a distinctive term.
+1. Select a familiar and open the inspector’s Recall tab. Use Search this conversation to find a distinctive term. Recall matches the first 12 words. Keep the entire query within 512 UTF-8 bytes. If a long query fails, shorten it before retrying.
 2. In Timeline narrow the dates with Last week or Last month. In Topics or Projects select a group. Review the sample before renaming or hiding a group.
 3. Open a hit and read the surrounding messages. Latest returns to the current turn. Add quote to draft inserts editable text. Review it before sending because that shares it with the runtime.
 
@@ -458,6 +460,33 @@ ${guide('Native boundaries', 'Protected conformance')}`,
   'src/coven/attachments.test.ts src/lib/coven-runtime.test.ts src-tauri/src/lib.rs docs/design-authority.md',
 );
 add(
+  'requirements',
+  'Coven phases and requirements',
+  `Start with the feature you want to change. Chat uses Coven locally. The SDK and Cave checks protect a separate Client v1 contract. [Download the requirements and evidence](/requirements.json) or [choose a test](/tasks/).
+
+${requirements
+  .map((row) =>
+    [
+      '## ' + row.title,
+      '**' + row.status + '** · ' + row.owner,
+      row.behavior,
+      '**How to check.** ' + row.verify,
+      Object.entries(row.sources)
+        .map(([label, path]) => '[' + label + '](' + path + ')')
+        .join(' · '),
+    ].join('\n\n'),
+  )
+  .join('\n\n')}
+
+## Protect conformance during a change
+
+1. [Claim the issue](/agents/) and compare the changed paths with the harness files and production deltas in the [Phase 1 lock](${source('phase1-conformance.lock.json')}). A change confined to the Chat UI in src/coven/ needs no repin.
+2. Run [focused checks](/tasks/) and the [delivery checks](/delivery/). Confirm the required jobs actually ran on the proposed revision. A skipped job supplies no evidence.
+3. If a governed file changes, follow the [two-PR process](${source('docs/phase1-conformance.md')}#authority-is-pinned-to-merge-commits-on-main). Preserve the lock in the content PR and land it as a merge commit. The separate repin PR must use that existing merge on main, refresh digests and tests, and pass the freshness check before release.
+4. Report the repository, revision, platform, job links and checks still pending. Review [release acceptance](${source('docs/packaged-acceptance.md')}) separately from protected conformance.`,
+  'contract-canary.lock.json phase1-conformance.lock.json docs/phase1-conformance.md .github/workflows/ci.yml',
+);
+add(
   'delivery',
   'Test and deliver',
   `## Local checks
@@ -475,7 +504,13 @@ pnpm cargo:test
 
 Use the [task matrix](/tasks/) for a focused first check. Run browser journeys against mocked native responses. Run host tests for process, storage or permission changes. Record first failures and compare to the unchanged base. Check packaged Windows MSI and Linux AppImage and Debian results separately. Human screen reader, signing, actual upgrades and physical phone behavior require their own receipts.
 
+## Protected conformance
+
+Check [Coven requirements and phase evidence](/requirements/) before running the protected commands.
+
 ${guide('Protected conformance', 'Delivery and releases')}
+
+## Delivery and releases
 
 ${guide('Delivery and releases', 'iPhone companion')}
 
@@ -532,7 +567,7 @@ With explicit delivery authority, submit one logical PR using REST. Include issu
 
 ## Machine-readable guides
 
-[Short index](/llms.txt) · [Full Markdown](/llms-full.txt) · [Document index](/index.json) · [Verification matrix](/verification.json) · [Glossary](/glossary.json)`,
+[Requirements and owners](/requirements.json) · [Short index](/llms.txt) · [Full Markdown](/llms-full.txt) · [Document index](/index.json) · [Verification matrix](/verification.json) · [Glossary](/glossary.json)`,
   'AGENTS.md CLAUDE.md CONTRIBUTING.md docs/agents/working-here.md',
 );
 add(
