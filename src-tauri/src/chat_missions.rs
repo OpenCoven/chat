@@ -415,12 +415,8 @@ pub(crate) enum MissionAnswer {
     /// No answer proved what happened yet. Chat keeps checking with the same
     /// key; it never treats this as "nothing happened".
     Checking { mission_id: String },
-    /// The submit never reached Coven: Coven has no such mission, and the time
-    /// in which it could have accepted one has passed. Nothing ran.
-    NeverSent { mission_id: String },
-    /// Coven no longer has a mission it once accepted, for example because
-    /// Chat now talks to a different Coven home.
-    Gone { mission_id: String },
+    /// The original submission is preserved, but its owner was never recorded.
+    Unverified { mission_id: String },
     /// The mission had already finished, so there was nothing to cancel.
     Settled { mission: Box<MissionView> },
     /// The answer was about a different mission, familiar or owner, and was
@@ -480,6 +476,8 @@ struct Record {
     revision_id: String,
     principal_id: Option<String>,
     phase: Phase,
+    // Only concurrent replies can arrive out of order. Keep v1 on disk unchanged.
+    observed_revision: Option<u64>,
     valid_until: SystemTime,
     created_at: SystemTime,
     /// The exact submit body, kept in memory only, so an unanswered submit is
@@ -492,6 +490,8 @@ struct Record {
 pub(crate) struct Missions {
     records: Mutex<HashMap<String, Record>>,
     watches: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    // A weak entry lives only until the next cancel after this dispatch ends.
+    cancelling: Mutex<HashMap<String, std::sync::Weak<()>>>,
     store: Mutex<Store>,
 }
 
@@ -593,9 +593,27 @@ impl Missions {
             .collect())
     }
 
-    /// Records what a view proved: the mission exists, under this owner.
-    fn observed(&self, view: &MissionView) -> Result<(), String> {
-        let result = self.update(&view.mission_id, |record| {
+    /// A command may have checked an unbound snapshot before a concurrent
+    /// reply established the owner. Check again under the write lock before
+    /// disclosing a view. Same-owner late replies are filtered by the watch
+    /// and panel, and must never roll back the recovery record.
+    fn observed(&self, view: &MissionView) -> Result<bool, String> {
+        {
+            let mut records = self.records.lock().map_err(|_| STATE_UNAVAILABLE)?;
+            let Some(record) = records.get_mut(&view.mission_id) else {
+                return Ok(false);
+            };
+            if !matches_record(record, view) {
+                return Ok(false);
+            }
+            if record
+                .observed_revision
+                .is_some_and(|rev| rev > view.revision)
+                || (record.phase == Phase::Terminal && !view.terminal)
+            {
+                return Ok(true);
+            }
+            record.observed_revision = Some(view.revision);
             record.principal_id = Some(view.principal_id.clone());
             record.payload = None;
             record.phase = if view.terminal {
@@ -603,9 +621,9 @@ impl Missions {
             } else {
                 Phase::Committed
             };
-        });
-        self.settle(result);
-        Ok(())
+        }
+        self.settle(self.save());
+        Ok(true)
     }
 
     /// Opens the record file in `data`, loading what an earlier run of Chat
@@ -736,6 +754,7 @@ impl KeptRecord {
             revision_id: familiar.revision_id,
             principal_id: self.principal_id,
             phase: self.phase,
+            observed_revision: None,
             valid_until: parse_timestamp(&self.valid_until)?,
             created_at: parse_timestamp(&self.created_at)?,
             payload: None,
@@ -965,15 +984,19 @@ fn parse_view(value: &Value, familiar_id: &str) -> Result<MissionView, String> {
 /// owner. `None` drops it (M-11 b).
 fn bound(record: &Record, value: &Value) -> Result<Option<MissionView>, String> {
     let view = parse_view(value, &record.familiar_id)?;
+    Ok(matches_record(record, &view).then_some(view))
+}
+
+fn matches_record(record: &Record, view: &MissionView) -> bool {
     let owner_matches = record
         .principal_id
         .as_deref()
         .is_none_or(|principal| principal == view.principal_id);
-    Ok((view.mission_id == record.mission_id
+    view.mission_id == record.mission_id
+        && view.familiar_id == record.familiar_id
         && view.root_id == record.root_id
         && view.revision_id == record.revision_id
-        && owner_matches)
-        .then_some(view))
+        && owner_matches
 }
 
 /// How a mission command's answer reads.
@@ -1269,6 +1292,7 @@ fn submit(
         revision_id: input.revision_id.clone(),
         principal_id: None,
         phase: Phase::Sending,
+        observed_revision: None,
         valid_until,
         created_at: now,
         payload: Some(payload.clone()),
@@ -1317,14 +1341,15 @@ fn send_submit(
                     return Err("Coven answered about a different mission.".into());
                 }
                 return Ok(match bound(record, &result["mission"])? {
-                    Some(view) => {
-                        missions.observed(&view)?;
-                        MissionAnswer::View {
-                            mission: Box::new(view),
-                        }
-                    }
-                    None => MissionAnswer::Mismatch { mission_id },
+                    Some(view) if missions.observed(&view)? => MissionAnswer::View {
+                        mission: Box::new(view),
+                    },
+                    _ => MissionAnswer::Mismatch { mission_id },
                 });
+            }
+            Reply::Refused(_) if !first || send > 0 => {
+                // A refusal for a retry cannot settle the earlier attempt.
+                return Ok(MissionAnswer::Mismatch { mission_id });
             }
             Reply::Refused(error) => {
                 missions.settle(missions.remove(&mission_id));
@@ -1343,7 +1368,7 @@ fn send_submit(
 }
 
 /// Forgets a mission the person removed. Chat never drops a record that isn't
-/// terminal, so only a finished mission, or one Coven no longer has (M-11 a),
+/// terminal, so only a finished mission
 /// can go: a mission still at work stays where Chat can follow and cancel it.
 fn forget(
     missions: &Missions,
@@ -1356,7 +1381,6 @@ fn forget(
         Phase::Sending => Err("Chat is still checking whether Coven received this mission, so it can't be removed yet.".into()),
         Phase::Terminal => missions.remove(mission_id),
         Phase::Committed => match read(missions, run, mission_id, now, pause)? {
-            MissionAnswer::Gone { .. } => missions.remove(mission_id),
             MissionAnswer::View { mission } if mission.terminal => missions.remove(mission_id),
             MissionAnswer::View { .. } => Err("Coven is still working on this mission, so Chat keeps it. Cancel it, or wait until it finishes.".into()),
             _ => Err("Chat couldn't confirm with Coven that this mission is finished, so it keeps it. Try again once Coven answers.".into()),
@@ -1378,9 +1402,16 @@ fn read(
         return Err("Invalid mission id.".into());
     }
     let record = missions.record(mission_id)?;
+    if record.principal_id.is_none() && record.payload.is_none() {
+        // v1 learned the principal only after an acknowledged submit. Reading
+        // an unknown store after restart cannot establish the original owner.
+        return Ok(MissionAnswer::Unverified {
+            mission_id: mission_id.to_owned(),
+        });
+    }
     // An unanswered submit is settled by sending it again with its key, while
     // Chat still holds the exact payload and Coven could still accept it.
-    // After validUntil, reading the mission settles it instead.
+    // After validUntil, only a bound positive view can settle its outcome.
     if record.phase == Phase::Sending && now < record.valid_until {
         if let Some(payload) = record.payload.clone() {
             return send_submit(missions, run, &record, &payload, pause, false);
@@ -1396,13 +1427,10 @@ fn read(
             let view =
                 printed_object(&output.stdout).ok_or("Coven returned an invalid mission view.")?;
             Ok(match bound(&record, &view)? {
-                Some(view) => {
-                    missions.observed(&view)?;
-                    MissionAnswer::View {
-                        mission: Box::new(view),
-                    }
-                }
-                None => MissionAnswer::Mismatch {
+                Some(view) if missions.observed(&view)? => MissionAnswer::View {
+                    mission: Box::new(view),
+                },
+                _ => MissionAnswer::Mismatch {
                     mission_id: mission_id.to_owned(),
                 },
             })
@@ -1415,22 +1443,10 @@ fn read(
             if refused["error"]["code"] != "NOT_FOUND" {
                 return Ok(refusal(&refused["error"]));
             }
-            Ok(match record.phase {
-                // Coven refuses a submit once its validUntil has passed, so
-                // only then is "no such mission" final (M-01).
-                Phase::Sending if now >= record.valid_until => {
-                    missions.settle(missions.remove(mission_id));
-                    MissionAnswer::NeverSent {
-                        mission_id: mission_id.to_owned(),
-                    }
-                }
-                Phase::Sending => MissionAnswer::Checking {
-                    mission_id: mission_id.to_owned(),
-                },
-                // M-11 a: this Coven doesn't know the mission it accepted.
-                Phase::Committed | Phase::Terminal => MissionAnswer::Gone {
-                    mission_id: mission_id.to_owned(),
-                },
+            // NOT_FOUND is shared by an absent mission and a different store.
+            // Expiry cannot prove which store answered, or justify losing its key.
+            Ok(MissionAnswer::Mismatch {
+                mission_id: mission_id.to_owned(),
             })
         }
         Some(2) => Err(UPDATE_COVEN.into()),
@@ -1453,6 +1469,22 @@ fn cancel(
     if !mission_id_shape(mission_id) {
         return Err("Invalid mission id.".into());
     }
+    // Claim before reading the record. An overlapping caller must neither
+    // allocate another key nor settle the in-flight caller's ambiguous send.
+    // Keep the guard alive through persistence, dispatch and settlement,
+    // without holding the registry lock while running the CLI.
+    let _dispatch = {
+        let mut active = missions.cancelling.lock().map_err(|_| STATE_UNAVAILABLE)?;
+        active.retain(|_, marker| marker.strong_count() > 0);
+        if active.contains_key(mission_id) {
+            return Ok(MissionAnswer::Checking {
+                mission_id: mission_id.to_owned(),
+            });
+        }
+        let marker = Arc::new(());
+        active.insert(mission_id.to_owned(), Arc::downgrade(&marker));
+        marker
+    };
     let record = missions.record(mission_id)?;
     if record.phase == Phase::Sending {
         return Err(
@@ -1488,25 +1520,30 @@ fn cancel(
         match reply {
             Reply::Applied(response) => {
                 return Ok(match bound(&record, &response["result"]["mission"])? {
-                    Some(view) => {
-                        missions.observed(&view)?;
+                    Some(view) if missions.observed(&view)? => {
+                        if view.terminal {
+                            missions.settle(forget_key());
+                        }
                         MissionAnswer::View {
                             mission: Box::new(view),
                         }
                     }
-                    None => MissionAnswer::Mismatch {
+                    _ => MissionAnswer::Mismatch {
                         mission_id: mission_id.to_owned(),
                     },
                 });
             }
             Reply::Refused(error) => {
-                missions.settle(forget_key());
-                // A settled mission answers with its view (M-09).
+                if error["code"] == "NOT_FOUND" {
+                    return Ok(MissionAnswer::Mismatch {
+                        mission_id: mission_id.to_owned(),
+                    });
+                }
                 if error["code"] == "ILLEGAL_TRANSITION" {
                     if let Some(settled) = error.pointer("/details/mission") {
                         return Ok(match bound(&record, settled)? {
-                            Some(view) if view.terminal => {
-                                missions.observed(&view)?;
+                            Some(view) if view.terminal && missions.observed(&view)? => {
+                                missions.settle(forget_key());
                                 MissionAnswer::Settled {
                                     mission: Box::new(view),
                                 }
@@ -1517,9 +1554,12 @@ fn cancel(
                         });
                     }
                 }
+                if record.cancel_key.is_none() && send == 0 {
+                    missions.settle(forget_key());
+                }
                 return Ok(refusal(&error));
             }
-            Reply::NotSent(message) if send == 0 => {
+            Reply::NotSent(message) if send == 0 && record.cancel_key.is_none() => {
                 missions.settle(forget_key());
                 return Ok(MissionAnswer::NotSent { message });
             }

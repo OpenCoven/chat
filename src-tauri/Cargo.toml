@@ -40,7 +40,7 @@ getrandom = "=0.4.3"
 httparse = "=1.10.1"
 regex = "=1.13.1"
 rcgen = { version = "=0.14.10", default-features = false, features = ["crypto", "aws_lc_rs"] }
-rusqlite = { version = "=0.43.0", features = ["bundled"] }
+rusqlite = { version = "=0.43.0", features = ["bundled", "fallible_uint"] }
 rustls = "=0.23.46"
 subtle = "=2.6.1"
 jiff = "=0.2.35"
