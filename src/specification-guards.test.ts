@@ -66,6 +66,7 @@ const covenRuntimeCommands = [
   'coven_runtime_sessions',
   'coven_runtime_chat_lifecycle',
   'coven_runtime_read',
+  'coven_runtime_recall',
   'coven_runtime_read_attachment',
   'coven_runtime_send',
   'coven_runtime_cancel',
@@ -833,7 +834,11 @@ describe('Phase 1 specification guards', () => {
     expect(registeredCommandNames(commands)).toEqual(expected);
     expect(invokeHandlerCommandNames(lib)).toEqual([
       ...companionCommands.map((command) => `companion::${command}`),
-      ...covenRuntimeCommands.map((command) => `coven_runtime::${command}`),
+      ...covenRuntimeCommands.map((command) =>
+        command === 'coven_runtime_recall'
+          ? 'coven_runtime::recall::coven_runtime_recall'
+          : `coven_runtime::${command}`,
+      ),
       ...missionCommands.map((command) => `coven_runtime::missions::${command}`),
       ...screenRelayCommands.map((command) => `screen_relay::${command}`),
       ...setupCommands.map((command) => `setup::${command}`),

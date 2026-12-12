@@ -13,6 +13,7 @@ to the history table.
 | Page | What it covers |
 | --- | --- |
 | [Agent preflight](agents/preflight.md) | Inspect local readiness, issue ownership, PR coverage and shipping evidence |
+| [Recall](recall.md) | Historical evidence, search storage and recovery |
 | [canary-token.md](canary-token.md) | The `CANARY_TOKEN` cross-repository checkouts in CI |
 | [design-authority.md](design-authority.md) | Which design tokens rule each visual role in the window |
 | [engine-migration.md](engine-migration.md) | Moving Chat off the Coven Code engine: what depends on it, the evidence matrix and the gates (#839) |
