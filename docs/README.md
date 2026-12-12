@@ -13,11 +13,12 @@ to the history table.
 | Page | What it covers |
 | --- | --- |
 | [Agent preflight](agents/preflight.md) | Inspect local readiness, issue ownership, PR coverage and shipping evidence |
-| [agent-notes.md](agent-notes.md) | Why long, tool-heavy turns drop when an agent works through the Chat UI |
 | [canary-token.md](canary-token.md) | The `CANARY_TOKEN` cross-repository checkouts in CI |
 | [design-authority.md](design-authority.md) | Which design tokens rule each visual role in the window |
+| [engine-migration.md](engine-migration.md) | Moving Chat off the Coven Code engine: what depends on it, the evidence matrix and the gates (#839) |
 | [developer-toolchains.md](developer-toolchains.md) | Pinned tool versions, dev ports, CI image credentials |
 | [iphone-companion.md](iphone-companion.md) | How the iPhone companion pairs and works |
+| [multi-session-coordination.md](multi-session-coordination.md) | The surface-claim hook that warns when two sessions edit the same file |
 | [mission-storage-design.md](mission-storage-design.md) | How Chat stores mission records (approved 2026-10-19, #155) |
 | [packaged-acceptance.md](packaged-acceptance.md) | The installed-app acceptance workflow and its rows |
 | [phase1-conformance.md](phase1-conformance.md) | The protected Phase 1 conformance lane and lock (long; read its status block first) |
@@ -31,6 +32,7 @@ These are true as of their date. Refresh anything they say before you act on it.
 
 | Page | Date | What it records |
 | --- | --- | --- |
+| [agent-notes.md](agent-notes.md) | Before v0.1.4 | The text-only replay that made long turns fragile; removed in v0.1.4 (#654) |
 | [project-coordination.md](project-coordination.md) | 2026-11-20 | Inventory of worktrees, branches, PRs and issue gates, with ownership |
 | [mission-m0-integration-checkpoint.md](mission-m0-integration-checkpoint.md) | 2026-10-22 | Mission producer and release prerequisites for #155 |
 | [archive/2026-09-conformance-log.md](archive/2026-09-conformance-log.md) | 2026-09-07 to 2026-09-16 | Conformance and consolidation checkpoints (was `roadmap.md`) |
@@ -48,6 +50,7 @@ row in [release-notes/README.md](release-notes/README.md) links its record.
 
 | Page | Date | What it records |
 | --- | --- | --- |
+| [2026-12-06-782-familiar-handoffs.md](verification/2026-12-06-782-familiar-handoffs.md) | 2026-12-06 | #782: a real handoff through the host on a scratch Coven; hand-run app check still open |
 | [2026-12-06-release-v0.1.6.md](verification/2026-12-06-release-v0.1.6.md) | 2026-12-06 | v0.1.6: published installers, checksums, updater routes and installer results |
 | [Installed updates to 0.1.5](verification/2026-12-06-published-updater.md) | 2026-12-06 | Five published installer paths, with relaunch and retained-conversation receipts |
 | [2026-11-30-release-v0.1.4.md](verification/2026-11-30-release-v0.1.4.md) | 2026-11-30 | v0.1.4 release evidence |

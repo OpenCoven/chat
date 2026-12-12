@@ -1,0 +1,73 @@
+/* The inspector's Handoffs tab (#782). */
+.coven-handoff-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.coven-handoff-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.coven-handoff-item-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.coven-handoff-item-head time,
+.coven-handoff-item-hint,
+.coven-handoff-notice {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.coven-handoff-item-status {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.coven-handoff-item-status[data-status="failed"],
+.coven-handoff-item-status[data-status="interrupted"],
+.coven-handoff-item-status[data-status="gone"] {
+  color: var(--color-warning);
+}
+
+.coven-handoff-item-text p {
+  max-height: 220px;
+  margin: 6px 0 0;
+  overflow: auto;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.coven-handoff-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* The receiving chat's label over a handed-off message. */
+.coven-handoff-from {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.coven-handoff-notice {
+  display: block;
+}

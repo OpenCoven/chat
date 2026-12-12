@@ -32,6 +32,11 @@ OpenCoven Chat does not persist authenticated conversation bodies in IndexedDB, 
   account. **Delete chat** removes every transcript the chat is made of.
   Chats deleted in v0.0.5 or earlier left the transcripts of their earlier
   messages behind; Chat removes those once per launch.
+- **Handoff records.** `chat-handoffs-v1.json` lists the handoffs Chat sent
+  between familiars (#782): which familiars and chats each one linked, when it
+  started and how it ended. It holds no brief or reply text; those stay in the
+  transcripts. On macOS and Linux only your user account can read it. It keeps
+  the newest 200 handoffs.
 - **Attachments.** Files you attach, and the message sent with them, are kept
   in `coven-attachments/`, up to 64 MiB in total. On macOS and Linux only your
   user account can read them. **Delete chat** removes the attachments of the

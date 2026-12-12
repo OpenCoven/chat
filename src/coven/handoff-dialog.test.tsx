@@ -1,0 +1,211 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { CovenHandoff } from '../lib/coven-runtime';
+import { HandoffDialog } from './handoff-dialog';
+import { HandoffPanel } from './handoff-panel';
+
+const familiars = [
+  { id: 'astra', name: 'Astra' },
+  { id: 'cody', name: 'Cody', role: 'Builder' },
+  { id: 'sage', name: 'Sage' },
+];
+
+describe('Hand off dialog', () => {
+  it('chooses a receiver, then shows exactly what it will get before sending', () => {
+    const onSend = vi.fn();
+    render(
+      <HandoffDialog
+        from={{ id: 'astra', name: 'Astra' }}
+        familiars={familiars}
+        initialBrief={'> quoted line\n\nFix the build.'}
+        onSend={onSend}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.queryByRole('radio', { name: /Astra/ })).toBeNull();
+    const review = screen.getByRole('button', { name: 'Review handoff' });
+    expect(review).toBeDisabled();
+    fireEvent.click(screen.getByRole('radio', { name: /Cody/ }));
+    expect(screen.getByLabelText('Brief')).toHaveValue('> quoted line\n\nFix the build.');
+    fireEvent.click(review);
+    expect(screen.getByRole('heading', { name: 'Review handoff' })).toBeInTheDocument();
+    expect(screen.getByText(/Cody \(cody\)/)).toBeInTheDocument();
+    expect(document.querySelector('.coven-handoff-preview')?.textContent).toBe(
+      'Handoff from Astra (astra):\n\n> quoted line\n\nFix the build.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Send handoff' }));
+    expect(onSend).toHaveBeenCalledWith('cody', '> quoted line\n\nFix the build.');
+  });
+
+  it('goes back to edit, and needs a brief', () => {
+    render(
+      <HandoffDialog
+        from={{ id: 'astra', name: 'Astra' }}
+        familiars={familiars}
+        initialBrief=""
+        onSend={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole('radio', { name: /Sage/ }));
+    expect(screen.getByRole('button', { name: 'Review handoff' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Brief'), { target: { value: 'Read the logs.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review handoff' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByLabelText('Brief')).toHaveValue('Read the logs.');
+  });
+
+  it('refuses a brief over the limit and says by how much', () => {
+    render(
+      <HandoffDialog
+        from={{ id: 'astra', name: 'Astra' }}
+        familiars={familiars}
+        initialBrief={'x'.repeat(32 * 1024 + 1)}
+        onSend={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole('radio', { name: /Cody/ }));
+    expect(screen.getByText(/The brief is 32,769 bytes/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Review handoff' })).toBeDisabled();
+  });
+
+  it('says why it can’t send while a run is going, and doesn’t send', () => {
+    const onSend = vi.fn();
+    render(
+      <HandoffDialog
+        from={{ id: 'astra', name: 'Astra' }}
+        familiars={familiars}
+        initialBrief="Fix it."
+        blocked="A run is going."
+        onSend={onSend}
+        onClose={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole('radio', { name: /Cody/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review handoff' }));
+    expect(screen.getByText('A run is going.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send handoff' })).toBeDisabled();
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it('says so when there is nobody to hand off to', () => {
+    render(
+      <HandoffDialog
+        from={{ id: 'astra', name: 'Astra' }}
+        familiars={[{ id: 'astra', name: 'Astra' }]}
+        initialBrief="x"
+        onSend={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByText(/There's no other familiar to hand this to/)).toBeInTheDocument();
+  });
+});
+
+const turn = (reply: string): NonNullable<CovenHandoff['events']> => [
+  {
+    type: 'user',
+    source: 'chat-input',
+    session_id: 'cody-1',
+    message: { role: 'user', content: [{ type: 'text', text: 'Fix the build.' }] },
+  },
+  {
+    type: 'assistant',
+    session_id: 'cody-1',
+    message: { role: 'assistant', content: [{ type: 'text', text: reply }] },
+  },
+];
+
+const sent: CovenHandoff = {
+  runId: 'run-1',
+  fromFamiliarId: 'astra',
+  fromSessionId: 'astra-1',
+  toFamiliarId: 'cody',
+  toSessionId: 'cody-1',
+  startedMs: Date.now(),
+  status: 'finished',
+  events: turn('Fixed in main.rs.'),
+};
+
+const { events: _saved, ...withoutEvents } = sent;
+
+function panel(listHandoffs: (id: string) => Promise<CovenHandoff[]>, extra = {}) {
+  const onOpenChat = vi.fn();
+  const onAddResult = vi.fn().mockReturnValue(undefined);
+  render(
+    <HandoffPanel
+      familiarId="astra"
+      familiars={familiars}
+      listHandoffs={listHandoffs}
+      refreshKey={false}
+      onOpenChat={onOpenChat}
+      onAddResult={onAddResult}
+      {...extra}
+    />,
+  );
+  return { onOpenChat, onAddResult };
+}
+
+describe('Handoffs tab', () => {
+  it('shows a sent handoff with its status and reply, and brings the reply back', async () => {
+    const { onOpenChat, onAddResult } = panel(async () => [sent]);
+    expect(await screen.findByText('To Cody')).toBeInTheDocument();
+    expect(screen.getByText('Cody finished')).toBeInTheDocument();
+    const brief = screen.getByRole('button', { name: 'Brief' });
+    const reply = screen.getByRole('button', { name: 'Cody’s reply' });
+    expect(brief).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('Fix the build.')).not.toBeVisible();
+    expect(reply).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Fixed in main.rs.')).toBeVisible();
+    fireEvent.click(brief);
+    expect(brief).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Fix the build.')).toBeVisible();
+    fireEvent.click(reply);
+    expect(reply).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('Fixed in main.rs.')).not.toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Add result to message' }));
+    expect(onAddResult).toHaveBeenCalledWith('Fixed in main.rs.');
+    expect(screen.getByText('Added to your message.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Cody’s chat' }));
+    expect(onOpenChat).toHaveBeenCalledWith('cody');
+  });
+
+  it('offers no result to bring back while the receiver is working or for a received handoff', async () => {
+    panel(async () => [
+      { ...sent, runId: 'run-2', status: 'working' },
+      { ...sent, runId: 'run-3', fromFamiliarId: 'sage', toFamiliarId: 'astra' },
+    ]);
+    expect(await screen.findByText('Cody is working on it')).toBeInTheDocument();
+    expect(screen.getByText('From Sage')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Astra’s reply' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect(screen.queryByRole('button', { name: 'Add result to message' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open Sage’s chat' })).toBeInTheDocument();
+  });
+
+  it('says when it couldn’t read the list, and tries again', async () => {
+    const listHandoffs = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Chat's handoff records are unreadable."))
+      .mockResolvedValueOnce([]);
+    panel(listHandoffs);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Chat couldn't read its handoffs, so this list may be missing some.",
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.getByText(/No handoffs yet/)).toBeInTheDocument());
+  });
+
+  it('points to the chat when the turn is too long or unreadable', async () => {
+    panel(async () => [
+      { ...withoutEvents, tooLarge: true },
+      { ...withoutEvents, runId: 'run-2', unreadable: true, status: 'interrupted' },
+    ]);
+    expect(await screen.findByText(/too long to show here/)).toBeInTheDocument();
+    expect(screen.getByText(/couldn't read this turn/)).toBeInTheDocument();
+    expect(screen.getByText('Chat closed before it finished')).toBeInTheDocument();
+  });
+});

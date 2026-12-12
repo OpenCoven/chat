@@ -10,6 +10,34 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 
 describe('Coven runtime', () => {
+  it('lists handoffs for one familiar and refuses anything the host did not write', async () => {
+    const good = {
+      runId: 'run-1',
+      fromFamiliarId: 'astra',
+      fromSessionId: null,
+      toFamiliarId: 'cody',
+      toSessionId: 'cody-1',
+      startedMs: 1,
+      status: 'finished',
+      events: [{ type: 'user' }],
+    };
+    const invoke = vi.fn().mockResolvedValueOnce({ handoffs: [good] });
+    const runtime = createCovenRuntime({ available: () => true, invoke });
+    expect(await runtime.listHandoffs('astra')).toEqual([good]);
+    expect(invoke).toHaveBeenCalledWith('coven_runtime_handoffs', { familiarId: 'astra' });
+    for (const bad of [
+      { ...good, status: 'done' },
+      { ...good, toFamiliarId: '' },
+      { ...good, tooLarge: false },
+      { ...good, events: 'text' },
+    ]) {
+      invoke.mockResolvedValueOnce({ handoffs: [bad] });
+      await expect(runtime.listHandoffs('astra')).rejects.toThrow('invalid native result');
+    }
+    invoke.mockResolvedValueOnce([]);
+    await expect(runtime.listHandoffs('astra')).rejects.toThrow('invalid native result');
+  });
+
   it('names only the request when allowing it, leaving the permission and the chat to the host', async () => {
     const invoke = vi.fn().mockResolvedValue({ runId: 'run', events: [] });
     const runtime = createCovenRuntime({ available: () => true, invoke });
