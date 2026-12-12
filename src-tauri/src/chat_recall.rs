@@ -57,10 +57,10 @@ impl Catalog {
             }
         }
         rows.retain(|id, _| !ambiguous.contains(id));
-        // Only an append keeps the in-process proof of the previous chain.
+        // An unchanged or appended ledger keeps the in-process chain proof.
         // A restart, removal or changed owner forces a new authorization walk.
         if self.generation.is_empty()
-            || rows.len() <= self.rows.len()
+            || rows.len() < self.rows.len()
             || self.rows.iter().any(|(id, row)| rows.get(id) != Some(row))
         {
             self.generation = uuid::Uuid::new_v4().to_string();
@@ -819,6 +819,28 @@ mod tests {
             fs::write(f.root.join("chat-lifecycle-v1.json"), r#"{"3":"deleted"}"#).unwrap();
             assert!(Library::load(&f.root, &f.catalog, &f.q).is_err());
         }
+    }
+
+    #[test]
+    fn refreshing_after_a_failed_send_keeps_visible_results_but_rejects_changed_ownership() {
+        let mut f = Fixture::new(3);
+        f.sync();
+        let previous = f.find("ticket1")["hits"][0].clone();
+        let mut ledger = f
+            .catalog
+            .rows
+            .values()
+            .map(|r| json!(r))
+            .collect::<Vec<_>>();
+        ledger.reverse();
+        f.catalog.refresh(&json!({"sessions":ledger}));
+        let hash = previous["hash"].as_str().unwrap();
+        assert!(f.library().evidence("1", hash, 1).is_ok());
+        ledger.iter_mut().find(|r| r["id"] == "2").unwrap()["familiar_id"] = json!("owl");
+        f.catalog.refresh(&json!({"sessions":ledger}));
+        assert!(f.library().evidence("1", hash, 1).is_err());
+        f.sync();
+        assert_eq!(f.find("ticket1")["hits"], json!([]));
     }
 
     #[test]
