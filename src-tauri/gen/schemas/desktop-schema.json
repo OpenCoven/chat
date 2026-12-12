@@ -381,6 +381,12 @@
           "markdownDescription": "Enables the coven_runtime_read_attachment command without any pre-configured scope."
         },
         {
+          "description": "Enables the coven_runtime_recall command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-coven-runtime-recall",
+          "markdownDescription": "Enables the coven_runtime_recall command without any pre-configured scope."
+        },
+        {
           "description": "Enables the coven_runtime_send command without any pre-configured scope.",
           "type": "string",
           "const": "allow-coven-runtime-send",
@@ -709,6 +715,12 @@
           "type": "string",
           "const": "deny-coven-runtime-read-attachment",
           "markdownDescription": "Denies the coven_runtime_read_attachment command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the coven_runtime_recall command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-coven-runtime-recall",
+          "markdownDescription": "Denies the coven_runtime_recall command without any pre-configured scope."
         },
         {
           "description": "Denies the coven_runtime_send command without any pre-configured scope.",
