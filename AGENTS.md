@@ -170,6 +170,12 @@ asked to clean up, post the `removable` rows as a comment on the issue that owns
 (the one in its name or claim). A worktree with no owning issue goes in your report to Val.
 There's no need to report `check` or `keep` rows unless someone asks.
 
+### Record what remains at handoff
+
+Run `node scripts/agent-worktrees.mjs --offline --inventory` after refreshing origin. This adds direct children of the primary `.worktrees` directory with an unregistered Git marker, including standalone clones, and local branches reachable from the observed origin/main without a checkout. It skips symlinks, does not search other directories and cannot infer squash merges. If the base is unavailable the branch comparison is skipped. Add `--json` for an object with `worktrees`, `base`, `unregistered` and `mergedBranches`. Without `--inventory`, JSON remains an array.
+
+Treat matches as review prompts. Check live claims, PR heads and bases, running processes, shared dependencies and evidence before following the removal rules above. In your release comment, record your checkout and branch disposition, where durable evidence lives, and who still needs any retained path and when it can be retired. Include the exact head in your private progress record.
+
 ## Canonical UI file map
 
 Start here instead of grepping blind. `CLAUDE.md` has the directory-level map.
