@@ -46,14 +46,30 @@ type Scope = { head: string; familiar: string };
 function recall<T>(scope: Scope, action: string, data: Record<string, unknown> = {}) {
   return invoke<T>('coven_runtime_recall', { request: { ...data, ...scope, action } });
 }
+// Match the host's UTF-8 limits and token budget in chat_recall.rs.
+const bytes = (value: string) => new TextEncoder().encode(value).length;
+const words = (query: string) => query.trim().split(/\s+/);
+const pageSize = 20;
+
 // A single assistant event can render as several prose rows separated by tools.
 export function sourceRow(messages: ChatMessage[], first: number, query: string) {
   const rows = messages.filter(
     (m) => !m.tool && (m.id === String(first) || m.id.startsWith(`${first}-`)),
   );
-  const terms = query.trim().toLowerCase().split(/\s+/);
-  const contains = (m: ChatMessage, term: string) => m.text.toLowerCase().includes(term);
+  const terms = words(query.toLowerCase()).slice(0, 12);
+  // Prefer whole tokens over incidental substrings such as "arch" in "search".
+  const matches = (m: ChatMessage) => {
+    const tokens = m.text.toLowerCase().split(/[^\p{L}\p{N}]+/u);
+    return terms.every((term) =>
+      term.endsWith('*')
+        ? tokens.some((token) => token.startsWith(term.slice(0, -1)))
+        : tokens.includes(term),
+    );
+  };
+  const contains = (m: ChatMessage, term: string) =>
+    m.text.toLowerCase().includes(term.replace(/\*$/, ''));
   return (
+    rows.find(matches) ??
     rows.find((m) => terms.every((t) => contains(m, t))) ??
     rows.find((m) => contains(m, terms[0] ?? '')) ??
     rows[0]
@@ -89,7 +105,13 @@ function Entry({
 }: {
   hit: Hit;
   open: () => void;
-  save: (kind: string, body: string, state: string, subject?: string, expires?: string) => void;
+  save: (
+    kind: string,
+    body: string,
+    state: string,
+    subject?: string,
+    expires?: string,
+  ) => Promise<void>;
   include: () => void;
   included: boolean;
   archived: boolean;
@@ -98,6 +120,18 @@ function Entry({
   const [subject, setSubject] = useState(hit.memory?.subject ?? '');
   const [expires, setExpires] = useState(hit.memory?.expires ?? '');
   const [body, setBody] = useState(evidence(hit));
+  const [saving, setSaving] = useState(false);
+  const longNote = bytes(body) > 4096;
+  const longSubject = bytes(subject) > 128;
+  async function submit(remove: boolean) {
+    setSaving(true);
+    try {
+      if (remove) await save(kind, '', hit.memory ? 'retracted' : 'dismissed');
+      else await save(kind, body, hit.memory ? 'corrected' : 'pinned', subject, expires);
+    } finally {
+      setSaving(false);
+    }
+  }
   return (
     <article>
       <button type="button" className="recall-hit" onClick={open}>
@@ -129,7 +163,7 @@ function Entry({
         )}
         <label>
           Memory type
-          <select value={kind} onChange={(e) => setKind(e.target.value)}>
+          <select disabled={saving} value={kind} onChange={(e) => setKind(e.target.value)}>
             {kinds.map((k) => (
               <option key={k}>{k}</option>
             ))}
@@ -138,6 +172,8 @@ function Entry({
         <label>
           Subject (optional)
           <input
+            disabled={saving}
+            aria-invalid={longSubject}
             value={subject}
             autoComplete="off"
             maxLength={100}
@@ -149,23 +185,36 @@ function Entry({
         </label>
         <label>
           Keep through (optional)
-          <input type="date" value={expires} onChange={(e) => setExpires(e.target.value)} />
+          <input
+            disabled={saving}
+            type="date"
+            value={expires}
+            onChange={(e) => setExpires(e.target.value)}
+          />
         </label>
         <label>
           Note for this familiar
-          <textarea autoComplete="off" value={body} onChange={(e) => setBody(e.target.value)} />
+          <textarea
+            disabled={saving}
+            aria-invalid={longNote}
+            autoComplete="off"
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+          />
         </label>
+        {longNote && <small role="alert">Shorten the note to 4096 UTF-8 bytes or fewer.</small>}
+        {longSubject && (
+          <small role="alert">Shorten the subject to 128 UTF-8 bytes or fewer.</small>
+        )}
+        {saving && <output>Saving memory…</output>}
         <button
           type="button"
-          disabled={!body.trim()}
-          onClick={() => save(kind, body, hit.memory ? 'corrected' : 'pinned', subject, expires)}
+          disabled={saving || longNote || longSubject || !body.trim()}
+          onClick={() => void submit(false)}
         >
           {hit.memory ? 'Save correction' : 'Pin memory'}
         </button>
-        <button
-          type="button"
-          onClick={() => save(kind, '', hit.memory ? 'retracted' : 'dismissed')}
-        >
+        <button type="button" disabled={saving} onClick={() => void submit(true)}>
           {hit.memory ? 'Retract' : 'Dismiss'}
         </button>
         <small>Changing a memory keeps the original exchange.</small>
@@ -203,8 +252,17 @@ export function Recall({
   const rebuild = useRef(false);
   const [tick, setTick] = useState(0);
   const [progress, setProgress] = useState('Preparing history…');
+  const [partialHistory, setPartialHistory] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [error, setError] = useState('');
   const [page, setPage] = useState<Page>();
+  const search = useRef<HTMLInputElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const paging = useRef(false);
+  const [searchError, setSearchError] = useState('');
+  const invalidDates = Boolean(after && before && after > before);
+  const longQuery = bytes(query) > 512;
+  const invalid = invalidDates || longQuery;
   const scope = { familiar, head };
   const navigation = useRef(0);
   useEffect(
@@ -217,6 +275,7 @@ export function Recall({
     let cancelled = false;
     async function index() {
       let n = 0;
+      setPartialHistory(false);
       setError('');
       setProgress(retry ? 'Checking saved exchanges…' : 'Preparing history…');
       do {
@@ -227,13 +286,8 @@ export function Recall({
           action,
         );
         if (cancelled) return;
-        setProgress(
-          more
-            ? 'Indexing earlier exchanges…'
-            : partial
-              ? 'Some earlier exchanges are unavailable.'
-              : '',
-        );
+        setProgress(more ? 'Indexing earlier exchanges…' : '');
+        setPartialHistory(!more && partial);
         if (!more || n++ % 10 === 0) setTick((x) => x + 1);
         if (!more) return;
         await new Promise((resolve) => setTimeout(resolve, 30));
@@ -264,7 +318,7 @@ export function Recall({
     };
   }, [familiar, head, tick, progress]);
   useEffect(() => {
-    if (!tick) return;
+    if (!tick || invalid) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       void recall<Page>({ familiar, head }, 'search', {
@@ -278,35 +332,72 @@ export function Recall({
         view,
       })
         .then((result) => {
-          if (!cancelled) setPage(result);
+          if (!cancelled) {
+            setSearchError('');
+            setPage(result);
+          }
         })
         .catch((e) => {
-          if (!cancelled) setError(String(e));
+          if (!cancelled) setSearchError(String(e));
         });
     }, 120);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [familiar, head, query, after, before, offset, tick, topic, project, kind, view]);
+  }, [familiar, head, query, after, before, offset, tick, topic, project, kind, view, invalid]);
+
+  useEffect(() => {
+    if (page && paging.current) {
+      paging.current = false;
+      if (document.activeElement === document.body) {
+        const target = panel.current?.querySelector<HTMLElement>('.recall-hit') ?? search.current;
+        target?.focus();
+      }
+    }
+  }, [page]);
 
   async function open(hit: Hit) {
     const ticket = ++navigation.current;
-    const result = await recall<{ events: CovenRunEvent[]; first: number }>(
-      scope,
-      'window',
-      reference(hit),
-    );
-    if (ticket !== navigation.current) return;
-    const { messages } = projectEvents(result.events);
-    const target = sourceRow(messages, hit.first, query);
-    if (!target) throw Error('This exchange cannot be displayed. Refresh local data.');
-    onOpen({ familiar, day: hit.day, first: target.id, messages });
+    setSearchError('');
+    try {
+      const result = await recall<{ events: CovenRunEvent[]; first: number }>(
+        scope,
+        'window',
+        reference(hit),
+      );
+      if (ticket !== navigation.current) return;
+      const { messages } = projectEvents(result.events);
+      const target = sourceRow(messages, hit.first, query);
+      if (!target) throw Error('This exchange cannot be displayed. Refresh local data.');
+      onOpen({ familiar, day: hit.day, first: target.id, messages });
+    } catch (e) {
+      if (ticket === navigation.current) setSearchError(String(e));
+    }
+  }
+  function resetPage(next = 0, focus = false) {
+    navigation.current++;
+    paging.current = focus;
+    setSearchError('');
+    setPage(undefined);
+    setOffset(next);
   }
   function filter(set: (v: string) => void, value: string) {
     set(value);
-    setPage(undefined);
-    setOffset(0);
+    if (set === setView || set === setTopic || set === setProject) setRename('');
+    resetPage();
+  }
+  function range(start: string, end: string) {
+    if (start === after && end === before) return;
+    setAfter(start);
+    setBefore(end);
+    resetPage();
+  }
+  function retryIndex(full: boolean) {
+    resetPage();
+    rebuild.current = full;
+    setTick(0);
+    setRetry((x) => x + 1);
   }
   const axis = view === 'Topics' ? 'topic' : 'project';
   const group = axis === 'topic' ? topic : project;
@@ -315,19 +406,21 @@ export function Recall({
     .filter((name) => name !== topic && groups?.topics.some((g) => g.name === name))
     .slice(0, 4);
   function refine(body: string) {
+    const ticket = navigation.current;
     void recall(scope, 'refine', { kind: axis, query: group, body })
       .then(() => {
-        filter(choose, body);
-        setRename('');
+        if (ticket === navigation.current) filter(choose, body);
         setTick((x) => x + 1);
       })
       .catch((e) => setError(String(e)));
   }
   return (
-    <div className="recall">
+    <div className="recall" ref={panel}>
       <label>
         Search this conversation
         <input
+          ref={search}
+          aria-invalid={longQuery}
           type="search"
           autoComplete="off"
           value={query}
@@ -341,7 +434,9 @@ export function Recall({
             key={v}
             type="button"
             aria-pressed={view === v}
-            onClick={() => filter(setView, v)}
+            onClick={() => {
+              if (view !== v) filter(setView, v);
+            }}
           >
             {v}
           </button>
@@ -440,9 +535,9 @@ export function Recall({
             onClick={() => {
               const end = new Date();
               end.setUTCDate(end.getUTCDate() - ((end.getUTCDay() + 6) % 7) - 1);
-              filter(setBefore, end.toISOString().slice(0, 10));
+              const through = end.toISOString().slice(0, 10);
               end.setUTCDate(end.getUTCDate() - 6);
-              filter(setAfter, end.toISOString().slice(0, 10));
+              range(end.toISOString().slice(0, 10), through);
             }}
           >
             Last week
@@ -452,9 +547,9 @@ export function Recall({
             onClick={() => {
               const end = new Date();
               end.setUTCDate(0);
-              filter(setBefore, end.toISOString().slice(0, 10));
+              const through = end.toISOString().slice(0, 10);
               end.setUTCDate(1);
-              filter(setAfter, end.toISOString().slice(0, 10));
+              range(end.toISOString().slice(0, 10), through);
             }}
           >
             Last month
@@ -470,8 +565,7 @@ export function Recall({
             <button
               type="button"
               onClick={() => {
-                filter(setBefore, '');
-                filter(setAfter, '');
+                range('', '');
               }}
             >
               All dates
@@ -492,26 +586,55 @@ export function Recall({
           </label>
           <label>
             Through
-            <input type="date" value={before} onChange={(e) => filter(setBefore, e.target.value)} />
+            <input
+              aria-invalid={invalidDates}
+              type="date"
+              value={before}
+              onChange={(e) => filter(setBefore, e.target.value)}
+            />
           </label>
         </div>
       </Disclosure>
-      <output>{progress || (!page && !error ? 'Searching…' : '')}</output>
-      {after && before && after > before && (
-        <p role="alert">Choose an end date on or after the start date.</p>
+      {(query || topic || project || kind || after || before) && (
+        <button
+          type="button"
+          onClick={() => {
+            setQuery('');
+            setTopic('');
+            setProject('');
+            setKind('');
+            setRename('');
+            setAfter('');
+            setBefore('');
+            resetPage();
+            search.current?.focus();
+          }}
+        >
+          Clear filters
+        </button>
       )}
-      {error && (
+      {saveError && <p role="alert">Memory change failed. {saveError}</p>}
+      {partialHistory && <p>Some earlier exchanges are unavailable.</p>}
+      <output>
+        {progress ||
+          (invalid || error || searchError
+            ? ''
+            : !page
+              ? 'Searching…'
+              : page.hits.length
+                ? `Page ${offset / pageSize + 1} · ${page.hits.length} ${page.hits.length === 1 ? 'result' : 'results'} on this page`
+                : 'No results')}
+      </output>
+      {longQuery ? (
+        <p role="alert">Shorten the search to 512 UTF-8 bytes or fewer.</p>
+      ) : (
+        words(query).length > 12 && <small>Only the first 12 words are searched.</small>
+      )}
+      {invalidDates && <p role="alert">Choose an end date on or after the start date.</p>}
+      {(error || searchError) && (
         <div role="alert">
-          <p>{error}</p>
-          <button
-            type="button"
-            onClick={() => {
-              setError('');
-              setPage(undefined);
-              setTick((x) => x + 1);
-              setRetry((x) => x + 1);
-            }}
-          >
+          <p>{error || searchError}</p>
+          <button type="button" onClick={() => retryIndex(false)}>
             Retry Recall
           </button>
         </div>
@@ -529,31 +652,35 @@ export function Recall({
           key={[hit.session, hit.hash, hit.first, hit.memory?.changed].join('/')}
           hit={hit}
           archived={archived}
-          open={() => void open(hit).catch((e) => setError(String(e)))}
+          open={() => void open(hit)}
           included={draft.includes(quoteRecall(hit))}
           include={() => onQuote(quoteRecall(hit))}
-          save={(kind, body, state, subject, expires) =>
-            void recall(scope, 'remember', {
-              ...reference(hit),
-              kind,
-              body,
-              state,
-              subject,
-              expires,
-            })
-              .then(() => setTick((x) => x + 1))
-              .catch((e) => setError(String(e)))
-          }
+          save={async (kind, body, state, subject, expires) => {
+            setSaveError('');
+            try {
+              await recall(scope, 'remember', {
+                ...reference(hit),
+                kind,
+                body,
+                state,
+                subject,
+                expires,
+              });
+              setTick((x) => x + 1);
+            } catch (e) {
+              setSaveError(String(e));
+            }
+          }}
         />
       ))}
       <div>
-        {offset > 0 && (
-          <button type="button" onClick={() => setOffset(offset - 20)}>
+        {page && offset > 0 && (
+          <button type="button" onClick={() => resetPage(offset - pageSize, true)}>
             Previous
           </button>
         )}
         {page?.more && (
-          <button type="button" onClick={() => setOffset(offset + 20)}>
+          <button type="button" onClick={() => resetPage(offset + pageSize, true)}>
             Next results
           </button>
         )}
@@ -568,9 +695,11 @@ export function Recall({
             type="button"
             key={axis + original}
             onClick={() => {
+              const ticket = navigation.current;
               void recall(scope, 'split', { kind: axis, query: original })
                 .then(() => {
-                  filter(axis === 'topic' ? setTopic : setProject, original);
+                  if (ticket === navigation.current)
+                    filter(axis === 'topic' ? setTopic : setProject, original);
                   setTick((x) => x + 1);
                 })
                 .catch((e) => setError(String(e)));
@@ -579,14 +708,7 @@ export function Recall({
             {replacement ? `Separate ${original} from ${replacement}` : `Show ${original} again`}
           </button>
         ))}
-        <button
-          type="button"
-          onClick={() => {
-            setPage(undefined);
-            rebuild.current = true;
-            setRetry((x) => x + 1);
-          }}
-        >
+        <button type="button" onClick={() => retryIndex(true)}>
           Rebuild index
         </button>
       </Disclosure>

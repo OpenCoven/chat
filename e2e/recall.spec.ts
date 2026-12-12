@@ -73,6 +73,14 @@ for (const width of [1440, 900, 480]) {
       await search.fill('archive');
       const hit = page.getByRole('button', { name: /Keep the archive local/ });
       await expect(hit).toBeVisible();
+      await page.getByRole('button', { name: 'Timeline', exact: true }).click();
+      await expect(hit).toBeVisible();
+      await expect(page.locator('.recall output')).toContainText('Page 1');
+      await page.getByRole('button', { name: 'Clear filters' }).click();
+      await expect(search).toBeFocused();
+      await expect(search).toHaveValue('');
+      await search.fill('arch*');
+      await expect(hit).toBeVisible();
       await page.screenshot({ path: info.outputPath('recall.png') });
       expect(
         await page.locator('.fr-inspector-panel').evaluate((e) => e.scrollWidth - e.clientWidth),
