@@ -313,7 +313,7 @@ fn timestamp(at: SystemTime) -> String {
 /// The instant a timestamp in `timestamp`'s form names.
 fn parse_timestamp(text: &str) -> Option<SystemTime> {
     let bytes = text.as_bytes();
-    if bytes.len() != 24 || &text[23..] != "Z" || [4, 7].iter().any(|&at| bytes[at] != b'-') {
+    if bytes.len() != 24 || bytes[23] != b'Z' || [4, 7].iter().any(|&at| bytes[at] != b'-') {
         return None;
     }
     if bytes[10] != b'T' || bytes[13] != b':' || bytes[16] != b':' || bytes[19] != b'.' {
