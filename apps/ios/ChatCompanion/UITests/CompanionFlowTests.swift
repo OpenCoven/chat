@@ -167,7 +167,16 @@ final class CompanionFlowTests: XCTestCase {
     app.buttons["recovered-drafts"].tap()
     XCTAssertTrue(recoveredEditor.waitForExistence(timeout: 5))
     XCTAssertEqual(recoveredEditor.value as? String, editedRecovery)
-    app.buttons["Add to Current Draft"].tap()
+    // The saved editor can appear before reconnect finishes. A tap while
+    // restore is disabled is lost even if the composer becomes ready later.
+    let restore = app.buttons["Add to Current Draft"]
+    let readyToRestore = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "enabled == true AND hittable == true"), object: restore)
+    guard XCTWaiter.wait(for: [readyToRestore], timeout: 15) == .completed else {
+      XCTFail("Add to Current Draft never became available\n\(app.debugDescription)")
+      return
+    }
+    restore.tap()
     // The sheet closes first and the composer updates after.
     waitForValue(of: composer, containing: "Draft from the previous chat", in: app)
     let afterRecovery = try await control.change()
