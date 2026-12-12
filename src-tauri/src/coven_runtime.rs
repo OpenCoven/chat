@@ -3801,7 +3801,7 @@ mod tests {
 
         // Delete is for good: not readable, not restorable, and not the head.
         change(Lifecycle::Deleted).unwrap();
-        let deleted = "This chat was deleted from Chat. Original CLI/Cave history is untouched.";
+        let deleted = "This chat was deleted from Chat. Coven keeps its own record of the session.";
         assert_eq!(
             read_session(&data, "owned", Budget::at_depth(1).unwrap()).unwrap_err(),
             deleted

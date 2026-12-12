@@ -44,9 +44,10 @@ export function settleInspectorWidth(preferred: number, room: number): number {
 
 /**
  * The width a key on the focused separator asks for, or null for a key it
- * does not handle. The edge being dragged is the inspector's left edge in a
- * left-to-right layout, so Left widens and Right narrows; mirrored for
- * right-to-left. Home and End go to the ends of what the room allows.
+ * does not handle. The direction names the side the panel's free edge faces:
+ * with "ltr" the edge is the panel's left one, so Left widens and Right
+ * narrows; with "rtl" it is mirrored. The layout passes the direction that
+ * matches where the panel sits. Home and End go to the ends of what the room allows.
  */
 export function keyboardInspectorWidth(
   key: string,

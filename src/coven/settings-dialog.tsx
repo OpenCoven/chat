@@ -143,6 +143,8 @@ export type SettingsDialogProps = Readonly<{
  */
 export function SettingsDialog(props: SettingsDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
+  // WebKit can restore focus after the close-button handler returns. The native
+  // close event lets the parent restore the opener before the next user key.
   const onClose = props.onClose;
   useEffect(() => {
     const node = dialog.current;
@@ -332,7 +334,7 @@ function GeneralSection({ preferences, onPreferences }: SettingsDialogProps) {
       <Group title="Inspector">
         <Row
           label="Inspector width"
-          hint="Drag the inspector's left edge, or focus its Resize inspector handle and use the arrow keys, Home and End. The conversation keeps at least 440px."
+          hint="Drag the edge between the inspector and the conversation, or focus its Resize inspector handle and use the arrow keys, Home and End. The conversation keeps at least 440px."
           control={
             <div className="coven-inspector-width">
               <p id={widthId} className="coven-inspector-width-value">

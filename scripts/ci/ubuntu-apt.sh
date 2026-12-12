@@ -53,6 +53,8 @@ point_at() {
 serves_all() {
   local package candidate
   for package in "$@"; do
+    # apt installs an absolute local deb directly and resolves its dependencies from the mirror.
+    if [[ "$package" == /*.deb && -f "$package" ]]; then continue; fi
     candidate="$(apt-cache policy "$package" 2>/dev/null | awk '/Candidate:/ { print $2; exit }')"
     if [ -z "$candidate" ] || [ "$candidate" = '(none)' ]; then
       echo "  no candidate for $package"

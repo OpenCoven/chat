@@ -15,11 +15,18 @@ export function formatRelativeTime(value: string | undefined, now: number = Date
   if (elapsed < hour) return `${Math.floor(elapsed / minute)}m`;
   if (elapsed < day) return `${Math.floor(elapsed / hour)}h`;
   if (elapsed < 7 * day) return `${Math.floor(elapsed / day)}d`;
+  return calendarDay(time, now) ?? String(new Date(time).getFullYear());
+}
+
+/**
+ * "Sep 1" for a time earlier this year, or nothing for an earlier year. Local
+ * time, like `formatAbsoluteTime`, so the list, the header and the inspector
+ * name the same day.
+ */
+function calendarDay(time: number, now: number): string | undefined {
   const date = new Date(time);
-  const current = new Date(now);
-  return date.getUTCFullYear() === current.getUTCFullYear()
-    ? date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
-    : String(date.getUTCFullYear());
+  if (date.getFullYear() !== new Date(now).getFullYear()) return undefined;
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
 /** The full timestamp for a tooltip, or nothing when the value is not a date. */
@@ -53,11 +60,8 @@ export function formatUpdatedCaption(value: string | undefined, now: number = Da
   if (elapsed < hour) return `Updated ${Math.floor(elapsed / minute)}m ago`;
   if (elapsed < day) return `Updated ${Math.floor(elapsed / hour)}h ago`;
   if (elapsed < 7 * day) return `Updated ${Math.floor(elapsed / day)}d ago`;
-  const date = new Date(time);
-  const current = new Date(now);
-  return date.getUTCFullYear() === current.getUTCFullYear()
-    ? `Updated ${date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}`
-    : `Updated in ${date.getUTCFullYear()}`;
+  const date = calendarDay(time, now);
+  return date ? `Updated ${date}` : `Updated in ${new Date(time).getFullYear()}`;
 }
 
 /** A run's elapsed time: seconds under a minute, then minutes and seconds, then hours and minutes. */

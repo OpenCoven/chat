@@ -82,7 +82,14 @@ test('an alert the row cannot read is recorded node by node', () => {
 });
 
 /** A window that answers role/name lookups from a fixed list of controls. */
-function fakeApp(controls: { role: string; name: string; within?: [string, string] }[]) {
+type Control = {
+  role: string;
+  name: string;
+  within?: [string, string];
+  raw?: { classes?: string[] };
+};
+
+function fakeApp(controls: Control[]) {
   const clicked: string[] = [];
   const lookups: unknown[] = [];
   const matching = (role: string, name: string, options?: { within?: [string, string] }) =>
@@ -94,6 +101,8 @@ function fakeApp(controls: { role: string; name: string; within?: [string, strin
           (control.within?.[0] === options.within[0] && control.within?.[1] === options.within[1])),
     );
   const app = {
+    all: async (role: string, name: string, options?: { within?: [string, string] }) =>
+      matching(role, name, options),
     count: async (role: string, name: string, options?: { within?: [string, string] }) =>
       matching(role, name, options).length,
     one: async (role: string, name: string, options?: { within?: [string, string] }) => {
@@ -138,10 +147,31 @@ test('refreshing opens a closed details panel for the press and closes it again'
   ]);
 });
 
+test('refreshing presses the header Show inspector, not a hidden tab macOS still exposes', async () => {
+  // After a compact window widens, macOS WebKit can keep the hidden tab in the
+  // accessibility tree (v0.1.7), so two buttons share the name.
+  const tab = {
+    role: 'button',
+    name: 'Show inspector',
+    raw: { classes: ['coven-rail-tab', 'coven-rail-tab--right'] },
+  };
+  const header = { role: 'button', name: 'Show inspector', raw: { classes: ['fr-icon-btn'] } };
+  const { app, clicked } = fakeApp([tab, header]);
+  const click = app.click;
+  const pressed: unknown[] = [];
+  app.click = async (node) => {
+    pressed.push(node);
+    await click(node);
+  };
+  await refreshLocalData(app);
+  expect(pressed[0]).toBe(header);
+  expect(clicked[0]).toBe('Show inspector');
+});
+
 test('refreshing moves the details panel to Overview when another tab shows', async () => {
   const controls = [
     { role: 'button', name: 'Overview', within: ['complementary', 'Familiar inspector'] },
-  ] as { role: string; name: string; within?: [string, string] }[];
+  ] as Control[];
   const { app, clicked } = fakeApp(controls);
   const click = app.click;
   app.click = async (node) => {

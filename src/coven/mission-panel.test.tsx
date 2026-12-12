@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { describe, expect, it, vi } from 'vitest';
 import type { MissionAnswer, MissionPreparation, Missions, MissionView } from '../lib/missions';
 import { MissionPanel } from './mission-panel';
+import { formatAbsoluteTime } from './relative-time';
 
 const ROOT = `familiar:${'a'.repeat(32)}`;
 const REVISION = `familiar-revision:${'a'.repeat(32)}:4`;
@@ -115,6 +116,37 @@ describe('Missions tab', () => {
     ).toBeVisible();
     expect(api.prepare).toHaveBeenCalledTimes(2);
     expect(api.submit).not.toHaveBeenCalled();
+  });
+
+  it('keeps Coven’s raw message behind Technical details when it cannot take a mission (#809)', async () => {
+    const raw =
+      'Error: no running Coven daemon was found (selected Coven daemon socket disappeared during discovery: No such file or directory (os error 2)); start it with `coven daemon start`';
+    const api = client({
+      prepare: vi
+        .fn()
+        .mockResolvedValue({ status: 'unavailable', reason: 'coven-not-ready', detail: raw }),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    expect(
+      await screen.findByText(/Coven isn’t running, or was started before an update/),
+    ).toBeVisible();
+    const details = screen.getByRole('button', { name: 'Technical details' });
+    expect(details).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText(raw)).not.toBeVisible();
+    fireEvent.click(details);
+    expect(screen.getByText(raw)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Copy technical details' })).toBeVisible();
+  });
+
+  it('shows no Technical details when Coven gave no raw message', async () => {
+    const api = client({
+      prepare: vi
+        .fn()
+        .mockResolvedValue({ status: 'unavailable', reason: 'update-coven', detail: '' }),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    expect(await screen.findByText(/Missions need a newer version of Coven/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Technical details' })).not.toBeInTheDocument();
   });
 
   it('shows the exact familiar revision before sending, then Coven’s answer', async () => {
@@ -251,6 +283,20 @@ describe('Missions tab', () => {
     // The newer watch is still tracked, so leaving the panel stops it too.
     expect(api.stopWatch).toHaveBeenCalledTimes(2);
     expect(api.stopWatch).toHaveBeenLastCalledWith(ID);
+  });
+
+  it('dates a mission’s Sent time the way Overview dates Last activity (#809)', async () => {
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    expect(await screen.findByText('Couldn’t run')).toBeVisible();
+    const sent = screen.getByText(formatAbsoluteTime('2026-10-18T12:00:00.000Z'));
+    expect(sent.tagName).toBe('TIME');
+    expect(sent).toHaveAttribute('dateTime', '2026-10-18T12:00:00.000Z');
+    // Medium date and short time, as Overview shows it; no numeric date or seconds.
+    expect(sent.textContent).toMatch(/^Oct 18, 2026\b/);
+    expect(sent.textContent).not.toBe(new Date('2026-10-18T12:00:00.000Z').toLocaleString());
   });
 
   it('shows missions kept from before a restart and removes a finished one', async () => {

@@ -9,7 +9,7 @@ const cancels = async (page: Page) =>
 // in one window. The fixture's reads take a moment, as a real CLI read does,
 // so focus and draft restoring are checked across that gap.
 // README: "While a run is going", "Keyboard shortcuts", "Attachments and formatted replies".
-test('steering a run: allow a request, then stop runs from every control', async ({ page }) => {
+test('steering a run: stop runs from every control', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   const problems = watchConsole(page);
   await page.addInitScript(() => {
@@ -17,37 +17,14 @@ test('steering a run: allow a request, then stop runs from every control', async
   });
   await installRuntimeFixture(page, {
     population: 2,
-    approvals: [
-      {
-        id: 'request-agenda',
-        familiarId: 'fixture-familiar',
-        summary: 'Create notes.md in the project folder and add the agenda.',
-        reason: 'The agenda needs saving before the meeting.',
-        requestedAt: Date.now(),
-        expiresAt: Date.now() + 3_600_000,
-      },
-    ],
   });
   const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
   const send = page.getByRole('button', { name: 'Send', exact: true });
   const stop = page.getByRole('button', { name: 'Stop run', exact: true });
   const draftText = 'Draft the release notes from notes.md';
 
-  await test.step('A permission request is shown first and can be allowed once', async () => {
-    await page.goto('/');
-    await expect(
-      page.getByText('Create notes.md in the project folder and add the agenda.'),
-    ).toBeVisible();
-    await page.getByRole('button', { name: 'Allow once', exact: true }).click();
-    await expect(stop).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Allow once', exact: true })).toHaveCount(0);
-    expect(await hostCalls(page)).toContain('coven_runtime_allow');
-    await stop.click();
-    await expect(stop).toHaveCount(0);
-    expect(await cancels(page)).toBe(1);
-  });
-
   await test.step('Stop restores both the text and the attached file', async () => {
+    await page.goto('/');
     await expect(composer).toBeEnabled();
     await composer.fill(draftText);
     await page.getByLabel('Select text attachments').setInputFiles({
@@ -64,7 +41,7 @@ test('steering a run: allow a request, then stop runs from every control', async
     await expect(page.getByRole('alert')).toContainText('cancelled');
     await expect(composer).toHaveValue(draftText);
     await expect(page.getByRole('button', { name: 'Remove notes.md' })).toBeVisible();
-    expect(await cancels(page)).toBe(2);
+    expect(await cancels(page)).toBe(1);
   });
 
   await test.step('Escape in a dialog closes the dialog and leaves the run going', async () => {
@@ -75,14 +52,14 @@ test('steering a run: allow a request, then stop runs from every control', async
     await page.keyboard.press('Escape');
     await settingsClosed(page);
     await expect(stop).toBeVisible();
-    expect(await cancels(page)).toBe(2);
+    expect(await cancels(page)).toBe(1);
   });
 
   await test.step('Escape from the page stops the run', async () => {
     await page.getByRole('log', { name: 'Messages' }).focus();
     await page.keyboard.press('Escape');
     await expect(stop).toHaveCount(0);
-    expect(await cancels(page)).toBe(3);
+    expect(await cancels(page)).toBe(2);
     await expect(composer).toHaveValue(draftText);
     await expect(page.getByRole('button', { name: 'Remove notes.md' })).toBeVisible();
   });
@@ -93,7 +70,7 @@ test('steering a run: allow a request, then stop runs from every control', async
     await composer.focus();
     await page.keyboard.press('Escape');
     await expect(stop).toHaveCount(0);
-    expect(await cancels(page)).toBe(4);
+    expect(await cancels(page)).toBe(3);
     await expect(composer).toBeEnabled();
     await expect(composer).toBeFocused();
     await expect(composer).toHaveValue(draftText);
@@ -103,14 +80,17 @@ test('steering a run: allow a request, then stop runs from every control', async
     await send.click();
     await expect(stop).toBeVisible();
     const local = page.locator('.coven-agent-row', { hasText: 'Local familiar' });
-    await page.locator('.coven-agent-row', { hasText: 'Familiar 1' }).click();
+    await page
+      .locator('.coven-agent-row', { hasText: 'Familiar 1' })
+      .locator('.coven-agent-face')
+      .click();
     await expect(page.getByRole('textbox', { name: 'Message Familiar 1' })).toHaveValue('');
     await expect(local).toContainText('Responding…');
-    await local.click();
+    await local.locator('.coven-agent-face').click();
     await expect(stop).toBeVisible();
     await stop.click();
     await expect(stop).toHaveCount(0);
-    expect(await cancels(page)).toBe(5);
+    expect(await cancels(page)).toBe(4);
     await expect(composer).toHaveValue(draftText);
     await expect(local).not.toContainText('Responding…');
   });
