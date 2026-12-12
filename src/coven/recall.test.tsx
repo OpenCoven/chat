@@ -273,3 +273,107 @@ it('keeps failed write feedback after switching to the Memory view', async () =>
   expect(screen.getByText('Some earlier exchanges are unavailable.')).toBeVisible();
   expect(screen.getByRole('status')).toHaveTextContent('Page 1');
 });
+
+it.each([false, true])('drops a retracted correction when refresh fails = %s', async (fail) => {
+  const memory = {
+    kind: 'Fact',
+    body: 'Old corrected note',
+    subject: 'Old subject',
+    state: 'corrected',
+    changed: '2026-12-12 12:30:01',
+    expires: '2030-01-01',
+  };
+  let cleared = false;
+  await showRecall((request) => {
+    if (request.action === 'remember') {
+      cleared = true;
+      return true;
+    }
+    if (request.action === 'search') {
+      if (cleared && fail) throw Error('Refresh failed');
+      const current = cleared
+        ? { ...memory, state: 'retracted', body: '', subject: '', expires: '' }
+        : memory;
+      return { hits: [{ ...hit, memory: current }], more: false };
+    }
+  });
+  fireEvent.click(button('Memory and context'));
+  expect(screen.getByLabelText('Note for this familiar')).toHaveValue(memory.body);
+  fireEvent.click(button('Retract'));
+  await settle();
+  await settle();
+  expect(cleared).toBe(true);
+  if (fail) expect(screen.getByRole('alert')).toHaveTextContent('Refresh failed');
+  expect(screen.getByText(/· retracted/)).toBeInTheDocument();
+  expect(screen.queryByDisplayValue(memory.body)).toBeNull();
+  expect(screen.queryByDisplayValue(memory.subject)).toBeNull();
+  expect(screen.queryByText(memory.body, { exact: false })).toBeNull();
+  expect(screen.queryByText(/Through 2030/)).toBeNull();
+  fireEvent.click(button('Memory and context'));
+  expect(screen.getByLabelText('Note for this familiar')).toHaveValue(hit.excerpt);
+  expect(screen.getByLabelText(/Subject/)).toHaveValue('');
+  expect(screen.getByLabelText(/Keep through/)).toHaveValue('');
+  expect(screen.getByText(/Historical reference/)).toHaveTextContent(hit.excerpt);
+});
+
+it('keeps edits if the host refuses a retraction', async () => {
+  const memory = {
+    kind: 'Fact',
+    body: 'Saved note',
+    subject: 'Atlas',
+    state: 'corrected',
+    changed: '2026-12-12 12:30:01',
+    expires: '',
+  };
+  await showRecall((q) => {
+    if (q.action === 'remember') throw Error('Write refused');
+    return { hits: [{ ...hit, memory }], more: false };
+  });
+  fireEvent.click(button('Memory and context'));
+  change(screen.getByLabelText('Note for this familiar'), 'Unsubmitted edit');
+  fireEvent.click(button('Retract'));
+  await settle();
+  expect(screen.getByRole('alert')).toHaveTextContent('Write refused');
+  expect(screen.getByLabelText('Note for this familiar')).toHaveValue('Unsubmitted edit');
+  expect(screen.getByLabelText(/Subject/)).toHaveValue('Atlas');
+});
+
+it('preserves an adjacent edit and a new edit while a retraction refresh is pending', async () => {
+  const refresh = deferred();
+  const memory = {
+    kind: 'Fact',
+    body: 'Old note',
+    subject: 'Atlas',
+    state: 'corrected',
+    changed: '2026-12-12 12:30:01',
+    expires: '',
+  };
+  const neighbor = { ...hit, first: 2, last: 2, excerpt: 'Other exchange' };
+  let pending = false;
+  await showRecall((q) => {
+    if (q.action === 'remember') {
+      pending = true;
+      return true;
+    }
+    return pending ? refresh.promise : { hits: [{ ...hit, memory }, neighbor], more: false };
+  });
+  const [target, other] = screen.getAllByRole('article');
+  if (!target || !other) throw Error('Both exchanges must be present');
+  for (const row of [target, other]) fireEvent.click(within(row).getByText('Memory and context'));
+  change(within(other).getByLabelText('Note for this familiar'), 'Keep me');
+  fireEvent.click(within(target).getByText('Retract'));
+  await settle();
+  await settle();
+  expect(screen.queryByDisplayValue(memory.body)).toBeNull();
+  const first = screen.getAllByRole('article')[0];
+  if (!first) throw Error('The original exchange must stay visible');
+  fireEvent.click(within(first).getByText('Memory and context'));
+  change(within(first).getByLabelText('Note for this familiar'), 'New edit');
+  refresh.resolve({
+    hits: [{ ...hit, memory: { ...memory, state: 'retracted', body: '', subject: '' } }, neighbor],
+    more: false,
+  });
+  await settle();
+  expect(screen.getByDisplayValue('Keep me')).toBeInTheDocument();
+  expect(screen.getByDisplayValue('New edit')).toBeInTheDocument();
+});
