@@ -9,6 +9,8 @@ use std::sync::{
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct SendRequest {
     pub request_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_id: Option<String>,
     pub familiar_id: String,
     pub session_id: Option<String>,
     pub prompt: String,
@@ -43,6 +45,8 @@ struct RunContent {
     error: Option<&'static str>,
     outcome: Option<&'static str>,
 }
+
+const GENERIC_RUN_ERROR: &str = "The run could not finish. Check Chat on your Mac.";
 
 impl RunRecord {
     pub fn new(id: String, familiar_id: String, cancel: Arc<AtomicBool>) -> Arc<Self> {
@@ -90,15 +94,32 @@ impl RunRecord {
             inner.outcome = (outcome == "unfinished").then_some("turn_budget_exhausted");
             inner.error = match outcome {
                 "unfinished" => Some("The model-round allowance was exhausted. Work is unfinished; check desktop Chat for saved continuation."),
-                "failed" => Some("The run could not finish. Check Chat on your Mac."),
+                // Only app-owned diagnostics cross the pairing boundary.
+                "failed" => Some(match result.as_ref().err().map(String::as_str) {
+                    Some(crate::coven_runtime::RUN_ACTIVE) => "A run is already active on your Mac. Wait for it to finish, then refresh this conversation.",
+                    Some(crate::chat_recovery::STALE) => crate::chat_recovery::STALE,
+                    Some(crate::chat_recovery::LIMITED) => crate::chat_recovery::LIMITED,
+                    Some(crate::chat_recovery::UNSUPPORTED) => crate::chat_recovery::UNSUPPORTED,
+                    Some(crate::chat_recovery::BUDGET_UNSUPPORTED) => crate::chat_recovery::BUDGET_UNSUPPORTED,
+                    Some(crate::chat_recovery::MODE_UNKNOWN) => crate::chat_recovery::MODE_UNKNOWN,
+                    Some(crate::chat_recovery::STORAGE) => crate::chat_recovery::STORAGE,
+                    _ => GENERIC_RUN_ERROR,
+                }),
                 _ => None,
             };
         }
     }
     pub fn value(&self) -> Value {
         let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let mut value = json!({"id":self.id,"familiarId":self.familiar_id,"status":inner.status,"messages":project_messages(&inner.events)});
-        if let Some(error) = inner.error {
+        let messages = project_messages(&inner.events);
+        let shows_interruption = messages
+            .iter()
+            .any(|message| message["role"] == "interruption");
+        let mut value = json!({"id":self.id,"familiarId":self.familiar_id,"status":inner.status,"messages":messages});
+        if let Some(error) = inner
+            .error
+            .filter(|error| *error != GENERIC_RUN_ERROR || !shows_interruption)
+        {
             value["error"] = json!(error);
         }
         if let Some(outcome) = inner.outcome {
@@ -193,6 +214,15 @@ mod budget_tests {
             "type":"system","subtype":"run_budget","source":"chat-run-budget",
             "settled":true,"outcome":"turn_budget_exhausted"
         }]}));
+        record
+            .observe(
+                json!({"type":"system","subtype":"progress","source":"chat-recovery",
+                "session_id":"s","interruptionKind":"research"}),
+            )
+            .unwrap();
+        assert_eq!(record.value()["messages"][0]["role"], "interruption");
+        record.finish(&Err("private provider error".into()));
+        assert!(record.value().get("error").is_none());
         record.finish(&result);
         assert_eq!(record.value()["status"], "failed");
         assert_eq!(record.value()["outcome"], "turn_budget_exhausted");

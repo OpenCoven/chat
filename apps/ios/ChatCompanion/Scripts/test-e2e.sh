@@ -57,8 +57,22 @@ cp "$fixture_dir/receipt.json" "$app_dir/TestSupport/LocalPairing.json"
 if [[ -n "${CHAT_IOS_DESTINATION:-}" ]]; then
   destination="$CHAT_IOS_DESTINATION"
 else
-  runtime="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; r=[r for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and ".iOS-" in r["identifier"]]; print(sorted(r,key=lambda r:tuple(map(int,r["version"].split("."))))[-1]["identifier"])')"
-  simulator="$(xcrun simctl create "Chat Companion verification" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro "$runtime")"
+  # Some iOS images support only one device even when the version matches
+  # a general runtime. Filter by device before choosing the newest version.
+  device_type=com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro
+  runtime="$(xcrun simctl list runtimes -j | python3 -c '
+import json, sys
+device = sys.argv[1]
+compatible = [
+    runtime for runtime in json.load(sys.stdin)["runtimes"]
+    if runtime["isAvailable"] and ".iOS-" in runtime["identifier"]
+    and any(item["identifier"] == device for item in runtime["supportedDeviceTypes"])
+]
+if not compatible:
+    sys.exit(f"No available iOS simulator runtime supports {device}")
+print(max(compatible, key=lambda runtime: tuple(map(int, runtime["version"].split("."))))["identifier"])
+' "$device_type")"
+  simulator="$(xcrun simctl create "Chat Companion verification" "$device_type" "$runtime")"
   destination="platform=iOS Simulator,id=$simulator"
 fi
 cd "$app_dir"
