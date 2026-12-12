@@ -896,7 +896,7 @@ describe('Phase 1 real-authority conformance harness', () => {
     30_000,
   );
 
-  describe.sequential('Chat authority checkouts', () => {
+  describe('Chat authority checkouts', { concurrent: false }, () => {
     const lock = readPhase1ConformanceLock();
     const root = resolve(projectRoot, 'test-results', 'phase1-distinct-authorities', randomUUID());
     const harnessRoot = resolve(root, 'harness');
@@ -3535,7 +3535,7 @@ describe('Phase 1 real-authority conformance harness', () => {
     },
   );
 
-  describe.sequential('SDK candidate and evidence authority', () => {
+  describe('SDK candidate and evidence authority', { concurrent: false }, () => {
     const lock = structuredClone(readPhase1ConformanceLock());
     let roots: { sdkRoot: string; sdkEvidenceRoot: string };
     beforeAll(() => {
