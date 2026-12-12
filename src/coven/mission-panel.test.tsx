@@ -154,6 +154,7 @@ describe('Missions tab', () => {
     render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
     await compose();
     const review = screen.getByRole('region', { name: 'Review mission' });
+    expect(review).toHaveTextContent('Read the last CI log.');
     expect(review).toHaveTextContent('Sage, version 4');
     expect(review).toHaveTextContent(REVISION);
     expect(review).toHaveTextContent('/work/chat');
@@ -297,6 +298,57 @@ describe('Missions tab', () => {
     // Medium date and short time, as Overview shows it; no numeric date or seconds.
     expect(sent.textContent).toMatch(/^Oct 18, 2026\b/);
     expect(sent.textContent).not.toBe(new Date('2026-10-18T12:00:00.000Z').toLocaleString());
+  });
+
+  it.each([
+    { state: 'cancelling', cancellation: 'pending' },
+    { state: 'reconciling', cancellation: 'recovery_required' },
+  ] as const)(
+    'checks the same mission for a $cancellation cancellation receipt',
+    async (receipt) => {
+      const recovering = {
+        ...queued(),
+        ...receipt,
+      };
+      const api = client({
+        list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'committed' }]),
+        get: vi.fn().mockResolvedValue({ kind: 'view', mission: recovering }),
+      });
+      render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+      expect(
+        await screen.findByText(
+          'Coven received the stop request. The mission may still be running.',
+        ),
+      ).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Cancel mission' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+      await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
+      expect(api.get).toHaveBeenLastCalledWith(ID);
+      expect(api.cancel).not.toHaveBeenCalled();
+      expect(api.submit).not.toHaveBeenCalled();
+    },
+  );
+
+  it('shows cache-only usage on a recovered completed mission', async () => {
+    const mission = view({
+      state: 'completed',
+      attempts: 1,
+      result: {
+        outcome: 'completed',
+        settledAt: '2026-10-18T12:01:00.000Z',
+        observation: 'complete',
+        reports: 1,
+        usage: { cacheReadTokens: 450, cacheWriteTokens: 0 },
+      },
+    });
+    delete mission.reason;
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+      get: vi.fn().mockResolvedValue({ kind: 'view', mission }),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    expect(await screen.findByText('450 cache read tokens · 0 cache write tokens')).toBeVisible();
+    expect(api.submit).not.toHaveBeenCalled();
   });
 
   it('shows missions kept from before a restart and removes a finished one', async () => {
