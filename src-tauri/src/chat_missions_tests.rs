@@ -1532,9 +1532,13 @@ fn concurrent_cancellation_keeps_one_durable_key_until_bound_settlement() {
         entered.wait();
         let disk = Missions::default();
         let opened = disk.open(data.path());
+        let duplicate = AtomicBool::new(false);
         let second = cancel(
             &missions,
-            &|_, _| Err(RunFailure::NotStarted("offline".into())),
+            &|_, _| {
+                duplicate.store(true, Ordering::SeqCst);
+                Err(RunFailure::NotStarted("offline".into()))
+            },
             &id,
             &no_pause,
         );
@@ -1544,6 +1548,7 @@ fn concurrent_cancellation_keeps_one_durable_key_until_bound_settlement() {
             MissionAnswer::Checking { .. }
         ));
         opened.unwrap();
+        assert!(!duplicate.load(Ordering::SeqCst));
         assert!(matches!(second.unwrap(), MissionAnswer::Checking { .. }));
         let key = disk.record(&id).unwrap().cancel_key.unwrap();
         assert!(calls.lock().unwrap().iter().all(|sent| sent == &key));
