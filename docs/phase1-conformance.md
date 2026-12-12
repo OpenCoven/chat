@@ -3142,6 +3142,10 @@ The v0.1.5 compatibility fix and package version landed in [PR #750](https://git
 
 The v0.1.6 release preparation landed in [PR #768](https://github.com/OpenCoven/chat/pull/768) at `958568748d2d78c003895eb517c0c92e0825ef81`, tree `23a38616cea56a5eee8bd376b3cedf08b1defa6b`. All 25 governed files match the v0.1.5 authority. Two of the ten production entries changed. Cargo.toml and Cargo.lock identify Chat as 0.1.6, and Cargo.lock records cookie 0.18.3 and its registry checksum.
 
+## Interrupted research recovery authority
+
+[PR #864](https://github.com/OpenCoven/chat/pull/864) landed in merge commit `8c6c8227cce0e0d9474c2611ab504613866934be`, tree `ba17627b62145d4f350255318a6d55e207e29e8b`. All 25 governed files match the v0.1.8 authority. Three of the ten production entries changed. `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` record recovery dependencies, and `src-tauri/src/lib.rs` declares the recovery module. The Chat, SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This update records source identity only.
+
 ## v0.1.8 package-version authority
 
 The v0.1.8 release preparation landed in [PR #835](https://github.com/OpenCoven/chat/pull/835) at `ce849122ffc3c2eb0f62bc2c9cd07efc7f9db680`, tree `cd4e9a0df133834921d1836a6fbef0cedc2f4ac9`. All 25 governed files match the v0.1.7 authority. Two of the ten production entries changed: Cargo.toml and Cargo.lock identify Chat as 0.1.8. All Chat, SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This records the source authority for the release; it does not claim a new protected SDK validation run.
