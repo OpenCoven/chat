@@ -25,7 +25,7 @@ pub(super) struct Catalog {
     rows: HashMap<String, Record>,
     generation: String,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize, PartialEq)]
 struct Record {
     id: String,
     familiar_id: String,
@@ -40,14 +40,32 @@ impl Record {
     }
 }
 impl Catalog {
+    // Captured-history assembly needs ownership metadata only. The head
+    // remains a fresh CLI read and the normal lineage checks still apply.
+    pub(super) fn metadata(&self, id: &str) -> Option<Value> {
+        self.rows.get(id).map(|record| json!(record))
+    }
     pub(super) fn refresh(&mut self, listing: &Value) {
-        self.generation = uuid::Uuid::new_v4().to_string();
-        self.rows.clear();
+        let mut rows = HashMap::new();
+        let mut ambiguous = std::collections::HashSet::new();
         for row in listing["sessions"].as_array().into_iter().flatten() {
             if let Ok(record) = Record::deserialize(row) {
-                self.rows.insert(record.id.clone(), record);
+                if rows.get(&record.id).is_some_and(|prior| prior != &record) {
+                    ambiguous.insert(record.id.clone());
+                }
+                rows.insert(record.id.clone(), record);
             }
         }
+        rows.retain(|id, _| !ambiguous.contains(id));
+        // Only an append keeps the in-process proof of the previous chain.
+        // A restart, removal or changed owner forces a new authorization walk.
+        if self.generation.is_empty()
+            || rows.len() <= self.rows.len()
+            || self.rows.iter().any(|(id, row)| rows.get(id) != Some(row))
+        {
+            self.generation = uuid::Uuid::new_v4().to_string();
+        }
+        self.rows = rows;
     }
 }
 
@@ -96,8 +114,10 @@ fn open(data: &Path, familiar: &str) -> Result<Connection> {
             .execute_batch(include_str!("recall.sql"))
             .map_err(|_| STORE)?,
         1 => (),
+        2 => return Ok(db),
         _ => return Err("This Recall library requires a newer Chat version.".into()),
     }
+    sql(db.execute_batch(include_str!("recall_v2.sql")))?;
     Ok(db)
 }
 
@@ -169,6 +189,14 @@ fn replace(db: &Connection, row: &Record, hash: &str, parts: &[Passage]) -> rusq
     )?;
     let mut index = db.prepare_cached("INSERT INTO words(rowid,body) VALUES(?,?)")?;
     let mut label = db.prepare_cached("INSERT INTO label VALUES(?,?,?)")?;
+    let mut projects = parts
+        .iter()
+        .flat_map(|part| labels::projects(&part.text))
+        .take(24)
+        .collect::<std::collections::BTreeSet<_>>();
+    if projects.is_empty() {
+        projects.insert("Ungrouped".to_owned());
+    }
     for part in parts {
         insert.execute(params![
             row.id,
@@ -183,11 +211,7 @@ fn replace(db: &Connection, row: &Record, hash: &str, parts: &[Passage]) -> rusq
         for topic in labels::topics(&part.text) {
             label.execute(params![id, "topic", topic])?;
         }
-        let mut projects = labels::projects(&part.text);
-        if projects.is_empty() {
-            projects.insert("Ungrouped".into());
-        }
-        for repo in projects {
+        for repo in &projects {
             label.execute(params![id, "project", repo])?;
         }
     }
@@ -217,6 +241,8 @@ pub(crate) struct Request {
     kind: String,
     body: String,
     state: String,
+    subject: String,
+    expires: String,
 }
 
 struct Library<'a> {
@@ -227,14 +253,44 @@ struct Library<'a> {
     epoch: String,
 }
 
+// Choose a UTF-8 safe neighborhood rather than always quoting the first
+// sentence of a long reply. Return only text that occurred in the source.
+fn excerpt(text: &str, query: &str) -> String {
+    let needle = query.split_whitespace().next().unwrap_or("");
+    let pos = if needle.is_empty() {
+        0
+    } else {
+        text.find(needle)
+            .or_else(|| text.to_ascii_lowercase().find(&needle.to_ascii_lowercase()))
+            .unwrap_or(0)
+    };
+    let start = text[..pos]
+        .char_indices()
+        .rev()
+        .nth(89)
+        .map_or(0, |(i, _)| i);
+    text[start..].chars().take(320).collect()
+}
+
 fn sql<T>(result: rusqlite::Result<T>) -> Result<T> {
     result.map_err(|_| STORE.into())
 }
 
 impl<'a> Library<'a> {
     fn load(data: &'a Path, catalog: &'a Catalog, q: &Request) -> Result<Self> {
-        if chat_canonical::head(data, &q.familiar)?.as_deref() != Some(&q.head) {
-            return Err(STALE.into());
+        let current = chat_canonical::head(data, &q.familiar)?.ok_or(STALE)?;
+        if current != q.head {
+            // The runtime publishes its next head at system/init. The window
+            // keeps the last completed session until the stream settles.
+            // Only permit that immediate, captured parent in the gap before
+            // a refreshed ledger. Never index the in-flight transcript.
+            if catalog.rows.contains_key(&current)
+                || chat_origin::captured_input(data, &current)?
+                    .is_none_or(|input| input["parent_session_id"] != q.head)
+            {
+                return Err(STALE.into());
+            }
+            chat_lifecycle::require_active(data, &q.head)?;
         }
         chat_origin::require_chat_origin(data, &q.head)?;
         let head = catalog
@@ -242,10 +298,26 @@ impl<'a> Library<'a> {
             .get(&q.head)
             .filter(|h| h.familiar_id == q.familiar)
             .ok_or(STALE)?;
-        let epoch = format!("{}:{}", catalog.generation, head.id);
+        let db = open(data, &q.familiar)?;
+        let mut epoch = format!("{}:{}", catalog.generation, head.id);
+        if let Some(prior) = sql(db
+            .query_row(
+                "SELECT generation FROM progress WHERE head=?",
+                [&head.id],
+                |r| r.get::<_, String>(0),
+            )
+            .optional())?
+        {
+            if prior
+                .split_once(':')
+                .is_some_and(|(key, _)| key == catalog.generation)
+            {
+                epoch = prior;
+            }
+        }
         Ok(Self {
             data,
-            db: open(data, &q.familiar)?,
+            db,
             catalog,
             head,
             epoch,
@@ -343,6 +415,24 @@ impl<'a> Library<'a> {
                 partial = true;
                 break;
             }
+            if id == self.head.id
+                && lifecycle.get(parent) != Some(&chat_lifecycle::Lifecycle::Deleted)
+            {
+                // The same running process finished this exact parent. Reuse
+                // its verified prefix only after all boundary checks above.
+                let prior = sql(tx.query_row("SELECT generation FROM progress WHERE head=? AND cursor IS NULL AND partial=0", [parent], |r| r.get::<_,String>(0)).optional())?;
+                if let Some(key) = prior.filter(|key| {
+                    key.split_once(':')
+                        .is_some_and(|(generation, _)| generation == self.catalog.generation)
+                }) {
+                    sql(tx.execute(
+                        "UPDATE source SET verified=? WHERE session=?",
+                        params![key, id],
+                    ))?;
+                    self.epoch = key;
+                    break;
+                }
+            }
             cursor = Some(parent.to_owned());
             if start.elapsed().as_millis() >= 15 {
                 break;
@@ -384,27 +474,45 @@ impl<'a> Library<'a> {
             .join(" AND ");
         let (join, order) = if terms.is_empty() {
             ("", "")
+        } else if q.view == "Memory" {
+            // Rank matches on explicit notes above lexical suggestions. A
+            // corrected note is searched by its current wording only.
+            ("JOIN (
+                SELECT rowid AS pid,rank AS score FROM words WHERE words MATCH :terms
+                UNION ALL
+                SELECT m.id AS pid, -1e6 AS score FROM knowledge n
+                JOIN passage m ON m.session=n.session AND m.first=n.first
+                JOIN source z ON z.session=m.session AND z.hash=n.hash
+                WHERE n.state IN ('pinned','corrected') AND NOT EXISTS (
+                    SELECT 1 FROM json_each(:tokens) WHERE instr(lower(n.subject||' '||n.body),lower(value))=0
+                )
+            ) matches ON matches.pid=p.id","matches.score,")
         } else {
             (
                 "JOIN words ON words.rowid=p.id AND words MATCH :terms",
                 "rank,",
             )
         };
-        let query=format!("SELECT p.session,s.hash,p.first,p.day,k.kind,k.body,k.state,k.changed,p.suggestion FROM passage p JOIN source s USING(session) {join}
+        let note_filter = if !terms.is_empty() && q.view == "Memory" {
+            "AND ((matches.score=-1e6 AND k.state IS NOT NULL) OR (matches.score!=-1e6 AND k.state IS NULL))"
+        } else {
+            "AND (:tokens IS NOT NULL)"
+        };
+        let query=format!("SELECT p.session,s.hash,p.first,p.day,k.kind,k.body,CASE WHEN k.expires!='' AND k.expires<date('now') AND k.state IN ('pinned','corrected') THEN 'expired' ELSE k.state END,k.changed,p.suggestion,k.subject,k.expires,p.id FROM passage p JOIN source s USING(session) {join}
             LEFT JOIN knowledge k ON k.session=p.session AND k.hash=s.hash AND k.first=p.first
             WHERE s.verified=:epoch AND p.day>=:after AND p.day<:until AND (:terms='' OR 1)
             AND (:topic='' OR EXISTS(SELECT 1 FROM groups_view WHERE passage=p.id AND axis='topic' AND name=:topic))
             AND (:project='' OR EXISTS(SELECT 1 FROM groups_view WHERE passage=p.id AND axis='project' AND name=:project))
             AND (:kind='' OR COALESCE(k.kind,p.suggestion)=:kind)
-            AND (:memory=0 OR k.state IN ('pinned','corrected') OR (k.state IS NULL AND p.suggestion IS NOT NULL))
-            ORDER BY {order} p.day DESC,p.id DESC LIMIT 21 OFFSET :offset");
+            AND (:memory=0 OR (k.state IN ('pinned','corrected') AND (k.expires='' OR k.expires>=date('now'))) OR (k.state IS NULL AND p.suggestion IS NOT NULL AND NOT EXISTS(SELECT 1 FROM knowledge prior WHERE prior.session=p.session AND prior.first=p.first)))
+            {note_filter} ORDER BY {order} p.day DESC,p.id DESC LIMIT 21 OFFSET :offset");
         let mut stmt = sql(self.db.prepare(&query))?;
         let until = if q.before.is_empty() {
             "~".to_owned()
         } else {
             format!("{}~", q.before)
         };
-        let mut rows=sql(stmt.query(rusqlite::named_params!{":terms":terms,":epoch":self.epoch,":after":q.after,":until":until,":offset":q.offset,":topic":q.topic,":project":q.project,":kind":q.kind,":memory":q.view=="Memory"}))?;
+        let mut rows=sql(stmt.query(rusqlite::named_params!{":terms":terms,":tokens":json!(q.query.split_whitespace().take(12).collect::<Vec<_>>()).to_string(),":epoch":self.epoch,":after":q.after,":until":until,":offset":q.offset,":topic":q.topic,":project":q.project,":kind":q.kind,":memory":q.view=="Memory"}))?;
         let mut hits = vec![];
         let mut stale = false;
         let mut more = false;
@@ -422,12 +530,19 @@ impl<'a> Library<'a> {
                 stale = true;
                 continue;
             };
-            let mut hit = json!({"session":id,"hash":hash,"first":first,"last":part.end,"role":part.role,"day":sql(row.get::<_,String>(3))?,"excerpt":part.text.chars().take(320).collect::<String>()});
+            let mut hit = json!({"session":id,"hash":hash,"first":first,"last":part.end,"role":part.role,"day":sql(row.get::<_,String>(3))?,"excerpt":excerpt(&part.text,&q.query)});
             if let Some(kind) = sql(row.get::<_, Option<String>>(4))? {
-                hit["memory"] = json!({"kind":kind,"body":sql(row.get::<_,String>(5))?,"state":sql(row.get::<_,String>(6))?,"changed":sql(row.get::<_,String>(7))?});
+                hit["memory"] = json!({"kind":kind,"body":sql(row.get::<_,String>(5))?,"state":sql(row.get::<_,String>(6))?,"changed":sql(row.get::<_,String>(7))?,"subject":sql(row.get::<_,String>(9))?,"expires":sql(row.get::<_,String>(10))?});
             }
             if hit["memory"].is_null() {
                 hit["suggestion"] = json!(sql(row.get::<_, Option<String>>(8))?);
+            }
+            if q.view == "Topics" {
+                let mut topics = sql(self.db.prepare_cached("SELECT DISTINCT name FROM groups_view WHERE passage=? AND axis='topic' AND name!='' ORDER BY name"))?;
+                let names = sql(
+                    topics.query_map([sql(row.get::<_, i64>(11))?], |r| r.get::<_, String>(0))
+                )?;
+                hit["topics"] = json!(sql(names.collect::<rusqlite::Result<Vec<_>>>())?);
             }
             hits.push(hit);
         }
@@ -445,7 +560,19 @@ impl<'a> Library<'a> {
             "step" | "rebuild" => self.step(q.action == "rebuild"),
             "search" => self.search(q),
             "groups" => {
-                Ok(json!({"topics":self.groups("topic")?,"projects":self.groups("project")?}))
+                let mut stmt = sql(self.db.prepare("SELECT axis,original,replacement FROM refinement WHERE EXISTS (SELECT 1 FROM label l JOIN passage p ON p.id=l.passage JOIN source s USING(session) WHERE l.axis=refinement.axis AND l.name=original AND s.verified=?) ORDER BY axis,original LIMIT 80"))?;
+                let rows = sql(stmt.query_map([&self.epoch], |r| Ok(json!({"axis":r.get::<_,String>(0)?,"original":r.get::<_,String>(1)?,"replacement":r.get::<_,String>(2)?}))))?;
+                let refinements = sql(rows.collect::<rusqlite::Result<Vec<_>>>())?;
+                Ok(
+                    json!({"topics":self.groups("topic")?,"projects":self.groups("project")?,"refinements":refinements}),
+                )
+            }
+            "split" => {
+                sql(self.db.execute(
+                    "DELETE FROM refinement WHERE axis=? AND original=?",
+                    params![q.kind, q.query],
+                ))?;
+                Ok(json!(true))
             }
             "refine" => {
                 if !matches!(q.kind.as_str(), "topic" | "project")
@@ -485,6 +612,8 @@ impl<'a> Library<'a> {
                         | "Fact"
                         | "Solution"
                 ) || q.body.len() > 4096
+                    || q.subject.len() > 128
+                    || q.expires.len() > 10
                 {
                     return Err("Choose a memory type and a shorter note.".into());
                 }
@@ -493,7 +622,26 @@ impl<'a> Library<'a> {
                 } else {
                     &q.body
                 };
-                sql(self.db.execute("INSERT OR REPLACE INTO knowledge(session,hash,first,kind,body,state,changed) VALUES(?,?,?,?,?,?,datetime('now'))",params![q.session,q.hash,q.first,q.kind,body,q.state]))?;
+                let tx = sql(self.db.transaction())?;
+                let subject = if body.is_empty() {
+                    ""
+                } else {
+                    q.subject.trim()
+                };
+                if !q.expires.is_empty()
+                    && !sql(tx.query_row("SELECT date(?1) IS ?1", [&q.expires], |r| {
+                        r.get::<_, bool>(0)
+                    }))?
+                {
+                    return Err("Choose a valid expiration date.".into());
+                }
+                if !subject.is_empty() && matches!(q.state.as_str(), "pinned" | "corrected") {
+                    // A shared subject is an explicit choice. Never infer that
+                    // two decisions conflict from similar words alone.
+                    sql(tx.execute("UPDATE knowledge SET state='superseded',changed=datetime('now') WHERE kind=? AND subject=? COLLATE NOCASE AND state IN ('pinned','corrected')",params![q.kind,subject]))?;
+                }
+                sql(tx.execute("INSERT OR REPLACE INTO knowledge(session,hash,first,kind,body,state,changed,subject,expires) VALUES(?,?,?,?,?,?,datetime('now'),?,?)",params![q.session,q.hash,q.first,q.kind,body,q.state,subject,q.expires]))?;
+                sql(tx.commit())?;
                 Ok(json!(true))
             }
             _ => Err(STALE.into()),
@@ -596,6 +744,12 @@ mod tests {
         }
     }
     #[test]
+    fn excerpt_finds_a_late_decision_without_cutting_utf8() {
+        let text = format!("{}Decision: Atlas stays local.", "⚒".repeat(30000));
+        assert!(excerpt(&text, "atlas").contains("Decision: Atlas stays local."));
+    }
+
+    #[test]
     fn restart_rebuild_and_exact_evidence() {
         let f = Fixture::new(150);
         assert_eq!(f.library().step(false).unwrap()["more"], true);
@@ -668,6 +822,40 @@ mod tests {
     }
 
     #[test]
+    fn streaming_child_only_allows_its_completed_parent() {
+        let mut f = Fixture::new(3);
+        let newest = f.catalog.rows.remove("3").unwrap();
+        f.q.head = "2".into();
+        f.sync();
+        assert_eq!(f.find("ticket1")["hits"][0]["session"], "1");
+        assert_eq!(f.find("ticket3")["hits"], json!([]));
+        f.q.head = "1".into();
+        assert!(Library::load(&f.root, &f.catalog, &f.q).is_err());
+        f.q.head = "2".into();
+        let mut ledger = f
+            .catalog
+            .rows
+            .values()
+            .map(|r| json!(r))
+            .collect::<Vec<_>>();
+        ledger.push(json!(newest));
+        let previous_epoch = f.library().epoch;
+        f.catalog.refresh(&json!({"sessions":ledger}));
+        assert_eq!(f.catalog.rows.len(), 3);
+        assert!(Library::load(&f.root, &f.catalog, &f.q).is_err());
+        f.q.head = "3".into();
+        f.sync();
+        assert_eq!(f.library().epoch, previous_epoch);
+        assert_eq!(f.find("ticket1")["hits"][0]["session"], "1");
+        assert_eq!(f.find("ticket3")["hits"][0]["session"], "3");
+        let mut duplicate = json!(newest);
+        duplicate["project_root"] = json!("/other");
+        ledger.push(duplicate);
+        f.catalog.refresh(&json!({"sessions":ledger}));
+        assert!(Library::load(&f.root, &f.catalog, &f.q).is_err());
+    }
+
+    #[test]
     fn delete_during_index_and_stale_requests() {
         use chat_lifecycle::{change, Lifecycle};
         let f = Fixture::new(130);
@@ -680,6 +868,44 @@ mod tests {
         assert!(Library::load(&f.root, &f.catalog, &f.q).is_err());
         assert!(!path(&f.root, "fox").exists());
         assert!(change(&f.root, "130", Lifecycle::Active).is_err());
+    }
+
+    #[test]
+    fn memory_subject_and_expiry_preserve_the_original_evidence() {
+        let f = Fixture::new(3);
+        f.sync();
+        let mut library = f.library();
+        for i in 1..=3 {
+            let hit = &f.find(&format!("ticket{i}"))["hits"][0];
+            library
+                .execute(&Request {
+                    action: "remember".into(),
+                    session: i.to_string(),
+                    first: 1,
+                    hash: hit["hash"].as_str().unwrap().into(),
+                    kind: "Decision".into(),
+                    body: format!("Milestone {i}"),
+                    state: "pinned".into(),
+                    subject: if i == 3 { "Other" } else { "Release" }.into(),
+                    expires: if i == 3 { "2000-01-01" } else { "" }.into(),
+                    ..Default::default()
+                })
+                .unwrap();
+        }
+        assert_eq!(
+            f.find("ticket1")["hits"][0]["memory"]["state"],
+            "superseded"
+        );
+        assert_eq!(f.find("ticket3")["hits"][0]["memory"]["state"], "expired");
+        let memory = library
+            .search(&Request {
+                view: "Memory".into(),
+                query: "Milestone".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(memory["hits"].as_array().unwrap().len(), 1);
+        assert_eq!(memory["hits"][0]["session"], "2");
     }
 
     #[test]
@@ -752,11 +978,8 @@ mod tests {
         for (i, (_, query, kind)) in examples.iter().enumerate() {
             let page = f.find(query);
             let hits = page["hits"].as_array().unwrap();
-            if let Some(rank) = hits
-                .iter()
-                .take(5)
-                .position(|h| h["session"] == (i + 1).to_string())
-            {
+            let expected = (i + 1).to_string();
+            if let Some(rank) = hits.iter().take(5).position(|h| h["session"] == expected) {
                 matched += 1;
                 reciprocal += 1. / (rank + 1) as f64;
                 assert_eq!(hits[rank]["suggestion"].as_str(), *kind);
@@ -783,6 +1006,23 @@ mod tests {
         q.project = q.body.clone();
         q.query.clear();
         assert_eq!(lib.search(&q).unwrap()["hits"][0]["session"], "2");
+        q.action = "groups".into();
+        assert_eq!(
+            lib.execute(&q).unwrap()["refinements"][0]["original"],
+            "opencoven/chat"
+        );
+        q.action = "split".into();
+        q.kind = "project".into();
+        q.query = "opencoven/chat".into();
+        lib.execute(&q).unwrap();
+        q.kind.clear();
+        q.query.clear();
+        q.project = "opencoven/chat".into();
+        q.view = "Topics".into();
+        assert!(!lib.search(&q).unwrap()["hits"][0]["topics"]
+            .as_array()
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
@@ -791,7 +1031,9 @@ mod tests {
         use std::time::Instant;
         let n = std::env::var("RECALL_SESSIONS").map_or(25000, |s| s.parse::<usize>().unwrap());
         assert!((25000..=100000).contains(&n));
-        let f = Fixture::new(n);
+        let mut f = Fixture::new(n + 1);
+        let last = f.catalog.rows.remove(&(n + 1).to_string()).unwrap();
+        f.q.head = n.to_string();
         let start = Instant::now();
         let mut index = f.library();
         let cold = start.elapsed();
@@ -831,6 +1073,40 @@ mod tests {
         }
         search.sort();
         jump.sort();
+        let mut broad = vec![];
+        for _ in 0..20 {
+            let t = Instant::now();
+            assert_eq!(
+                index
+                    .search(&Request {
+                        query: "repository".into(),
+                        ..Default::default()
+                    })
+                    .unwrap()["more"],
+                true
+            );
+            broad.push(t.elapsed());
+        }
+        broad.sort();
+        let t = Instant::now();
+        index.groups("topic").unwrap();
+        let groups = t.elapsed();
+        drop(index);
+        f.q.head.clone_from(&last.id);
+        f.catalog.rows.insert(last.id.clone(), last);
+        let t = Instant::now();
+        let mut updated = f.library();
+        assert_eq!(updated.step(false).unwrap()["more"], false);
+        let incremental = t.elapsed();
+        assert_eq!(f.find("ticket1")["more"], true);
+        let originals: u64 = fs::read_dir(f.root.join("coven-transcripts"))
+            .unwrap()
+            .map(|e| e.unwrap().metadata().unwrap().len())
+            .sum();
+        println!(
+            "originals={originals} broad_p95={:?} groups={groups:?} incremental={incremental:?}",
+            broad[18]
+        );
         println!("sessions={n} messages={count} cold={cold:?} index={elapsed:?} db_bytes={disk} search_p95={:?} jump_p95={:?}",search[94],jump[94]);
     }
 }

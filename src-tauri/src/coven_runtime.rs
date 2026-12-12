@@ -1427,9 +1427,11 @@ pub(crate) async fn coven_runtime_read_attachment(
 #[tauri::command]
 pub(crate) async fn coven_runtime_read(
     app: AppHandle,
+    state: State<'_, CovenRuntimeState>,
     id: String,
     depth: Option<u32>,
 ) -> Result<Value, String> {
+    let catalog = state.recall.clone();
     let budget = Budget::at_depth(depth.unwrap_or(1))?;
     let data = app
         .path()
@@ -1439,12 +1441,26 @@ pub(crate) async fn coven_runtime_read(
         let _storage = crate::chat_lifecycle::STORAGE_LOCK
             .lock()
             .map_err(|_| "Chat's archive and delete records are unavailable.")?;
-        read_session(&data, &id, budget)
+        read_with_lookup(&data, &id, budget, |parent| {
+            match catalog.lock().ok().and_then(|c| c.metadata(parent)) {
+                Some(value) => Ok(value),
+                None => get_session(parent),
+            }
+        })
     })
     .await
 }
 
 fn read_session(data: &Path, id: &str, budget: Budget) -> Result<Value, String> {
+    read_with_lookup(data, id, budget, get_session)
+}
+
+fn read_with_lookup(
+    data: &Path,
+    id: &str,
+    budget: Budget,
+    resolve: impl FnMut(&str) -> Result<Value, String>,
+) -> Result<Value, String> {
     crate::chat_lifecycle::require_visible(data, id)?;
     crate::chat_origin::require_chat_origin(data, id)?;
     let familiar = crate::chat_canonical::require_current(data, id)?;
@@ -1452,12 +1468,21 @@ fn read_session(data: &Path, id: &str, budget: Budget) -> Result<Value, String> 
     if selected.get("familiar_id").and_then(Value::as_str) != Some(familiar.as_str()) {
         return Err("This chat is no longer recorded as belonging to the familiar you selected. Choose Refresh local data in the details panel, then open the familiar again.".into());
     }
-    read_session_contents(data, &selected, budget)
+    contents_with_lookup(data, &selected, budget, resolve)
 }
 
 fn read_session_contents(data: &Path, selected: &Value, budget: Budget) -> Result<Value, String> {
+    contents_with_lookup(data, selected, budget, get_session)
+}
+
+fn contents_with_lookup(
+    data: &Path,
+    selected: &Value,
+    budget: Budget,
+    resolve: impl FnMut(&str) -> Result<Value, String>,
+) -> Result<Value, String> {
     let deadline = Instant::now() + Duration::from_secs(60);
-    if let Some((events, has_more)) = read_captured_history(data, selected, budget, get_session)? {
+    if let Some((events, has_more)) = read_captured_history(data, selected, budget, resolve)? {
         return Ok(
             json!({"session": normalize_session(selected)?, "events": events, "hasMore": has_more}),
         );
