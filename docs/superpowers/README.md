@@ -19,6 +19,7 @@ status changes, update both.
 
 | Spec | Status (2026-11-23) |
 | --- | --- |
+| [Familiar handoffs](specs/2026-12-06-familiar-handoffs-design.md) | Current, tracks #782 |
 | [Windows project reader](specs/2026-11-15-windows-project-reader.md) | Delivered in v0.1.3 |
 | [Mobile first release](specs/2026-11-12-mobile-first-release-design.md) | Current, milestone 1 delivered |
 | [Coven Chat polish](specs/2026-11-11-coven-chat-polish-design.md) | Delivered in v0.1.2 |

@@ -1,0 +1,180 @@
+/* Hand off (#782): one sheet, two steps. Shares the Settings sheet's surface. */
+.coven-handoff {
+  width: min(560px, calc(100vw - 48px));
+  max-height: min(640px, calc(100vh - 64px));
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 20px;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  box-shadow: 0 24px 72px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+}
+
+.coven-handoff::backdrop {
+  background: rgba(5, 5, 9, 0.6);
+  backdrop-filter: blur(10px) saturate(120%);
+}
+
+.coven-handoff-frame {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+}
+
+.coven-handoff-head {
+  padding: 20px 22px 8px;
+}
+
+.coven-handoff-head h2 {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+
+.coven-handoff-head p,
+.coven-handoff-note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.coven-handoff-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px 22px 12px;
+  overflow: auto;
+}
+
+.coven-handoff-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.coven-handoff-choices legend,
+.coven-handoff-label {
+  margin-bottom: 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.coven-handoff-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.coven-handoff-choice:hover {
+  background: var(--bg-hover);
+}
+
+.coven-handoff-choice:has(input:checked) {
+  border-color: var(--accent-presence);
+  background: var(--bg-elevated);
+}
+
+.coven-handoff-choice:has(input:focus-visible) {
+  outline: 2px solid var(--ring-focus);
+  outline-offset: 1px;
+}
+
+.coven-handoff-choice-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.coven-handoff-choice-name {
+  font-size: 13px;
+}
+
+.coven-handoff-choice-id {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.coven-handoff-brief,
+.coven-handoff-preview {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  background: var(--bg-sunken);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.coven-handoff-brief {
+  resize: vertical;
+}
+
+.coven-handoff-brief:focus-visible,
+.coven-handoff-preview:focus-visible {
+  outline: 2px solid var(--ring-focus);
+  outline-offset: 1px;
+}
+
+.coven-handoff-preview {
+  max-height: 280px;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.coven-handoff-summary {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.coven-handoff-summary div {
+  display: flex;
+  gap: 8px;
+}
+
+.coven-handoff-summary dt {
+  min-width: 40px;
+  color: var(--text-muted);
+}
+
+.coven-handoff-summary dd {
+  margin: 0;
+}
+
+.coven-handoff-warning {
+  display: block;
+  margin: 0;
+  color: var(--color-warning);
+  font-size: 12px;
+}
+
+.coven-handoff-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 22px 18px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .coven-handoff[open] {
+    animation: coven-settings-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}

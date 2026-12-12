@@ -73,6 +73,7 @@ const covenRuntimeCommands = [
   'coven_runtime_allow',
   'coven_runtime_decline',
   'coven_runtime_permission_log',
+  'coven_runtime_handoffs',
 ];
 // Missions (#155): one bounded, read-only familiar mission over the CLI's
 // `coven missions` commands. The webview names a mission by its id; adoption
