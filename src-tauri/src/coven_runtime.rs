@@ -751,6 +751,7 @@ fn execute_command(
 
 #[derive(Default)]
 struct ProcessReport {
+    legacy_refusal: bool,
     stderr: String,
     /// Set only after complete stream validation and natural child settlement.
     exit_code: Option<i32>,
@@ -868,6 +869,7 @@ fn execute_command_output(
     }
     if let Some(sink) = diagnostics {
         sink.exit_code = status.and_then(|status| status.code());
+        sink.legacy_refusal = run_budget::refused_unobserved(&errors, sink.exit_code);
     }
     let diagnostic = stderr_text(&errors);
     if !status.is_some_and(|status| status.success()) {
@@ -2659,7 +2661,7 @@ fn send_turn_with_history(
         && input.session_id.is_some()
         && !streamed.get()
         && run.as_ref().is_err_and(|error| error != RUN_CANCELLED)
-        && run_budget::refused_unobserved(&process_report.stderr)
+        && process_report.legacy_refusal
     {
         budgeted.set(false);
         process_report = ProcessReport::default();
@@ -4824,6 +4826,35 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn only_a_settled_legacy_refusal_can_retry_without_an_allowance() {
+        let mut report = ProcessReport::default();
+        for (output, expected) in [("", true), ("{", false)] {
+            let mut command = Command::new("/bin/sh");
+            command.args([
+                "-c",
+                r#"echo 'Error: Saved engine continuation is unconfirmed or unavailable; unfinished work cannot be replayed as a new conversation.' >&2; printf '%s' "$1"; exit 1"#,
+                "fixture",
+                output,
+            ]);
+            let error = execute_command_bounded(
+                command,
+                &AtomicBool::new(false),
+                READ_TIMEOUT,
+                Some(&mut |_| panic!("no valid events")),
+                OUTPUT_LIMIT,
+                Some(&mut report),
+            )
+            .unwrap_err();
+            assert_eq!(report.legacy_refusal, expected);
+            if !expected {
+                assert_eq!(error, "Coven returned an incomplete stream event.");
+                assert_eq!(report.exit_code, None);
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn process_failure_hands_back_stderr_for_the_report() {
         let mut command = Command::new("/bin/sh");
         command.arg("-c").arg("echo oops >&2; exit 3");
@@ -4845,6 +4876,7 @@ mod tests {
         let mut report = ProcessReport {
             stderr: "stale".into(),
             exit_code: Some(99),
+            legacy_refusal: true,
         };
         execute_command_bounded(
             command,
@@ -4869,6 +4901,7 @@ mod tests {
         let mut report = ProcessReport {
             stderr: "stale".into(),
             exit_code: Some(99),
+            legacy_refusal: true,
         };
         let error = execute_command_bounded(
             command,
