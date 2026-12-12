@@ -18,6 +18,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: '.node-version'
-      - run: node --test scripts/surface-claim-guard.test.mjs
+      - run: node --test scripts/surface-claim-guard.test.mjs scripts/surface-claim-guard-worktrees.test.mjs
       - name: Hook settings parse and point at the guard
         run: node -e "const s=require('./.claude/settings.json');const c=s.hooks.PreToolUse[0].hooks[0].command;if(!c.includes('scripts/surface-claim-guard.mjs'))process.exit(1)"

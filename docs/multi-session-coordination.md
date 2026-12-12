@@ -30,7 +30,7 @@ carries the issue number, and `ListAgents` lists live Claude Code sessions. Then
 latest claim. If the work overlaps, coordinate on the issue rather than in a peer message, which can
 be held or expire. If it doesn't overlap, carry on and say so in your progress file.
 
-**What it can't see:** Codex and Copilot sessions don't run Claude Code hooks, and a session that
+**What it can't see:** files changed through `Bash` (`sed -i`, `git apply`, `mv`) don't trigger it. Codex and Copilot sessions don't run Claude Code hooks, and a session that
 only plans (no edits yet) has claimed nothing. An empty ledger means "no Claude Code edits in the
 last two hours", not "nobody is working". Issue claims stay the source of truth.
 
@@ -39,4 +39,6 @@ last two hours", not "nobody is working". Issue claims stay the source of truth.
 coven-cave already wrote this ledger whenever they edited a Chat worktree, because the hook files
 an edit under the repository whose `.worktrees/` holds it. Keep the two copies compatible.
 
-Tests: `node --test scripts/surface-claim-guard.test.mjs`, run by the **Agent hooks** workflow.
+The hook waits up to one second for another Chat writer. If it cannot take the lock, it skips recording this edit and lets the edit proceed. A lock left behind for over five seconds can be reclaimed. Other tools that ignore the lock can still overwrite claims.
+
+Tests: `node --test scripts/surface-claim-guard*.test.mjs`, run by the **Agent hooks** workflow.

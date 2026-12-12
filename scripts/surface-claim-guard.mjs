@@ -4,7 +4,7 @@
  * surface-claim-guard.mjs — PreToolUse hook that operationalizes the
  * surface-claim coordination protocol (docs/multi-session-coordination.md §1).
  *
- * Ported unchanged in behaviour from OpenCoven/coven-cave (#780). Cave-rooted
+ * Adapted from OpenCoven/coven-cave (#780). Cave-rooted
  * sessions already wrote Chat's ledger when they edited a Chat worktree, so the
  * two copies must keep the same file format and the same 2h TTL. The incident
  * ids below (cave-ahc91, the /api/theme race) refer to coven-cave history.
@@ -38,7 +38,15 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmdirSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 
 /** Claims older than this (no edit activity) are treated as dead and pruned. */
@@ -71,6 +79,56 @@ function relAge(ms, now) {
   if (mins < 60) return `${mins}m ago`;
   const hrs = Math.round(mins / 60);
   return `${hrs}h ago`;
+}
+
+/**
+ * The checkout a path sits in and the primary checkout that owns it, read from
+ * `.git` (a directory in the primary checkout, a `gitdir:` file in a worktree)
+ * so a worktree counts wherever it was created. Null outside a repository.
+ */
+function checkoutOf(start) {
+  for (let dir = start; ; dir = path.dirname(dir)) {
+    const dotGit = path.join(dir, '.git');
+    const found = statSync(dotGit, { throwIfNoEntry: false });
+    if (found?.isDirectory()) return { root: dir, primary: dir };
+    if (found?.isFile()) {
+      const gitdir = /^gitdir: (.+)$/m.exec(readFileSync(dotGit, 'utf8'))?.[1];
+      const worktree = gitdir && /^(.*)[\\/]\.git[\\/]worktrees[\\/][^\\/]+$/.exec(gitdir.trim());
+      return { root: dir, primary: worktree ? path.resolve(dir, worktree[1]) : dir };
+    }
+    if (path.dirname(dir) === dir) return null;
+  }
+}
+
+/** Holds the ledger while `work` reads and rewrites it; waits at most ~1 s. */
+function withLedgerLock(claimsDir, work) {
+  const lock = path.join(claimsDir, '.claims.lock');
+  const deadline = Date.now() + 1000;
+  let held = false;
+  try {
+    mkdirSync(claimsDir, { recursive: true });
+    while (!held && Date.now() < deadline) {
+      try {
+        mkdirSync(lock);
+        held = true;
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+        // A hook killed mid-write leaves its lock behind; take it after 5 s.
+        const age = Date.now() - (statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? Date.now());
+        if (age > 5000) rmdirSync(lock);
+        else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+      }
+    }
+  } catch {
+    return undefined;
+  }
+  // Never overwrite a concurrent update if the wait expired. Editing still proceeds.
+  if (!held) return undefined;
+  try {
+    return work();
+  } finally {
+    rmdirSync(lock);
+  }
 }
 
 function main() {
@@ -112,16 +170,29 @@ function main() {
   const segments = absTarget.split(path.sep);
   const wtIndex = segments.indexOf('.worktrees');
   const inWorktree = wtIndex !== -1 && segments.length > wtIndex + 2;
-  const worktreeUnit = inWorktree ? segments[wtIndex + 1] : null;
+  const target = checkoutOf(path.dirname(absTarget));
+  // Same repository, whichever checkout either side is in. Anything else falls
+  // back to the path itself, which is how Cave sessions reach Chat's ledger.
+  const shared =
+    !inWorktree && target !== null && target.primary === checkoutOf(projectRoot)?.primary;
+  const worktreeUnit = inWorktree
+    ? segments[wtIndex + 1]
+    : shared && target.root !== target.primary
+      ? path.basename(target.root)
+      : null;
   const relPath = inWorktree
     ? segments.slice(wtIndex + 2).join(path.sep)
-    : path.relative(projectRoot, absTarget);
+    : path.relative(shared ? target.root : projectRoot, absTarget);
 
   // The ledger must live in ONE place or it cannot correlate anything. Deriving
   // it from projectRoot would give a worktree-rooted session its own
   // .claude/claims.json inside the worktree, so no session would ever see
   // another's claims — the same inertness by a different route.
-  const repoRoot = wtIndex !== -1 ? segments.slice(0, wtIndex).join(path.sep) : projectRoot;
+  const repoRoot = inWorktree
+    ? segments.slice(0, wtIndex).join(path.sep)
+    : shared
+      ? target.primary
+      : projectRoot;
   // Outside the project, or coordination plumbing itself — don't track.
   if (
     !relPath ||
@@ -135,6 +206,15 @@ function main() {
 
   const claimsDir = path.join(repoRoot, '.claude');
   const claimsPath = path.join(claimsDir, 'claims.json');
+  return done(
+    withLedgerLock(claimsDir, () =>
+      claim({ sessionId, surface, worktreeUnit, claimsDir, claimsPath }),
+    ),
+  );
+}
+
+/** Records the claim; returns the hook's warning when another session holds it. */
+function claim({ sessionId, surface, worktreeUnit, claimsDir, claimsPath }) {
   const now = Date.now();
 
   // ── Load + prune ────────────────────────────────────────────────────────────
@@ -142,7 +222,7 @@ function main() {
   if (existsSync(claimsPath)) {
     try {
       const parsed = JSON.parse(readFileSync(claimsPath, 'utf8'));
-      if (parsed && typeof parsed === 'object') claims = parsed;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) claims = parsed;
     } catch {
       claims = {}; // Corrupt file — start fresh rather than break the edit.
     }
@@ -164,11 +244,17 @@ function main() {
     if (isMeta(key) || key === sessionId) continue;
     const surfaces = Array.isArray(entry?.surfaces) ? entry.surfaces : [];
     if (surfaces.includes(surface)) {
+      // `files` says when and where this file was edited. Cave's copy doesn't
+      // write it, so its entries fall back to the session's last edit.
+      const file = entry.files?.[surface];
+      const at = Date.parse(file?.at ?? '');
+      if (Number.isFinite(at) && now - at > TTL_MS) continue;
+      const worktree = file ? file.worktree : entry.worktree;
       collisions.push({
         session: shortId(key),
-        age: relAge(liveAt(entry), now),
+        age: relAge(Number.isFinite(at) ? at : liveAt(entry), now),
         intent: entry?.intent,
-        worktree: typeof entry?.worktree === 'string' ? entry.worktree : null,
+        worktree: typeof worktree === 'string' ? worktree : null,
       });
     }
   }
@@ -177,11 +263,19 @@ function main() {
   const mine =
     claims[sessionId] && typeof claims[sessionId] === 'object' ? claims[sessionId] : null;
   const surfaces = mine && Array.isArray(mine.surfaces) ? mine.surfaces : [];
-  if (!surfaces.includes(surface)) surfaces.push(surface);
+  const kept = [...surfaces.filter((item) => item !== surface), surface].slice(-MAX_SURFACES);
+  const files = Object.fromEntries(
+    Object.entries(mine?.files ?? {}).filter(([name]) => kept.includes(name)),
+  );
+  files[surface] = {
+    at: new Date(now).toISOString(),
+    ...(worktreeUnit ? { worktree: worktreeUnit } : {}),
+  };
   claims[sessionId] = {
     started: mine?.started || new Date(now).toISOString(),
     updated: new Date(now).toISOString(),
-    surfaces: surfaces.slice(-MAX_SURFACES),
+    surfaces: kept,
+    files,
     ...(worktreeUnit ? { worktree: worktreeUnit } : {}),
     ...(mine?.intent ? { intent: mine.intent } : {}),
   };
@@ -204,7 +298,7 @@ function main() {
     /* best effort — never break the edit over a claims write */
   }
 
-  if (collisions.length === 0) return done(); // Silent in the common case.
+  if (collisions.length === 0) return undefined; // Silent in the common case.
 
   const lines = collisions.map(
     (c) =>
@@ -217,12 +311,12 @@ function main() {
     `Another Claude session may be editing this file. Surfaces are canonical, so this ` +
     `collides even across separate worktrees — being isolated on disk does not stop two ` +
     `sessions duplicating the same reasoning. Before continuing, confirm you won't clobber ` +
-    `or duplicate its work; coordinate with the user.`;
+    `or duplicate its work; coordinate on the issue.`;
 
-  return done({
+  return {
     systemMessage: msg,
     hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: msg },
-  });
+  };
 }
 
 try {
