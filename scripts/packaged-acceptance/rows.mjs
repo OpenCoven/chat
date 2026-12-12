@@ -355,13 +355,67 @@ export async function quoteRow(s, familiar, requests) {
   try {
     const composer = await composerOf(s, familiar);
     await clearComposer(s, composer);
-    const passage = `const bubble = [...document.querySelectorAll('.fr-bubble--familiar')]
-        .find((node) => node.textContent.includes('three steps'));
+    const reply = `const bubble = [...document.querySelectorAll('.fr-bubble--familiar')]
+        .find((node) => node.textContent.includes('three steps'));`;
+    // The resize and Settings can leave this earlier reply above the
+    // transcript viewport, even after its link has received focus.
+    let previousBounds = null;
+    const bounds = await until(
+      'both ends of the quote passage to be visible and stable',
+      async () => {
+        const current = await s.execute(`${reply}
+          const first = bubble.querySelector('p');
+          const last = bubble.querySelector('li [role="link"]');
+          const boxes = [first, last].map(node => node.getBoundingClientRect());
+          const visible = [first, last].every((node, i) => {
+            const { left, top, width, height } = boxes[i];
+            return width > 0 && height > 0 &&
+              node.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+          });
+          if (!visible) {
+            bubble.scrollIntoView({ block: 'center', behavior: 'instant' });
+            return null;
+          }
+          return boxes.map(b => Math.round(b.top)).join(':');`);
+        const stable = current !== null && current === previousBounds;
+        previousBounds = current;
+        return stable && current;
+      },
+      5_000,
+    );
+    row.note('paragraph and link positions before selection', bounds);
+    const passage = `${reply}
       const items = bubble.querySelectorAll('li');
       range.setStart(bubble.querySelector('p'), 0);
       range.setEnd(items[0], items[0].childNodes.length);`;
-    const selected = await selectText(s, passage);
+    // WebKitGTK can select just a newline after the compact table row (#883).
+    // Establish the input before judging the action. Only an empty selection
+    // gets one more attempt, with the earlier reply brought into view.
+    let selected = await selectText(s, passage);
+    if (!selected.trim()) {
+      row.note('empty first selection before focusing the reply', selected);
+      // Scrolling alone can leave the composer focused and the selection
+      // empty. Focus the fixture link without activating it, then select
+      // between text nodes in its reply instead of block boundaries.
+      const link = await s.one('link', 'Handoff check');
+      await link.focus();
+      row.expect('focus reaches the passage', await s.isActive(link), true);
+      selected = await selectText(
+        s,
+        `const link = document.activeElement;
+        const bubble = link.closest('.fr-bubble--familiar');
+        const start = bubble.querySelector('p').firstChild;
+        const end = link.firstChild;
+        range.setStart(start, 0);
+        range.setEnd(end, end.length);`,
+      );
+    }
     row.note('selection across a paragraph break and a list item', selected);
+    row.expect(
+      'complete quote passage',
+      selected.trim().replace(/\s+/g, ' '),
+      'The plan has three steps. First, read the source. Handoff check',
+    );
     const quote = await s.one('button', 'Quote selection');
     row.check('Quote selection offered', Boolean(quote));
     row.check(
