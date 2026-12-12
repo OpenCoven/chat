@@ -363,6 +363,12 @@
           "markdownDescription": "Enables the coven_runtime_familiars command without any pre-configured scope."
         },
         {
+          "description": "Enables the coven_runtime_handoffs command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-coven-runtime-handoffs",
+          "markdownDescription": "Enables the coven_runtime_handoffs command without any pre-configured scope."
+        },
+        {
           "description": "Enables the coven_runtime_permission_log command without any pre-configured scope.",
           "type": "string",
           "const": "allow-coven-runtime-permission-log",
@@ -691,6 +697,12 @@
           "type": "string",
           "const": "deny-coven-runtime-familiars",
           "markdownDescription": "Denies the coven_runtime_familiars command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the coven_runtime_handoffs command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-coven-runtime-handoffs",
+          "markdownDescription": "Denies the coven_runtime_handoffs command without any pre-configured scope."
         },
         {
           "description": "Denies the coven_runtime_permission_log command without any pre-configured scope.",

@@ -3364,13 +3364,13 @@ describe('the Screen tab', () => {
     ).toEqual(["Open Astra's familiar card", 'Open settings']);
   });
 
-  it('comes after Overview, Activity and Missions and shows the viewer', () => {
+  it('comes after Overview, Activity, Handoffs and Missions and shows the viewer', () => {
     render(<ChatLayout {...props()} familiarId="a" />);
     expect(
       tabs()
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['Overview', 'Activity', 'Missions', 'Screen']);
+    ).toEqual(['Overview', 'Activity', 'Handoffs', 'Missions', 'Screen']);
     expect(document.getElementById('coven-screen-viewer')).toBeNull();
     fireEvent.click(tabs().getByRole('button', { name: 'Screen' }));
     expect(tabs().getByRole('button', { name: 'Screen' })).toHaveAttribute('aria-pressed', 'true');
@@ -4698,5 +4698,79 @@ describe('a familiar asking for permission', () => {
     const access = openSettingsAt('Access');
     expect(within(access).queryByText('Permission log')).not.toBeInTheDocument();
     expect(within(access).queryByText(/Nothing yet/)).not.toBeInTheDocument();
+  });
+});
+
+describe('handing off (#782)', () => {
+  const familiars = [
+    { id: 'f', name: 'Astra' },
+    { id: 'g', name: 'Cody' },
+  ];
+
+  it('labels a handed-off message and opens the sender’s chat from it', () => {
+    const onFamiliar = vi.fn();
+    render(
+      <ChatLayout
+        {...layoutProps()}
+        familiars={familiars}
+        familiarId="g"
+        connected
+        ready
+        onFamiliar={onFamiliar}
+        messages={[
+          {
+            id: '1',
+            role: 'user',
+            text: 'Fix the build.',
+            handoff: { fromFamiliarId: 'f', fromName: 'Astra' },
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByText('Handoff from Astra')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Astra’s chat' }));
+    expect(onFamiliar).toHaveBeenCalledWith('f');
+  });
+
+  it('opens Hand off… from the composer with the draft as the brief, and sends with the run options', () => {
+    const onHandOff = vi.fn();
+    render(
+      <ChatLayout
+        {...layoutProps()}
+        familiars={familiars}
+        familiarId="f"
+        connected
+        ready
+        draft="Please fix the build."
+        onHandOff={onHandOff}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Hand off…' }));
+    const dialog = screen.getByRole('dialog', { name: 'Hand off from Astra' });
+    fireEvent.click(within(dialog).getByRole('radio', { name: /Cody/ }));
+    expect(within(dialog).getByLabelText('Brief')).toHaveValue('Please fix the build.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Review handoff' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send handoff' }));
+    expect(onHandOff).toHaveBeenCalledWith(
+      'g',
+      'Please fix the build.',
+      expect.objectContaining({ harness: expect.any(String) }),
+    );
+  });
+
+  it('offers no Hand off… while a run is going', () => {
+    render(
+      <ChatLayout
+        {...layoutProps()}
+        familiars={familiars}
+        familiarId="f"
+        connected
+        ready
+        busy
+        runFamiliarId="f"
+        onHandOff={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Hand off…' })).toBeDisabled();
   });
 });

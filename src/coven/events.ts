@@ -37,7 +37,20 @@ export type ChatMessage = {
   researchActions?: ResearchAction[];
   attachments?: AttachmentMetadata[];
   tool?: ToolCall;
+  /** Set on a message Chat sent on another familiar's behalf (#782). */
+  handoff?: { fromFamiliarId: string; fromName: string };
 };
+
+/** The sender a saved handoff turn names, when it names one Chat could have written. */
+function handoffSender(event: CovenRunEvent): ChatMessage['handoff'] {
+  if (event.type !== 'user' || event.source !== 'chat-input') return undefined;
+  const handoff = event.handoff;
+  if (typeof handoff !== 'object' || handoff === null || Array.isArray(handoff)) return undefined;
+  const { from_familiar_id: id, from_name: name } = handoff as Record<string, unknown>;
+  if (typeof id !== 'string' || !id || id.length > 128) return undefined;
+  if (typeof name !== 'string' || !name || name.length > 80) return undefined;
+  return { fromFamiliarId: id, fromName: name };
+}
 
 const REQUEST_FENCE = '```coven-permission-request';
 const CLOSING_FENCE = '\n```';
@@ -544,6 +557,7 @@ export function projectEvents(events: readonly CovenRunEvent[]): {
               : [],
           )
         : [];
+    const handoff = handoffSender(event);
     if (text || attachments.length)
       messages.push({
         id: String(index),
@@ -551,6 +565,7 @@ export function projectEvents(events: readonly CovenRunEvent[]): {
         text,
         ...(chatNotice ? { notice: chatNotice } : {}),
         ...(attachments.length ? { attachments } : {}),
+        ...(handoff ? { handoff } : {}),
       });
   }
   return {

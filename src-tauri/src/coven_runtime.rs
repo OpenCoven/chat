@@ -41,6 +41,9 @@ pub(crate) use familiar_projects::open_metadata;
 #[path = "chat_missions.rs"]
 pub(crate) mod missions;
 
+#[path = "chat_handoffs.rs"]
+pub(crate) mod handoffs;
+
 #[path = "companion/runtime.rs"]
 mod companion_adapter;
 pub(crate) use companion_adapter::{
@@ -299,6 +302,24 @@ pub(crate) struct SendInput {
     /// the run's permission, and clients cannot submit it.
     #[serde(skip)]
     grant: Option<crate::chat_approvals::Grant>,
+    /// Set when this turn hands work from another familiar's chat (#782).
+    #[serde(default)]
+    handoff: Option<HandoffInput>,
+}
+
+/// Which chat a handoff comes from. The host checks both against its own
+/// records before the turn starts; the window's word is never enough.
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct HandoffInput {
+    from_familiar_id: String,
+    from_session_id: Option<String>,
+}
+
+/// The line the receiving familiar reads before the brief. The window shows the
+/// same line in its review (`handoffLine` in `src/coven/handoff.ts`).
+pub(crate) fn handoff_line(name: &str, id: &str) -> String {
+    format!("Handoff from {name} ({id}):")
 }
 
 /// A model id Chat passes as `--model`: 1 to 200 bytes that start with a letter
@@ -1041,6 +1062,21 @@ fn validate_input(input: &SendInput) -> Result<(), String> {
         validate_id(id)?;
     }
     attachments::validate(&input.attachments)?;
+    if let Some(handoff) = &input.handoff {
+        validate_id(&handoff.from_familiar_id)?;
+        if let Some(session) = &handoff.from_session_id {
+            validate_id(session)?;
+        }
+        if input.familiar_id.as_deref() == Some(handoff.from_familiar_id.as_str()) {
+            return Err("Choose a different familiar to hand this off to.".into());
+        }
+        if !input.attachments.is_empty() {
+            return Err("A handoff carries text only. Remove the attached files, or send them to this familiar as a message.".into());
+        }
+        if input.prompt.trim().is_empty() {
+            return Err("Write a brief before handing this off.".into());
+        }
+    }
     if (input.prompt.trim().is_empty() && input.attachments.is_empty())
         || input.prompt.len() > 32_768
         || input.prompt.contains('\0')
@@ -1984,6 +2020,31 @@ pub(crate) async fn coven_runtime_send(
     run_in_window(state, data, input, cancel, registration, on_event).await
 }
 
+/// Handoffs a familiar sent or received (#782), each with the receiver's saved
+/// turn. The index and the transcripts are Chat's own; Coven is not asked.
+#[tauri::command]
+pub(crate) async fn coven_runtime_handoffs(
+    app: AppHandle,
+    state: State<'_, CovenRuntimeState>,
+    familiar_id: String,
+) -> Result<Value, String> {
+    let data = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|_| "Cannot locate local chat storage.")?;
+    let runs = state.runs.clone();
+    blocking(move || {
+        let active = runs
+            .lock()
+            .map_err(|_| "Coven runtime state is unavailable.")?
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>();
+        handoffs::list(&data, &familiar_id, |run| active.iter().any(|id| id == run))
+    })
+    .await
+}
+
 /// The window's own run, from admission to its last event.
 async fn run_in_window(
     state: State<'_, CovenRuntimeState>,
@@ -2055,6 +2116,7 @@ fn granted_input(
         attachments: Vec::new(),
         recovery_id: None,
         grant: Some(grant),
+        handoff: None,
     }
 }
 
@@ -2174,6 +2236,33 @@ fn write_decline_notice(data: &Path, session: &str, summary: &str) -> Result<(),
     Ok(())
 }
 
+/// The familiar a handoff comes from, as Coven knows it.
+struct HandoffSender {
+    id: String,
+    name: String,
+    session_id: Option<String>,
+}
+
+fn handoff_sender(familiars: &Value, handoff: &HandoffInput) -> Result<HandoffSender, String> {
+    let familiar = familiars
+        .as_array()
+        .ok_or("Coven returned invalid familiars.")?
+        .iter()
+        .find(|f| f.get("id").and_then(Value::as_str) == Some(handoff.from_familiar_id.as_str()))
+        .ok_or("The familiar handing this off is no longer installed in Coven. Refresh Coven, then try again.")?;
+    // The same name the window shows the person, so the review matches.
+    let name = familiar
+        .get("name")
+        .and_then(Value::as_str)
+        .filter(|name| !name.trim().is_empty())
+        .ok_or("Coven returned invalid familiars.")?;
+    Ok(HandoffSender {
+        id: handoff.from_familiar_id.clone(),
+        name: name.chars().filter(|c| !c.is_control()).take(80).collect(),
+        session_id: handoff.from_session_id.clone(),
+    })
+}
+
 /// Chat's record of what you sent, saved straight after the engine's init
 /// event. It also names the session this one continues and, when files were
 /// attached, the folder they were staged in, so Delete chat can remove it.
@@ -2223,8 +2312,15 @@ fn send_local(
     on_event: &mut dyn FnMut(Value) -> Result<(), String>,
 ) -> Result<Value, String> {
     let grant = input.grant.clone();
+    let handoff = input.handoff.is_some();
     let run_id = input.run_id.clone();
     let result = send_turn(data, input, cancel, on_event);
+    if handoff {
+        let outcome = run_outcome(&result, cancel.load(Ordering::SeqCst));
+        if let Err(error) = handoffs::record_outcome(data, &run_id, outcome) {
+            eprintln!("Handoff record [{run_id}]: {error}");
+        }
+    }
     if let Some(grant) = grant {
         let outcome = run_outcome(&result, cancel.load(Ordering::SeqCst));
         crate::chat_approvals::record_finished(
@@ -2305,6 +2401,16 @@ fn send_turn_with_history(
                     .into(),
             );
         }
+        if let Some(handoff) = &input.handoff {
+            if crate::chat_canonical::head(data, &handoff.from_familiar_id)?
+                != handoff.from_session_id
+            {
+                return Err(
+                    "The chat you're handing off from has changed since this view loaded. Reopen it from the sidebar, then hand off again."
+                        .into(),
+                );
+            }
+        }
     }
     if let Some(id) = &input.session_id {
         crate::chat_lifecycle::require_active(data, id)?;
@@ -2361,17 +2467,46 @@ fn send_turn_with_history(
     if harness == "coven-code" {
         run_budget::require_adapter(&cli_json(&["adapter", "list", "--json"])?)?;
     }
+    let handoff = match &input.handoff {
+        Some(handoff) => Some(handoff_sender(
+            &cli_json(&["familiars", "--json"])?,
+            handoff,
+        )?),
+        None => None,
+    };
     let conversation = migration.as_ref().map_or_else(
         || turn_text(&input.prompt, !input.attachments.is_empty()),
         |migration| migration.prompt.as_str(),
     );
+    // A migrated retry's prompt already carries the line.
+    let conversation = match handoff.as_ref().filter(|_| migration.is_none()) {
+        Some(sender) => std::borrow::Cow::Owned(format!(
+            "{}\n\n{conversation}",
+            handoff_line(&sender.name, &sender.id)
+        )),
+        None => std::borrow::Cow::Borrowed(conversation),
+    };
+    if let (Some(sender), Some(receiver)) = (&handoff, &input.familiar_id) {
+        handoffs::record_start(
+            data,
+            handoffs::Entry {
+                run_id: input.run_id.clone(),
+                from_familiar_id: sender.id.clone(),
+                from_session_id: sender.session_id.clone(),
+                to_familiar_id: receiver.clone(),
+                to_session_id: None,
+                started_ms: crate::chat_approvals::now_ms(),
+                outcome: None,
+            },
+        )?;
+    }
     let sent_prompt = match crate::chat_approvals::turn_note(
         data,
         input.session_id.as_deref(),
         input.grant.is_some(),
     )? {
         Some(note) => format!("{note}\n\n{conversation}"),
-        None => conversation.to_owned(),
+        None => conversation.to_string(),
     };
     // Chat keeps its parent for display, deletion, and canonical-head checks.
     // Only the first migrated turn starts a new native engine session.
@@ -2519,6 +2654,18 @@ fn send_turn_with_history(
             if let Some(migration) = &migration {
                 record["legacy_parent_group"] = json!(migration.previous_group);
             }
+            if let Some(sender) = &handoff {
+                record["handoff"] = json!({
+                    "from_familiar_id": sender.id,
+                    "from_name": sender.name,
+                    "from_session_id": sender.session_id,
+                });
+                // The turn has started; a record that can't name its session
+                // still has its outcome, so the run is not stopped for it.
+                if let Err(error) = handoffs::record_session(data, &input.run_id, id) {
+                    eprintln!("Handoff record [{}]: {error}", input.run_id);
+                }
+            }
             captured_input = Some(record);
             grant_notice_event = input.grant.as_ref().map(|_| {
                 json!({
@@ -2611,7 +2758,7 @@ fn send_turn_with_history(
             .as_ref()
             .filter(|_| input.grant.is_none() && recovery.is_none())
         {
-            if let Some(legacy) = legacy_history::prepare(data, selected, conversation)? {
+            if let Some(legacy) = legacy_history::prepare(data, selected, &conversation)? {
                 if staged.is_some() {
                     attachments::remove(data, &input.run_id)?;
                 }
@@ -3424,6 +3571,7 @@ mod tests {
             }],
             recovery_id: None,
             grant: None,
+            handoff: None,
         };
         let record = input_record("child", &attached);
         assert_eq!(record["attachment_run_id"], "run-7");
@@ -3884,6 +4032,7 @@ mod tests {
             max_turns: None,
             attachments: vec![],
             grant: None,
+            handoff: None,
         };
         let no_cancel = AtomicBool::new(false);
         let mut no_events = |_| panic!("Refused inputs must never execute a model");
@@ -3960,6 +4109,7 @@ mod tests {
             attachments: vec![],
             recovery_id: None,
             grant: None,
+            handoff: None,
         };
         let cancel = AtomicBool::new(false);
         let mut no_events = |_| panic!("Rejected inputs must never execute a model");
@@ -4044,6 +4194,7 @@ mod tests {
             attachments: vec![],
             recovery_id: None,
             grant: None,
+            handoff: None,
         };
         let args = run_arguments(
             &input,
@@ -4119,6 +4270,7 @@ mod tests {
             attachments: vec![],
             recovery_id: None,
             grant: None,
+            handoff: None,
         };
         assert!(run_arguments(
             &input,
@@ -4142,6 +4294,97 @@ mod tests {
         assert!(args.windows(2).any(|pair| pair == ["--permission", "full"]));
         assert!(run_arguments(&input, "codex", Path::new("/safe"), &input.prompt).is_err());
         assert!(run_arguments(&input, "claude", Path::new("/safe"), &input.prompt).is_err());
+    }
+
+    #[test]
+    fn handoff_input_is_checked_before_anything_runs() {
+        let same = run_input(json!({"familiarId": "cody", "handoff": {"fromFamiliarId": "cody"}}));
+        assert_eq!(
+            validate_input(&same).unwrap_err(),
+            "Choose a different familiar to hand this off to."
+        );
+        let forged =
+            run_input(json!({"familiarId": "cody", "handoff": {"fromFamiliarId": "../astra"}}));
+        assert!(validate_input(&forged).is_err());
+        let stale_session = run_input(json!({
+            "familiarId": "cody",
+            "handoff": {"fromFamiliarId": "astra", "fromSessionId": "../x"}
+        }));
+        assert!(validate_input(&stale_session).is_err());
+        let mut with_file =
+            run_input(json!({"familiarId": "cody", "handoff": {"fromFamiliarId": "astra"}}));
+        with_file.attachments = vec![attachments::Attachment {
+            name: "notes.txt".into(),
+            bytes: b"x".to_vec(),
+        }];
+        assert!(validate_input(&with_file)
+            .unwrap_err()
+            .starts_with("A handoff carries text only."));
+        let mut blank =
+            run_input(json!({"familiarId": "cody", "handoff": {"fromFamiliarId": "astra"}}));
+        blank.prompt = "   ".into();
+        assert!(validate_input(&blank).is_err());
+        assert!(serde_json::from_value::<SendInput>(json!({
+            "runId": "r", "prompt": "p",
+            "handoff": {"fromFamiliarId": "astra", "fromName": "Someone else"}
+        }))
+        .is_err());
+        let fine = run_input(json!({"familiarId": "cody", "handoff": {"fromFamiliarId": "astra"}}));
+        assert!(validate_input(&fine).is_ok());
+    }
+
+    #[test]
+    fn the_handoff_line_names_the_sender_as_coven_knows_it() {
+        assert_eq!(
+            handoff_line("Astra", "astra"),
+            "Handoff from Astra (astra):"
+        );
+        let familiars = json!([
+            {"id": "astra", "name": "Astra\u{7}", "display_name": "Astra the Bright"},
+            {"id": "cody", "name": "", "display_name": "Cody"},
+        ]);
+        let from = |id: &str| HandoffInput {
+            from_familiar_id: id.into(),
+            from_session_id: Some("s1".into()),
+        };
+        let astra = handoff_sender(&familiars, &from("astra")).unwrap();
+        assert_eq!(
+            (astra.name.as_str(), astra.session_id.as_deref()),
+            ("Astra", Some("s1"))
+        );
+        assert_eq!(
+            handoff_sender(&familiars, &from("cody")).err().as_deref(),
+            Some("Coven returned invalid familiars.")
+        );
+        assert!(handoff_sender(&familiars, &from("nova"))
+            .err()
+            .unwrap()
+            .starts_with("The familiar handing this off is no longer installed in Coven."));
+    }
+
+    #[test]
+    fn a_handoff_from_a_chat_that_moved_on_is_refused() {
+        let data = std::env::temp_dir().join(format!("chat-handoff-{}", uuid::Uuid::new_v4()));
+        let transcripts = data.join("coven-transcripts");
+        fs::create_dir_all(&transcripts).unwrap();
+        fs::write(
+            transcripts.join("owned.jsonl"),
+            json!({"type":"user","source":"chat-input","session_id":"owned"}).to_string(),
+        )
+        .unwrap();
+        crate::chat_canonical::advance(&data, "cody", None, "owned").unwrap();
+        crate::chat_canonical::ensure_empty(&data, "astra").unwrap();
+        let input = run_input(json!({
+            "sessionId": "owned", "familiarId": "cody",
+            "handoff": {"fromFamiliarId": "astra", "fromSessionId": "earlier"}
+        }));
+        let cancel = AtomicBool::new(false);
+        let mut no_events = |_| panic!("Rejected handoffs must never execute a model");
+        assert!(send_local(&data, input, &cancel, &mut no_events)
+            .unwrap_err()
+            .starts_with("The chat you're handing off from has changed since this view loaded."));
+        assert_eq!(handoffs::load(&data).unwrap(), Vec::new());
+        fs::remove_dir_all(data).unwrap();
     }
 
     fn run_input(options: Value) -> SendInput {
@@ -4804,6 +5047,7 @@ mod tests {
             attachments: vec![],
             recovery_id: None,
             grant: None,
+            handoff: None,
         };
         let args = run_arguments(
             &input,
@@ -4836,6 +5080,7 @@ mod tests {
             attachments: vec![],
             recovery_id: None,
             grant: None,
+            handoff: None,
         };
         let args =
             run_arguments(&input, "claude", Path::new("/workspace"), "note\n\nprompt").unwrap();
@@ -4900,6 +5145,7 @@ mod tests {
                 attachments: vec![],
                 recovery_id: None,
                 grant: None,
+                handoff: None,
             },
             &cancel,
             &mut no_events,
@@ -4962,6 +5208,7 @@ mod tests {
                 attachments: vec![],
                 recovery_id: None,
                 grant: None,
+                handoff: None,
             },
             &cancel,
             &mut no_events,
@@ -5323,6 +5570,7 @@ mod tests {
                 attachments: vec![],
                 recovery_id: None,
                 grant: None,
+                handoff: None,
             };
             let mut observed = Vec::new();
             let result = send_local(&data, input, &cancel, &mut |event| {
@@ -5471,6 +5719,7 @@ mod tests {
             }],
             recovery_id: None,
             grant: None,
+            handoff: None,
         };
         let mut observed = Vec::new();
         send_local(&data, input, &AtomicBool::new(false), &mut |event| {
@@ -5549,6 +5798,99 @@ mod tests {
         )
         .is_err());
         println!("Verified attachment delivery and archive, restore and delete for {id}");
+    }
+
+    #[test]
+    #[ignore = "opt-in configured-model probe: creates one real Coven session for a handoff"]
+    fn installed_native_chat_handoff() {
+        assert_eq!(
+            std::env::var("COVEN_CHAT_MODEL_SMOKE").as_deref(),
+            Ok("1"),
+            "Set COVEN_CHAT_MODEL_SMOKE=1 to authorize the configured-model probe."
+        );
+        let receiver = std::env::var("COVEN_CHAT_SMOKE_FAMILIAR")
+            .expect("Set COVEN_CHAT_SMOKE_FAMILIAR to the receiving familiar's id.");
+        let sender = std::env::var("COVEN_CHAT_SMOKE_SENDER")
+            .expect("Set COVEN_CHAT_SMOKE_SENDER to the sending familiar's id.");
+        let harness =
+            std::env::var("COVEN_CHAT_SMOKE_HARNESS").unwrap_or_else(|_| "coven-code".into());
+        let data =
+            std::env::temp_dir().join(format!("chat-handoff-smoke-{}", uuid::Uuid::new_v4()));
+        println!("Handoff smoke storage: {}", data.display());
+        // The sender's id appears only in the line the host adds, so a reply
+        // that names it proves the line reached the engine.
+        let input = SendInput {
+            run_id: uuid::Uuid::new_v4().to_string(),
+            prompt: "Reply with exactly the familiar id that appears in parentheses on the first line of this message, nothing else. Do not use tools or access files.".into(),
+            session_id: None,
+            familiar_id: Some(receiver.clone()),
+            harness: Some(harness),
+            model: None,
+            think: false,
+            speed: None,
+            max_turns: None,
+            attachments: vec![],
+            recovery_id: None,
+            grant: None,
+            handoff: Some(HandoffInput {
+                from_familiar_id: sender.clone(),
+                from_session_id: None,
+            }),
+        };
+        let run_id = input.run_id.clone();
+        let cancel = AtomicBool::new(false);
+        let result = send_local(&data, input, &cancel, &mut |_| Ok(()))
+            .expect("Actual configured-model handoff failed");
+        let session = result["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|event| event["type"] == "system" && event["subtype"] == "init")
+            .map(|event| event["session_id"].as_str().unwrap().to_owned())
+            .expect("The handoff turn never started a session");
+        println!("Handoff session: {session}");
+
+        let saved = handoffs::load(&data).unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].run_id, run_id);
+        assert_eq!(saved[0].from_familiar_id, sender);
+        assert_eq!(saved[0].to_familiar_id, receiver);
+        assert_eq!(saved[0].to_session_id.as_deref(), Some(session.as_str()));
+        assert_eq!(saved[0].outcome.as_deref(), Some("completed"));
+
+        let events = read_local_events(&data, &session).unwrap().unwrap();
+        let input = events
+            .iter()
+            .find(|event| is_captured_input(event))
+            .unwrap();
+        assert_eq!(input["handoff"]["from_familiar_id"], sender.as_str());
+        assert!(!input["handoff"]["from_name"].as_str().unwrap().is_empty());
+        let reply: String = events
+            .iter()
+            .filter_map(|event| match event["type"].as_str() {
+                Some("text_delta") => event["text"].as_str().map(str::to_owned),
+                Some("assistant") => event
+                    .pointer("/message/content")
+                    .and_then(Value::as_array)
+                    .map(|blocks| {
+                        blocks
+                            .iter()
+                            .filter_map(|block| block["text"].as_str())
+                            .collect::<String>()
+                    }),
+                _ => None,
+            })
+            .collect();
+        println!("Receiver replied: {reply:?}");
+        assert!(
+            reply.contains(sender.as_str()),
+            "the handoff line did not reach the engine"
+        );
+
+        let listed = handoffs::list(&data, &sender, |_| false).unwrap();
+        assert_eq!(listed["handoffs"][0]["status"], "finished");
+        assert!(listed["handoffs"][0]["events"].as_array().is_some());
+        fs::remove_dir_all(&data).unwrap();
     }
 
     #[test]

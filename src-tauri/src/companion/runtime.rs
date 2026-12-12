@@ -220,6 +220,7 @@ fn companion_run(
                 attachments: Vec::new(),
                 recovery_id: request.recovery_id.clone(),
                 grant,
+                handoff: None,
             };
             send_local(&data, input, &cancel, &mut |event| {
                 worker_record.observe(event.clone())?;

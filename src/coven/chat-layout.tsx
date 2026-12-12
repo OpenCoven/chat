@@ -28,6 +28,7 @@ import { Icon } from '../design/minimal-icons';
 import type {
   ChatLifecycle,
   CovenApproval,
+  CovenHandoff,
   CovenProjectAccess,
   CovenSetupStep,
   PermissionLogEntry,
@@ -54,6 +55,8 @@ import { LinkReviewContext } from './external-link-review';
 import { FamiliarAvatar } from './familiar-avatar';
 import { FamiliarPortrait } from './familiar-portrait';
 import { FormattedMessage, REVEAL_EVENT, ToolActivity, type ToolRow } from './formatted-message';
+import { HandoffDialog } from './handoff-dialog';
+import { HandoffPanel } from './handoff-panel';
 import { InspectorResizer } from './inspector-resizer';
 import { inspectorRoom, settleInspectorWidth } from './inspector-width';
 import { useMentionCompletion } from './mention-completion';
@@ -69,6 +72,7 @@ import {
   useStoredPreferences,
 } from './preferences';
 import { type EditDraft, useQuoteSelection } from './quote-action';
+import { appendQuote } from './quote-selection';
 import {
   LEFT_RAIL_HINT,
   LEFT_RAIL_SHORTCUT,
@@ -206,6 +210,10 @@ export type ChatLayoutProps = Readonly<{
   onEditDraft?: EditDraft | undefined;
   /** Sends the draft with the run options the reader set in Settings › Model. */
   onSend: (options: RunOptions) => void;
+  /** Hands a brief from this familiar's chat to another familiar (#782). */
+  onHandOff?: ((toFamiliarId: string, brief: string, options: RunOptions) => void) | undefined;
+  /** Handoffs a familiar sent or received; absent, the Handoffs tab says so. */
+  listHandoffs?: ((familiarId: string) => Promise<CovenHandoff[]>) | undefined;
   onResumeResearch?: ((task: ResearchAction, options: RunOptions) => void) | undefined;
   /** The model the conversation's latest run reported; absent or empty when none did. */
   model?: string | undefined;
@@ -464,6 +472,8 @@ type TranscriptBlockProps = Readonly<{
   withCard: boolean;
   cardOpen: boolean;
   onShowCard: () => void;
+  /** Opens another familiar's chat, from a handed-off message's label. */
+  onOpenFamiliar?: (familiarId: string) => void;
   onDraftNextStep: (() => void) | undefined;
   onResumeResearch: ((task: ResearchAction) => void) | undefined;
 }>;
@@ -507,6 +517,8 @@ export function sameBlock(a: TranscriptBlockData, b: TranscriptBlockData): boole
     x.id === y.id &&
     x.role === y.role &&
     x.text === y.text &&
+    x.handoff?.fromFamiliarId === y.handoff?.fromFamiliarId &&
+    x.handoff?.fromName === y.handoff?.fromName &&
     x.notice === y.notice &&
     x.report === y.report &&
     x.progressStart === y.progressStart &&
@@ -591,9 +603,11 @@ const TranscriptBlock = memo(
     withCard,
     cardOpen,
     onShowCard,
+    onOpenFamiliar,
     onDraftNextStep,
     onResumeResearch,
   }: TranscriptBlockProps) {
+    const handoff = block.kind === 'tools' ? undefined : block.message.handoff;
     const blockId = block.kind === 'tools' ? block.id : block.message.id;
     return block.kind === 'tools' ? (
       <div className="fr-familiar fr-msg coven-tool-turn" data-block-id={blockId}>
@@ -685,6 +699,20 @@ const TranscriptBlock = memo(
     ) : block.message.role === 'user' ? (
       <div className="fr-user fr-msg" tabIndex={-1} data-block-id={blockId}>
         <div className="fr-user-body">
+          {handoff ? (
+            <p className="coven-handoff-from">
+              <span>{`Handoff from ${handoff.fromName}`}</span>
+              {onOpenFamiliar ? (
+                <button
+                  type="button"
+                  className="fr-btn fr-btn--ghost fr-btn--xs"
+                  onClick={() => onOpenFamiliar(handoff.fromFamiliarId)}
+                >
+                  {`Open ${handoff.fromName}’s chat`}
+                </button>
+              ) : null}
+            </p>
+          ) : null}
           <div className="fr-bubble fr-bubble--user coven-message" data-quote-source={blockId}>
             {block.message.text}
           </div>
@@ -773,6 +801,7 @@ const TranscriptBlock = memo(
     previous.cardOpen === next.cardOpen &&
     previous.onReadAttachment === next.onReadAttachment &&
     previous.onShowCard === next.onShowCard &&
+    previous.onOpenFamiliar === next.onOpenFamiliar &&
     previous.onDraftNextStep === next.onDraftNextStep &&
     previous.onResumeResearch === next.onResumeResearch &&
     sameBlock(previous.block, next.block),
@@ -990,6 +1019,10 @@ export function ChatLayout(props: ChatLayoutProps) {
   // re-rendered just because this function was re-created.
   const showCard = useRef(() => {});
   const onShowCard = useCallback(() => showCard.current(), []);
+  const openFamiliarRef = useRef(props.onFamiliar);
+  openFamiliarRef.current = props.onFamiliar;
+  const onOpenFamiliar = useCallback((id: string) => openFamiliarRef.current(id), []);
+  const [handoffOpen, setHandoffOpen] = useState(false);
   function showFamiliarCard() {
     setTab('overview');
     openInspector();
@@ -2075,6 +2108,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                   withCard={Boolean(familiar)}
                   cardOpen={inspector && tab === 'overview'}
                   onShowCard={onShowCard}
+                  onOpenFamiliar={onOpenFamiliar}
                   onDraftNextStep={composerDisabled ? undefined : draftNextStep}
                   onResumeResearch={
                     props.ready && !props.busy && !props.loading && onResumeResearch
@@ -2274,15 +2308,27 @@ export function ChatLayout(props: ChatLayoutProps) {
                     ? { onRemoveAttachment: props.onRemoveAttachment }
                     : {})}
                   tools={
-                    <ContextPicker
-                      key={`${props.familiarId}:${props.sessionId}`}
-                      familiars={props.familiars}
-                      familiarId={props.familiarId}
-                      value={props.draft}
-                      onValueChange={props.onDraft}
-                      textareaRef={composerRef}
-                      disabled={composerDisabled || props.busy}
-                    />
+                    <>
+                      <ContextPicker
+                        key={`${props.familiarId}:${props.sessionId}`}
+                        familiars={props.familiars}
+                        familiarId={props.familiarId}
+                        value={props.draft}
+                        onValueChange={props.onDraft}
+                        textareaRef={composerRef}
+                        disabled={composerDisabled || props.busy}
+                      />
+                      {props.onHandOff && familiar ? (
+                        <button
+                          type="button"
+                          className="chat-context-trigger"
+                          disabled={composerDisabled || props.busy}
+                          onClick={() => setHandoffOpen(true)}
+                        >
+                          Hand off…
+                        </button>
+                      ) : null}
+                    </>
                   }
                   metaLabel="Chat details"
                   meta={
@@ -2658,6 +2704,34 @@ export function ChatLayout(props: ChatLayoutProps) {
                   </div>
                 </div>
               ) : null}
+              {tab === 'handoffs' ? (
+                familiar && props.listHandoffs ? (
+                  <HandoffPanel
+                    key={familiar.id}
+                    familiarId={familiar.id}
+                    familiars={props.familiars}
+                    listHandoffs={props.listHandoffs}
+                    refreshKey={props.busy}
+                    onOpenChat={onOpenFamiliar}
+                    onAddResult={(result) => {
+                      const quoted = appendQuote(props.draft, result, PROMPT_LIMIT_BYTES);
+                      if (quoted.kind === 'ready') {
+                        props.onDraft(quoted.draft);
+                        return undefined;
+                      }
+                      if (quoted.kind === 'too-long')
+                        return 'The reply is too long to quote. Copy the part you need from the reply above.';
+                      if (quoted.kind === 'draft-too-long')
+                        return 'Your message would be too long with the reply added. Shorten it first.';
+                      return 'There was no reply text to add.';
+                    }}
+                  />
+                ) : (
+                  <div className="coven-details fr-card fr-card--lift">
+                    <p>Select a familiar to see its handoffs.</p>
+                  </div>
+                )
+              ) : null}
               {tab === 'missions' ? (
                 familiar ? (
                   <MissionPanel key={familiar.id} familiar={familiar} name={name} />
@@ -2692,6 +2766,24 @@ export function ChatLayout(props: ChatLayoutProps) {
             </section>
           </div>
         </aside>
+        {handoffOpen && familiar && props.onHandOff ? (
+          <HandoffDialog
+            from={{ id: familiar.id, name }}
+            familiars={props.familiars}
+            initialBrief={props.draft}
+            {...(props.busy
+              ? {
+                  blocked:
+                    'A run is going. Chat runs one at a time, so wait for it to finish or stop it, then send the handoff.',
+                }
+              : {})}
+            onSend={(to, brief) => props.onHandOff?.(to, brief, run)}
+            onClose={() => {
+              setHandoffOpen(false);
+              composerRef.current?.focus();
+            }}
+          />
+        ) : null}
         {settings ? (
           <SettingsDialog
             section={settings}

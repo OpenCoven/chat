@@ -72,6 +72,30 @@ export type CovenSendInput = {
   /** Positive finite model rounds; Coven Code only. Native default is 50. */
   maxTurns?: number;
   attachments?: readonly { name: string; bytes: readonly number[] }[];
+  /** Hands work from another familiar's chat (#782); the host checks both ids. */
+  handoff?: { fromFamiliarId: string; fromSessionId?: string };
+};
+/** How a handoff stands, as the host recorded it (`chat_handoffs.rs`). */
+export type CovenHandoffStatus =
+  | 'working'
+  | 'finished'
+  | 'unfinished'
+  | 'stopped'
+  | 'failed'
+  | 'interrupted'
+  | 'gone';
+export type CovenHandoff = {
+  runId: string;
+  fromFamiliarId: string;
+  fromSessionId: string | null;
+  toFamiliarId: string;
+  toSessionId: string | null;
+  startedMs: number;
+  status: CovenHandoffStatus;
+  /** The receiver's saved turn, when Chat still has it and it isn't too large. */
+  events?: CovenRunEvent[];
+  tooLarge?: boolean;
+  unreadable?: boolean;
 };
 export type CovenRunResult = { runId: string; sessionId?: string; events: CovenRunEvent[] };
 /** A familiar's open request for write access, as the host recorded it. */
@@ -120,6 +144,8 @@ export interface CovenRuntime {
   allow(input: CovenAllowInput, onEvent?: (event: CovenRunEvent) => void): Promise<CovenRunResult>;
   decline(approvalId: string): Promise<void>;
   permissionLog(): Promise<PermissionLogEntry[]>;
+  /** Handoffs this familiar sent or received, newest first. */
+  listHandoffs(familiarId: string): Promise<CovenHandoff[]>;
   changeChatLifecycle(id: string, lifecycle: ChatLifecycle): Promise<void>;
 }
 
@@ -135,6 +161,34 @@ function session(value: unknown): value is CovenSession {
     ['id', 'title', 'harness', 'status', 'updatedAt', 'projectRoot'].every(
       (key) => typeof value[key] === 'string',
     )
+  );
+}
+const HANDOFF_STATUSES: readonly string[] = [
+  'working',
+  'finished',
+  'unfinished',
+  'stopped',
+  'failed',
+  'interrupted',
+  'gone',
+];
+function optionalId(value: unknown): boolean {
+  return value === null || (typeof value === 'string' && value.length > 0);
+}
+function handoff(value: unknown): value is CovenHandoff {
+  return (
+    record(value) &&
+    ['runId', 'fromFamiliarId', 'toFamiliarId'].every(
+      (key) => typeof value[key] === 'string' && (value[key] as string).length > 0,
+    ) &&
+    optionalId(value.fromSessionId) &&
+    optionalId(value.toSessionId) &&
+    typeof value.startedMs === 'number' &&
+    typeof value.status === 'string' &&
+    HANDOFF_STATUSES.includes(value.status) &&
+    (value.events === undefined || events(value.events)) &&
+    (value.tooLarge === undefined || value.tooLarge === true) &&
+    (value.unreadable === undefined || value.unreadable === true)
   );
 }
 function sessionHead(value: unknown): value is CovenSessionHead {
@@ -331,6 +385,14 @@ export function createCovenRuntime(
         await call('coven_runtime_permission_log'),
         (v): v is PermissionLogEntry[] => Array.isArray(v) && v.every(logEntry),
       );
+    },
+    async listHandoffs(familiarId) {
+      const result = checked(
+        await call('coven_runtime_handoffs', { familiarId }),
+        (v): v is { handoffs: CovenHandoff[] } =>
+          record(v) && Array.isArray(v.handoffs) && v.handoffs.every(handoff),
+      );
+      return result.handoffs;
     },
     async changeChatLifecycle(id, lifecycle) {
       const result = await call('coven_runtime_chat_lifecycle', { id, lifecycle });
