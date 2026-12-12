@@ -495,6 +495,10 @@ line leaves out the engine's own log lines below ERROR, which are never the reas
 When Coven couldn't reach the model's server, the notice names the server and says to check your
 internet connection, then use **Try again**.
 
+When a run ends with Claude’s five-hour usage limit, Chat groups matching provider notices from that run into one **Run interrupted** card. The card shows the reset time and time zone from the provider. **Review this turn from the beginning** takes you to the submitted message when it is in the loaded history. Open **View diagnostic report** on desktop to inspect or copy the original failure.
+
+With a compatible Coven Code engine and Claude Code provider, the card lists each researcher's last recorded state. A finished researcher keeps its saved result. After the provider's reset, **Resume** continues a specific unfinished researcher when the provider supplied a checkpoint and the Mac verifies that the installed engine supports recovery in this conversation. Recovery protocol 1 supports older conversations that Coven continues without a model-round allowance. Chats using an allowance keep their saved progress and can draft a follow-up. Chat records the request on the Mac so that a second device can check its outcome. For older runs or a researcher whose outcome is unknown, use **Review this turn from the beginning** and **Draft a follow-up** to choose what to do next. **Stop run** remains available while the familiar is working.
+
 Assistant replies render Markdown headings, lists, emphasis, quotes, code, tables, and task lists.
 Wide code and tables scroll inside the message. Raw HTML is disabled, and remote Markdown images
 aren't fetched automatically. Only web (`http` and `https`) links and in-page `#` links stay links;
@@ -596,12 +600,7 @@ last case, the tab shows the `coven familiar-ledger register` command to run. Wh
 check the familiar or load its earlier missions at all, the tab shows one error card with **Try
 again**. The raw errors stay folded under **Technical details**, with a copy control.
 
-Chat keeps each mission's keys in a private folder, so it shows the mission again after a
-restart and can still learn the outcome of one it was sending when it closed (see
-`SECURITY.md` and `docs/mission-storage-design.md`). **Remove** forgets a finished mission, or
-one Coven says it no longer has. Chat asks Coven first, so a mission still at work stays listed
-until it finishes. The window never receives those keys, and no mission text reaches browser
-storage.
+Chat keeps each mission's recovery keys in a private folder. After restart, the card identifies the owner Coven reported. If Chat closed before receiving the first answer, it may have no verified owner. It keeps that record and says why it cannot show the mission. If Coven cannot find a previously acknowledged mission, restore the original Coven setup and choose **Check again**. **Remove** forgets a finished mission. The window never receives recovery keys, and no mission text reaches browser storage. See `SECURITY.md` and `docs/mission-storage-design.md`.
 
 ## Remote screen (VNC)
 

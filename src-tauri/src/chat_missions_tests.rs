@@ -631,6 +631,78 @@ fn an_unanswered_submit_is_sent_again_with_the_same_key_and_body() {
 }
 
 #[test]
+fn a_refusal_after_an_ambiguous_submit_keeps_the_original_key_on_disk() {
+    let data = Scratch::new();
+    let project = Scratch::new();
+    let missions = Missions::default();
+    missions.open(data.path()).unwrap();
+    let fake = Fake::new(vec![
+        step(unknown),
+        step(|call| {
+            rejected(
+                call,
+                "mission.submit.v1",
+                json!({"code":"ADOPTION_REPLAY_MISMATCH","message":"unconfirmed"}),
+            )
+        }),
+    ]);
+    let (answer, id) = submitted(&missions, &fake, project.path());
+    assert_eq!(
+        answer,
+        MissionAnswer::Mismatch {
+            mission_id: id.clone()
+        }
+    );
+    let calls = fake.calls();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0].key(), calls[1].key());
+    let reopened = Missions::default();
+    reopened.open(data.path()).unwrap();
+    let retained = reopened.record(&id).unwrap();
+    assert_eq!(retained.key, calls[0].key());
+    assert_eq!(retained.phase, Phase::Sending);
+    assert!(retained.payload.is_none());
+}
+
+#[test]
+fn late_observations_cannot_replace_the_owner_or_reopen_a_terminal_mission() {
+    let data = Scratch::new();
+    let missions = Missions::default();
+    missions.open(data.path()).unwrap();
+    let id = record(
+        &missions,
+        &new_key("chat-mission"),
+        Phase::Sending,
+        Some(b"{}".to_vec()),
+    );
+    let before = missions.record(&id).unwrap();
+    let mut other = view(&id, 6, "completed");
+    other["principal"]["principalId"] =
+        json!("principal:coven-local-owner:dddddddddddddddddddddddddddddddd");
+    let delayed = bound(&before, &other).unwrap().unwrap();
+    let accept = |revision, state| {
+        let observation = bound(&before, &view(&id, revision, state))
+            .unwrap()
+            .unwrap();
+        missions.observed(&observation).unwrap()
+    };
+    assert!(accept(4, "running"));
+    assert!(!missions.observed(&delayed).unwrap());
+    assert!(accept(3, "queued"));
+    assert_eq!(missions.record(&id).unwrap().observed_revision, Some(4));
+    assert!(accept(5, "completed"));
+    assert!(accept(4, "running"));
+    assert_eq!(missions.record(&id).unwrap().observed_revision, Some(5));
+    let reopened = Missions::default();
+    reopened.open(data.path()).unwrap();
+    let kept = reopened.record(&id).unwrap();
+    assert_eq!(kept.phase, Phase::Terminal);
+    assert_eq!(kept.principal_id.as_deref(), Some(OWNER));
+    missions.remove(&id).unwrap();
+    assert!(!accept(7, "completed"));
+}
+
+#[test]
 fn refusals_and_unsent_submits_leave_nothing_behind() {
     let project = Scratch::new();
     let refused = |error: Value| {
@@ -689,6 +761,7 @@ fn record(missions: &Missions, key: &str, phase: Phase, payload: Option<Vec<u8>>
             revision_id: REVISION.into(),
             principal_id: (phase != Phase::Sending).then(|| OWNER.into()),
             phase,
+            observed_revision: None,
             valid_until: at(NOW + 600_000),
             created_at: at(NOW),
             payload,
@@ -699,42 +772,21 @@ fn record(missions: &Missions, key: &str, phase: Phase, payload: Option<Vec<u8>>
 }
 
 #[test]
-fn a_restart_settles_an_unanswered_submit_by_reading_it() {
-    // M-01: after a restart Chat no longer has the payload. "No such mission"
-    // is final only once validUntil has passed.
+fn a_restart_keeps_an_unanswered_submit_without_learning_an_owner_from_another_store() {
     let missions = Missions::default();
     let id = record(&missions, "chat-mission:restart", Phase::Sending, None);
-    let fake = Fake::new(vec![step(not_found), step(not_found)]);
+    let fake = Fake::new(vec![]);
     let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
-    assert_eq!(
-        read(&missions, &run, &id, at(NOW + 60_000), &no_pause).unwrap(),
-        MissionAnswer::Checking {
-            mission_id: id.clone()
-        }
-    );
-    assert_eq!(
-        read(&missions, &run, &id, at(NOW + 600_000), &no_pause).unwrap(),
-        MissionAnswer::NeverSent {
-            mission_id: id.clone()
-        }
-    );
-    assert!(missions.record(&id).is_err());
-    assert_eq!(
-        fake.calls()[0].args,
-        ["missions", "get", id.as_str(), "--json"]
-    );
-
-    // If it exists, the record becomes committed.
-    let id = record(&missions, "chat-mission:found", Phase::Sending, None);
-    let fake = Fake::new(vec![step(|call| {
-        printed(0, &view(&call.mission_id(), 1, "queued"))
-    })]);
-    let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
-    assert!(matches!(
-        read(&missions, &run, &id, at(NOW), &no_pause).unwrap(),
-        MissionAnswer::View { .. }
-    ));
-    assert_eq!(missions.record(&id).unwrap().phase, Phase::Committed);
+    for now in [NOW + 60_000, NOW + 600_000] {
+        assert_eq!(
+            read(&missions, &run, &id, at(now), &no_pause).unwrap(),
+            MissionAnswer::Unverified {
+                mission_id: id.clone()
+            }
+        );
+        assert!(missions.record(&id).unwrap().principal_id.is_none());
+    }
+    assert!(fake.calls().is_empty());
 
     // While Chat still holds the payload, it sends the submit again instead.
     let id = record(
@@ -1086,7 +1138,7 @@ fn views_for_another_mission_familiar_or_owner_are_dropped() {
     let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
     assert_eq!(
         read(&missions, &run, &id, at(NOW), &no_pause).unwrap(),
-        MissionAnswer::Gone {
+        MissionAnswer::Mismatch {
             mission_id: id.clone()
         }
     );
@@ -1201,6 +1253,7 @@ fn a_cancel_reuses_its_key_and_a_settled_mission_answers_with_its_view() {
         matches!(answer, MissionAnswer::View { ref mission } if mission.cancellation.as_deref() == Some("cancelled"))
     );
     assert_eq!(missions.record(&id).unwrap().phase, Phase::Terminal);
+    assert!(missions.record(&id).unwrap().cancel_key.is_none());
 
     // Nothing is cancelled while Chat is still checking whether the submit
     // reached Coven.
@@ -1361,34 +1414,16 @@ fn records_survive_a_restart_without_any_task_body() {
     assert_eq!(record.phase, Phase::Sending);
     assert!(record.payload.is_none());
     assert_eq!(record.valid_until, at(NOW + 600_000));
-    let fake = Fake::new(vec![step(|call| {
-        printed(0, &view(&call.mission_id(), 2, "unavailable"))
-    })]);
+    let fake = Fake::new(vec![]);
     let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
     assert!(matches!(
-        read(&restarted, &run, &id, at(NOW + 1_000), &no_pause).unwrap(),
-        MissionAnswer::View { .. }
+        read(&restarted, &run, &id, at(NOW + 600_000), &no_pause).unwrap(),
+        MissionAnswer::Unverified { .. }
     ));
-    assert_eq!(
-        fake.calls()[0].args,
-        ["missions", "get", id.as_str(), "--json"]
-    );
-
-    // The settled phase and the owner are kept too.
     let again = Missions::default();
     again.open(data.path()).unwrap();
-    let record = again.record(&id).unwrap();
-    assert_eq!(record.phase, Phase::Terminal);
-    assert_eq!(record.principal_id.as_deref(), Some(OWNER));
-
-    // A finished mission can be removed without asking Coven, and stays removed.
-    let idle = Fake::new(vec![]);
-    let run = |args: &[&str], input: Option<&[u8]>| idle.run(args, input);
-    forget(&again, &run, &id, at(NOW), &no_pause).unwrap();
-    assert!(idle.calls().is_empty());
-    let last = Missions::default();
-    last.open(data.path()).unwrap();
-    assert!(last.record(&id).is_err());
+    assert_eq!(again.record(&id).unwrap().key, record.key);
+    assert_eq!(fs::read_to_string(file).unwrap(), text);
 }
 
 #[test]
@@ -1503,16 +1538,329 @@ fn a_mission_coven_is_still_working_on_cannot_be_removed() {
 }
 
 #[test]
-fn a_mission_coven_no_longer_has_can_be_removed() {
-    // M-11 a: Coven answers NOT_FOUND for a mission it once accepted, so the
-    // window offers Remove, and the record can go though it isn't terminal.
-    let missions = Missions::default();
-    let id = record(&missions, "chat-mission:gone", Phase::Committed, None);
-    let fake = Fake::new(vec![step(not_found)]);
+fn a_not_found_from_an_unproven_store_preserves_the_original_mission() {
+    let data = Scratch::new();
+    let first = Missions::default();
+    first.open(data.path()).unwrap();
+    let key = new_key("chat-mission");
+    let id = record(&first, &key, Phase::Committed, None);
+    let file = data.path().join(STORE_FOLDER).join(STORE_FILE);
+    let before = fs::read(&file).unwrap();
+    drop(first);
+
+    let reopened = Missions::default();
+    reopened.open(data.path()).unwrap();
+    let fake = Fake::new(vec![
+        step(not_found),
+        step(|call| printed(0, &view(&call.mission_id(), 2, "completed"))),
+    ]);
     let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
-    forget(&missions, &run, &id, at(NOW), &no_pause).unwrap();
-    assert!(missions.record(&id).is_err());
+    assert!(forget(&reopened, &run, &id, at(NOW), &no_pause).is_err());
+    assert_eq!(fs::read(&file).unwrap(), before);
+    assert!(matches!(
+        read(&reopened, &run, &id, at(NOW), &no_pause).unwrap(),
+        MissionAnswer::View { .. }
+    ));
+    assert_eq!(reopened.record(&id).unwrap().phase, Phase::Terminal);
+    assert_eq!(
+        reopened.record(&id).unwrap().principal_id.as_deref(),
+        Some(OWNER)
+    );
+    forget(&reopened, &run, &id, at(NOW), &no_pause).unwrap();
+    let again = Missions::default();
+    again.open(data.path()).unwrap();
+    assert!(again.record(&id).is_err());
     assert!(fake.done());
+}
+
+#[test]
+fn report_metadata_is_reloaded_from_coven_without_entering_the_recovery_file() {
+    let data = Scratch::new();
+    let project = Scratch::new();
+    let missions = Missions::default();
+    missions.open(data.path()).unwrap();
+    let submitted_to = Fake::new(vec![step(|call| committed(call, "committed", "queued"))]);
+    let (_, id) = submitted(&missions, &submitted_to, project.path());
+    let mut done = view(&id, 3, "completed");
+    done["result"]["artifacts"] = json!([{
+        "kind": "report", "ref": "report:private-diagnosis", "mediaType": "text/markdown", "bytes": 12,
+        "digest": { "algorithm": "sha256", "canonicalization": "jcs-rfc8785", "value": DIGEST },
+    }]);
+    done["result"]["resultDigest"] = done["result"]["artifacts"][0]["digest"].clone();
+    let shown = Fake::new(vec![step({
+        let done = done.clone();
+        move |_| printed(0, &done)
+    })]);
+    let run = |args: &[&str], input: Option<&[u8]>| shown.run(args, input);
+    let answer = read(&missions, &run, &id, at(NOW), &no_pause).unwrap();
+    assert!(
+        matches!(&answer, MissionAnswer::View { mission } if mission.result.as_ref().is_some_and(|result| result.reports == 1))
+    );
+    let kept = fs::read_to_string(data.path().join("coven-missions/missions-v1.json")).unwrap();
+    for private in [
+        "report:private-diagnosis",
+        DIGEST,
+        "artifacts",
+        "resultDigest",
+    ] {
+        assert!(!kept.contains(private));
+    }
+
+    let restarted = Missions::default();
+    restarted.open(data.path()).unwrap();
+    assert_eq!(restarted.record(&id).unwrap().phase, Phase::Terminal);
+    let reloaded = Fake::new(vec![step(move |_| printed(0, &done))]);
+    let run = |args: &[&str], input: Option<&[u8]>| reloaded.run(args, input);
+    assert_eq!(
+        read(&restarted, &run, &id, at(NOW), &no_pause).unwrap(),
+        answer
+    );
+    assert_eq!(
+        reloaded.calls()[0].args,
+        ["missions", "get", id.as_str(), "--json"]
+    );
+}
+
+#[test]
+fn an_unsent_cancel_retry_preserves_the_earlier_ambiguous_cancel_across_restart() {
+    for restart in [false, true] {
+        let data = Scratch::new();
+        let project = Scratch::new();
+        let missions = Missions::default();
+        missions.open(data.path()).unwrap();
+        let fake = Fake::new(vec![step(|call| committed(call, "committed", "queued"))]);
+        let (_, id) = submitted(&missions, &fake, project.path());
+        let checking = MissionAnswer::Checking {
+            mission_id: id.clone(),
+        };
+
+        let lost = Fake::new(
+            (0..SENDS)
+                .map(|_| step(|_| Err(RunFailure::Interrupted("Answer lost.".into()))))
+                .collect(),
+        );
+        let run = |args: &[&str], input: Option<&[u8]>| lost.run(args, input);
+        assert_eq!(cancel(&missions, &run, &id, &no_pause).unwrap(), checking);
+        let key = missions.record(&id).unwrap().cancel_key.unwrap();
+
+        let reopened = Missions::default();
+        let active = if restart {
+            reopened.open(data.path()).unwrap();
+            &reopened
+        } else {
+            &missions
+        };
+        let unavailable = Fake::new(
+            (0..SENDS)
+                .map(|_| step(|_| Err(RunFailure::NotStarted("CLI unavailable.".into()))))
+                .collect(),
+        );
+        let run = |args: &[&str], input: Option<&[u8]>| unavailable.run(args, input);
+        assert_eq!(cancel(active, &run, &id, &no_pause).unwrap(), checking);
+        assert!(unavailable.done());
+        assert_eq!(active.record(&id).unwrap().phase, Phase::Committed);
+        assert_eq!(
+            active.record(&id).unwrap().cancel_key.as_deref(),
+            Some(key.as_str())
+        );
+        // The unanswered key survives both the retry and a later restart.
+        let after_retry = Missions::default();
+        after_retry.open(data.path()).unwrap();
+        assert_eq!(
+            after_retry.record(&id).unwrap().cancel_key.as_deref(),
+            Some(key.as_str())
+        );
+
+        let recovered = Fake::new(vec![step(|call| {
+            let mut cancelled = view(&call.mission_id(), 4, "cancelled");
+            cancelled["cancellation"] = json!({ "cancellationId": "mc:recovered", "requestedAt": "2026-10-18T12:00:02.000Z", "outcome": "cancelled" });
+            applied(
+                call,
+                "mission.cancel.v1",
+                "replayed",
+                json!({ "mission": cancelled }),
+            )
+        })]);
+        let run = |args: &[&str], input: Option<&[u8]>| recovered.run(args, input);
+        assert!(
+            matches!(cancel(&after_retry, &run, &id, &no_pause).unwrap(), MissionAnswer::View { mission } if mission.state == "cancelled")
+        );
+        for call in lost
+            .calls()
+            .iter()
+            .chain(unavailable.calls().iter())
+            .chain(recovered.calls().iter())
+        {
+            assert_eq!(call.key(), key);
+        }
+        assert_eq!(after_retry.record(&id).unwrap().phase, Phase::Terminal);
+    }
+}
+
+#[test]
+fn a_first_cancel_that_never_started_can_discard_its_unused_key() {
+    let missions = Missions::default();
+    let id = record(
+        &missions,
+        "chat-mission:cancel-unsent",
+        Phase::Committed,
+        None,
+    );
+    let fake = Fake::new(vec![step(|_| {
+        Err(RunFailure::NotStarted("CLI unavailable.".into()))
+    })]);
+    let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
+    assert!(matches!(
+        cancel(&missions, &run, &id, &no_pause).unwrap(),
+        MissionAnswer::NotSent { .. }
+    ));
+    assert_eq!(missions.record(&id).unwrap().cancel_key, None);
+    assert_eq!(missions.record(&id).unwrap().phase, Phase::Committed);
+    assert!(fake.done());
+}
+
+#[test]
+fn an_invalid_cancel_view_releases_its_slot_without_losing_the_key() {
+    let missions = Missions::default();
+    let id = record(
+        &missions,
+        "chat-mission:invalid-cancel",
+        Phase::Committed,
+        None,
+    );
+    let fake = Fake::new(vec![step(|call| {
+        applied(
+            call,
+            "mission.cancel.v1",
+            "committed",
+            json!({ "mission": {} }),
+        )
+    })]);
+    let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
+    assert!(cancel(&missions, &run, &id, &no_pause).is_err());
+    let key = missions.record(&id).unwrap().cancel_key.unwrap();
+
+    let retry = Fake::new(vec![step(|call| {
+        rejected(call, "mission.cancel.v1", json!({ "code": "NOT_FOUND" }))
+    })]);
+    let run = |args: &[&str], input: Option<&[u8]>| retry.run(args, input);
+    assert!(matches!(
+        cancel(&missions, &run, &id, &no_pause).unwrap(),
+        MissionAnswer::Mismatch { .. }
+    ));
+    assert!(retry.done());
+    assert_eq!(retry.calls()[0].key(), key);
+}
+
+#[test]
+fn concurrent_cancellation_keeps_one_durable_key_until_bound_settlement() {
+    use std::sync::Barrier;
+    let data = Scratch::new();
+    let missions = Missions::default();
+    missions.open(data.path()).unwrap();
+    let id = record(&missions, &new_key("chat-mission"), Phase::Committed, None);
+    let entered = Barrier::new(2);
+    let resume = Barrier::new(2);
+    let calls = Mutex::new(Vec::new());
+    thread::scope(|scope| {
+        let worker = scope.spawn(|| {
+            cancel(
+                &missions,
+                &|args, _| {
+                    let mut keys = calls.lock().unwrap();
+                    keys.push(args.last().unwrap().to_string());
+                    let first = keys.len() == 1;
+                    drop(keys);
+                    if first {
+                        entered.wait();
+                        resume.wait();
+                    }
+                    Err(RunFailure::Interrupted("lost response".into()))
+                },
+                &id,
+                &no_pause,
+            )
+        });
+        entered.wait();
+        let disk = Missions::default();
+        let opened = disk.open(data.path());
+        let duplicate = AtomicBool::new(false);
+        let second = cancel(
+            &missions,
+            &|_, _| {
+                duplicate.store(true, Ordering::SeqCst);
+                Err(RunFailure::NotStarted("offline".into()))
+            },
+            &id,
+            &no_pause,
+        );
+        resume.wait();
+        assert!(matches!(
+            worker.join().unwrap().unwrap(),
+            MissionAnswer::Checking { .. }
+        ));
+        opened.unwrap();
+        assert!(!duplicate.load(Ordering::SeqCst));
+        assert!(matches!(second.unwrap(), MissionAnswer::Checking { .. }));
+        let key = disk.record(&id).unwrap().cancel_key.unwrap();
+        assert!(calls.lock().unwrap().iter().all(|sent| sent == &key));
+    });
+    let reopened = Missions::default();
+    reopened.open(data.path()).unwrap();
+    let key = reopened.record(&id).unwrap().cancel_key.unwrap();
+    assert_eq!(calls.lock().unwrap()[0], key);
+    let fake = Fake::new(vec![step(|call| {
+        rejected(
+            call,
+            "mission.cancel.v1",
+            json!({"code":"ILLEGAL_TRANSITION","details":{"mission":view(&call.mission_id(),3,"completed")}}),
+        )
+    })]);
+    let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
+    assert!(matches!(
+        cancel(&reopened, &run, &id, &no_pause).unwrap(),
+        MissionAnswer::Settled { .. }
+    ));
+    assert_eq!(fake.calls()[0].key(), key);
+    assert!(reopened.record(&id).unwrap().cancel_key.is_none());
+}
+
+#[test]
+fn an_unbound_cancel_refusal_keeps_the_same_cancel_recovery_key() {
+    let missions = Missions::default();
+    let id = record(
+        &missions,
+        "chat-mission:cancel-other-store",
+        Phase::Committed,
+        None,
+    );
+    let fake = Fake::new(vec![
+        step(|call| {
+            rejected(
+                call,
+                "mission.cancel.v1",
+                json!({"code":"NOT_FOUND","message":"unknown"}),
+            )
+        }),
+        step(|call| {
+            rejected(
+                call,
+                "mission.cancel.v1",
+                json!({"code":"ILLEGAL_TRANSITION","details":{"mission":view(&call.mission_id(),3,"completed")}}),
+            )
+        }),
+    ]);
+    let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
+    assert!(matches!(
+        cancel(&missions, &run, &id, &no_pause).unwrap(),
+        MissionAnswer::Mismatch { .. }
+    ));
+    let key = missions.record(&id).unwrap().cancel_key.unwrap();
+    assert!(matches!(
+        cancel(&missions, &run, &id, &no_pause).unwrap(),
+        MissionAnswer::Settled { .. }
+    ));
+    assert!(fake.calls().iter().all(|call| call.key() == key));
 }
 
 /// Opt-in round trip against a running Coven daemon, through the real
