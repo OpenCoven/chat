@@ -30,6 +30,24 @@ describe('real text attachment selection', () => {
       readAttachments(Array.from({ length: 5 }, () => file('a.txt', new Uint8Array()))),
     ).rejects.toThrow('4 files');
   });
+
+  it('names the refused file when several are attached at once', async () => {
+    const good = file('good.md', new TextEncoder().encode('ok'));
+    const unreadable = new File(['x'], 'moved.md');
+    Object.defineProperty(unreadable, 'arrayBuffer', {
+      value: () =>
+        Promise.reject(new DOMException('The I/O read operation failed.', 'NotReadableError')),
+    });
+    await expect(readAttachments([good, unreadable])).rejects.toThrow(
+      "moved.md: the file couldn't be read. Check that it still exists and that you can open it, then attach it again.",
+    );
+    await expect(readAttachments([good, file('photo.png', new Uint8Array([1]))])).rejects.toThrow(
+      /^photo\.png: only UTF-8 text/,
+    );
+    await expect(
+      readAttachments([good, file(`two\nlines${'x'.repeat(200)}.md`, new Uint8Array([97]))]),
+    ).rejects.toThrow(/^two linesx{51}…: attachment names must be/);
+  });
 });
 
 describe('formatAttachmentSize', () => {
