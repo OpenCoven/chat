@@ -21,6 +21,8 @@ use crate::coven::{CovenHealth, NativeCovenHealth};
 #[path = "chat_legacy_history.rs"]
 mod legacy_history;
 
+#[path = "chat_recall.rs"]
+pub(crate) mod recall;
 #[path = "session_ledger.rs"]
 mod session_ledger;
 
@@ -100,6 +102,7 @@ type Runs = Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>;
 
 #[derive(Default)]
 pub(crate) struct CovenRuntimeState {
+    recall: Arc<Mutex<recall::Catalog>>,
     runs: Runs,
     shutting_down: Arc<AtomicBool>,
     exit_ready: Arc<AtomicBool>,
@@ -1302,6 +1305,7 @@ pub(crate) async fn coven_runtime_sessions(
         .map_err(|_| "Cannot locate local chat storage.")?;
     let runs = state.runs.clone();
     let shutdown = state.shutting_down.clone();
+    let catalog = state.recall.clone();
     let swept = state.swept.clone();
     blocking(move || {
         let (value, visible) = {
@@ -1310,6 +1314,9 @@ pub(crate) async fn coven_runtime_sessions(
                 .map_err(|_| "Chat's archive and delete records are unavailable.")?;
             let value = chat_session_listing(&data)?;
             let visible = visible_sessions(&data, &value)?;
+            if let Ok(mut records) = catalog.lock() {
+                records.refresh(&value);
+            }
             (value, visible)
         };
         sweep_once(&data, &runs, &shutdown, &swept, &value);
@@ -1456,9 +1463,11 @@ pub(crate) async fn coven_runtime_read_attachment(
 #[tauri::command]
 pub(crate) async fn coven_runtime_read(
     app: AppHandle,
+    state: State<'_, CovenRuntimeState>,
     id: String,
     depth: Option<u32>,
 ) -> Result<Value, String> {
+    let catalog = state.recall.clone();
     let budget = Budget::at_depth(depth.unwrap_or(1))?;
     let data = app
         .path()
@@ -1468,12 +1477,26 @@ pub(crate) async fn coven_runtime_read(
         let _storage = crate::chat_lifecycle::STORAGE_LOCK
             .lock()
             .map_err(|_| "Chat's archive and delete records are unavailable.")?;
-        read_session(&data, &id, budget)
+        read_with_lookup(&data, &id, budget, |parent| {
+            match catalog.lock().ok().and_then(|c| c.metadata(parent)) {
+                Some(value) => Ok(value),
+                None => get_session(parent),
+            }
+        })
     })
     .await
 }
 
 fn read_session(data: &Path, id: &str, budget: Budget) -> Result<Value, String> {
+    read_with_lookup(data, id, budget, get_session)
+}
+
+fn read_with_lookup(
+    data: &Path,
+    id: &str,
+    budget: Budget,
+    resolve: impl FnMut(&str) -> Result<Value, String>,
+) -> Result<Value, String> {
     crate::chat_lifecycle::require_visible(data, id)?;
     crate::chat_origin::require_chat_origin(data, id)?;
     let familiar = crate::chat_canonical::require_current(data, id)?;
@@ -1481,11 +1504,20 @@ fn read_session(data: &Path, id: &str, budget: Budget) -> Result<Value, String> 
     if selected.get("familiar_id").and_then(Value::as_str) != Some(familiar.as_str()) {
         return Err("This chat is no longer recorded as belonging to the familiar you selected. Choose Refresh local data in the details panel, then open the familiar again.".into());
     }
-    read_session_contents(data, &selected, budget)
+    contents_with_lookup(data, &selected, budget, resolve)
 }
 
 fn read_session_contents(data: &Path, selected: &Value, budget: Budget) -> Result<Value, String> {
-    let mut history = read_saved_history(data, selected, budget)?;
+    contents_with_lookup(data, selected, budget, get_session)
+}
+
+fn contents_with_lookup(
+    data: &Path,
+    selected: &Value,
+    budget: Budget,
+    resolve: impl FnMut(&str) -> Result<Value, String>,
+) -> Result<Value, String> {
+    let mut history = read_saved_history(data, selected, budget, resolve)?;
     if let Some(events) = history["events"].as_array_mut() {
         crate::chat_recovery::present_offers(events, || require_recovery_mode(selected));
     }
@@ -1509,9 +1541,14 @@ fn require_recovery_mode(selected: &Value) -> Result<(), String> {
     crate::setup::require_task_recovery()
 }
 
-fn read_saved_history(data: &Path, selected: &Value, budget: Budget) -> Result<Value, String> {
+fn read_saved_history(
+    data: &Path,
+    selected: &Value,
+    budget: Budget,
+    resolve: impl FnMut(&str) -> Result<Value, String>,
+) -> Result<Value, String> {
     let deadline = Instant::now() + Duration::from_secs(60);
-    if let Some((events, has_more)) = read_captured_history(data, selected, budget, get_session)? {
+    if let Some((events, has_more)) = read_captured_history(data, selected, budget, resolve)? {
         return Ok(
             json!({"session": normalize_session(selected)?, "events": events, "hasMore": has_more}),
         );
@@ -3471,6 +3508,42 @@ mod tests {
             other[key] = json!("other");
             assert!(history(&other).is_err(), "{key}");
         }
+        fs::remove_dir_all(data).unwrap();
+    }
+
+    #[test]
+    fn history_lookup_keeps_lineage_and_filters_unavailable_recovery() {
+        let data =
+            std::env::temp_dir().join(format!("chat-history-recovery-{}", uuid::Uuid::new_v4()));
+        let transcripts = data.join("coven-transcripts");
+        fs::create_dir_all(&transcripts).unwrap();
+        let first = json!({"id":"first","conversation_id":null,"project_root":"/work","harness":"coven-code"});
+        let second = json!({"id":"second","conversation_id":"first","project_root":"/work","harness":"coven-code","status":"completed","updated_at":"now"});
+        let first_input = json!({"type":"user","source":"chat-input","session_id":"first","parent_session_id":null});
+        let second_input = json!({"type":"user","source":"chat-input","session_id":"second","parent_session_id":"first"});
+        let offer =
+            json!({"type":"system","session_id":"second","recoverableTasks":[{"id":"task"}]});
+        fs::write(transcripts.join("first.jsonl"), first_input.to_string()).unwrap();
+        fs::write(
+            transcripts.join("second.jsonl"),
+            format!("{second_input}\n{offer}"),
+        )
+        .unwrap();
+
+        let history = contents_with_lookup(&data, &second, Budget::BASE, |id| {
+            assert_eq!(id, "first");
+            Ok(first.clone())
+        })
+        .unwrap();
+        let events = history["events"].as_array().unwrap();
+        assert_eq!(events[0], first_input);
+        assert_eq!(events[1], second_input);
+        assert_eq!(events[2]["recoverableTasks"], json!([]));
+        assert_eq!(events[2]["workProgress"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            read_local_events(&data, "second").unwrap().unwrap()[1],
+            offer
+        );
         fs::remove_dir_all(data).unwrap();
     }
 
