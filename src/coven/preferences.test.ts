@@ -111,6 +111,20 @@ describe('what a send carries', () => {
     ).toEqual({});
   });
 
+  // #839: a chat Coven reports on a runtime Chat has no name for, as an engine
+  // migration could produce. Today the window falls back to the preferred
+  // engine's model list, sends no options for that chat, and offers no attach;
+  // the host then refuses the send as an unsupported harness.
+  it('sends nothing for a chat on a runtime Chat does not know', () => {
+    // A model the preferred engine really has, so a leaked one would show.
+    const preferred = { ...chosen, harness: 'claude', model: 'claude-opus-5-5' } as const;
+    const options = runOptions({ ...DEFAULT_PREFERENCES, ...preferred }, 'coven-native');
+    expect(options.harness).toBe('claude');
+    expect(options.model).toBe('claude-opus-5-5');
+    expect(sendOptions(options, 'coven-native')).toEqual({});
+    expect(canAttach(options, 'coven-native')).toBe(false);
+  });
+
   it('uses the model saved for the actual conversation engine', () => {
     localStorage.setItem(
       PREFERENCES_KEY,
