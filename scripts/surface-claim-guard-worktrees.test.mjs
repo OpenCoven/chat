@@ -139,3 +139,35 @@ test('configured PreToolUse stays advisory even on bad input and lock failure', 
   assert.match(warning.systemMessage, /Multi-session collision/);
   assert.equal(warning.hookSpecificOutput.permissionDecision, undefined);
 });
+
+test('a repository inside another worktree owns its own ledger', () => {
+  const outer = repo();
+  const inner = path.join(outer, '.worktrees/a/inner');
+  mkdirSync(inner);
+  git(inner, 'init', '-q');
+  git(inner, 'commit', '-q', '--allow-empty', '-m', 'nested');
+  const regular = path.join(inner, '.worktrees/regular');
+  const nested = path.join(inner, '.claude/worktrees/nested');
+  for (const dir of [regular, nested]) {
+    assert.equal(git(inner, 'worktree', 'add', '-q', '--detach', dir).status, 0);
+  }
+  assert.equal(run(inner, 'A', 'src/x.ts'), '');
+  for (const [id, dir] of [
+    ['B', regular],
+    ['C', nested],
+  ]) {
+    assert.match(run(dir, id, 'src/x.ts'), /Multi-session collision/);
+    assert.deepEqual(ledger(inner)[id].surfaces, ['src/x.ts']);
+    assert.equal(ledger(dir), null);
+  }
+  assert.equal(ledger(outer), null);
+});
+
+test('a separate project editing a Chat worktree still reaches Chat', () => {
+  const outside = repo();
+  const chat = repo();
+  run(outside, 'A', path.join(chat, '.worktrees/a/src/x.ts'));
+  assert.equal(ledger(outside), null);
+  assert.deepEqual(ledger(chat).A.surfaces, ['src/x.ts']);
+  assert.match(run(chat, 'B', 'src/x.ts'), /Multi-session collision/);
+});

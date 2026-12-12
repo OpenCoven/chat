@@ -173,14 +173,16 @@ function main() {
   const target = checkoutOf(path.dirname(absTarget));
   // Same repository, whichever checkout either side is in. Anything else falls
   // back to the path itself, which is how Cave sessions reach Chat's ledger.
-  const shared =
-    !inWorktree && target !== null && target.primary === checkoutOf(projectRoot)?.primary;
-  const worktreeUnit = inWorktree
+  const shared = target !== null && target.primary === checkoutOf(projectRoot)?.primary;
+  // A nested repository can itself live under another project's .worktrees.
+  // Only use the directory convention when Git cannot identify a shared root.
+  const usePath = inWorktree && !shared;
+  const worktreeUnit = usePath
     ? segments[wtIndex + 1]
     : shared && target.root !== target.primary
       ? path.basename(target.root)
       : null;
-  const relPath = inWorktree
+  const relPath = usePath
     ? segments.slice(wtIndex + 2).join(path.sep)
     : path.relative(shared ? target.root : projectRoot, absTarget);
 
@@ -188,7 +190,7 @@ function main() {
   // it from projectRoot would give a worktree-rooted session its own
   // .claude/claims.json inside the worktree, so no session would ever see
   // another's claims — the same inertness by a different route.
-  const repoRoot = inWorktree
+  const repoRoot = usePath
     ? segments.slice(0, wtIndex).join(path.sep)
     : shared
       ? target.primary
