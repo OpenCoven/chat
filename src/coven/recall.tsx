@@ -332,7 +332,7 @@ export function Recall({
           autoComplete="off"
           value={query}
           onChange={(e) => filter(setQuery, e.target.value)}
-          placeholder="Words or phrases"
+          placeholder="Words or a prefix like arch*"
         />
       </label>
       <div className="recall-views">

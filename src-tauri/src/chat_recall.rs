@@ -487,13 +487,22 @@ impl<'a> Library<'a> {
     }
 
     fn search(&self, q: &Request) -> Result<Value> {
-        let terms = q
-            .query
-            .split_whitespace()
-            .take(12)
-            .map(|w| format!("\"{}\"*", w.replace('"', "\"\"")))
+        let tokens = q.query.split_whitespace().take(12).collect::<Vec<_>>();
+        let prefix = tokens.iter().any(|w| w.ends_with('*'));
+        let terms = tokens
+            .iter()
+            .map(|word| {
+                let (token, suffix) = word
+                    .strip_suffix('*')
+                    .map_or((*word, ""), |stem| (stem, "*"));
+                format!("\"{}\"{}", token.replace('"', "\"\""), suffix)
+            })
             .collect::<Vec<_>>()
             .join(" AND ");
+        let note_tokens = tokens
+            .iter()
+            .map(|w| w.trim_end_matches('*'))
+            .collect::<Vec<_>>();
         // For dense matches visit the date index first and stop after a
         // page. This avoids ranking every occurrence of a common word.
         let dense = !terms.is_empty()
@@ -503,7 +512,16 @@ impl<'a> Library<'a> {
                 [&terms],
                 |r| r.get::<_, bool>(0),
             ))?;
-        let (join, order) = if dense {
+        // A wildcard expands a posting list. Materialize it once instead
+        // of asking FTS5 to expand it again for every candidate passage.
+        let wildcard_filter = if dense && prefix {
+            "AND p.id IN (SELECT rowid FROM words WHERE words MATCH :terms)"
+        } else {
+            ""
+        };
+        let (join, order) = if dense && prefix {
+            ("", "")
+        } else if dense {
             (
                 "CROSS JOIN words ON words.rowid=p.id AND words MATCH :terms",
                 "",
@@ -546,14 +564,14 @@ impl<'a> Library<'a> {
             AND (:project='' OR EXISTS(SELECT 1 FROM groups_view WHERE passage=p.id AND axis='project' AND name=:project))
             AND (:kind='' OR COALESCE(k.kind,p.suggestion)=:kind)
             AND (:memory=0 OR (k.state IN ('pinned','corrected') AND (k.expires='' OR k.expires>=date('now'))) OR (k.state IS NULL AND p.suggestion IS NOT NULL AND NOT EXISTS(SELECT 1 FROM knowledge prior WHERE prior.session=p.session AND prior.first=p.first)))
-            {note_filter} ORDER BY {order} p.day DESC,p.id DESC LIMIT 21 OFFSET :offset");
+            {wildcard_filter} {note_filter} ORDER BY {order} p.day DESC,p.id DESC LIMIT 21 OFFSET :offset");
         let mut stmt = sql(self.db.prepare(&query))?;
         let until = if q.before.is_empty() {
             "~".to_owned()
         } else {
             format!("{}~", q.before)
         };
-        let mut rows=sql(stmt.query(rusqlite::named_params!{":terms":terms,":tokens":json!(q.query.split_whitespace().take(12).collect::<Vec<_>>()).to_string(),":epoch":self.epoch,":after":q.after,":until":until,":offset":q.offset,":topic":q.topic,":project":q.project,":kind":q.kind,":memory":q.view=="Memory"}))?;
+        let mut rows=sql(stmt.query(rusqlite::named_params!{":terms":terms,":tokens":json!(note_tokens).to_string(),":epoch":self.epoch,":after":q.after,":until":until,":offset":q.offset,":topic":q.topic,":project":q.project,":kind":q.kind,":memory":q.view=="Memory"}))?;
         let mut hits = vec![];
         let mut stale = false;
         let mut more = false;
@@ -934,6 +952,8 @@ mod tests {
     fn broad_search_and_groups_keep_dates_and_counts_across_rebuild() {
         let f = Fixture::new(300);
         f.sync();
+        assert_eq!(f.find("ticket1")["hits"].as_array().unwrap().len(), 1);
+        assert_eq!(f.find("ticket*")["more"], true);
         let page = f.find("repository");
         assert_eq!(page["hits"].as_array().unwrap().len(), 20);
         assert!(page["hits"][0]["day"]
@@ -1202,7 +1222,7 @@ mod tests {
         let mut updated = f.library();
         assert_eq!(updated.step(false).unwrap()["more"], false);
         let incremental = t.elapsed();
-        assert_eq!(f.find("ticket1")["more"], true);
+        assert_eq!(f.find("ticket1*")["more"], true);
         let originals: u64 = fs::read_dir(f.root.join("coven-transcripts"))
             .unwrap()
             .map(|e| e.unwrap().metadata().unwrap().len())
