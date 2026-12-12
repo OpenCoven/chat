@@ -179,6 +179,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   type="button"
                   className="coven-settings-nav-item"
                   aria-current={item.id === active?.id ? 'page' : undefined}
+                  onFocus={(event) =>
+                    event.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+                  }
                   onClick={() => props.onSection(item.id)}
                 >
                   <span className="coven-settings-nav-icon" aria-hidden="true">

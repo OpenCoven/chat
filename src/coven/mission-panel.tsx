@@ -112,6 +112,8 @@ function usageText(view: MissionView): string | undefined {
   const parts = [
     usage.inputTokens === undefined ? '' : `${usage.inputTokens} input tokens`,
     usage.outputTokens === undefined ? '' : `${usage.outputTokens} output tokens`,
+    usage.cacheReadTokens === undefined ? '' : `${usage.cacheReadTokens} cache read tokens`,
+    usage.cacheWriteTokens === undefined ? '' : `${usage.cacheWriteTokens} cache write tokens`,
     usage.costUsd === undefined ? '' : `$${usage.costUsd.toFixed(4)}`,
   ].filter(Boolean);
   return parts.length ? parts.join(' · ') : 'Coven reported no usage.';
@@ -168,6 +170,19 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
   const [project, setProject] = useState(projects[0]?.path ?? '');
   const [timeLimit, setTimeLimit] = useState<number>(10);
   const [reviewing, setReviewing] = useState(false);
+  const reviewPanel = useRef<HTMLElement>(null);
+  const titleInput = useRef<HTMLInputElement>(null);
+  const moveFocus = useRef(false);
+  function changeReview(next: boolean) {
+    moveFocus.current = true;
+    setReviewing(next);
+  }
+  useLayoutEffect(() => {
+    if (moveFocus.current) {
+      moveFocus.current = false;
+      (reviewing ? reviewPanel : titleInput).current?.focus();
+    }
+  }, [reviewing]);
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -419,6 +434,8 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
       ) : reviewing ? (
         <section
           className="coven-missions-review fr-card fr-card--lift"
+          ref={reviewPanel}
+          tabIndex={-1}
           aria-label="Review mission"
         >
           <span className="fr-eyebrow">Review before sending</span>
@@ -426,6 +443,10 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
             <div className="fr-row">
               <span className="fr-row-label">Mission</span>
               <span className="fr-row-value">{statement.trim()}</span>
+            </div>
+            <div className="fr-row coven-missions-instructions">
+              <span className="fr-row-label">Instructions</span>
+              <p>{prompt}</p>
             </div>
             <div className="fr-row">
               <span className="fr-row-label">Familiar</span>
@@ -459,7 +480,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
             changes.
           </p>
           <div className="coven-missions-actions">
-            <FamButton size="sm" onClick={() => setReviewing(false)} disabled={sending}>
+            <FamButton size="sm" onClick={() => changeReview(false)} disabled={sending}>
               Edit
             </FamButton>
             <FamButton size="sm" variant="primary" onClick={() => void send()} disabled={sending}>
@@ -473,13 +494,14 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
           aria-label="New mission"
           onSubmit={(event) => {
             event.preventDefault();
-            if (complete) setReviewing(true);
+            if (complete) changeReview(true);
           }}
         >
           <label htmlFor={`${id}-statement`} className="coven-missions-label">
             Title
           </label>
           <input
+            ref={titleInput}
             id={`${id}-statement`}
             className="coven-missions-input"
             autoComplete="off"
@@ -697,7 +719,11 @@ function MissionCard({
       </li>
     );
   }
-  const cancellable = ['queued', 'running', 'needs_approval'].includes(view.state);
+  const stopUnconfirmed =
+    !view.terminal &&
+    (view.cancellation === 'pending' || view.cancellation === 'recovery_required');
+  const cancellable =
+    !stopUnconfirmed && ['queued', 'running', 'needs_approval'].includes(view.state);
   const usage = usageText(view);
   return (
     <li className="coven-mission fr-card fr-card--lift" data-state={view.state}>
@@ -705,7 +731,13 @@ function MissionCard({
         <span className="coven-mission-title">{view.statement}</span>
         <span className="coven-mission-state">{STATE_LABEL[view.state]}</span>
       </div>
-      {view.reason ? <p className="coven-mission-reason">{reasonText(view.reason, name)}</p> : null}
+      {stopUnconfirmed ? (
+        <output className="coven-mission-reason">
+          Coven received the stop request. The mission may still be running.
+        </output>
+      ) : view.reason ? (
+        <p className="coven-mission-reason">{reasonText(view.reason, name)}</p>
+      ) : null}
       {answer.kind === 'settled' ? (
         <p className="coven-mission-reason">
           The mission had already finished, so there was nothing to cancel.
@@ -736,11 +768,17 @@ function MissionCard({
         {usage ? (
           <div className="fr-row">
             <span className="fr-row-label">Usage</span>
-            <span className="fr-row-value">{usage}</span>
+            <span className="fr-row-value coven-mission-usage">{usage}</span>
           </div>
         ) : null}
       </div>
-      {cancellable ? (
+      {stopUnconfirmed ? (
+        <div className="coven-missions-actions">
+          <FamButton size="sm" onClick={onCheck}>
+            Check again
+          </FamButton>
+        </div>
+      ) : cancellable ? (
         <div className="coven-missions-actions">
           <FamButton size="sm" onClick={onCancel}>
             Cancel mission
