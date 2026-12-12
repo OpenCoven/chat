@@ -67,8 +67,9 @@ fn session_absent(store: &Path, group: &str) -> bool {
         )
 }
 
-// Called only after Coven refused the budgeted continuation before emitting
-// any output. A live lease or an unconfirmed native save is a different error.
+// Called before a message is sent, and only when no engine store holds a save
+// for this chat. What Coven says about a missing save has changed between
+// versions (#868), so nothing here waits for it.
 fn migrate(events: &[Value], group: &str, prompt: &str, mut omitted: bool) -> Option<Migration> {
     // Old Chat wrote its own notice directly after the captured input, with
     // an optional host approval notice in between. Ignore later runtime output.
@@ -101,15 +102,14 @@ fn migrate(events: &[Value], group: &str, prompt: &str, mut omitted: bool) -> Op
         if !turn.iter().any(is_captured_input) {
             continue;
         }
-        if !turn.iter().any(|e| e["source"] == "chat-unbudgeted")
-            || !turn.iter().any(|e| {
-                e["type"] == "result"
-                    && e["is_error"] == true
-                    && e["error"]
-                        .as_str()
-                        .is_some_and(|error| missing_resume_file(error, &resume_context))
-            })
-        {
+        // The engine had no save to open, so it never saw this turn's request.
+        if !turn.iter().any(|e| {
+            e["type"] == "result"
+                && e["is_error"] == true
+                && e["error"]
+                    .as_str()
+                    .is_some_and(|error| missing_resume_file(error, &resume_context))
+        }) {
             return None;
         }
     }
@@ -284,6 +284,31 @@ mod tests {
             .contains("unexecuted request"));
         assert!(migrate(&events, "different", "Try again", false).is_none());
         events.last_mut().unwrap()["is_error"] = json!(false);
+        assert!(migrate(&events, "root", "Try again", false).is_none());
+    }
+
+    /// Coven 0.5.3 starts the engine instead of refusing first, so the failed
+    /// turn carries no `chat-unbudgeted` mark.
+    #[test]
+    fn failed_coven_053_resume_is_recovered_without_forwarding_its_request() {
+        let mut events = old_turn();
+        for request in ["first unexecuted request", "second unexecuted request"] {
+            events.extend([
+                json!({"type":"system","subtype":"init","session_id":"failed"}),
+                json!({"type":"user","source":"chat-input","session_id":"failed","message":{"content":[{"type":"text","text":request}]}}),
+                json!({"type":"result","duration_ms":223,"is_error":true,"error":"coven-code exited with code 1: Error: Could not resume session root\n\nCaused by:\n    No such file or directory (os error 2)"}),
+                json!({"type":"system","subtype":"notice","source":"chat-diagnostic","session_id":"failed"}),
+            ]);
+        }
+        let migration = migrate(&events, "root", "Try again", false).unwrap();
+        assert!(migration.prompt.contains("ORCHID"));
+        assert!(!migration.prompt.contains("unexecuted request"));
+
+        // A later turn that failed for any other reason may have reached the engine.
+        events.extend([
+            json!({"type":"user","source":"chat-input","session_id":"later"}),
+            json!({"type":"result","duration_ms":9,"is_error":true,"error":"The model stopped."}),
+        ]);
         assert!(migrate(&events, "root", "Try again", false).is_none());
     }
 
