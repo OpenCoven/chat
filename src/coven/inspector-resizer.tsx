@@ -129,7 +129,12 @@ export function InspectorResizer({
           onCommit(current.width);
         }}
       />
-      <span id={describedBy} hidden>
+      {/* WebKitGTK needs a rendered target to expose the relation when Orca first focuses the edge. */}
+      <span
+        id={describedBy}
+        hidden={speaksValue}
+        className={speaksValue ? undefined : 'coven-sr-only'}
+      >
         {speaksValue ? KEYS : `${width} pixels wide. ${KEYS}`}
       </span>
     </>
