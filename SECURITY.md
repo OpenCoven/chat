@@ -106,16 +106,22 @@ Then, in the folder that holds the installer and `SHA256SUMS`, run:
 shasum -a 256 -c --ignore-missing SHA256SUMS
 ```
 
-On Windows, run `Get-FileHash -Algorithm SHA256 <installer>` in PowerShell and
-compare the hash with that file's line in `SHA256SUMS`.
+On Windows, check both the checksum and the Authenticode signature. The [v0.1.8 release](https://github.com/OpenCoven/chat/releases/tag/v0.1.8) includes signed and timestamped `.exe` and `.msi` installers. Windows installers through v0.1.3 were unsigned. Check the release notes for your version.
+
+In PowerShell, set `$installer` to the exact filename you downloaded. This example checks the v0.1.8 setup wizard.
+
+```powershell
+$installer = '.\Coven.Chat_0.1.8_x64-setup.exe'
+Get-FileHash -Algorithm SHA256 -LiteralPath $installer
+Get-AuthenticodeSignature -LiteralPath $installer | Format-List Status, SignerCertificate, TimeStamperCertificate
+```
+
+Compare the hash with the matching line in `SHA256SUMS`. For a signed release, look for `Valid` and check the publisher and timestamp certificate. If the signature is missing or invalid, the publisher is unfamiliar, or Windows warns you about the installer, stop and verify the download before proceeding.
 
 - **macOS:** the app and disk images are signed and notarized.
-- **Windows:** the `.msi` and `.exe` installers are not code-signed yet, so
-  Windows SmartScreen shows **Windows protected your PC** the first time one
-  runs. Check the hash first, then choose **More info** and **Run anyway**.
 - **Linux:** the `.AppImage` and `.deb` are not signed.
 
-On Windows and Linux, the matching `SHA256SUMS` line is your integrity check.
+On Linux, check the download against its line in `SHA256SUMS`.
 
 > **Warning:** Treat a macOS build that isn't signed and notarized, or any download whose hash
 > doesn't match its `SHA256SUMS` line, as untrusted.
