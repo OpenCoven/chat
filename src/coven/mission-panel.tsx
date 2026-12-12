@@ -199,30 +199,56 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
   // mission again; the token keeps it from removing the newer entry.
   const watched = useRef(new Map<string, symbol>());
 
-  const record = useCallback((missionId: string, answer: MissionAnswer) => {
-    const view = viewOf(answer);
-    if (view && view.familiarId !== current.current) return;
-    setTracked((list) => {
-      const at = list.findIndex((item) => item.missionId === missionId);
-      if (at < 0) return [{ missionId, answer }, ...list];
-      const next = [...list];
-      next[at] = { missionId, answer: newer(list[at]?.answer, answer) };
-      return next;
-    });
-  }, []);
+  // All cards in this panel depend on the same selected Coven store.
+  const ownerGeneration = useRef(0);
+  const pendingReads = useRef(new Set<string>());
+  const record = useCallback(
+    (missionId: string, answer: MissionAnswer) => {
+      if (answer.kind === 'mismatch') {
+        ownerGeneration.current += 1;
+        for (const id of watched.current.keys()) void missions.stopWatch(id).catch(() => {});
+        watched.current.clear();
+        setNotice('');
+        setReviewing(false);
+        const pending = [...pendingReads.current];
+        setTracked((list) => {
+          const ids = new Set([...list.map((item) => item.missionId), ...pending]);
+          return [...ids].map((id) => ({
+            missionId: id,
+            answer: { kind: 'mismatch', missionId: id },
+          }));
+        });
+      }
+      const view = viewOf(answer);
+      if (view && view.familiarId !== current.current) return;
+      setTracked((list) => {
+        const at = list.findIndex((item) => item.missionId === missionId);
+        if (at < 0) return [{ missionId, answer }, ...list];
+        const next = [...list];
+        next[at] = { missionId, answer: newer(list[at]?.answer, answer) };
+        return next;
+      });
+    },
+    [missions],
+  );
 
   const follow = useCallback(
     (missionId: string) => {
       if (watched.current.has(missionId)) return;
+      const generation = ownerGeneration.current;
       const token = Symbol(missionId);
       watched.current.set(missionId, token);
       const owner = current.current;
+      const active = () =>
+        current.current === owner &&
+        ownerGeneration.current === generation &&
+        watched.current.get(missionId) === token;
       void missions
         .watch(missionId, (answer) => {
-          if (current.current === owner) record(missionId, answer);
+          if (active()) record(missionId, answer);
         })
         .catch((reason: unknown) => {
-          if (current.current === owner) setNotice(message(reason));
+          if (active()) setNotice(message(reason));
         })
         .finally(() => {
           if (watched.current.get(missionId) === token) watched.current.delete(missionId);
@@ -261,32 +287,42 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
   // after Try again.
   useEffect(() => {
     let alive = true;
+    const generation = ownerGeneration.current;
     void missions
       .list(familiarId)
       .then((list) =>
         Promise.all(
           list.map(async (entry) => {
-            const answer = await missions.get(entry.missionId);
-            if (!alive) return;
+            if (!alive || generation !== ownerGeneration.current) return;
+            pendingReads.current.add(entry.missionId);
+            let answer: MissionAnswer;
+            try {
+              answer = await missions.get(entry.missionId);
+            } finally {
+              if (alive) pendingReads.current.delete(entry.missionId);
+            }
+            if (!alive || generation !== ownerGeneration.current) return;
             record(entry.missionId, answer);
             if (watching(answer)) follow(entry.missionId);
           }),
         ),
       )
       .then(() => {
-        if (alive) setListError('');
+        if (alive && generation === ownerGeneration.current) setListError('');
       })
       .catch((reason: unknown) => {
-        if (alive) setListError(message(reason));
+        if (alive && generation === ownerGeneration.current) setListError(message(reason));
       })
       .finally(() => {
         if (alive) setListedFor(attempt);
       });
+    const pending = pendingReads.current;
     const following = watched.current;
     return () => {
       alive = false;
       for (const missionId of following.keys()) void missions.stopWatch(missionId).catch(() => {});
       following.clear();
+      pending.clear();
     };
   }, [familiarId, missions, record, follow, attempt]);
 
@@ -310,6 +346,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
   async function send() {
     if (!ready || sending) return;
     setSending(true);
+    const generation = ownerGeneration.current;
     setNotice('');
     try {
       const answer = await missions.submit({
@@ -322,9 +359,10 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
         prompt,
         timeoutMinutes: timeLimit,
       });
-      if (current.current !== familiarId) return;
+      if (current.current !== familiarId || generation !== ownerGeneration.current) return;
       switch (answer.kind) {
         case 'view':
+        case 'mismatch':
         case 'checking': {
           const missionId = answer.kind === 'view' ? answer.mission.missionId : answer.missionId;
           record(missionId, answer);
@@ -347,17 +385,19 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
           setNotice('Coven answered about a different mission, so Chat ignored the answer.');
       }
     } catch (reason) {
-      setNotice(message(reason));
+      if (current.current === familiarId && generation === ownerGeneration.current)
+        setNotice(message(reason));
     } finally {
       setSending(false);
     }
   }
 
   async function act(missionId: string, operation: 'cancel' | 'get') {
+    const generation = ownerGeneration.current;
     setNotice('');
     try {
       const answer = await missions[operation](missionId);
-      if (current.current !== familiarId) return;
+      if (current.current !== familiarId || generation !== ownerGeneration.current) return;
       switch (answer.kind) {
         case 'refused':
           setNotice(`Coven refused: ${answer.message || answer.code}`);
@@ -366,14 +406,15 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
           setNotice(`Chat couldn’t reach Coven, so nothing changed. ${answer.message}`.trim());
           return;
         case 'mismatch':
-          setNotice('Coven answered about a different mission, so Chat ignored the answer.');
+          record(missionId, answer);
           return;
         default:
           record(missionId, answer);
           if (watching(answer)) follow(missionId);
       }
     } catch (reason) {
-      setNotice(message(reason));
+      if (current.current === familiarId && generation === ownerGeneration.current)
+        setNotice(message(reason));
     }
   }
 
@@ -382,12 +423,15 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
   }
 
   async function remove(missionId: string) {
+    const generation = ownerGeneration.current;
     setNotice('');
     try {
       await missions.remove(missionId);
-      dismiss(missionId);
+      if (current.current === familiarId && generation === ownerGeneration.current)
+        dismiss(missionId);
     } catch (reason) {
-      setNotice(message(reason));
+      if (current.current === familiarId && generation === ownerGeneration.current)
+        setNotice(message(reason));
     }
   }
 
@@ -697,12 +741,14 @@ function MissionCard({
           ? 'This mission never reached Coven, so nothing ran.'
           : answer.kind === 'gone'
             ? 'Coven no longer has this mission. It may belong to a different Coven setup.'
-            : 'Coven answered about a different mission, so Chat ignored the answer.';
+            : answer.kind === 'unverified'
+              ? 'Chat kept this mission, but its original owner could not be verified after restart.'
+              : 'Restore the original Coven setup to view this mission.';
     return (
       <li className="coven-mission fr-card fr-card--lift" data-kind={answer.kind}>
         <p>{text}</p>
         <div className="coven-missions-actions">
-          {answer.kind === 'checking' ? (
+          {answer.kind === 'checking' || answer.kind === 'mismatch' ? (
             <FamButton size="sm" onClick={onCheck}>
               Check again
             </FamButton>
@@ -747,6 +793,12 @@ function MissionCard({
         <p className="coven-mission-reason">The mission finished before the cancel reached it.</p>
       ) : null}
       <div className="fr-rows">
+        <div className="fr-row">
+          <span className="fr-row-label">Owner</span>
+          <code className="fr-row-value coven-row-value--path">
+            <bdi>{view.principalId}</bdi>
+          </code>
+        </div>
         <div className="fr-row">
           <span className="fr-row-label">Project</span>
           <code className="fr-row-value coven-row-value--path" title={view.projectCwd}>
