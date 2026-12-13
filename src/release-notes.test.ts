@@ -40,6 +40,17 @@ function repo(files: Record<string, string>) {
 }
 
 describe('release notes', () => {
+  test('requires the Windows signing notice before tagging v0.1.9 and later', () => {
+    for (const tag of ['v0.1.9', 'v0.1.10']) {
+      const index = `[${tag}](${tag}.md)`;
+      const body = ready(tag, null);
+      expect(checkNotes(tag, body, { previous: null, index })).toContain(
+        'describe the Windows installers as Authenticode-signed',
+      );
+      expect(checkNotes(tag, body + 'Authenticode-signed', { previous: null, index })).toEqual([]);
+    }
+  });
+
   test('matches manual download links to the staged files for this exact tag', () => {
     const root = 'https://github.com/OpenCoven/chat/releases/download';
     const tag = 'v0.1.5';
