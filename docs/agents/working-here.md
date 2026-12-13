@@ -243,3 +243,40 @@ It doesn't change `PATH`, so a `coven-code` installed globally (with npm, for ex
 found: `coven engine status --json` then reports `"source": "PATH"`. To test the managed engine,
 run with a `PATH` that doesn't contain one. A scratch `HOME` also has no Keychain, so a keyless
 `claude` can't sign in under it.
+
+### Run the native setup checks in a disposable home
+
+The wrapper normally creates sibling folders. The two live setup tests require `COVEN_HOME` **inside** the temporary `HOME`. Set it in the child shell, after the wrapper has moved `HOME`. Build the test executable first so Cargo can use the pinned toolchain. Restrict the child’s search path to the test installation and system tools so a global engine cannot satisfy the check.
+
+On macOS arm64, run this Bash block from the repository root with `jq` installed. It downloads the released CLI and engines. Use a short temporary path for the daemon socket.
+
+```bash
+(
+  set -euo pipefail
+  test_bin=$(cargo test --locked --manifest-path src-tauri/Cargo.toml --lib --no-run --message-format=json |
+    jq -ers '[.[] | select(.reason == "compiler-artifact" and .profile.test and .executable) | .executable] | select(length == 1) | .[0]')
+  TMPDIR=/tmp node scripts/coven-scratch-homes.mjs -- bash -s -- "$test_bin" <<'SH'
+set -euo pipefail
+cd "$HOME"
+mkdir -p .local/bin
+scratch() {
+  env -i HOME="$HOME" COVEN_HOME="$HOME/.coven" COVEN_CODE_HOME="$HOME/.coven-code" \
+    PATH="$HOME/.local/bin:/usr/bin:/bin" TMPDIR=/tmp USER=scratch "$@"
+}
+probe() {
+  scratch "$test_bin" "$1" --exact --ignored --nocapture --test-threads=1 | tee result.log
+  grep -q '^test result: ok\. 1 passed;' result.log
+}
+test_bin=$1
+probe coven_install::tests::live_install_into_a_scratch_home
+trap 'scratch coven daemon stop' EXIT
+scratch coven --version
+probe setup::tests::live_check_in_a_scratch_home
+probe coven_runtime::tests::installed_cli_read_contracts
+probe setup::tests::live_engine_update_in_a_scratch_home
+scratch coven --version
+SH
+)
+```
+
+Expect four individual passes and a successful wrapper exit. With Coven 0.5.2 the CLI’s default engine is 0.9.3. The last test installs that default and then checks Chat’s update to 0.9.4. Compare the active version with the installer requirement even when the CLI still reports its own pin. This covers fresh setup and local reads. It does not exercise a populated upgrade, provider sign-in, a change of CLI version or a rollback.
