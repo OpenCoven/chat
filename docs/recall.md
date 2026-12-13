@@ -61,4 +61,4 @@ The same executable at 50,000 sessions and 200,000 passages opened the database 
 
 After a pin or correction succeeds, Recall checks the saved results before offering the quote again. The same pause applies to a note the new one may replace under a shared subject and type. You can keep editing while you wait. If the search fails, use **Retry Recall** to refresh those results without submitting the note twice. A refused write leaves the edit in the form and the previous saved evidence available.
 
-A superseded or expired memory remains part of the history. Its quote uses the original exchange. Changing a memory never rewrites a quote you already added to the composer.
+A memory stays valid through the selected date in UTC. If Recall is open at midnight, its preview updates. If the computer slept through the change, the first click may refresh the preview. Review it before adding the quote. A superseded or expired memory remains part of the history. Its quote uses the original exchange. Changing a memory never rewrites a quote you already added to the composer.

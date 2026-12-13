@@ -185,8 +185,14 @@ function deferred() {
   return { promise, resolve, reject };
 }
 type Request = { action: string; offset?: number; query?: string };
-async function showRecall(handler?: (request: Request) => unknown) {
+async function showRecall(
+  handler?: (request: Request) => unknown,
+  onDraft = vi.fn(),
+  draft = 'Unsent',
+  now?: string,
+) {
   vi.useFakeTimers();
+  if (now) vi.setSystemTime(new Date(now));
   const onOpen = vi.fn();
   call.mockImplementation(async (_, { request }) => {
     if (request.action === 'step') return { more: false, partial: true };
@@ -200,8 +206,8 @@ async function showRecall(handler?: (request: Request) => unknown) {
         head="current"
         archived={false}
         onOpen={onOpen}
-        onDraft={vi.fn()}
-        draft="Unsent"
+        onDraft={onDraft}
+        draft={draft}
       />,
     );
   });
@@ -584,4 +590,68 @@ it('retries a failed refresh without another write or discarding an edit and hon
   expect(screen.getByLabelText('Note for this familiar')).toHaveValue('Unsubmitted plan');
   expect(screen.getByText(/Historical reference/)).toHaveTextContent(hit.excerpt);
   expect(button('Save correction')).toBeEnabled();
+});
+
+const datedNote = {
+  kind: 'Fact',
+  body: 'Temporary plan',
+  subject: '',
+  changed: '',
+  state: 'corrected',
+  expires: '2030-01-02',
+};
+const beforeMidnight = '2030-01-02T23:59:59Z';
+
+it.each(['pinned', 'corrected'])(
+  'expires a retained %s note at UTC midnight without discarding edits',
+  async (state) => {
+    const onDraft = vi.fn();
+    await showRecall(
+      () => ({ hits: [{ ...hit, memory: { ...datedNote, state } }], more: false }),
+      onDraft,
+      'Unsent',
+      beforeMidnight,
+    );
+    fireEvent.click(button('Memory and context'));
+    change(screen.getByLabelText('Note for this familiar'), 'Still editing');
+    expect(screen.getByText(/Historical reference/)).toHaveTextContent('Temporary plan');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
+    expect(screen.getByText(/· expired/)).toBeInTheDocument();
+    expect(screen.getByText(/Historical reference/)).toHaveTextContent(hit.excerpt);
+    expect(screen.getByLabelText('Note for this familiar')).toHaveValue('Still editing');
+    expect(onDraft).not.toHaveBeenCalled();
+    fireEvent.click(button('Add quote to draft'));
+    expect(onDraft).toHaveBeenCalledWith('Unsent\n\n' + quoteRecall(hit));
+  },
+);
+
+it.each([true, false])(
+  'rechecks the preview after suspended timers before toggling a quote (included %s)',
+  async (included) => {
+    const onDraft = vi.fn();
+    const row = { ...hit, memory: datedNote };
+    const draft = included
+      ? 'Unsent\n\n' + quoteRecall({ ...hit, memory: { ...datedNote, expires: '' } })
+      : 'Unsent';
+    await showRecall(() => ({ hits: [row], more: false }), onDraft, draft, beforeMidnight);
+    fireEvent.click(button('Memory and context'));
+    const action = button(included ? 'Remove quote from draft' : 'Add quote to draft');
+    vi.setSystemTime(new Date('2030-01-03T00:05:00Z'));
+    fireEvent.click(action);
+    expect(onDraft).not.toHaveBeenCalled();
+    expect(screen.getByText(/Historical reference/)).toHaveTextContent(hit.excerpt);
+    fireEvent.click(button('Add quote to draft'));
+    expect(onDraft).toHaveBeenCalledWith(draft + '\n\n' + quoteRecall(hit));
+  },
+);
+
+it('honors host decisions and keeps undated notes available', () => {
+  for (const state of ['expired', 'superseded', 'dismissed', 'retracted']) {
+    expect(quoteRecall({ ...hit, memory: { ...datedNote, state, expires: '' } })).toEqual(
+      quoteRecall(hit),
+    );
+  }
+  expect(quoteRecall({ ...hit, memory: { ...datedNote, expires: '' } })).toContain(datedNote.body);
 });
