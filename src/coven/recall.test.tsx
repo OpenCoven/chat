@@ -443,3 +443,145 @@ it('preserves an adjacent edit and a new edit while a retraction refresh is pend
   expect(screen.getByDisplayValue('Keep me')).toBeInTheDocument();
   expect(screen.getByDisplayValue('New edit')).toBeInTheDocument();
 });
+
+it('stops offering an obsolete quote after a confirmed correction and failed refresh', async () => {
+  const memory = {
+    kind: 'Fact',
+    body: 'Obsolete address',
+    subject: 'Atlas',
+    state: 'corrected',
+    changed: '2026-12-12 12:30:01',
+    expires: '',
+  };
+  let written = false;
+  await showRecall((q) => {
+    if (q.action === 'remember') {
+      written = true;
+      return true;
+    }
+    if (written) throw Error('Refresh failed');
+    return { hits: [{ ...hit, memory }], more: false };
+  });
+  fireEvent.click(button('Memory and context'));
+  change(screen.getByLabelText('Note for this familiar'), 'Corrected address');
+  fireEvent.click(button('Save correction'));
+  await settle();
+  await settle();
+  expect(written).toBe(true);
+  expect(screen.getByRole('alert')).toHaveTextContent('Refresh failed');
+  expect(screen.queryAllByText(/Obsolete address/)).toHaveLength(0);
+});
+
+it('waits for the host to resolve subject replacement and keeps new edits', async () => {
+  const refresh = deferred();
+  const memory = {
+    kind: 'Decision',
+    body: 'Replace this plan',
+    subject: 'Atlas',
+    state: 'pinned',
+    changed: '2026-12-01 12:31:00',
+    expires: '',
+  };
+  const prior = { ...hit, first: 2, last: 2, excerpt: 'Earlier exchange', memory };
+  const neighbor = { ...hit, first: 3, last: 3, excerpt: 'Unrelated' };
+  let pending = false;
+  await showRecall((q) => {
+    if (q.action === 'remember') {
+      pending = true;
+      return true;
+    }
+    return pending ? refresh.promise : { hits: [hit, prior, neighbor], more: false };
+  });
+  const [target, old, other] = screen.getAllByRole('article');
+  if (!target || !old || !other) throw Error('Missing exchanges');
+  for (const row of [target, old, other])
+    fireEvent.click(within(row).getByText('Memory and context'));
+  const edit = (row: HTMLElement, value: string) =>
+    change(within(row).getByLabelText('Note for this familiar'), value);
+  edit(other, 'Keep this edit');
+  edit(target, 'Current plan');
+  change(within(target).getByLabelText(/Subject/), ' atlas ');
+  fireEvent.click(within(target).getByText('Pin memory'));
+  await settle();
+  await settle();
+  for (const row of [target, old]) expect(within(row).queryByText('Add quote to draft')).toBeNull();
+  expect(within(other).getByText('Add quote to draft')).toBeEnabled();
+  edit(target, 'Next edit');
+  const changed = '2026-12-12 12:32:00';
+  refresh.resolve({
+    hits: [
+      { ...hit, memory: { ...memory, changed, subject: 'atlas', body: 'Current plan' } },
+      { ...prior, memory: { ...memory, changed, state: 'superseded' } },
+      neighbor,
+    ],
+    more: false,
+  });
+  await settle();
+  expect(screen.getByDisplayValue('Next edit')).toBeInTheDocument();
+  expect(screen.getByDisplayValue('Keep this edit')).toBeInTheDocument();
+  expect(within(target).getByText(/Historical reference/)).toHaveTextContent('Current plan');
+  expect(within(old).getByText(/Historical reference/)).toHaveTextContent(prior.excerpt);
+});
+
+it('keeps a refused correction editable and quotes only the saved note', async () => {
+  const memory = {
+    kind: 'Fact',
+    body: 'Saved address',
+    subject: 'Atlas',
+    state: 'corrected',
+    changed: '2026-12-12 12:30:01',
+    expires: '',
+  };
+  await showRecall((q) => {
+    if (q.action === 'remember') throw Error('Write refused');
+    return { hits: [{ ...hit, memory }], more: false };
+  });
+  fireEvent.click(button('Memory and context'));
+  change(screen.getByLabelText('Note for this familiar'), 'Unsaved address');
+  fireEvent.click(button('Save correction'));
+  await settle();
+  expect(screen.getByRole('alert')).toHaveTextContent('Write refused');
+  expect(screen.getByLabelText('Note for this familiar')).toHaveValue('Unsaved address');
+  expect(screen.getByText(/Historical reference/)).toHaveTextContent('Saved address');
+});
+
+it('retries a failed refresh without another write or discarding an edit and honors expiry', async () => {
+  const memory = {
+    kind: 'Decision',
+    body: 'Past plan',
+    subject: '',
+    state: 'expired',
+    changed: '2026-12-12 12:30:01',
+    expires: '2001-01-01',
+  };
+  let writes = 0;
+  let fail = true;
+  await showRecall((q) => {
+    if (q.action === 'remember') {
+      writes++;
+      return true;
+    }
+    if (!writes) return { hits: [hit], more: false };
+    if (fail) throw Error('No current results');
+    return { hits: [{ ...hit, memory }], more: false };
+  });
+  fireEvent.click(button('Memory and context'));
+  change(screen.getByLabelText('Note for this familiar'), memory.body);
+  change(screen.getByLabelText(/Keep through/), memory.expires);
+  fireEvent.click(button('Pin memory'));
+  await settle();
+  await settle();
+  expect(screen.getByRole('alert')).toHaveTextContent('No current results');
+  expect(screen.queryByText(/Historical reference/)).toBeNull();
+  expect(button('Save correction')).toBeDisabled();
+  change(screen.getByLabelText('Note for this familiar'), 'Unsubmitted plan');
+  fail = false;
+  fireEvent.click(button('Retry Recall'));
+  await settle();
+  await settle();
+  expect(writes).toBe(1);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByLabelText('Note for this familiar')).toHaveValue('Unsubmitted plan');
+  expect(screen.getByText(/Historical reference/)).toHaveTextContent(hit.excerpt);
+  expect(button('Save correction')).toBeEnabled();
+});
