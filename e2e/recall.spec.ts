@@ -25,15 +25,26 @@ for (const width of [1440, 900, 480]) {
           }
         ).__TAURI_INTERNALS__;
         const invoke = host.invoke.bind(host);
+        let memory: Record<string, string> | undefined;
         host.invoke = async (command, args) => {
           if (command !== 'coven_runtime_recall') return invoke(command, args);
-          const request = args.request as { action: string };
+          const request = args.request as Record<string, string>;
           const excerpt = 'Keep the archive local.';
           switch (request.action) {
             case 'step':
               return { more: false, partial: false };
             case 'groups':
               return { topics: [{ name: 'Archive', count: 2, day: '2026-04-01' }], projects: [] };
+            case 'remember':
+              memory = {
+                body: request.body ?? '',
+                kind: request.kind ?? '',
+                state: request.state ?? '',
+                changed: '2026-12-12 12:30:01',
+                subject: '',
+                expires: '',
+              };
+              return true;
             case 'search':
               return {
                 hits: [
@@ -45,7 +56,8 @@ for (const width of [1440, 900, 480]) {
                     role: 'user',
                     excerpt,
                     day: '2026-01-01',
-                    suggestion: 'Decision',
+                    suggestion: memory ? undefined : 'Decision',
+                    memory,
                   },
                 ],
                 more: false,
@@ -97,6 +109,24 @@ for (const width of [1440, 900, 480]) {
         await expect(composer).toHaveValue(`${edited}\n\n${quote}`);
         await page.getByRole('button', { name: 'Remove quote from draft' }).click();
         await expect(composer).toHaveValue(edited);
+        await composer.fill('Unsent follow-up');
+
+        const note = page.getByLabel('Note for this familiar');
+        const preview = page.locator('.fr-inspector-panel article pre');
+        await note.fill('First plan');
+        await page.getByRole('button', { name: 'Pin memory' }).click();
+        await expect(preview).toContainText('First plan');
+        await note.fill('Revised plan');
+        await page.getByRole('button', { name: 'Save correction' }).click();
+        await expect(preview).toContainText('Revised plan');
+        const revised = await preview.innerText();
+        await page.getByRole('button', { name: 'Add quote to draft' }).click();
+        await expect(composer).toHaveValue(`Unsent follow-up\n\n${revised}`);
+        await page.getByRole('button', { name: 'Retract', exact: true }).click();
+        await expect(page.getByText(/· retracted/)).toBeVisible();
+        await page.getByRole('button', { name: 'Memory and context' }).click();
+        await expect(preview).toContainText('Keep the archive local.');
+        await expect(composer).toHaveValue(`Unsent follow-up\n\n${revised}`);
         await composer.fill('Unsent follow-up');
       }
       await hit.focus();

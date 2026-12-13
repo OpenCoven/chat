@@ -31,6 +31,7 @@ type Hit = {
   role: string;
   excerpt: string;
   memory?: Memory;
+  awaitingMemory?: boolean;
   suggestion?: string;
   topics?: string[];
 };
@@ -80,23 +81,41 @@ function reference({ session, hash, first }: Hit) {
   return { session, hash, first };
 }
 
-// The host has committed, but the next search may be delayed or fail.
-// Don't show the old contents or attribute their timestamp to the retraction.
-function afterRetraction(page: Page, hit: Hit, kind: string): Page {
-  const memory = { kind, state: 'retracted', body: '', subject: '', expires: '', changed: '' };
-  const hits = page.hits.map((row) =>
-    row.session === hit.session && row.hash === hit.hash && row.first === hit.first
-      ? { ...row, memory }
-      : row,
-  );
+// The write receipt has no timestamp, expiry decision or list of replaced notes.
+// Withhold affected previews until the host returns the current evidence.
+function afterWrite(page: Page, hit: Hit, saved: Memory): Page {
+  const hits = page.hits.map((row) => {
+    if (row.session === hit.session && row.hash === hit.hash && row.first === hit.first) {
+      return {
+        ...row,
+        memory: saved,
+        awaitingMemory: saved.state === 'pinned' || saved.state === 'corrected',
+      };
+    }
+    // Only the host decides supersession. A case-insensitive match here
+    // just pauses quotation while we wait for SQLite's answer.
+    if (
+      saved.subject &&
+      row.memory?.kind === saved.kind &&
+      row.memory.subject.toLowerCase() === saved.subject.toLowerCase() &&
+      ['pinned', 'corrected'].includes(row.memory.state)
+    )
+      return { ...row, awaitingMemory: true };
+    return row;
+  });
   return { ...page, hits };
 }
 
 function editorKey(hit: Hit) {
-  // Two writes can share a second. Once retracted, receiving the timestamp
-  // alone should not reset an edit started while the refresh was pending.
-  const version = hit.memory?.state === 'retracted' ? 'retracted' : hit.memory?.changed;
-  return [hit.session, hit.hash, hit.first, version].join('/');
+  // Clear the editor on removal. A timestamp arriving after any write
+  // must not discard the next edit.
+  const state = hit.memory?.state;
+  return [
+    hit.session,
+    hit.hash,
+    hit.first,
+    state === 'retracted' || state === 'dismissed' ? state : '',
+  ].join('/');
 }
 
 function evidence(hit: Hit) {
@@ -161,7 +180,8 @@ function Entry({
   const [kind, setKind] = useState(hit.memory?.kind ?? hit.suggestion ?? 'Decision');
   const [subject, setSubject] = useState(hit.memory?.subject ?? '');
   const [expires, setExpires] = useState(hit.memory?.expires ?? '');
-  const [body, setBody] = useState(evidence(hit));
+  const [edit, setBody] = useState<string>();
+  const body = edit ?? evidence(hit);
   const quote = quoteRecall(hit);
   const action = draftQuote(draft, quote);
   const [saving, setSaving] = useState(false);
@@ -184,10 +204,11 @@ function Entry({
         </small>
         <span>{hit.excerpt}</span>
       </button>
-      {hit.suggestion && (
+      {hit.suggestion && !hit.memory && (
         <small>Suggested {hit.suggestion.toLowerCase()} · Check the exchange before pinning</small>
       )}
-      {hit.memory && (
+      {hit.awaitingMemory && <p>Memory saved. Waiting for current results before quoting.</p>}
+      {hit.memory && !hit.awaitingMemory && (
         <p>
           {hit.memory.kind} · {hit.memory.state}
           {hit.memory.changed && ` · ${hit.memory.changed} UTC`}
@@ -198,7 +219,7 @@ function Entry({
         </p>
       )}
       <Disclosure label="Memory and context">
-        {!archived && (
+        {!archived && !hit.awaitingMemory && (
           <>
             <pre>{quote}</pre>
             <button type="button" onClick={() => onDraft(action.toggle())}>
@@ -254,12 +275,16 @@ function Entry({
         {saving && <output>Saving memory…</output>}
         <button
           type="button"
-          disabled={saving || longNote || longSubject || !body.trim()}
+          disabled={saving || hit.awaitingMemory || longNote || longSubject || !body.trim()}
           onClick={() => void submit(false)}
         >
           {hit.memory ? 'Save correction' : 'Pin memory'}
         </button>
-        <button type="button" disabled={saving} onClick={() => void submit(true)}>
+        <button
+          type="button"
+          disabled={saving || hit.awaitingMemory}
+          onClick={() => void submit(true)}
+        >
           {hit.memory ? 'Retract' : 'Dismiss'}
         </button>
         <small>Changing a memory keeps the original exchange.</small>
@@ -681,7 +706,13 @@ export function Recall({
       {(error || searchError) && (
         <div role="alert">
           <p>{error || searchError}</p>
-          <button type="button" onClick={() => retryIndex(false)}>
+          <button
+            type="button"
+            onClick={() => {
+              if (!error && page?.hits.some((row) => row.awaitingMemory)) setTick((x) => x + 1);
+              else retryIndex(false);
+            }}
+          >
             Retry Recall
           </button>
         </div>
@@ -714,9 +745,15 @@ export function Recall({
                 expires,
               });
               writes.current++;
-              if (state === 'retracted') {
-                setPage((current) => current && afterRetraction(current, hit, kind));
-              }
+              const saved = {
+                kind,
+                body,
+                state,
+                subject: subject?.trim() ?? '',
+                expires: expires ?? '',
+                changed: '',
+              };
+              setPage((current) => current && afterWrite(current, hit, saved));
               setTick((x) => x + 1);
             } catch (e) {
               setSaveError(String(e));
