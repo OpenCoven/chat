@@ -42,7 +42,7 @@ for (const width of [1440, 900, 480]) {
                 state: request.state ?? '',
                 changed: '2026-12-12 12:30:01',
                 subject: '',
-                expires: '',
+                expires: request.expires ?? '',
               };
               return true;
             case 'search':
@@ -116,11 +116,18 @@ for (const width of [1440, 900, 480]) {
         await note.fill('First plan');
         await page.getByRole('button', { name: 'Pin memory' }).click();
         await expect(preview).toContainText('First plan');
+        await page.clock.setFixedTime(new Date('2030-01-02T23:59:59Z'));
+        await page.getByLabel(/Keep through/).fill('2030-01-02');
         await note.fill('Revised plan');
         await page.getByRole('button', { name: 'Save correction' }).click();
         await expect(preview).toContainText('Revised plan');
         const revised = await preview.innerText();
         await page.getByRole('button', { name: 'Add quote to draft' }).click();
+        await expect(composer).toHaveValue(`Unsent follow-up\n\n${revised}`);
+        await page.clock.setFixedTime(new Date('2030-01-03T00:01:00Z'));
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+        await expect(page.getByText(/· expired/)).toBeVisible();
+        await expect(preview).toContainText('Keep the archive local.');
         await expect(composer).toHaveValue(`Unsent follow-up\n\n${revised}`);
         await page.getByRole('button', { name: 'Retract', exact: true }).click();
         await expect(page.getByText(/· retracted/)).toBeVisible();

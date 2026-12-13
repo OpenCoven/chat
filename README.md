@@ -14,7 +14,7 @@ happen. You don't need Cave, a Cave pairing, or a separate demo build.
 
 ### Availability
 
-Download the installers and checksums for the [v0.1.8 prerelease](https://github.com/OpenCoven/chat/releases/tag/v0.1.8).
+Download the installers and checksums for the [v0.1.9 prerelease](https://github.com/OpenCoven/chat/releases/tag/v0.1.9). If Chat reports “Coven output exceeded the local safety limit” while loading a long session list, update without deleting your history.
 
 | Platform | Package | Before installing |
 | --- | --- | --- |

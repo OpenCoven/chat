@@ -4,11 +4,11 @@ import { lessons } from './lessons.js';
 import { flows, problems, tasks } from './reference.js';
 import { requirementsGuide } from './requirements.js';
 export const read = (file: string) => readFileSync(file, 'utf8');
-export const rev = '504fec884bc3159feed8cc36158c35c416be88cd';
+export const rev = '4f56aacf68c8a24abdc8ae4fd5ea9759b46e43e7';
 export const repo = 'https://github.com/OpenCoven/chat';
 export const source = (file: string) => repo + '/blob/' + rev + '/' + file;
 export const requirements = requirementsGuide(source);
-export const reviewed = '2026-12-12';
+export const reviewed = '2026-12-13';
 export const releases: { date: string; tag: string; assets: string[]; preview: boolean }[] =
   JSON.parse(read('manual/releases.json'));
 export const latest = releases[0].tag;
@@ -658,9 +658,9 @@ add(
   'What is next?',
   `Chat keeps one ongoing local conversation per familiar across restarts and devices. The work ahead includes session continuity, accessibility, reliable updates and runtime compatibility. Start with [open issues](${repo}/issues) and check the newest owner comment before volunteering.
 
-## Implemented on main
+## Loading a long chat history
 
-Since ${latest}, [Recall](${repo}/pull/876), [desktop research recovery](${repo}/pull/864), [legacy recovery](${repo}/pull/875), [Screen guards](${repo}/pull/862), [drawer focus](${repo}/pull/854) and [timeout diagnostics](${repo}/pull/861) have merged. [Draft restoration tests](${repo}/pull/878), [compact tables](${repo}/pull/881) and [quote checks](${repo}/pull/884) also landed. The draft release is not a published installer.
+If you saw “Coven output exceeded the local safety limit” when Chat tried to list conversations, [install ${latest}](/install/). Chat now streams the list. You can keep your saved history. [Recall](/recall/) may need time to build its first search index.
 
 ## Status key
 

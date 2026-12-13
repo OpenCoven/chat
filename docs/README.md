@@ -55,6 +55,7 @@ row in [release-notes/README.md](release-notes/README.md) links its record.
 | Page | Date | What it records |
 | --- | --- | --- |
 | [Recall and runtime](verification/2026-12-12-recall-runtime.md) | 2026-12-12 | Draft preservation, CLI compatibility and remaining release checks |
+| [v0.1.9](verification/2026-12-13-release-v0.1.9.md) | 2026-12-13 | Long histories, signed release recovery and installed results |
 | [v0.1.8](verification/2026-12-11-release-v0.1.8.md) | 2026-12-11 | Published downloads and installed results |
 | [v0.1.7](verification/2026-12-10-release-v0.1.7.md) | 2026-12-10 | Release evidence for the inset shell and familiar rail |
 | [Completion focus](verification/2026-12-07-completion-focus-fallback-anchor.md) | 2026-12-07 | Windows transcript focus fallback |
