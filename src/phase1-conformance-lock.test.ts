@@ -80,8 +80,8 @@ const committedHarnessAuthority = JSON.parse(
   readFileSync(resolve(projectRoot, 'phase1-conformance.lock.json'), 'utf8'),
 ).harnessAuthority;
 const expectedBehaviorAuthority = {
-  revision: '0a859de4ffa47d23ffca5edba86f78e0ec646667',
-  tree: '1d3165d62118410757b79ab2738e3c677222dab2',
+  revision: 'f86a795023dbfd465707e86b9c4a068beb40c555',
+  tree: '8d32e0f841c9c0a26fa38d38aea8351fdb30d322',
   files: [
     {
       path: 'scripts/owned-temp-directory.mjs',
