@@ -365,8 +365,10 @@ export function collectDoctor({
   const status = git('status', '--porcelain=v1', '-z');
   const worktrees = git('worktree', 'list', '--porcelain');
   const base = git('merge-base', 'HEAD', 'origin/main');
-  const changed = base.ok ? git('diff', '--name-only', '-z', base.value, 'HEAD') : { ok: false };
-  const localChanged = git('diff', '--name-only', '-z', 'HEAD');
+  const changed = base.ok
+    ? git('diff', '--no-renames', '--name-only', '-z', base.value, 'HEAD')
+    : { ok: false };
+  const localChanged = git('diff', '--no-renames', '--name-only', '-z', 'HEAD');
   const untracked = git('ls-files', '--others', '--exclude-standard', '-z');
   const pathsKnown = changed.ok && localChanged.ok && untracked.ok;
   if (!head || !top || !common || !branch)
@@ -482,11 +484,34 @@ export function collectDoctor({
   runtime.engineSetupPin = engineSetupPin;
   runtime.covenReleases = releaseList(releases);
   runtime.engineReleases = releaseList(engineReleases);
-  const prFiles = currentPr
-    ? api(`repos/OpenCoven/chat/pulls/${currentPr.number}/files?per_page=100`, true)
-    : null;
+  function selectedPaths(pr) {
+    // The files endpoint follows the PR number, not a pinned revision. Verify
+    // both ends and the total after pagination, including auto-selected PRs.
+    const files = api(`repos/OpenCoven/chat/pulls/${pr.number}/files?per_page=100`, true);
+    const latest = api(`repos/OpenCoven/chat/pulls/${pr.number}`);
+    if (
+      !files ||
+      !latest ||
+      !pr.head?.sha ||
+      !pr.base?.sha ||
+      pr.head.sha !== latest.head?.sha ||
+      pr.base.sha !== latest.base?.sha ||
+      latest.changed_files > 3000 ||
+      files.length !== latest.changed_files ||
+      files.some(
+        (file) => !file?.filename || (file.status === 'renamed' && !file.previous_filename),
+      ) ||
+      new Set(files.map((file) => file.filename)).size !== files.length
+    ) {
+      unknowns.push(
+        'PR paths incomplete or revision changed. Recheck deployment and ci:full before merge.',
+      );
+      return null;
+    }
+    return files.flatMap((file) => [file.filename, file.previous_filename].filter(Boolean));
+  }
   const deploymentPaths = currentPr
-    ? prFiles?.flatMap((file) => [file.filename, file.previous_filename].filter(Boolean))
+    ? selectedPaths(currentPr)
     : !prNumber && pathsKnown
       ? paths
       : null;
@@ -610,6 +635,7 @@ export function formatDoctor(report) {
   lines.push(
     `CI (${report.ci.head}): ${report.ci.status}; ci:full=${report.ci.ciFull ?? 'unknown'}; merge queue=${report.ci.mergeQueue ?? 'unknown'}`,
   );
+  if (report.ci.checkoutWarning) lines.push(report.ci.checkoutWarning);
   for (const check of report.ci.checks)
     lines.push(
       `  ${check.required ? 'required' : 'additional'} ${check.name}: ${check.status} (${check.conclusion})`,
@@ -625,6 +651,10 @@ export function formatDoctor(report) {
     `Candidates: ${report.runtime.candidates.length} selected receipt(s), never substituted for installer evidence`,
   );
   lines.push(`Deployment: ${report.deployment.status}; ${report.deployment.detail}`);
+  if (report.localDeployment.detail !== report.deployment.detail)
+    lines.push(
+      `Local deployment: ${report.localDeployment.status}; ${report.localDeployment.detail}`,
+    );
   lines.push(`Tracking: ${report.tracking.status}`);
   for (const issue of report.tracking.issues)
     lines.push(
