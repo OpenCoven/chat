@@ -10,7 +10,7 @@ Each source has a session identifier and SHA-256 digest of its event sequence. E
 
 ## Privacy and recovery
 
-The database stores search tokens, labels, source addresses and decisions about memories. Tokens are sensitive even without stored message bodies. Recall reads one familiar at a time. Mentions do not authorize projects. There is no model call, network index, automatic prompt enrichment or browser persistence. An explicitly added quote becomes editable draft text. Sending that draft shares it with the current runtime as usual.
+The database stores search tokens, labels, source addresses and decisions about memories. Tokens are sensitive even without stored message bodies. Recall reads one familiar at a time. Mentions do not authorize projects. There is no model call, network index, automatic prompt enrichment or browser persistence. When the host confirms a retraction, the editor and quote preview return to the original exchange, even if refreshing results fails. If the write fails, the editor keeps your changes. An explicitly added quote becomes editable draft text and stays in the draft until you edit or remove it. Sending that draft shares it with the current runtime as usual.
 
 Open Recall to resume indexing. If source files changed, use Refresh local data in Overview, then Local history in Recall to rebuild. Rebuilding clears derived rows and preserves annotations and retractions. It cannot repair missing transcripts. Archive leaves the library with its chat. Delete commits the local deletion record before removing the library and transcript files. It cannot remove CLI, provider or backup copies.
 

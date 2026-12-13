@@ -17,9 +17,10 @@
 //   node scripts/agent-worktrees.mjs --json       # machine-readable
 //   node scripts/agent-worktrees.mjs --offline    # skip GitHub; merge state from git only
 //   node scripts/agent-worktrees.mjs --idle-days 7
+//   node scripts/agent-worktrees.mjs --inventory  # include paths and branches outside the roster
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -208,6 +209,53 @@ export function auditWorktrees({ root = process.cwd(), offline = false, idleDays
   });
 }
 
+// Inspect only direct children. Never follow a candidate into another repository.
+function retirementInventory(root) {
+  const common = git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']).trim();
+  const parent = join(common, '..', '.worktrees');
+  const registered = new Set(
+    git(root, ['worktree', 'list', '--porcelain', '-z'])
+      .split('\0')
+      .filter((field) => field.startsWith('worktree '))
+      .map((field) => join(field.slice('worktree '.length))),
+  );
+  const unregistered = [];
+  if (lstatSync(parent, { throwIfNoEntry: false })?.isDirectory()) {
+    for (const entry of readdirSync(parent, { withFileTypes: true })) {
+      const path = join(parent, entry.name);
+      if (!entry.isDirectory() || registered.has(path)) continue;
+      const marker = lstatSync(join(path, '.git'), { throwIfNoEntry: false });
+      if (marker?.isDirectory() || marker?.isFile()) unregistered.push(path);
+    }
+  }
+  const base = tryGit(root, ['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}']);
+  const mergedBranches = [];
+  if (base) {
+    const refs = git(root, [
+      'for-each-ref',
+      `--merged=${base}`,
+      '--format=%(refname:lstrip=2)%00%(objectname)%00%(worktreepath)%00',
+      'refs/heads/',
+    ]);
+    // Worktree paths may contain newlines. Split only at NUL field boundaries.
+    for (const record of refs.split('\0\n')) {
+      if (!record) continue;
+      const [branch, head, checkout] = record.split('\0');
+      if (branch !== 'main' && !checkout) mergedBranches.push({ branch, head });
+    }
+  }
+  return { base, unregistered: unregistered.sort(), mergedBranches };
+}
+
+function inventorySummary({ base, unregistered, mergedBranches }) {
+  return [
+    'Review only. Verify ownership, open PRs, evidence and live consumers before retirement.',
+    ...unregistered.map((path) => `Unregistered Git marker in ${JSON.stringify(path)}`),
+    base ? `Observed origin/main ${base}` : 'origin/main unavailable. Branch comparison skipped.',
+    ...mergedBranches.map(({ branch, head }) => `Merged without checkout: ${branch} ${head}`),
+  ].join('\n');
+}
+
 function table(rows) {
   const order = { removable: 0, check: 1, prunable: 2, keep: 3, primary: 4 };
   const sorted = [...rows].sort((a, b) => order[a.verdict] - order[b.verdict]);
@@ -227,10 +275,12 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const idleAt = args.indexOf('--idle-days');
   const idleDays = idleAt >= 0 ? Number(args[idleAt + 1]) : 3;
   const rows = auditWorktrees({ offline: args.includes('--offline'), idleDays });
+  const inventory = args.includes('--inventory') ? retirementInventory(process.cwd()) : null;
   if (args.includes('--json')) {
-    console.log(JSON.stringify(rows, null, 2));
+    console.log(JSON.stringify(inventory ? { worktrees: rows, ...inventory } : rows, null, 2));
   } else {
     console.log(table(rows));
+    if (inventory) console.log(inventorySummary(inventory));
     const count = (verdict) => rows.filter((row) => row.verdict === verdict).length;
     console.log(
       `\n${rows.length} worktrees: ${count('removable')} removable, ${count('check')} to check, ` +

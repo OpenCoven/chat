@@ -6,6 +6,8 @@ happen. You don't need Cave, a Cave pairing, or a separate demo build.
 
 ## Start here
 
+[Open the Chat manual](manual/README.md) for the searchable installation guide, step-by-step tutorials, architecture diagrams and agent workflows. Run `node manual/run.mjs --serve` after installing dependencies.
+
 <p align="center"><a href="https://github.com/OpenCoven/chat/releases"><img src="assets/brand/download.svg" width="50%" alt="Download: Desktop prereleases" /></a><a href="#first-run-setup"><img src="assets/brand/setup.svg" width="50%" alt="First chat: Set up your familiar" /></a><a href="#developer-setup"><img src="assets/brand/build.svg" width="50%" alt="Build from source: Local developer setup" /></a><a href="SECURITY.md"><img src="assets/brand/access.svg" width="50%" alt="Know your access: Read the security notes" /></a></p>
 
 **[Download a desktop prerelease](https://github.com/OpenCoven/chat/releases)** · [First-run setup](#first-run-setup) · [Build from source](#developer-setup) · [Contribute](CONTRIBUTING.md) · [Report a problem](https://github.com/OpenCoven/chat/issues)
@@ -436,9 +438,9 @@ description is the draft, or else the last message.
 The thread header captions the familiar's name with when their chat last moved (hover for the full
 timestamp). An empty thread shows the familiar's purpose under its heading.
 
-Open **Recall** in the details panel to search this familiar’s saved exchanges. Search by whole words or use a trailing asterisk for a prefix such as `arch*`. Browse Topics, Projects, Timeline or Memory and combine the filters with a date range. Selecting a result opens its original turn. **Latest** returns to the current conversation. You can keep reading an earlier exchange as a reply arrives.
+Open **Recall** in the details panel to search this familiar’s saved exchanges. Search by whole words or use a trailing asterisk for a prefix such as `arch*`. Browse Topics, Projects, Timeline or Memory and combine the filters with a date range. Recall searches the first 12 words of a query up to 512 UTF-8 bytes. **Clear filters** resets the search and date range within the current view. Selecting a result opens its original turn. **Latest** returns to the current conversation. You can keep reading an earlier exchange as a reply arrives.
 
-Expand **Memory and context** to review a quote before adding it to your draft. Edit or remove the text before sending. Pin a note, correct it or retract it without changing the original exchange. A suggested memory needs your review. Repository mentions grant no access. See [Recall and recovery](docs/recall.md).
+Expand **Memory and context** to review a quote before adding it to your draft. Edit or remove the text before sending. **Remove quote from draft** matches the whole quoted block, including its date. If you edit the block, remove your version directly in the composer. Pin a note, correct it or retract it without changing the original exchange. A suggested memory needs your review. Repository mentions grant no access. See [Recall and recovery](docs/recall.md).
 
 The inspector's Overview shows:
 

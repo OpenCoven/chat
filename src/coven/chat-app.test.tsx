@@ -1364,6 +1364,34 @@ describe('run options from Settings', () => {
     choice.value = runOptions(DEFAULT_PREFERENCES);
   });
 
+  it('leaves a fresh default chat to the host and sends the Coven Code round limit', async () => {
+    const api = runtime();
+    vi.mocked(api.listSessions).mockResolvedValue([]);
+    await ready(api);
+    draft('first turn');
+    click('Send');
+    await waitFor(() => expect(api.send).toHaveBeenCalledOnce());
+    const input = vi.mocked(api.send).mock.calls[0]?.[0];
+    expect(input).toMatchObject({ familiarId: 'f', prompt: 'first turn', maxTurns: 50 });
+    expect(input).not.toHaveProperty('sessionId');
+    expect(input).not.toHaveProperty('harness');
+  });
+
+  it('resumes a Claude chat without applying the Coven Code default or budget', async () => {
+    const api = runtime();
+    const claude = { ...first, harness: 'claude' };
+    vi.mocked(api.listSessions).mockResolvedValue([claude]);
+    vi.mocked(api.readSession).mockResolvedValue({ session: claude, events: [] });
+    await ready(api);
+    choice.value = { ...runOptions(DEFAULT_PREFERENCES), model: 'claude-opus-5-5', maxTurns: 7 };
+    draft('continue');
+    click('Send');
+    await waitFor(() => expect(api.send).toHaveBeenCalledOnce());
+    const input = vi.mocked(api.send).mock.calls[0]?.[0];
+    expect(input).toMatchObject({ familiarId: 'f', sessionId: 'one', prompt: 'continue' });
+    for (const key of ['harness', 'model', 'maxTurns']) expect(input).not.toHaveProperty(key);
+  });
+
   it('starts a new chat on the chosen harness with the chosen model and reasoning', async () => {
     const api = runtime();
     vi.mocked(api.listSessions).mockResolvedValue([]);

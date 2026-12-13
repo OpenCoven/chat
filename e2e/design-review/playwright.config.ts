@@ -4,6 +4,7 @@ import { defineConfig, devices } from '@playwright/test';
 const url = 'http://127.0.0.1:4187';
 
 export default defineConfig({
+  outputDir: '../../test-results/design-review',
   testDir: '.',
   testMatch: 'capture.review.ts',
   fullyParallel: true,
