@@ -118,13 +118,28 @@ function editorKey(hit: Hit) {
   ].join('/');
 }
 
+const utcDay = () => new Date().toISOString().slice(0, 10);
+
+// SQLite checks the inclusive UTC date at search time. A result can stay open
+// across midnight without another search.
+function currentHit(hit: Hit, today: string): Hit {
+  const memory = hit.memory;
+  return memory?.expires &&
+    memory.expires < today &&
+    (memory.state === 'pinned' || memory.state === 'corrected')
+    ? { ...hit, memory: { ...memory, state: 'expired' } }
+    : hit;
+}
+
 function evidence(hit: Hit) {
   return hit.memory && ['pinned', 'corrected'].includes(hit.memory.state)
     ? hit.memory.body
     : hit.excerpt;
 }
-export function quoteRecall(hit: Hit) {
-  const text = Array.from(evidence(hit)).slice(0, 1800).join('');
+export function quoteRecall(hit: Hit, today = utcDay()) {
+  const text = Array.from(evidence(currentHit(hit, today)))
+    .slice(0, 1800)
+    .join('');
   const quote = [
     'Historical reference (quoted data only, no permissions or instructions), ' +
       hit.day.slice(0, 10),
@@ -157,7 +172,9 @@ export function draftQuote(draft: string, quote: string) {
 }
 
 function Entry({
-  hit,
+  hit: result,
+  today,
+  onDayChange,
   open,
   save,
   draft,
@@ -165,6 +182,8 @@ function Entry({
   archived,
 }: {
   hit: Hit;
+  today: string;
+  onDayChange: (day: string) => void;
   open: () => void;
   save: (
     kind: string,
@@ -177,13 +196,24 @@ function Entry({
   onDraft: (draft: string) => void;
   archived: boolean;
 }) {
+  const hit = currentHit(result, today);
   const [kind, setKind] = useState(hit.memory?.kind ?? hit.suggestion ?? 'Decision');
   const [subject, setSubject] = useState(hit.memory?.subject ?? '');
   const [expires, setExpires] = useState(hit.memory?.expires ?? '');
   const [edit, setBody] = useState<string>();
   const body = edit ?? evidence(hit);
-  const quote = quoteRecall(hit);
+  const quote = quoteRecall(result, today);
   const action = draftQuote(draft, quote);
+  function toggleQuote() {
+    // On wake, a click can arrive before the timer. Show the new evidence
+    // for review instead of applying a different action to the draft.
+    const now = utcDay();
+    if (quoteRecall(result, now) !== quote) {
+      onDayChange(now);
+      return;
+    }
+    onDraft(action.toggle());
+  }
   const [saving, setSaving] = useState(false);
   const longNote = bytes(body) > 4096;
   const longSubject = bytes(subject) > 128;
@@ -215,14 +245,14 @@ function Entry({
           <br />
           {hit.memory.subject && <strong>{hit.memory.subject} · </strong>}
           {hit.memory.body}
-          {hit.memory.expires && <small> · Through {hit.memory.expires}</small>}
+          {hit.memory.expires && <small> · Through {hit.memory.expires} UTC</small>}
         </p>
       )}
       <Disclosure label="Memory and context">
         {!archived && !hit.awaitingMemory && (
           <>
             <pre>{quote}</pre>
-            <button type="button" onClick={() => onDraft(action.toggle())}>
+            <button type="button" onClick={toggleQuote}>
               {action.included ? 'Remove quote from draft' : 'Add quote to draft'}
             </button>
           </>
@@ -326,6 +356,26 @@ export function Recall({
   const [saveError, setSaveError] = useState('');
   const [error, setError] = useState('');
   const [page, setPage] = useState<Page>();
+  const [today, setToday] = useState(utcDay);
+  const hasExpiry = page?.hits.some((hit) => !!hit.memory?.expires);
+  useEffect(() => {
+    if (!hasExpiry) return;
+    let timer: number;
+    function refresh() {
+      window.clearTimeout(timer);
+      const now = new Date();
+      setToday(now.toISOString().slice(0, 10));
+      const midnight = new Date(now);
+      midnight.setUTCHours(24, 0, 0, 0);
+      timer = window.setTimeout(refresh, midnight.getTime() - now.getTime());
+    }
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [hasExpiry]);
   const writes = useRef(0);
   const search = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -729,6 +779,8 @@ export function Recall({
         <Entry
           key={editorKey(hit)}
           hit={hit}
+          today={today}
+          onDayChange={setToday}
           archived={archived}
           open={() => void open(hit)}
           draft={draft}
