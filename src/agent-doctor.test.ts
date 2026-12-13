@@ -8,6 +8,7 @@ import {
   assessIssue,
   assessRuntime,
   collectDoctor,
+  formatDoctor,
 } from '../scripts/agent-doctor.mjs';
 
 describe('agent doctor delivery gates', () => {
@@ -297,5 +298,78 @@ describe('agent doctor delivery gates', () => {
     expect(row.warnings.join(' ')).toContain('contradict');
     expect(row.claim).toContain('release-owner');
     expect(row.nextAction).toContain('latest comment');
+  });
+});
+
+describe('agent doctor path inventory', () => {
+  const head = 'a'.repeat(40);
+  const base = 'b'.repeat(40);
+  const renamed = { filename: 'notes.md', previous_filename: 'apps/ios/old.md', status: 'renamed' };
+  function collect(
+    diff: 'committed' | 'staged',
+    files?: object[],
+    count = files?.length,
+    moved = false,
+  ) {
+    let reads = 0;
+    return collectDoctor({
+      ...(files ? { prNumber: 42 } : {}),
+      run(program, args) {
+        const ok = (value: string) => ({ ok: true, value });
+        if (program === 'gh') {
+          const path = args.at(-1);
+          if (path?.endsWith('/pulls/42')) {
+            reads++;
+            return ok(
+              JSON.stringify({
+                number: 42,
+                head: { sha: moved && reads > 1 ? base : head },
+                base: { sha: base },
+                changed_files: count,
+              }),
+            );
+          }
+          if (path?.includes('/pulls/42/files?')) return ok(JSON.stringify([files]));
+          return { ok: false, value: null };
+        }
+        if (program !== 'git') return ok('0');
+        if (args[0] === 'branch') return ok('fixture');
+        if (args[0] === 'merge-base') return ok(base);
+        if (args[0] === 'rev-parse')
+          return args.includes('HEAD') ? ok(head) : { ok: false, value: null };
+        if (args[0] === 'diff' && args.includes(base) === (diff === 'committed')) {
+          return ok(
+            args.includes('--no-renames')
+              ? 'apps/ios/old.md\0src-tauri/src/setup.rs\0notes.md\0new.md\0'
+              : 'notes.md\0new.md\0',
+          );
+        }
+        return ok('');
+      },
+    });
+  }
+  test.each(['committed', 'staged'] as const)('counts both ends of %s renames', (diff) => {
+    const report = collect(diff);
+    expect(report.deployment.status).toBe('blocked');
+    expect(report.ci).toMatchObject({ additionalCoverage: { ciFullNeeded: true } });
+  });
+  test('distinguishes the selected PR from local changes', () => {
+    const report = collect('staged', [{ filename: 'notes.md' }]);
+    expect(report.deployment.status).toBe('observed');
+    expect(formatDoctor(report)).toContain('Local deployment: blocked');
+    expect(collect('staged', [renamed]).deployment.status).toBe('blocked');
+  });
+  test('does not clear a partial, malformed or changing PR inventory', () => {
+    const file = { filename: 'notes.md' };
+    for (const report of [
+      collect('staged', [file], 2),
+      collect('staged', [file], 3001),
+      collect('staged', [file], 1, true),
+      collect('staged', [{ ...file, status: 'renamed' }]),
+      collect('staged', [file, file]),
+    ]) {
+      expect(report.deployment.status).toBe('unknown');
+      expect(report.ci).toMatchObject({ additionalCoverage: { ciFullNeeded: null } });
+    }
   });
 });
