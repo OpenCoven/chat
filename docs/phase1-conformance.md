@@ -3146,6 +3146,10 @@ The v0.1.6 release preparation landed in [PR #768](https://github.com/OpenCoven/
 
 [PR #864](https://github.com/OpenCoven/chat/pull/864) landed in merge commit `8c6c8227cce0e0d9474c2611ab504613866934be`, tree `ba17627b62145d4f350255318a6d55e207e29e8b`. All 25 governed files match the v0.1.8 authority. Three of the ten production entries changed. `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` record recovery dependencies, and `src-tauri/src/lib.rs` declares the recovery module. The Chat, SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This update records source identity only.
 
+## v0.1.9 package-version authority
+
+[PR #872](https://github.com/OpenCoven/chat/pull/872) merged at `f86a795023dbfd465707e86b9c4a068beb40c555`, tree `8d32e0f841c9c0a26fa38d38aea8351fdb30d322`. All 25 governed files match the Recall authority. Two of the ten production entries changed. The Chat package version in Cargo.toml and Cargo.lock is now 0.1.9. The rusqlite features and the Chat, SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This entry records source identity only.
+
 ## Recall authority
 
 [PR #876](https://github.com/OpenCoven/chat/pull/876) landed in merge commit `0a859de4ffa47d23ffca5edba86f78e0ec646667`, tree `1d3165d62118410757b79ab2738e3c677222dab2`. All 25 governed files match the interrupted research recovery authority. Two of the ten production entries changed. `src-tauri/Cargo.toml` enables checked unsigned conversions through rusqlite’s `fallible_uint` feature, and `src-tauri/src/lib.rs` registers the native Recall command. The SQLite version and the SDK, Cave, Coven, tool, release and evidence pins are unchanged.
