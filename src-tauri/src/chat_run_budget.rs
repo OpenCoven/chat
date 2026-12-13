@@ -29,10 +29,16 @@ pub(super) fn require_adapter(adapters: &Value) -> Result<(), String> {
 /// with an allowance would resume an engine history it never saw under
 /// run-budget v1. Every Coven Code chat that Chat v0.1.3 or earlier started is
 /// one. Coven resumes such a history only without an allowance.
-const UNOBSERVED_HISTORY: &str = "Saved engine continuation is unconfirmed or unavailable";
+const UNOBSERVED_HISTORY: &[u8] = b"Error: Saved engine continuation is unconfirmed or unavailable; unfinished work cannot be replayed as a new conversation.";
 
-pub(super) fn refused_unobserved(stderr: &str) -> bool {
-    stderr.contains(UNOBSERVED_HISTORY)
+/// Match the complete CLI diagnostic, before any sanitizing for display.
+/// Only a normally exited command with a validated stream can authorize a retry.
+pub(super) fn refused_unobserved(stderr: &[u8], exit_code: Option<i32>) -> bool {
+    let line = stderr
+        .strip_suffix(b"\r\n")
+        .or_else(|| stderr.strip_suffix(b"\n"))
+        .unwrap_or(stderr);
+    exit_code == Some(1) && line == UNOBSERVED_HISTORY
 }
 
 /// The same command without its `--max-turns` pair. The prompt always follows
@@ -209,15 +215,27 @@ mod tests {
 
     #[test]
     fn only_coven_s_refusal_of_an_unobserved_history_drops_the_allowance() {
-        // Coven 0.5.1's stderr for a v0.1.3 chat resumed with --max-turns.
-        assert!(refused_unobserved(
-            "Error: Saved engine continuation is unconfirmed or unavailable; unfinished work cannot be replayed as a new conversation."
-        ));
-        // A history Coven saw, but whose latest save isn't confirmed, stays refused.
-        assert!(!refused_unobserved(
-            "Error: The latest engine history was not confirmed saved, or is still running; continuation is unavailable."
-        ));
-        assert!(!refused_unobserved(""));
+        // A failed, timed-out or truncated stream can carry the very same stderr.
+        let refusal = "Error: Saved engine continuation is unconfirmed or unavailable; unfinished work cannot be replayed as a new conversation.";
+        for ending in ["", "\n", "\r\n"] {
+            assert!(refused_unobserved(
+                format!("{refusal}{ending}").as_bytes(),
+                Some(1)
+            ));
+        }
+        for status in [None, Some(0), Some(2)] {
+            assert!(!refused_unobserved(refusal.as_bytes(), status));
+        }
+        for other in [
+            "",
+            "Error: The latest engine history was not confirmed saved, or is still running; continuation is unavailable.",
+            "Error: Saved engine continuation is unconfirmed or unavailable",
+            &format!("warning: {refusal}"),
+            &format!("{refusal}\nsecond error"),
+            &format!("{refusal}\0"),
+        ] {
+            assert!(!refused_unobserved(other.as_bytes(), Some(1)));
+        }
 
         let args: Vec<String> = [
             "run",
