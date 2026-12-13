@@ -79,6 +79,26 @@ export function sourceRow(messages: ChatMessage[], first: number, query: string)
 function reference({ session, hash, first }: Hit) {
   return { session, hash, first };
 }
+
+// The host has committed, but the next search may be delayed or fail.
+// Don't show the old contents or attribute their timestamp to the retraction.
+function afterRetraction(page: Page, hit: Hit, kind: string): Page {
+  const memory = { kind, state: 'retracted', body: '', subject: '', expires: '', changed: '' };
+  const hits = page.hits.map((row) =>
+    row.session === hit.session && row.hash === hit.hash && row.first === hit.first
+      ? { ...row, memory }
+      : row,
+  );
+  return { ...page, hits };
+}
+
+function editorKey(hit: Hit) {
+  // Two writes can share a second. Once retracted, receiving the timestamp
+  // alone should not reset an edit started while the refresh was pending.
+  const version = hit.memory?.state === 'retracted' ? 'retracted' : hit.memory?.changed;
+  return [hit.session, hit.hash, hit.first, version].join('/');
+}
+
 function evidence(hit: Hit) {
   return hit.memory && ['pinned', 'corrected'].includes(hit.memory.state)
     ? hit.memory.body
@@ -169,7 +189,8 @@ function Entry({
       )}
       {hit.memory && (
         <p>
-          {hit.memory.kind} · {hit.memory.state} · {hit.memory.changed} UTC
+          {hit.memory.kind} · {hit.memory.state}
+          {hit.memory.changed && ` · ${hit.memory.changed} UTC`}
           <br />
           {hit.memory.subject && <strong>{hit.memory.subject} · </strong>}
           {hit.memory.body}
@@ -280,6 +301,7 @@ export function Recall({
   const [saveError, setSaveError] = useState('');
   const [error, setError] = useState('');
   const [page, setPage] = useState<Page>();
+  const writes = useRef(0);
   const search = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const paging = useRef(false);
@@ -343,6 +365,7 @@ export function Recall({
   }, [familiar, head, tick, progress]);
   useEffect(() => {
     if (!tick || invalid) return;
+    const version = writes.current;
     let cancelled = false;
     const timer = setTimeout(() => {
       void recall<Page>({ familiar, head }, 'search', {
@@ -356,13 +379,13 @@ export function Recall({
         view,
       })
         .then((result) => {
-          if (!cancelled) {
+          if (!cancelled && version === writes.current) {
             setSearchError('');
             setPage(result);
           }
         })
         .catch((e) => {
-          if (!cancelled) setSearchError(String(e));
+          if (!cancelled && version === writes.current) setSearchError(String(e));
         });
     }, 120);
     return () => {
@@ -673,7 +696,7 @@ export function Recall({
       )}
       {page?.hits.map((hit) => (
         <Entry
-          key={[hit.session, hit.hash, hit.first, hit.memory?.changed].join('/')}
+          key={editorKey(hit)}
           hit={hit}
           archived={archived}
           open={() => void open(hit)}
@@ -690,6 +713,10 @@ export function Recall({
                 subject,
                 expires,
               });
+              writes.current++;
+              if (state === 'retracted') {
+                setPage((current) => current && afterRetraction(current, hit, kind));
+              }
               setTick((x) => x + 1);
             } catch (e) {
               setSaveError(String(e));
