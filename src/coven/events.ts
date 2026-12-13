@@ -215,7 +215,10 @@ function appliedBudget(event: CovenRunEvent, sessionId: string): RunBudgetEviden
   };
 }
 
-export function projectEvents(events: readonly CovenRunEvent[]): {
+export function projectEvents(
+  events: readonly CovenRunEvent[],
+  onDelta?: (eventIndex: number, rowId: string) => void,
+): {
   sessionId: string;
   error: string;
   /** The model the latest run named in `system.init` or `result`; '' if none did. */
@@ -385,6 +388,9 @@ export function projectEvents(events: readonly CovenRunEvent[]): {
         messages.push(deltaMessage);
       }
       deltaMessage.text += event.text;
+      // A Recall passage can start inside an existing row, for example after
+      // an empty delta. Report only deltas actually consumed by this row.
+      onDelta?.(index, deltaMessage.id);
       continue;
     }
     // coven-code reports a tool it runs itself as `tool_start` with the name

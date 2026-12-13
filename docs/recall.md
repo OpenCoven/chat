@@ -6,7 +6,7 @@ Use a per-familiar native SQLite database with contentless FTS5. At 100,000 synt
 
 The session ledger establishes the familiar, workspace, adapter, conversation group and dates. The canonical map selects the current chat. The host follows only captured parent links with Chat origin, matching identity and a visible lifecycle. A legacy migration may link a new Coven Code root to its recorded previous group. A missing or mismatched link stops the walk. Tool activity and attachments stay in the evidence window and are excluded from note extraction.
 
-Each source has a session identifier and SHA-256 digest of its event sequence. Each hit has a first and last event offset. The host checks the source again before returning an excerpt or window. Navigation projects the original events through the same renderer as the current chat. It does not invoke the CLI or write the canonical map. Codex and Claude Code retain their own resume stores. Coven Code retains its engine transcript and existing legacy replay rules.
+Each source has a session identifier and SHA-256 digest of its event sequence. Each hit has a first and last event offset. The host checks the source again before returning an excerpt or window. Navigation projects the original events through the same renderer as the current chat. If a later indexed fragment continues an earlier displayed reply, Open exchange targets the row that received that fragment. Without search terms it selects the first visible prose block of the event, even when a tool separates the blocks. It does not invoke the CLI or write the canonical map. Codex and Claude Code retain their own resume stores. Coven Code retains its engine transcript and existing legacy replay rules.
 
 ## Privacy and recovery
 

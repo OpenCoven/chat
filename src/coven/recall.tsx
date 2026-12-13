@@ -57,6 +57,7 @@ export function sourceRow(messages: ChatMessage[], first: number, query: string)
   const rows = messages.filter(
     (m) => !m.tool && (m.id === String(first) || m.id.startsWith(`${first}-`)),
   );
+  if (!query.trim()) return rows[0];
   const terms = words(query.toLowerCase()).slice(0, 12);
   // Prefer whole tokens over incidental substrings such as "arch" in "search".
   const matches = (m: ChatMessage) => {
@@ -489,8 +490,11 @@ export function Recall({
         reference(hit),
       );
       if (ticket !== navigation.current) return;
-      const { messages } = projectEvents(result.events);
-      const target = sourceRow(messages, hit.first, query);
+      let targetIndex = hit.first;
+      const { messages } = projectEvents(result.events, (index, rowId) => {
+        if (index === hit.first) targetIndex = Number(rowId);
+      });
+      const target = sourceRow(messages, targetIndex, query);
       if (!target) throw Error('This exchange cannot be displayed. Refresh local data.');
       onOpen({ familiar, day: hit.day, first: target.id, messages });
     } catch (e) {
