@@ -325,13 +325,17 @@ describe('process-owned artifact root', () => {
         'supervised-worker.cjs',
         [
           "const { spawn } = require('node:child_process');",
-          "const { writeFileSync } = require('node:fs');",
+          "const { renameSync, writeFileSync } = require('node:fs');",
           "const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: ['ignore', 'ignore', process.stderr] });",
-          `writeFileSync(${JSON.stringify(descendantPath)}, String(child.pid));`,
+          // A reader can see a newly created file before the write completes.
+          `const pidPath = ${JSON.stringify(descendantPath)};`,
+          "writeFileSync(pidPath + '.tmp', String(child.pid));",
+          "renameSync(pidPath + '.tmp', pidPath);",
           'setInterval(() => {}, 1000);',
         ].join(''),
       );
       const supervisor = await spawnSupervisor(workerPath, 'pipe');
+      root.trackChild(supervisor);
       const unrelated = await spawnChild('setInterval(() => {}, 1_000)');
       await new Promise<void>((resolveReady, rejectReady) => {
         const deadline = Date.now() + 5_000;
@@ -346,9 +350,10 @@ describe('process-owned artifact root', () => {
         };
         poll();
       });
-      const descendantPid = Number(readFileSync(descendantPath, 'utf8'));
-
-      root.trackChild(supervisor);
+      const pidText = readFileSync(descendantPath, 'utf8');
+      expect(pidText).toMatch(/^[1-9]\d*$/u);
+      const descendantPid = Number(pidText);
+      expect(Number.isSafeInteger(descendantPid)).toBe(true);
       await root.cleanup();
       activeRoots.delete(root);
 
