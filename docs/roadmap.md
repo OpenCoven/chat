@@ -18,7 +18,7 @@ GitHub published **v0.1.8** as a prerelease on December 11. It fixes a duplicate
 
 ## Preparing v0.1.9
 
-[Draft #872](https://github.com/OpenCoven/chat/pull/872) covers changes through #864. [Release coordination](https://github.com/OpenCoven/chat/issues/866) tracks the refreshed candidate and [operator instructions](https://github.com/OpenCoven/chat/issues/866#issuecomment-7653474795). Val owns the preparation merge and publication.
+[Draft #872](https://github.com/OpenCoven/chat/pull/872) belongs to chat-ffa28f. The [signed rehearsal and operator sequence](https://github.com/OpenCoven/chat/issues/866#issuecomment-7661410976) used main at `504fec88`. Later changes include [Recall search](https://github.com/OpenCoven/chat/pull/898) and [draft preservation](https://github.com/OpenCoven/chat/pull/900). Rerun the package, Recall and CLI checks on the refreshed draft. Val owns the preparation merge and publication.
 
 1. Refresh the release branch against verified main and check every intervening change. Include the [large session list fix](https://github.com/OpenCoven/chat/pull/819), [legacy conversation recovery](https://github.com/OpenCoven/chat/pull/875) and [Recall](https://github.com/OpenCoven/chat/pull/876). Check the four version declarations and update the notes. The [Recall repin](https://github.com/OpenCoven/chat/pull/879) covers the functional merge before the version bump.
 2. Keep the current Coven 0.5.2 installer pin pending Val’s decision on [#871](https://github.com/OpenCoven/chat/pull/871). The [CLI rehearsal](https://github.com/OpenCoven/chat/pull/871#issuecomment-7652721181) documents the rollback limitation, dependency review and Missions compatibility gap. Chat can resume legacy conversations for users who installed 0.5.3 separately.
@@ -51,6 +51,8 @@ The [desktop sweep](https://github.com/OpenCoven/chat/issues/793) also delivered
 | [iPhone pairing](https://github.com/OpenCoven/chat/issues/465) and [mobile program](https://github.com/OpenCoven/chat/issues/612) | Run the five physical checks on TestFlight 0.3.0 (1910) with Chat v0.1.3. Remote access, media, sharing and notifications also need [mobile transport](https://github.com/OpenCoven/coven/issues/1744), relay and APNs configuration. |
 
 ## Integration and ownership
+
+Use the [runtime verification record](verification/2026-12-12-recall-runtime.md) to check the refreshed draft.
 
 - [#787](https://github.com/OpenCoven/chat/pull/787) stays with chat-80. Preserve the [handoff corrections](https://github.com/OpenCoven/chat/issues/782#issuecomment-7655438828), then complete the human walkthrough and check [daemon completion](https://github.com/OpenCoven/coven/issues/1914). Never merge [rehearsal #855](https://github.com/OpenCoven/chat/pull/855).
 - [Desktop research recovery](https://github.com/OpenCoven/chat/pull/864) landed. Preserve [#707](https://github.com/OpenCoven/chat/pull/707) and [#743](https://github.com/OpenCoven/chat/pull/743) with their owners. Hold [#865](https://github.com/OpenCoven/chat/pull/865) for Val because its production iPhone changes trigger TestFlight. [#692](https://github.com/OpenCoven/chat/issues/692) also needs [engine support](https://github.com/OpenCoven/coven-code/pull/631) and a physical Local Network check.
