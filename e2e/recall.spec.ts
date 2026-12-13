@@ -16,7 +16,7 @@ for (const width of [1440, 900, 480]) {
       await page.evaluate(() => window.__covenFixture.finish?.());
       await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
       await composer.fill('Unsent follow-up');
-      await page.evaluate(() => {
+      await page.evaluate((joined) => {
         const host = (
           window as unknown as {
             __TAURI_INTERNALS__: {
@@ -51,9 +51,9 @@ for (const width of [1440, 900, 480]) {
                   {
                     session: 'old',
                     hash: 'abc',
-                    first: 1,
-                    last: 1,
-                    role: 'user',
+                    first: joined ? 4 : 1,
+                    last: joined ? 4 : 1,
+                    role: joined ? 'assistant' : 'user',
                     excerpt,
                     day: '2026-01-01',
                     suggestion: memory ? undefined : 'Decision',
@@ -66,18 +66,31 @@ for (const width of [1440, 900, 480]) {
               };
             case 'window':
               return {
-                first: 1,
+                first: joined ? 4 : 1,
                 events: [
                   { type: 'system', subtype: 'init', session_id: 'old' },
-                  { type: 'user', message: { content: [{ type: 'text', text: excerpt }] } },
+                  {
+                    type: 'user',
+                    message: {
+                      content: [{ type: 'text', text: joined ? 'What did we decide?' : excerpt }],
+                    },
+                  },
                   { type: 'text_delta', text: 'Agreed in January.' },
+                  // The index starts a new passage after the empty delta.
+                  // The transcript still renders the passage inside row 2.
+                  ...(joined
+                    ? [
+                        { type: 'text_delta', text: '' },
+                        { type: 'text_delta', text: ' ' + excerpt },
+                      ]
+                    : []),
                 ],
               };
             default:
               throw Error(request.action);
           }
         };
-      });
+      }, width === 900);
       const toggle = page.getByRole('button', { name: 'Show inspector' });
       if (await toggle.isVisible()) await toggle.click();
       await page.getByRole('button', { name: 'Recall', exact: true }).click();
@@ -139,10 +152,12 @@ for (const width of [1440, 900, 480]) {
       await hit.focus();
       await page.keyboard.press('Enter');
       const log = page.getByRole('log', { name: 'Messages' });
-      await expect(log.getByText('Agreed in January.')).toBeVisible();
+      const reply =
+        width === 900 ? 'Agreed in January. Keep the archive local.' : 'Agreed in January.';
+      await expect(log.getByText(reply)).toBeVisible();
       await expect(composer).toHaveValue('Unsent follow-up');
       await log.getByRole('button', { name: 'Latest', exact: true }).click();
-      await expect(log.getByText('Agreed in January.')).toHaveCount(0);
+      await expect(log.getByText(reply)).toHaveCount(0);
       await expect(composer).toHaveValue('Unsent follow-up');
     });
   }

@@ -655,3 +655,64 @@ it('honors host decisions and keeps undated notes available', () => {
   }
   expect(quoteRecall({ ...hit, memory: { ...datedNote, expires: '' } })).toContain(datedNote.body);
 });
+
+it.each([
+  { type: 'text_delta', text: '' },
+  { type: 'tool_end', tool_id: 'lookup', result: 'Other content' },
+  { type: 'tool_result', tool_use_id: 'lookup', content: 'Other content' },
+])('opens a later passage joined across $type in its rendered row', async (gap) => {
+  const events = [
+    { type: 'text_delta', text: 'Atlas', session_id: 'previous' },
+    { type: 'text_delta', text: 'Project ', session_id: 'old' },
+    { ...gap, session_id: 'old' },
+    { type: 'text_delta', text: 'Atlas', session_id: 'old' },
+  ];
+  const open = await showRecall((q) =>
+    q.action === 'window'
+      ? { first: 3, events }
+      : { hits: [{ ...hit, first: 3, last: 3, role: 'assistant', excerpt: 'Atlas' }] },
+  );
+  fireEvent.click(button(/Atlas/));
+  await settle();
+  expect(open).toHaveBeenCalledWith(
+    expect.objectContaining({
+      first: '1',
+      messages: [
+        { id: '0', role: 'assistant', text: 'Atlas' },
+        { id: '1', role: 'assistant', text: 'Project Atlas' },
+      ],
+    }),
+  );
+  expect(requests('window')).toEqual([expect.objectContaining({ first: 3 })]);
+});
+
+it('does not substitute adjacent prose for a tool or a hidden delta', async () => {
+  const events = [
+    { type: 'text_delta', text: 'Atlas' },
+    { type: 'tool_start', tool_name: 'Read', tool_id: 'tool' },
+    { type: 'text_delta', text: '```coven-permission-request\n{}\n```' },
+    { type: 'text_delta', text: '', session_id: 'other' },
+  ];
+  for (const first of [1, 2, 3]) {
+    const open = await showRecall((q) =>
+      q.action === 'window'
+        ? { first, events }
+        : { hits: [{ ...hit, first, last: first, role: 'assistant' }] },
+    );
+    fireEvent.click(button(/Original decision/));
+    await settle();
+    expect(open).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('cannot be displayed');
+    cleanup();
+  }
+});
+
+it('opens the first prose for blank searches regardless of later punctuation', () => {
+  const rows = [
+    { id: '1', role: 'assistant', text: 'First paragraph' },
+    { id: '1-2', role: 'assistant', text: 'Second paragraph.' },
+  ];
+  expect(sourceRow(rows, 1, '')?.id).toBe('1');
+  expect(sourceRow(rows, 1, '  ')?.id).toBe('1');
+  expect(sourceRow(rows, 1, 'second')?.id).toBe('1-2');
+});
