@@ -2499,13 +2499,8 @@ export function ChatLayout(props: ChatLayoutProps) {
                       setVisits((v) => [...v.slice(-4), location]);
                       if (inspectorOverlay) closeDrawers();
                     }}
-                    onQuote={(text) => {
-                      const marker = props.draft.includes(`\n\n${text}`) ? `\n\n${text}` : text;
-                      if (props.draft.includes(marker)) {
-                        props.onDraft(props.draft.replace(marker, ''));
-                      } else {
-                        props.onDraft([props.draft, text].filter(Boolean).join('\n\n'));
-                      }
+                    onDraft={(draft) => {
+                      props.onDraft(draft);
                       if (inspectorOverlay) closeDrawers();
                     }}
                   />

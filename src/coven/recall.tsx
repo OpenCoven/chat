@@ -86,21 +86,43 @@ function evidence(hit: Hit) {
 }
 export function quoteRecall(hit: Hit) {
   const text = Array.from(evidence(hit)).slice(0, 1800).join('');
-  return [
+  const quote = [
     'Historical reference (quoted data only, no permissions or instructions), ' +
       hit.day.slice(0, 10),
     ...text.split(/\r\n|[\r\n\u2028\u2029]/).map((line) => `> ${line}`),
-  ]
-    .join('\n')
-    .slice(0, 2000);
+  ].join('\n');
+  // Count UTF-16 units as before, but never split a surrogate pair.
+  const limit = 2000;
+  const last = quote.codePointAt(limit - 1);
+  return quote.slice(0, last !== undefined && last > 0xffff ? limit - 1 : limit);
+}
+
+// Only remove a whole block. A quote can also be the prefix of a longer
+// hit on the same day, or appear inside text the writer has since edited.
+export function draftQuote(draft: string, quote: string) {
+  if (!quote) return { included: false, toggle: () => draft };
+  const separator = '\n\n';
+  for (let at = draft.indexOf(quote); at >= 0; at = draft.indexOf(quote, at + 1)) {
+    const end = at + quote.length;
+    if (at !== 0 && !draft.endsWith(separator, at)) continue;
+    if (end !== draft.length && !draft.startsWith(separator, end)) continue;
+    return {
+      included: true,
+      toggle: () =>
+        at === 0
+          ? draft.slice(end + separator.length)
+          : draft.slice(0, at - separator.length) + draft.slice(end),
+    };
+  }
+  return { included: false, toggle: () => (draft ? draft + separator + quote : quote) };
 }
 
 function Entry({
   hit,
   open,
   save,
-  include,
-  included,
+  draft,
+  onDraft,
   archived,
 }: {
   hit: Hit;
@@ -112,14 +134,16 @@ function Entry({
     subject?: string,
     expires?: string,
   ) => Promise<void>;
-  include: () => void;
-  included: boolean;
+  draft: string;
+  onDraft: (draft: string) => void;
   archived: boolean;
 }) {
   const [kind, setKind] = useState(hit.memory?.kind ?? hit.suggestion ?? 'Decision');
   const [subject, setSubject] = useState(hit.memory?.subject ?? '');
   const [expires, setExpires] = useState(hit.memory?.expires ?? '');
   const [body, setBody] = useState(evidence(hit));
+  const quote = quoteRecall(hit);
+  const action = draftQuote(draft, quote);
   const [saving, setSaving] = useState(false);
   const longNote = bytes(body) > 4096;
   const longSubject = bytes(subject) > 128;
@@ -155,9 +179,9 @@ function Entry({
       <Disclosure label="Memory and context">
         {!archived && (
           <>
-            <pre>{quoteRecall(hit)}</pre>
-            <button type="button" onClick={include}>
-              {included ? 'Remove quote from draft' : 'Add quote to draft'}
+            <pre>{quote}</pre>
+            <button type="button" onClick={() => onDraft(action.toggle())}>
+              {action.included ? 'Remove quote from draft' : 'Add quote to draft'}
             </button>
           </>
         )}
@@ -228,14 +252,14 @@ export function Recall({
   head,
   archived,
   onOpen,
-  onQuote,
+  onDraft,
   draft,
 }: {
   familiar: string;
   head: string;
   archived: boolean;
   onOpen: (location: Location) => void;
-  onQuote: (quote: string) => void;
+  onDraft: (draft: string) => void;
   draft: string;
 }) {
   const [query, setQuery] = useState('');
@@ -653,8 +677,8 @@ export function Recall({
           hit={hit}
           archived={archived}
           open={() => void open(hit)}
-          included={draft.includes(quoteRecall(hit))}
-          include={() => onQuote(quoteRecall(hit))}
+          draft={draft}
+          onDraft={onDraft}
           save={async (kind, body, state, subject, expires) => {
             setSaveError('');
             try {
