@@ -138,6 +138,8 @@ End-to-end tests use Playwright and bind a fixed preview port:
 corepack pnpm test:e2e
 ```
 
+Playwright clears its output directory before each run. Browser traces and screenshots go in `test-results/playwright/`, and the design review runner uses `test-results/design-review/` for its test output. Keep these separate from Vitest fixtures and Phase 1 evidence. Avoid passing the shared `test-results/` directory to `--output`.
+
 New behavior needs a test. Bug fixes need a regression test that fails before the fix.
 
 Documentation-only changes don't need the broad code, test, and build suite. Run
