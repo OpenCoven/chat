@@ -1517,6 +1517,14 @@ jobs:
           fi
 
           notes="docs/release-notes/${TAG}.md"
+          # #924: the signed v0.1.9 tag predates its corrected signing notice.
+          # A dispatch may change only that sentence, to the reviewed bytes.
+          if [[ "$TAG" == v0.1.9 && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            test "$(git rev-parse HEAD)" = fd31c14d9841b8ef6e1a220f8cfc8fbc76669b3b
+            sed 's|^Before installing, check that your Mac disk image .*timestamp\.|Both Mac disk images are signed and notarized. Both Windows installers are Authenticode-signed and timestamped.|' "$notes" > "$notes.tmp"
+            echo "9f10ede3fd6cd406f08a7ce3db406e41d0538d5bb359089dd16786591717f346  $notes.tmp" | shasum -a 256 -c -
+            mv "$notes.tmp" "$notes"
+          fi
           node scripts/release-notes.mjs "${TAG}" release
           if [ "${WINDOWS_SIGNED}" != "true" ] || ! grep -Fqi 'Authenticode-signed' "${notes}"; then
             echo "::error::Verify Windows signing and document the signed installers in the release notes."
