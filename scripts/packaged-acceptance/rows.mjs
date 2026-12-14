@@ -349,6 +349,25 @@ async function selectText(s, script) {
     return selection.toString();`);
 }
 
+// WebView2 can send fresh Enter presses during the held-key probe. A run
+// then reloads the transcript. Select only once the original cell is back.
+export async function selectQuoteCell(s) {
+  return until(
+    'the original table cell after the held-Enter probe',
+    () =>
+      selectText(
+        s,
+        `
+      if (document.querySelector('.oc-composer[data-running]')) return null;
+      const cell = [...document.querySelectorAll('.fr-bubble--familiar td')]
+        .find((node) => node.textContent.trim() === 'a | b');
+      if (!cell) return null;
+      range.selectNodeContents(cell);`,
+      ),
+    60_000,
+  );
+}
+
 /** Row 3, the parts a keyboard and a programmatic selection can prove. */
 export async function quoteRow(s, familiar, requests) {
   const row = new Row('504-3', 'Quote selection and Enter on the action (keyboard part)');
@@ -532,12 +551,7 @@ export async function quoteRow(s, familiar, requests) {
     }
 
     await clearComposer(s, composer);
-    const cell = await selectText(
-      s,
-      `const cell = [...document.querySelectorAll('.fr-bubble--familiar td')]
-        .find((node) => node.textContent.trim() === 'a | b');
-      range.selectNodeContents(cell);`,
-    );
+    const cell = await selectQuoteCell(s);
     row.note('selection inside one table cell', cell);
     await (await s.one('button', 'Quote selection')).click();
     row.expect('a table cell quotes', await composer.property('value'), '> a | b\n\n');

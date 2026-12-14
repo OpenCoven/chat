@@ -2,7 +2,7 @@
 import { expect, test, vi } from 'vitest';
 
 const rows = '../scripts/packaged-acceptance/rows.mjs';
-const { quoteRow } = await import(rows);
+const { quoteRow, selectQuoteCell } = await import(rows);
 const passage = 'The plan has three steps.\n\nFirst, read the source.\n\nHandoff check';
 
 // Drive the real row up to the first action lookup. A missing action after
@@ -88,4 +88,26 @@ test('requires two stable visible samples before making any selection', async ()
   const { measure, select } = await setup(passage);
   expect(measure).toHaveBeenCalledTimes(4);
   expect(measure.mock.invocationCallOrder[3]).toBeLessThan(select.mock.invocationCallOrder[0] ?? 0);
+});
+
+test('waits for the real table cell across a held-Enter send and transcript reload', async () => {
+  const container = document.createElement('div');
+  document.body.append(container);
+  try {
+    const table =
+      '<table class="fr-bubble--familiar"><tbody><tr><td>a | b</td></tr></tbody></table>';
+    const frames = [`<div class="oc-composer" data-running></div>${table}`, '', table];
+    const execute = vi.fn((script: string) => {
+      container.innerHTML = frames.shift() ?? '';
+      return new Function(script)();
+    });
+    await expect(selectQuoteCell({ execute })).resolves.toBe('a | b');
+    expect(execute).toHaveBeenCalledTimes(3);
+    expect(document.getSelection()?.getRangeAt(0).startContainer).toBe(
+      container.querySelector('td'),
+    );
+  } finally {
+    document.getSelection()?.removeAllRanges();
+    container.remove();
+  }
 });
