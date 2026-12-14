@@ -1152,7 +1152,7 @@ fn engine_readiness(status: &Value) -> Result<(bool, Option<&'static str>), Stri
     let error = if installed {
         engine.problem()
     } else {
-        Some("The Coven engine is missing. Run coven engine install, then retry.")
+        Some("The Coven engine is missing. Reopen Coven Chat and choose Install the engine.")
     };
     Ok((installed, error))
 }
@@ -2383,7 +2383,16 @@ fn send_turn_with_history(
         );
     }
     if harness == "coven-code" {
-        run_budget::require_adapter(&cli_json(&["adapter", "list", "--json"])?)?;
+        // The engine can change independently after onboarding or between turns.
+        // Check again before staging attachments or launching a resumed session.
+        let engine = cli_json_with_cancel(&["engine", "status", "--json"], cancel)?;
+        if let (_, Some(problem)) = engine_readiness(&engine)? {
+            return Err(problem.into());
+        }
+        run_budget::require_adapter(&cli_json_with_cancel(
+            &["adapter", "list", "--json"],
+            cancel,
+        )?)?;
     }
     let conversation = migration.as_ref().map_or_else(
         || turn_text(&input.prompt, !input.attachments.is_empty()),
@@ -4132,6 +4141,17 @@ mod tests {
             );
         }
         assert!(engine_readiness(&json!({})).is_err());
+    }
+
+    #[test]
+    fn engine_changed_between_messages_must_pass_readiness_again() {
+        let path = std::env::current_exe().unwrap();
+        let status = |version: &str| json!({"installed": true, "path": path, "version": version});
+        assert_eq!(engine_readiness(&status("0.9.4")), Ok((true, None)));
+        for changed in ["0.9.3", "0.9.4-rc.1", "0.9.5-dirty", "0.9.4unknown"] {
+            assert!(engine_readiness(&status(changed)).unwrap().1.is_some());
+        }
+        assert_eq!(engine_readiness(&status("0.9.5")), Ok((true, None)));
     }
 
     #[test]

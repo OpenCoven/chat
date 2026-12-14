@@ -301,8 +301,7 @@ Chat looks for updates in one place: the `updater` release on [GitHub](https://g
 Before the chat opens, Chat checks what it needs:
 
 - **Coven:** Chat checks the CLI version before using it. This build accepts Coven 0.5.3 with run-budget support. It skips incompatible copies even if they appear first in your terminal.
-- **Engine:** the Coven engine is installed and is version 0.9.4 or newer. An older engine, or one
-  whose version Chat can't read, counts as not ready.
+- **Engine:** Chat checks for a stable Coven Code version of 0.9.4 or newer during setup and before each Coven Code message. If the CLI reports a prerelease, a development build or an unreadable version, use the engine update offered by setup. If you set `COVEN_ENGINE_BIN`, update that executable or remove the override first.
 - **Sign-in:** a model provider is signed in, through the engine's own sign-in, a Claude
   subscription in Claude Code, or ChatGPT.
 - **Familiar:** at least one familiar exists.

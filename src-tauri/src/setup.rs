@@ -72,18 +72,23 @@ fn engine_archive_sha256(os: &str, arch: &str) -> Option<&'static str> {
     }
 }
 
-/// The leading `major.minor.patch` of a version, whatever follows it:
-/// "0.9.1", "v0.9.1" and "0.9.1-4-gabc123" all read as (0, 9, 1).
+/// Only a stable numeric release satisfies the offline minimum. A prerelease
+/// or a dirty build can omit functionality present in the corresponding tag.
 fn version_triple(version: &str) -> Option<(u64, u64, u64)> {
-    let mut parts = version.trim().trim_start_matches('v').splitn(3, '.');
-    let major = parts.next()?.parse().ok()?;
-    let minor = parts.next()?.parse().ok()?;
-    let patch: String = parts
-        .next()?
-        .chars()
-        .take_while(char::is_ascii_digit)
-        .collect();
-    Some((major, minor, patch.parse().ok()?))
+    let version = version.trim();
+    let mut parts = version.strip_prefix('v').unwrap_or(version).split('.');
+    let mut component = || {
+        let part = parts.next()?;
+        if part.is_empty()
+            || (part.len() > 1 && part.starts_with('0'))
+            || !part.bytes().all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+        part.parse::<u64>().ok()
+    };
+    let triple = (component()?, component()?, component()?);
+    parts.next().is_none().then_some(triple)
 }
 
 /// Whether `version` is at least [`ENGINE_VERSION`]. `None` when it cannot be
@@ -942,13 +947,18 @@ mod tests {
     }
 
     #[test]
-    fn versions_compare_by_their_leading_numbers() {
+    fn only_stable_engine_versions_satisfy_the_minimum() {
         for (version, triple) in [
             ("0.9.1", Some((0, 9, 1))),
             ("v0.9.1\n", Some((0, 9, 1))),
             ("0.10.0", Some((0, 10, 0))),
-            ("0.9.1-4-gabc123", Some((0, 9, 1))),
-            ("1.0.0+build", Some((1, 0, 0))),
+            ("0.9.1-4-gabc123", None),
+            ("0.9.4-rc.1", None),
+            ("0.9.4-dirty", None),
+            ("0.9.4.1", None),
+            ("vv0.9.4", None),
+            ("0.09.4", None),
+            ("1.0.0+build", None),
             ("0.9", None),
             ("0.9.x", None),
             ("latest", None),
