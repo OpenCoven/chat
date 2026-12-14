@@ -43,9 +43,14 @@
   margin-top: 6px;
 }
 
-.coven-missions-review,
+.coven-missions-review {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 /* A command to run sits on its own row, with its Copy button beside it. */
-  .coven-missions-command {
+.coven-missions-command {
   display: flex;
   align-items: center;
   gap: 6px;
