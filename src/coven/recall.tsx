@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useId, useRef, useState } from 'react';
-import { Disclosure } from '../design/familiars-ui';
+import { Disclosure, FamButton } from '../design/familiars-ui';
 import { InspectorEmpty, InspectorNotice } from '../design/inspector';
 import { Icon } from '../design/minimal-icons';
 import type { CovenRunEvent } from '../lib/coven-runtime';
@@ -63,6 +63,8 @@ function recall<T>(scope: Scope, action: string, data: Record<string, unknown> =
 const bytes = (value: string) => new TextEncoder().encode(value).length;
 const words = (query: string) => query.trim().split(/\s+/);
 const pageSize = 20;
+/** A host message without the "Error: " that String() puts in front of it. */
+const plain = (message: string) => message.replace(/^Error: /, '');
 
 // A single assistant event can render as several prose rows separated by tools.
 export function sourceRow(messages: ChatMessage[], first: number, query: string) {
@@ -921,7 +923,7 @@ export function Recall({
               ? 'Searching…'
               : page.hits.length
                 ? `Page ${offset / pageSize + 1} · ${page.hits.length} ${page.hits.length === 1 ? 'result' : 'results'} on this page`
-                : 'No results')}
+                : '')}
       </output>
       {longQuery ? (
         <p role="alert">Shorten the search to 512 UTF-8 bytes or fewer.</p>
@@ -935,18 +937,18 @@ export function Recall({
           alert
           title="Recall couldn’t load results"
           action={
-            <button
-              type="button"
+            <FamButton
+              size="sm"
               onClick={() => {
                 if (!error && page?.hits.some((row) => row.awaitingMemory)) setTick((x) => x + 1);
                 else retryIndex(false);
               }}
             >
               Retry Recall
-            </button>
+            </FamButton>
           }
         >
-          {error || searchError}
+          {plain(error || searchError)}
         </InspectorNotice>
       )}
       {page?.stale && (
@@ -959,9 +961,9 @@ export function Recall({
           title={view === 'Memory' ? 'No memories here' : 'No matches'}
           action={
             chips.length || query ? (
-              <button type="button" className="recall-clear" onClick={clearAll}>
+              <FamButton size="sm" onClick={clearAll}>
                 Clear all
-              </button>
+              </FamButton>
             ) : undefined
           }
         >

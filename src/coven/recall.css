@@ -390,9 +390,14 @@
 .recall .recall-tip {
   display: none;
 }
-.recall .fr-notice button,
-.recall .fr-inspector-empty button {
-  justify-self: start;
+.recall .fr-notice p,
+.recall .fr-inspector-empty p {
+  margin: 0;
+}
+.recall .fr-notice .fr-btn,
+.recall .fr-inspector-empty .fr-btn {
+  padding-inline: 10px;
+  border-radius: var(--radius-control);
 }
 .recall .fr-inspector-empty {
   padding: 32px 12px;
