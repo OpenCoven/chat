@@ -18,6 +18,10 @@ GitHub published **v0.1.8** as a prerelease on December 11. It fixes a duplicate
 
 **v0.1.7** introduced the inset shell and layered familiar rail. [Release notes](release-notes/v0.1.7.md)
 
+## v0.1.10 candidate
+
+[Release preparation](https://github.com/OpenCoven/chat/issues/943) covers CLI 0.5.3 selection, Fedora startup, restored conversations and Recall fixes. Keep existing profiles in place. Verify signed installers and the updater against v0.1.9 before marking the release verified.
+
 ## Follow-up checks
 
 The published v0.1.9 installer offers Coven 0.5.2. [CLI discovery on main](https://github.com/OpenCoven/chat/pull/938) selects 0.5.3. Follow [runtime compatibility](https://github.com/OpenCoven/chat/issues/937) and [Missions support](https://github.com/OpenCoven/chat/issues/155) before qualifying a new release. A database opened by 0.5.3 may no longer work with 0.5.2.

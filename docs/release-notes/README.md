@@ -13,6 +13,7 @@ Newest first. Every release so far is a pre-release, because the major version i
 
 | Release | Published | What changed | Verification record |
 | --- | --- | --- | --- |
+| [v0.1.10](v0.1.10.md) | Candidate | Chat checks Coven compatibility, fixes Fedora startup and preserves the transcript when restoring a chat. | [Qualification](https://github.com/OpenCoven/chat/issues/943) |
 | [v0.1.9](v0.1.9.md) | 2026-12-13 | Chat loads session lists larger than 16 MiB. Recall searches earlier conversations, and Screen connects to a Mac over Tailscale. | [Published installer verification](../verification/2026-12-13-release-v0.1.9.md) |
 | [v0.1.8](v0.1.8.md) | 2026-12-11 | VoiceOver no longer finds a second, invisible **Show inspector** button on macOS | [Published installer verification](../verification/2026-12-11-release-v0.1.8.md) |
 | [v0.1.7](v0.1.7.md) | 2026-12-10 | A new window layout: one rounded card, a familiar list that folds to its avatars and pins open, chat actions in the details panel, and the remote screen as a **Screen** tab | [Published installer verification](../verification/2026-12-10-release-v0.1.7.md) |
