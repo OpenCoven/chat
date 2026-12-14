@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { syncPins, validate, verifyRelease } from './runtime-compatibility.mjs';
+import { syncPins, validate, verifyRelease, verifySource } from './runtime-compatibility.mjs';
 
 const policy = JSON.parse(readFileSync('runtime-compatibility.json', 'utf8'));
 test('offline policy agrees with both installers', () => syncPins(policy));
@@ -52,4 +52,40 @@ test('the packaged runner follows managed and historical setup locations', async
     assert.ok(!legacy.includes(policy.recommended));
     assert.ok(legacy.endsWith(windows ? 'coven.exe' : 'coven'));
   }
+});
+
+test('review the exact CLI tag, Threads revision, protocol and CLI engine assets', () => {
+  const version = policy.recommended;
+  const { commit, threads, engineDefault } = policy.reviewedSources[version];
+  const assets = Object.values(policy.targets).map(({ engine }) => ({
+    name: engine.asset,
+    digest: `sha256:${'b'.repeat(64)}`,
+  }));
+  const fixture = {
+    commit,
+    cargo: `[[package]]
+name = "coven-threads-core"
+version = "${policy.wardAudit.readWrite}"
+source = "git+https://github.com/OpenCoven/coven-threads?rev=${threads}#${threads}"`,
+    models: `pub const PROTOCOL_VERSION: &str = "${policy.daemon[0]}";`,
+    engine: [
+      `version = "${engineDefault}"`,
+      'contract = 1',
+      '[sha256]',
+      ...assets.map(({ name, digest }) => `"${name}" = "${digest.slice(7)}"`),
+    ].join('\n'),
+    engineRelease: { tag_name: `v${engineDefault}`, draft: false, prerelease: false, assets },
+  };
+  verifySource(policy, version, fixture);
+  for (const patch of [
+    { commit: '0'.repeat(40) },
+    { cargo: fixture.cargo.replace(threads, '1'.repeat(40)) },
+    { cargo: fixture.cargo.replace(policy.wardAudit.readWrite, '9.9.9') },
+    { models: 'pub const PROTOCOL_VERSION: &str = "coven.daemon.v99";' },
+    { engine: fixture.engine.replace(engineDefault, '0.0.1') },
+    { engine: fixture.engine.replace('contract = 1', 'contract = 2') },
+    { engine: fixture.engine.replace('b'.repeat(64), 'c'.repeat(64)) },
+    { engineRelease: { ...fixture.engineRelease, assets: assets.slice(1) } },
+  ])
+    assert.throws(() => verifySource(policy, version, { ...fixture, ...patch }));
 });

@@ -25,10 +25,15 @@ export function validate(m) {
     m.minimum,
     [...m.qualified].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))[0],
   );
+  assert.deepEqual(Object.keys(m.reviewedSources).sort(), [...m.qualified].sort());
+  for (const source of Object.values(m.reviewedSources)) {
+    assert.match(source.commit, /^[0-9a-f]{40}$/);
+    assert.match(source.threads, /^[0-9a-f]{40}$/);
+    assert.match(source.engineDefault, stable);
+  }
   const versions = [...m.qualified, ...m.incompatible];
   assert.equal(new Set(versions).size, versions.length);
-  for (const version of [...versions, m.engine.cliDefault, m.engine.chatMinimum])
-    assert.match(version, stable);
+  for (const version of [...versions, m.engine.chatMinimum]) assert.match(version, stable);
   assert.deepEqual(Object.keys(m.targets).sort(), [...targets].sort());
   for (const target of targets) {
     const { cli, engine } = m.targets[target];
@@ -95,6 +100,38 @@ export function verifyRelease(m, kind, release) {
   }
 }
 
+// Lock the source behind each accepted release as well as its download bytes.
+// A newer Threads revision requires fresh migration review even at the same version.
+export function verifySource(m, version, { commit, cargo, models, engine, engineRelease }) {
+  const source = m.reviewedSources[version];
+  assert.equal(commit, source.commit, 'CLI tag moved since qualification');
+  const packages = cargo
+    .split(/^\[\[package\]\]$/m)
+    .filter((block) => /^name = "coven-threads-core"$/m.test(block));
+  assert.equal(packages.length, 1, 'Expected one Threads core dependency');
+  assert.equal(packages[0].match(/^version = "([^"]+)"$/m)?.[1], m.wardAudit.readWrite);
+  assert.equal(
+    packages[0].match(/^source = "([^"]+)"$/m)?.[1],
+    `git+https://github.com/OpenCoven/coven-threads?rev=${source.threads}#${source.threads}`,
+  );
+  const protocol = models.match(/^pub const PROTOCOL_VERSION: &str = "([^"]+)";$/m)?.[1];
+  assert.ok(m.daemon.includes(protocol), 'Unreviewed daemon protocol');
+  assert.equal(engine.match(/^version = "([^"]+)"$/m)?.[1], source.engineDefault);
+  assert.match(engine, /^contract = 1$/m);
+  assert.equal(engineRelease.tag_name, `v${source.engineDefault}`);
+  assert.equal(engineRelease.draft, false);
+  assert.equal(engineRelease.prerelease, false);
+  for (const {
+    engine: { asset },
+  } of Object.values(m.targets)) {
+    const rows = engineRelease.assets.filter((row) => row.name === asset);
+    assert.equal(rows.length, 1, asset);
+    assert.match(rows[0].digest, /^sha256:[0-9a-f]{64}$/);
+    const pins = engine.split('\n').filter((line) => line.startsWith(`"${asset}"`));
+    assert.deepEqual(pins, [`"${asset}" = "${rows[0].digest.slice(7)}"`], asset);
+  }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const m = JSON.parse(read('runtime-compatibility.json'));
   syncPins(m, process.argv.includes('--write'));
@@ -123,6 +160,24 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
     verifyRelease(m, 'cli', latest);
     verifyRelease(m, 'engine', release('coven-code', `tags/v${m.engine.chatMinimum}`));
+    for (const version of m.qualified) {
+      const source = m.reviewedSources[version];
+      const api = (...args) =>
+        execFileSync('gh', ['api', ...args], { encoding: 'utf8', timeout: 60000 });
+      const readSource = (path) =>
+        api(
+          '-H',
+          'Accept: application/vnd.github.raw+json',
+          `repos/OpenCoven/coven/contents/${path}?ref=${source.commit}`,
+        );
+      verifySource(m, version, {
+        commit: api(`repos/OpenCoven/coven/commits/v${version}`, '--jq', '.sha').trim(),
+        cargo: readSource('Cargo.lock'),
+        models: readSource('crates/coven-client/src/models.rs'),
+        engine: readSource('crates/coven-cli/engine.lock'),
+        engineRelease: release('coven-code', `tags/v${source.engineDefault}`),
+      });
+    }
   }
   console.log(
     `Chat ${m.chat} / Coven ${m.recommended} / engine ${m.engine.chatMinimum} pins agree.`,

@@ -24,7 +24,6 @@
     "downgrade": false
   },
   "engine": {
-    "cliDefault": "0.9.3",
     "chatMinimum": "0.9.4"
   },
   "targets": {
@@ -75,6 +74,13 @@
         "size": 16326661,
         "sha256": "916ab830848a936e216e90d36724e84830e755e1a604b5e39d4c35a5630ab573"
       }
+    }
+  },
+  "reviewedSources": {
+    "0.5.3": {
+      "commit": "f3b069537dcedd410b6b59ac037b50bacc1ba45a",
+      "threads": "9484d5b65e1fbac695c293858e10635521fe819f",
+      "engineDefault": "0.9.3"
     }
   }
 }
