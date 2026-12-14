@@ -2,7 +2,14 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 
-import { CountedField, InspectorEmpty, InspectorNotice, measure, StatusPill } from './inspector';
+import {
+  type CountUnit,
+  CountedField,
+  InspectorEmpty,
+  InspectorNotice,
+  measure,
+  StatusPill,
+} from './inspector';
 
 describe('InspectorNotice', () => {
   it('is a group named by its title, with only the words inside the alert', () => {
@@ -61,7 +68,15 @@ describe('measure', () => {
   });
 });
 
-function Field({ initial, limit, unit }: { initial: string; limit: number; unit?: 'bytes' }) {
+function Field({
+  initial,
+  limit,
+  unit = 'characters',
+}: {
+  initial: string;
+  limit: number;
+  unit?: CountUnit;
+}) {
   const [value, setValue] = useState(initial);
   return (
     <CountedField
