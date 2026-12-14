@@ -203,6 +203,11 @@ for (const scheme of SCHEMES) {
       });
       await inspector.getByRole('searchbox').fill('release');
       await page.waitForSelector('.recall:not([data-pending])');
+      // Back to the top, so the next states start where a person would.
+      await page.evaluate(() => {
+        for (const e of document.querySelectorAll<HTMLElement>('*'))
+          if (e.scrollTop) e.scrollTop = 0;
+      });
       const filters = inspector.getByRole('button', { name: /^Filters/ });
       if (await filters.isVisible()) {
         await filters.click();

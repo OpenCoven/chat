@@ -457,3 +457,73 @@
     transition: none;
   }
 }
+
+/* R6: a pinned memory reads as a quiet card under its result. */
+.recall-memory {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-left: 2px solid var(--border-strong);
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  background: var(--bg-hover);
+}
+.recall-memory p {
+  margin: 0;
+}
+.recall-memory small {
+  color: var(--text-muted);
+}
+
+/* The quote and the memory editor inside Memory and context. */
+.recall-quote {
+  display: grid;
+  gap: 8px;
+}
+.recall-quote pre {
+  margin: 0;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.recall .recall-quote .fr-btn,
+.recall .recall-editor .fr-btn {
+  justify-self: start;
+  padding-inline: 10px;
+  border-radius: var(--radius-control);
+}
+.recall-editor {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 12px 0 0;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border-hairline);
+}
+.recall-editor legend {
+  padding: 0;
+  font-weight: 600;
+}
+.recall-editor-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+.recall-editor label {
+  display: grid;
+  gap: 4px;
+}
+.recall-editor-hint {
+  margin-top: -4px;
+  color: var(--text-muted);
+}
+.recall-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.recall-editor-actions output {
+  color: var(--text-muted);
+}

@@ -149,6 +149,9 @@ type CountedFieldProps = Readonly<{
   className?: string;
   inputClassName?: string;
   autoComplete?: string;
+  disabled?: boolean;
+  /** A hard cap in characters, separate from the counted limit. */
+  maxLength?: number;
 }>;
 
 /**
@@ -172,6 +175,8 @@ export const CountedField = forwardRef<HTMLInputElement & HTMLTextAreaElement, C
       className,
       inputClassName,
       autoComplete = 'off',
+      disabled,
+      maxLength,
     },
     ref,
   ) {
@@ -188,6 +193,8 @@ export const CountedField = forwardRef<HTMLInputElement & HTMLTextAreaElement, C
       value,
       placeholder,
       autoComplete,
+      disabled,
+      maxLength,
       className: cx('fr-counted-input', inputClassName),
       'aria-invalid': over || undefined,
       'aria-describedby': shown ? counterId : undefined,

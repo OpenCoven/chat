@@ -7,7 +7,7 @@ import {
   useState,
 } from 'react';
 import { Disclosure, FamButton } from '../design/familiars-ui';
-import { InspectorEmpty, InspectorNotice } from '../design/inspector';
+import { CountedField, InspectorEmpty, InspectorNotice } from '../design/inspector';
 import { Icon } from '../design/minimal-icons';
 import type { CovenRunEvent } from '../lib/coven-runtime';
 import { type ChatMessage, projectEvents } from './events';
@@ -275,6 +275,7 @@ function Entry({
     onDraft(action.toggle());
   }
   const [saving, setSaving] = useState(false);
+  const fields = useId();
   const longNote = bytes(body) > 4096;
   const longSubject = bytes(subject) > 128;
   async function submit(remove: boolean) {
@@ -313,85 +314,101 @@ function Entry({
         <p>Memory saved. Checking the latest results before you can quote it.</p>
       )}
       {hit.memory && !hit.awaitingMemory && (
-        <p>
-          {hit.memory.kind} · {hit.memory.state}
-          {hit.memory.changed && ` · ${dayTimeLabel(hit.memory.changed)}`}
-          <br />
-          {hit.memory.subject && <strong>{hit.memory.subject} · </strong>}
-          {hit.memory.body}
-          {hit.memory.expires && <small> · Through {hit.memory.expires} UTC</small>}
-        </p>
-      )}
-      <Disclosure label="Memory and context">
-        {!archived && !hit.awaitingMemory && (
-          <>
-            <pre>{quote}</pre>
-            <button type="button" onClick={toggleQuote}>
-              {action.included ? 'Remove quote from draft' : 'Add quote to draft'}
-            </button>
-          </>
-        )}
-        <label>
-          Memory type
-          <select disabled={saving} value={kind} onChange={(e) => setKind(e.target.value)}>
-            {kinds.map((k) => (
-              <option key={k}>{k}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Subject (optional)
-          <input
-            disabled={saving}
-            aria-invalid={longSubject}
-            value={subject}
-            autoComplete="off"
-            maxLength={100}
-            onChange={(e) => setSubject(e.target.value)}
-          />
+        <div className="recall-memory">
           <small>
-            Using the same subject and type replaces the previous memory for this familiar.
+            {hit.memory.kind} · {hit.memory.state}
+            {hit.memory.changed && ` · ${dayTimeLabel(hit.memory.changed)}`}
           </small>
-        </label>
-        <label>
-          Keep through (optional)
-          <input
-            disabled={saving}
-            type="date"
-            value={expires}
-            onChange={(e) => setExpires(e.target.value)}
-          />
-        </label>
-        <label>
-          Note for this familiar
-          <textarea
-            disabled={saving}
-            aria-invalid={longNote}
-            autoComplete="off"
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-          />
-        </label>
-        {longNote && <small role="alert">Shorten the note to 4096 UTF-8 bytes or fewer.</small>}
-        {longSubject && (
-          <small role="alert">Shorten the subject to 128 UTF-8 bytes or fewer.</small>
+          {hit.memory.body && (
+            <p>
+              {hit.memory.subject && <strong>{hit.memory.subject}: </strong>}
+              {hit.memory.body}
+            </p>
+          )}
+          {hit.memory.expires && (
+            // Expiry is a UTC calendar day on the host; say so rather than imply local time.
+            <small>Kept through {dayLabel(hit.memory.expires)} (UTC)</small>
+          )}
+        </div>
+      )}
+      <Disclosure label="Memory and context" className="recall-context">
+        {!archived && !hit.awaitingMemory && (
+          <section className="recall-quote" aria-label="Quote">
+            <pre>{quote}</pre>
+            <FamButton
+              size="sm"
+              variant={action.included ? 'secondary' : 'primary'}
+              onClick={toggleQuote}
+            >
+              {action.included ? 'Remove quote from draft' : 'Add quote to draft'}
+            </FamButton>
+          </section>
         )}
-        {saving && <output>Saving memory…</output>}
-        <button
-          type="button"
-          disabled={saving || hit.awaitingMemory || longNote || longSubject || !body.trim()}
-          onClick={() => void submit(false)}
-        >
-          {hit.memory ? 'Save correction' : 'Pin memory'}
-        </button>
-        <button
-          type="button"
-          disabled={saving || hit.awaitingMemory}
-          onClick={() => void submit(true)}
-        >
-          {hit.memory ? 'Retract' : 'Dismiss'}
-        </button>
-        <small>Changing a memory keeps the original exchange.</small>
+        <fieldset className="recall-editor" disabled={saving}>
+          <legend>{hit.memory ? 'Correct this memory' : 'Pin as a memory'}</legend>
+          <div className="recall-editor-row">
+            <label>
+              <span className="fr-counted-label">Memory type</span>
+              <select value={kind} onChange={(e) => setKind(e.target.value)}>
+                {kinds.map((k) => (
+                  <option key={k}>{k}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span className="fr-counted-label">Keep through</span>
+              <input type="date" value={expires} onChange={(e) => setExpires(e.target.value)} />
+            </label>
+          </div>
+          <small className="recall-editor-hint">
+            Leave the date empty to keep the memory until you retract it.
+          </small>
+          <CountedField
+            id={`${fields}-subject`}
+            label="Subject (optional)"
+            value={subject}
+            onChange={setSubject}
+            limit={128}
+            unit="bytes"
+            maxLength={100}
+            disabled={saving}
+          />
+          <small className="recall-editor-hint">
+            The same subject and type replace this familiar’s earlier memory.
+          </small>
+          <CountedField
+            id={`${fields}-note`}
+            label="Note for this familiar"
+            value={body}
+            onChange={setBody}
+            limit={4096}
+            unit="bytes"
+            multiline
+            rows={3}
+            disabled={saving}
+          />
+          <div className="recall-editor-actions">
+            <FamButton
+              size="sm"
+              variant="primary"
+              disabled={saving || hit.awaitingMemory || longNote || longSubject || !body.trim()}
+              onClick={() => void submit(false)}
+            >
+              {hit.memory ? 'Save correction' : 'Pin memory'}
+            </FamButton>
+            <FamButton
+              size="sm"
+              disabled={saving || hit.awaitingMemory}
+              onClick={() => void submit(true)}
+            >
+              {hit.memory ? 'Retract' : 'Dismiss'}
+            </FamButton>
+            {saving && <output>Saving memory…</output>}
+          </div>
+          <small className="recall-editor-hint">
+            Changing a memory keeps the original exchange.
+          </small>
+        </fieldset>
       </Disclosure>
     </article>
   );
