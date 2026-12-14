@@ -229,6 +229,7 @@ it('keeps results when reselecting a view or the same date range', async () => {
   await showRecall();
   fireEvent.click(button('Timeline'));
   expect(button(/Original decision/)).toBeVisible();
+  fireEvent.click(button('Filters'));
   fireEvent.click(button('Last week'));
   await settle();
   fireEvent.click(button('Last week'));
@@ -239,7 +240,7 @@ it('keeps results when reselecting a view or the same date range', async () => {
 
 it('does not search inverted dates or oversized UTF-8 queries and clears filters in one search', async () => {
   await showRecall();
-  fireEvent.click(button('Filter by date'));
+  fireEvent.click(button('Filters'));
   change(screen.getByLabelText('From'), '2026-03-11');
   change(screen.getByLabelText('Through'), '2026-03-10');
   await settle();
@@ -251,7 +252,7 @@ it('does not search inverted dates or oversized UTF-8 queries and clears filters
   await settle();
   expect(screen.getByRole('alert')).toHaveTextContent('512');
   expect(requests('search')).toHaveLength(1);
-  fireEvent.click(button('Clear filters'));
+  fireEvent.click(button('Clear all'));
   await settle();
   expect(requests('search')).toHaveLength(2);
   expect(requests('search').at(-1)).toMatchObject({ query: '', after: '', before: '', offset: 0 });
@@ -715,4 +716,29 @@ it('opens the first prose for blank searches regardless of later punctuation', (
   expect(sourceRow(rows, 1, '')?.id).toBe('1');
   expect(sourceRow(rows, 1, '  ')?.id).toBe('1');
   expect(sourceRow(rows, 1, 'second')?.id).toBe('1-2');
+});
+
+it('keeps filters behind one button, shows each as a removable chip, and closes on Escape', async () => {
+  await showRecall();
+  const filters = button('Filters');
+  expect(filters).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByLabelText('From')).toBeNull();
+
+  fireEvent.click(filters);
+  expect(filters).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(button('Decisions only'));
+  change(screen.getByLabelText('From'), '2026-03-01');
+  await settle();
+  expect(requests('search').at(-1)).toMatchObject({ kind: 'Decision', after: '2026-03-01' });
+  expect(button('Filters, 2 on')).toBeInTheDocument();
+
+  fireEvent.keyDown(screen.getByLabelText('From'), { key: 'Escape' });
+  expect(screen.queryByLabelText('From')).toBeNull();
+  expect(button('Filters, 2 on')).toHaveFocus();
+
+  fireEvent.click(button('Remove filter: Decisions'));
+  await settle();
+  expect(requests('search').at(-1)).toMatchObject({ kind: '', after: '2026-03-01' });
+  expect(button('Filters, 1 on')).toHaveFocus();
+  expect(button('Remove filter: 2026-03-01 – Today')).toBeInTheDocument();
 });

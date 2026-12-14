@@ -186,6 +186,15 @@ for (const scheme of SCHEMES) {
       await shot(page, name('02-open'));
       await inspector.getByRole('searchbox').fill('release');
       await shot(page, name('03-results'));
+      const filters = inspector.getByRole('button', { name: /^Filters/ });
+      if (await filters.isVisible()) {
+        await filters.click();
+        await inspector.getByRole('button', { name: 'Last month' }).click();
+        await shot(page, name('03b-filters-open'));
+        await filters.click();
+        await shot(page, name('03c-chips'));
+        await inspector.getByRole('button', { name: 'Clear all' }).click();
+      }
       await inspector.getByRole('button', { name: 'Topics', exact: true }).click();
       await shot(page, name('04-topics'));
       await inspector.getByRole('button', { name: 'Projects', exact: true }).click();

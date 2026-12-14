@@ -66,7 +66,7 @@ A new `src/design/inspector.tsx` with `.fr-inspector-*` rules in `familiars-shel
 └───────────────────────────────────────────────────────┘
 ```
 
-1. **Header.** The label names the scope: *Search {familiar}'s history*. The search field holds the magnifying glass. One **Filters** button (`Funnel`) shows a count of active filters. Under them, a `Segmented` control: Timeline · Topics · Projects · Memory. The header stays put while results scroll.
+1. **Header.** The label names the scope: *Search {familiar}'s history*. The search field holds the magnifying glass. One **Filters** button (`Funnel`) shows a count of active filters. Under them, a quiet view switch: Timeline · Topics · Projects · Memory. It is lighter than `Segmented` on purpose, because the inspector's own tabs already use `Segmented` directly above it. The header stays put while results scroll.
 2. **Chips.** Each active filter (date range, topic, project, memory type, decisions only) is a removable chip. *Clear all* follows them. With no filters on, the row isn't there.
 3. **Filter popover.** One popover holds every filter: date presets (Last week, Last month), custom From and Through, Topic, Project, Memory type and *Decisions only*. It shows only the filters that apply to the selected view. Escape or a click outside closes it, and focus returns to the Filters button.
 4. **Topics and Projects.** With no group chosen, the view lists groups as rows (name, how many chats, latest date). Choosing one filters the results and adds a chip. Rename, *Merge into…* (choose the other group from a list) and *Hide* live in a menu on the chosen group's heading.

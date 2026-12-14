@@ -101,7 +101,13 @@ for (const width of [1440, 900, 480]) {
       await page.getByRole('button', { name: 'Timeline', exact: true }).click();
       await expect(hit).toBeVisible();
       await expect(page.locator('.recall output')).toContainText('Page 1');
-      await page.getByRole('button', { name: 'Clear filters' }).click();
+      // A filter shows as a removable chip; Clear all removes it and the words.
+      await page.getByRole('button', { name: 'Filters', exact: true }).click();
+      await page.getByRole('button', { name: 'Last month' }).click();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('button', { name: /^Remove filter: / })).toBeVisible();
+      await page.getByRole('button', { name: 'Clear all' }).click();
+      await expect(page.getByRole('button', { name: /^Remove filter: / })).toHaveCount(0);
       await expect(search).toBeFocused();
       await expect(search).toHaveValue('');
       await search.fill('arch*');
@@ -110,7 +116,8 @@ for (const width of [1440, 900, 480]) {
       expect(
         await page.locator('.fr-inspector-panel').evaluate((e) => e.scrollWidth - e.clientWidth),
       ).toBeLessThanOrEqual(1);
-      expect(await contrastFailures(page)).toEqual([]);
+      // The header is leaner than it was, so a narrow drawer shows fewer texts.
+      expect(await contrastFailures(page, { minimum: 12 })).toEqual([]);
       if (width === 1440) {
         // Editing a quote makes it ordinary draft text. Adding its source
         // again must not strip the beginning of that edited block.

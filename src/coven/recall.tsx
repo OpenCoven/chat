@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Disclosure } from '../design/familiars-ui';
+import { Icon } from '../design/minimal-icons';
 import type { CovenRunEvent } from '../lib/coven-runtime';
 import { type ChatMessage, projectEvents } from './events';
 import './recall.css';
@@ -382,6 +383,40 @@ export function Recall({
   const panel = useRef<HTMLDivElement>(null);
   const paging = useRef(false);
   const [searchError, setSearchError] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [allGroups, setAllGroups] = useState(false);
+  const filterButton = useRef<HTMLButtonElement>(null);
+  const filterPanel = useRef<HTMLDivElement>(null);
+  const searchId = useId();
+  const filtersId = useId();
+  useEffect(() => {
+    if (!filtersOpen) return;
+    // A click outside the panel and its button closes it. Listening for the
+    // click, not the press, lets that click land first: closing on press
+    // would move the chips under the pointer before it lifts.
+    function outside(event: MouseEvent) {
+      const target = event.target as Node;
+      if (filterPanel.current?.contains(target) || filterButton.current?.contains(target)) return;
+      setFiltersOpen(false);
+    }
+    // Escape closes it from anywhere, and only it: listening first, on the
+    // window, keeps an inspector drawer from closing on the same key. WebKit
+    // doesn't focus a clicked button, so focus may be on the page instead.
+    function onEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      const active = document.activeElement;
+      const inside = !active || active === document.body || filterPanel.current?.contains(active);
+      setFiltersOpen(false);
+      if (inside) filterButton.current?.focus();
+    }
+    document.addEventListener('click', outside);
+    window.addEventListener('keydown', onEscape, true);
+    return () => {
+      document.removeEventListener('click', outside);
+      window.removeEventListener('keydown', onEscape, true);
+    };
+  }, [filtersOpen]);
   const invalidDates = Boolean(after && before && after > before);
   const longQuery = bytes(query) > 512;
   const invalid = invalidDates || longQuery;
@@ -540,66 +575,222 @@ export function Recall({
       })
       .catch((e) => setError(String(e)));
   }
+  const chips: { key: string; label: string; clear: () => void }[] = [];
+  if (after || before)
+    chips.push({
+      key: 'dates',
+      label: `${after || 'Beginning'} – ${before || 'Today'}`,
+      clear: () => range('', ''),
+    });
+  if (topic) chips.push({ key: 'topic', label: topic, clear: () => filter(setTopic, '') });
+  if (project) chips.push({ key: 'project', label: project, clear: () => filter(setProject, '') });
+  if (kind)
+    chips.push({
+      key: 'kind',
+      label: kind === 'Decision' && view === 'Timeline' ? 'Decisions' : kind,
+      clear: () => filter(setKind, ''),
+    });
+  const groupList = (axis === 'topic' ? groups?.topics : groups?.projects) ?? [];
+  function clearAll() {
+    setQuery('');
+    setTopic('');
+    setProject('');
+    setKind('');
+    setRename('');
+    setAfter('');
+    setBefore('');
+    resetPage();
+    search.current?.focus();
+  }
+  function closeFilters(refocus: boolean) {
+    setFiltersOpen(false);
+    if (refocus) filterButton.current?.focus();
+  }
   return (
     <div className="recall" ref={panel}>
-      <label>
-        Search this conversation
-        <input
-          ref={search}
-          aria-invalid={longQuery}
-          type="search"
-          autoComplete="off"
-          value={query}
-          onChange={(e) => filter(setQuery, e.target.value)}
-          placeholder="Words or a prefix like arch*"
-        />
-      </label>
-      <div className="recall-views">
-        {['Topics', 'Projects', 'Timeline', 'Memory'].map((v) => (
-          <button
-            key={v}
-            type="button"
-            aria-pressed={view === v}
-            onClick={() => {
-              if (view !== v) filter(setView, v);
-            }}
-          >
-            {v}
-          </button>
-        ))}
-      </div>
-      {(view === 'Topics' || topic) && (
-        <label>
-          Topic
-          <select value={topic} onChange={(e) => filter(setTopic, e.target.value)}>
-            <option value="">All topics</option>
-            {groups?.topics.map((g) => (
-              <option key={g.name} value={g.name}>
-                {g.name} · {g.count} exchanges · {g.day.slice(0, 10)}
-              </option>
-            ))}
-          </select>
+      <div className="recall-head">
+        <label htmlFor={searchId} className="recall-search-label">
+          Search this conversation
         </label>
-      )}
-      {view === 'Topics' && !topic && groups && (
-        <div className="recall-suggestions">
-          {groups.topics
-            .filter((g) => g.count > 1)
-            .slice(0, 5)
-            .map((g) => (
-              <button type="button" key={g.name} onClick={() => filter(setTopic, g.name)}>
-                <strong>{g.name}</strong>
-                <small>
-                  {g.count} exchanges · {g.day.slice(0, 10)}
-                </small>
-                {page?.hits.find((hit) => hit.topics?.includes(g.name))?.excerpt && (
-                  <small className="recall-sample">
-                    {page.hits.find((hit) => hit.topics?.includes(g.name))?.excerpt}
-                  </small>
-                )}
+        <div className="recall-search-row">
+          <div className="recall-search">
+            <span className="recall-search-icon" aria-hidden="true">
+              <Icon name="magnifying-glass" size={14} />
+            </span>
+            <input
+              id={searchId}
+              ref={search}
+              aria-invalid={longQuery}
+              type="search"
+              autoComplete="off"
+              value={query}
+              onChange={(e) => filter(setQuery, e.target.value)}
+              placeholder="Words or a prefix like arch*"
+            />
+          </div>
+          <button
+            ref={filterButton}
+            type="button"
+            className="recall-filter-button"
+            aria-expanded={filtersOpen}
+            aria-controls={filtersId}
+            aria-label={chips.length ? `Filters, ${chips.length} on` : 'Filters'}
+            onClick={() => setFiltersOpen((open) => !open)}
+          >
+            <Icon name="funnel" size={14} />
+            <span aria-hidden="true">Filters</span>
+            {chips.length > 0 && (
+              <span className="recall-filter-count" aria-hidden="true">
+                {chips.length}
+              </span>
+            )}
+          </button>
+        </div>
+        <fieldset className="recall-views" aria-label="Recall view">
+          {['Timeline', 'Topics', 'Projects', 'Memory'].map((v) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={view === v}
+              onClick={() => {
+                if (view !== v) filter(setView, v);
+              }}
+            >
+              {v}
+            </button>
+          ))}
+        </fieldset>
+        {filtersOpen && (
+          // biome-ignore lint/a11y/useSemanticElements: a labelled group of filters, not a form fieldset; a fieldset's min-content width breaks the narrow inspector.
+          <div
+            id={filtersId}
+            ref={filterPanel}
+            role="group"
+            aria-label="Filters"
+            className="recall-filters"
+          >
+            <span className="recall-filters-title">Dates</span>
+            <div className="recall-range">
+              <button
+                type="button"
+                onClick={() => {
+                  const end = new Date();
+                  end.setUTCDate(end.getUTCDate() - ((end.getUTCDay() + 6) % 7) - 1);
+                  const through = end.toISOString().slice(0, 10);
+                  end.setUTCDate(end.getUTCDate() - 6);
+                  range(end.toISOString().slice(0, 10), through);
+                }}
+              >
+                Last week
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const end = new Date();
+                  end.setUTCDate(0);
+                  const through = end.toISOString().slice(0, 10);
+                  end.setUTCDate(1);
+                  range(end.toISOString().slice(0, 10), through);
+                }}
+              >
+                Last month
+              </button>
+            </div>
+            <div className="recall-dates">
+              <label>
+                From
+                <input
+                  type="date"
+                  value={after}
+                  onChange={(e) => filter(setAfter, e.target.value)}
+                />
+              </label>
+              <label>
+                Through
+                <input
+                  aria-invalid={invalidDates}
+                  type="date"
+                  value={before}
+                  onChange={(e) => filter(setBefore, e.target.value)}
+                />
+              </label>
+            </div>
+            {view === 'Timeline' && (
+              <div className="recall-range">
+                <button
+                  type="button"
+                  aria-pressed={kind === 'Decision'}
+                  onClick={() => filter(setKind, kind === 'Decision' ? '' : 'Decision')}
+                >
+                  Decisions only
+                </button>
+              </div>
+            )}
+            {(view === 'Memory' || (kind && view !== 'Timeline')) && (
+              <label>
+                Memory type
+                <select value={kind} onChange={(e) => filter(setKind, e.target.value)}>
+                  <option value="">All types</option>
+                  {kinds.map((k) => (
+                    <option key={k}>{k}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <div className="recall-filters-foot">
+              <button type="button" onClick={() => closeFilters(true)}>
+                Done
+              </button>
+            </div>
+          </div>
+        )}
+        {chips.length > 0 && (
+          <div className="recall-chips">
+            {chips.map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                className="recall-chip"
+                aria-label={`Remove filter: ${chip.label}`}
+                onClick={() => {
+                  chip.clear();
+                  filterButton.current?.focus();
+                }}
+              >
+                <span>{chip.label}</span>
+                <Icon name="x" size={11} />
               </button>
             ))}
-        </div>
+            <button type="button" className="recall-clear" onClick={clearAll}>
+              Clear all
+            </button>
+          </div>
+        )}
+      </div>
+      {(view === 'Topics' || view === 'Projects') && !group && groupList.length > 0 && (
+        <>
+          <ul className="recall-groups" aria-label={view === 'Topics' ? 'Topics' : 'Projects'}>
+            {groupList.slice(0, allGroups ? undefined : 6).map((g) => (
+              <li key={g.name}>
+                <button type="button" onClick={() => filter(choose, g.name)}>
+                  <strong>{g.name}</strong>
+                  <small>
+                    {g.count} {g.count === 1 ? 'exchange' : 'exchanges'} · {g.day.slice(0, 10)}
+                  </small>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {groupList.length > 6 && (
+            <button
+              type="button"
+              className="recall-more-groups"
+              onClick={() => setAllGroups((all) => !all)}
+            >
+              {allGroups ? 'Show fewer' : `Show all ${groupList.length}`}
+            </button>
+          )}
+        </>
       )}
       {view === 'Topics' && topic && page?.hits.length && related.length > 0 ? (
         <div className="recall-suggestions">
@@ -616,19 +807,6 @@ export function Recall({
           Recorded workspace · {page.workspace}. Repository names below are mentions only.
         </small>
       )}
-      {(view === 'Projects' || project) && (
-        <label>
-          Repository mention
-          <select value={project} onChange={(e) => filter(setProject, e.target.value)}>
-            <option value="">All mentions</option>
-            {groups?.projects.map((g) => (
-              <option key={g.name} value={g.name}>
-                {g.name} · {g.count} exchanges
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
       {group && (view === 'Projects' || view === 'Topics') && (
         <Disclosure label={`Refine ${group}`}>
           <label>
@@ -642,102 +820,6 @@ export function Recall({
             Hide group
           </button>
         </Disclosure>
-      )}
-      {(view === 'Memory' || kind) && (
-        <label>
-          Memory type filter
-          <select value={kind} onChange={(e) => filter(setKind, e.target.value)}>
-            <option value="">All types</option>
-            {kinds.map((k) => (
-              <option key={k}>{k}</option>
-            ))}
-          </select>
-        </label>
-      )}
-      {view === 'Timeline' && (
-        <div className="recall-range">
-          <button
-            type="button"
-            onClick={() => {
-              const end = new Date();
-              end.setUTCDate(end.getUTCDate() - ((end.getUTCDay() + 6) % 7) - 1);
-              const through = end.toISOString().slice(0, 10);
-              end.setUTCDate(end.getUTCDate() - 6);
-              range(end.toISOString().slice(0, 10), through);
-            }}
-          >
-            Last week
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const end = new Date();
-              end.setUTCDate(0);
-              const through = end.toISOString().slice(0, 10);
-              end.setUTCDate(1);
-              range(end.toISOString().slice(0, 10), through);
-            }}
-          >
-            Last month
-          </button>
-          <button
-            type="button"
-            aria-pressed={kind === 'Decision'}
-            onClick={() => filter(setKind, kind === 'Decision' ? '' : 'Decision')}
-          >
-            Decisions
-          </button>
-          {(after || before) && (
-            <button
-              type="button"
-              onClick={() => {
-                range('', '');
-              }}
-            >
-              All dates
-            </button>
-          )}
-        </div>
-      )}
-      <Disclosure
-        className="recall-dates-panel"
-        label={
-          after || before ? `${after || 'Beginning'} – ${before || 'Today'}` : 'Filter by date'
-        }
-      >
-        <div className="recall-dates">
-          <label>
-            From
-            <input type="date" value={after} onChange={(e) => filter(setAfter, e.target.value)} />
-          </label>
-          <label>
-            Through
-            <input
-              aria-invalid={invalidDates}
-              type="date"
-              value={before}
-              onChange={(e) => filter(setBefore, e.target.value)}
-            />
-          </label>
-        </div>
-      </Disclosure>
-      {(query || topic || project || kind || after || before) && (
-        <button
-          type="button"
-          onClick={() => {
-            setQuery('');
-            setTopic('');
-            setProject('');
-            setKind('');
-            setRename('');
-            setAfter('');
-            setBefore('');
-            resetPage();
-            search.current?.focus();
-          }}
-        >
-          Clear filters
-        </button>
       )}
       {saveError && <p role="alert">Memory change failed. {saveError}</p>}
       {partialHistory && <p>Some earlier exchanges are unavailable.</p>}

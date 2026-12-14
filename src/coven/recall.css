@@ -88,30 +88,11 @@
   gap: 12px;
   container-type: inline-size;
 }
-.recall-views,
 .recall-range,
 .recall-suggestions {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-}
-.recall-views {
-  gap: 0;
-  border-bottom: 1px solid var(--border-hairline);
-}
-.recall-views button {
-  padding: 8px 2px;
-  flex: 1 0 auto;
-  border: 0;
-  border-radius: 0;
-  color: var(--text-secondary);
-  background: transparent;
-  font-size: 12px;
-}
-.recall-views [aria-pressed="true"] {
-  color: var(--text-primary);
-  font-weight: 600;
-  box-shadow: inset 0 -2px var(--accent-presence);
 }
 .recall :is(button, .fr-disclosure-trigger):hover {
   color: var(--accent-presence);
@@ -181,4 +162,200 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
+}
+
+/*
+ * The header (#944): search, one Filters button, the view switch, the
+ * filter panel and the chips for what's on. It stays put while results
+ * scroll under it.
+ */
+.recall-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: grid;
+  gap: 8px;
+  margin-inline: -10px;
+  padding: 0 10px 10px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-hairline);
+}
+.recall .recall-search-label {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.recall-search-row {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+.recall-search {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.recall-search-icon {
+  position: absolute;
+  inset-block: 0;
+  left: 10px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.recall .recall-search input[type="search"] {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px 0 30px;
+  border-radius: var(--radius-control);
+}
+.recall .recall-search input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+.recall .recall-filter-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.recall .recall-filter-button[aria-expanded="true"] {
+  color: var(--text-primary);
+  border-color: color-mix(in oklch, var(--accent-presence) 45%, var(--border-hairline));
+}
+.recall-filter-count {
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--accent-presence) 22%, var(--bg-sunken));
+  color: var(--text-primary);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+}
+.recall-views {
+  display: flex;
+  gap: 2px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.recall .recall-views button {
+  flex: 1 1 0;
+  padding: 5px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+.recall .recall-views [aria-pressed="true"] {
+  background: var(--bg-sunken);
+  color: var(--text-primary);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
+}
+.recall-filters {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  background: var(--bg-raised);
+}
+.recall-filters-title {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.recall-filters label {
+  font-size: 12px;
+}
+.recall-filters-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+.recall .recall-filters-foot button {
+  padding: 4px 12px;
+  font-size: 12px;
+}
+.recall-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.recall .recall-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px 6px 2px 9px;
+  border-radius: 999px;
+  border-color: color-mix(in oklch, var(--accent-presence) 35%, var(--border-hairline));
+  background: color-mix(in oklch, var(--accent-presence) 10%, var(--bg-sunken));
+  color: var(--text-primary);
+  font-size: 12px;
+}
+.recall-chip span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recall .recall-clear,
+.recall .recall-more-groups {
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.recall-groups {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.recall-groups li + li {
+  border-top: 1px solid var(--border-hairline);
+}
+.recall .recall-groups button {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: start;
+}
+.recall .recall-groups button:hover {
+  background: var(--bg-sunken);
+}
+.recall-groups strong {
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  text-transform: capitalize;
+}
+.recall-groups small {
+  flex: none;
 }
