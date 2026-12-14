@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const digests = {
   'linux-x64': [
@@ -44,6 +45,15 @@ try {
     );
     execFileSync('tar', ['-xzf', file, '-C', dir, 'coven']);
   }
+  execFileSync(
+    'python3',
+    [
+      fileURLToPath(new URL('./ci/ward-populated.py', import.meta.url)),
+      join(scratch, '0.5.2', 'coven'),
+      join(scratch, '0.5.3', 'coven'),
+    ],
+    { stdio: 'inherit', timeout: 180000 },
+  );
   for (const sequence of ['22323', '3323']) {
     const home = join(scratch, sequence);
     mkdirSync(home);
