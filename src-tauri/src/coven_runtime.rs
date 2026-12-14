@@ -416,6 +416,9 @@ fn cli_candidates(
     let name = if windows { "coven.exe" } else { "coven" };
     let mut candidates = Vec::new();
     if let Some(home) = home {
+        if let Ok(managed) = crate::coven_install::install_dir(windows, home, local_app_data) {
+            candidates.push(managed.join(name));
+        }
         candidates.push(npm_native_cli(
             &home.join(".local/lib/node_modules"),
             package,
@@ -423,7 +426,7 @@ fn cli_candidates(
         ));
     }
     if windows {
-        // Where Chat's first-run setup installs Coven.
+        // Preserve discovery of pre-versioned Windows installations.
         if let Some(local_app_data) = local_app_data {
             candidates.push(crate::coven_install::windows_install_dir(local_app_data).join(name));
         }
@@ -497,11 +500,11 @@ fn cli_search_list() -> Vec<PathBuf> {
     )
 }
 
+#[path = "cli_selection.rs"]
+pub(crate) mod cli_selection;
+
 pub(crate) fn resolve_cli() -> Result<PathBuf, String> {
-    cli_search_list()
-        .into_iter()
-        .find(|path| executable(path))
-        .ok_or_else(|| "Coven CLI is not installed. Install Coven CLI, then retry.".into())
+    cli_selection::select(cli_search_list())
 }
 
 /// Whether the Coven CLI Chat uses can give Coven Code a run budget, which
@@ -510,33 +513,6 @@ pub(crate) fn resolve_cli() -> Result<PathBuf, String> {
 pub(crate) fn cli_takes_run_budgets() -> bool {
     cli_json(&["adapter", "list", "--json"])
         .is_ok_and(|adapters| run_budget::takes_budgets(&adapters))
-}
-
-/// The Coven CLI that would still be used after Chat installs Coven, when it
-/// is not Chat's copy: an earlier entry on the search list wins. `None` when
-/// installing Coven puts Chat's copy in use.
-pub(crate) fn cli_shadowing_install() -> Option<PathBuf> {
-    let local_app_data = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute());
-    let name = if cfg!(windows) { "coven.exe" } else { "coven" };
-    let ours =
-        crate::coven_install::install_dir(cfg!(windows), &home().ok()?, local_app_data.as_deref())
-            .ok()?
-            .join(name);
-    first_ahead_of(&cli_search_list(), &ours, executable)
-}
-
-/// The first usable entry of `list` that comes before `ours`, if any.
-fn first_ahead_of(
-    list: &[PathBuf],
-    ours: &Path,
-    usable: impl Fn(&Path) -> bool,
-) -> Option<PathBuf> {
-    list.iter()
-        .take_while(|path| path.as_path() != ours)
-        .find(|path| usable(path))
-        .cloned()
 }
 
 /// The Coven CLI process together with whatever it started. On Unix that is
@@ -873,6 +849,9 @@ fn execute_command_output(
     }
     let diagnostic = stderr_text(&errors);
     if !status.is_some_and(|status| status.success()) {
+        if diagnostic.contains("unsupported ward_audit schema fingerprint") {
+            return Err("Coven could not recognize the local audit database. Keep your data in place. Check for updates to Chat and Coven, then retry. If this continues, contact support with code WARD_SCHEMA_UNKNOWN.".into());
+        }
         return Err(format!("Coven command failed. {diagnostic}"));
     }
     Ok(())
@@ -3097,40 +3076,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_an_earlier_usable_coven_shadows_chats_install() {
-        let list: Vec<PathBuf> = [
-            "/home/val/.local/lib/node_modules/coven",
-            "/home/val/.local/bin/coven",
-            "/opt/homebrew/bin/coven",
-        ]
-        .map(PathBuf::from)
-        .to_vec();
-        let ours = Path::new("/home/val/.local/bin/coven");
-        let usable = |names: &'static [&'static str]| {
-            move |path: &Path| names.iter().any(|name| path == Path::new(name))
-        };
-        // An npm copy under ~/.local comes first and would still win.
-        assert_eq!(
-            first_ahead_of(
-                &list,
-                ours,
-                usable(&[
-                    "/home/val/.local/lib/node_modules/coven",
-                    "/opt/homebrew/bin/coven"
-                ])
-            ),
-            Some(list[0].clone())
-        );
-        // Homebrew comes after Chat's folder, so installing replaces it in use.
-        assert_eq!(
-            first_ahead_of(&list, ours, usable(&["/opt/homebrew/bin/coven"])),
-            None
-        );
-        // Chat's own older copy is replaced by the install.
-        assert_eq!(
-            first_ahead_of(&list, ours, usable(&["/home/val/.local/bin/coven"])),
-            None
-        );
+    fn managed_install_precedes_legacy_and_npm_copies() {
+        let home = Path::new("/home/example");
+        let candidates = cli_candidates(false, "cli-linux-x64", Some(home), None, None, None);
+        let managed = crate::coven_install::install_dir(false, home, None).unwrap();
+        assert_eq!(candidates[0], managed.join("coven"));
+        assert!(candidates.contains(&home.join(".local/bin/coven")));
     }
 
     #[test]

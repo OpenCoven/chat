@@ -298,39 +298,36 @@ function CovenStep({ report, runner }: { report: SetupReport; runner: Runner }) 
       </Step>
     );
   }
+  const { version, required, path } = report.coven;
+  const installCommand =
+    required && /^\d+\.\d+\.\d+$/.test(required)
+      ? `npm install -g @opencoven/cli@${required}`
+      : 'npm install -g @opencoven/cli';
   if (covenOutdated(report)) {
-    const { version, required, path } = report.coven;
-    const found = version
-      ? `This computer has ${version}.`
-      : 'The Coven on this computer is older.';
-    const need = required ? ` Chat needs Coven ${required} or newer.` : ' Chat needs a newer one.';
     return (
       <Step title="Coven" done={false}>
         <p>
-          {found}
-          {need}
+          {version ? `This computer has ${version}.` : 'Chat could not verify the installed Coven.'}
+          {required ? ` Chat supports Coven ${required}.` : null}
         </p>
-        <p>Update Coven to use model-round allowances and send another message after Stop.</p>
         {path ? (
-          <>
-            <p>
-              Chat uses the copy at <code>{path}</code>, which comes before the one Chat installs.
-              Update that copy, or remove it, then choose Check again.
-            </p>
-            <Command command="npm install -g @opencoven/cli" />
-          </>
-        ) : runner.available ? (
-          <>
-            <RunControls step="install_coven" label="Update Coven" runner={runner} />
-            <Disclosure className="coven-onboarding-manual" label="Update it in a terminal instead">
-              <p>This way needs Node.js.</p>
-              <Command command="npm install -g @opencoven/cli" />
-            </Disclosure>
-          </>
+          <p>
+            Found at <code>{path}</code>
+          </p>
+        ) : null}
+        <p>
+          Chat can install or repair its own copy. Your terminal installation and conversation
+          history stay in place.
+        </p>
+        {runner.available ? (
+          <RunControls step="install_coven" label="Update Coven" runner={runner} />
         ) : (
           <>
-            <p>To update it, run this in a terminal (it needs Node.js):</p>
-            <Command command="npm install -g @opencoven/cli" />
+            <p>
+              If you manage Coven with npm, check the version before changing your terminal
+              installation.
+            </p>
+            <Command command={installCommand} />
           </>
         )}
       </Step>
@@ -339,14 +336,21 @@ function CovenStep({ report, runner }: { report: SetupReport; runner: Runner }) 
   return (
     <Step title="Coven" done={report.coven.ok}>
       {report.coven.ok ? (
-        <p>{report.coven.version ? `Installed: ${report.coven.version}.` : 'Installed.'}</p>
+        <>
+          <p>{version ? `Installed: ${version}.` : 'Installed.'}</p>
+          {path ? (
+            <Disclosure label="Coven executable">
+              <code>{path}</code>
+            </Disclosure>
+          ) : null}
+        </>
       ) : runner.available ? (
         <>
           <p>Coven runs your familiars on this computer. Chat installs it, then its engine.</p>
           <RunControls step="install_coven" label="Install Coven" runner={runner} />
           <Disclosure className="coven-onboarding-manual" label="Install it in a terminal instead">
             <p>This way needs Node.js.</p>
-            <Command command="npm install -g @opencoven/cli" />
+            <Command command={installCommand} />
           </Disclosure>
         </>
       ) : (
@@ -354,7 +358,7 @@ function CovenStep({ report, runner }: { report: SetupReport; runner: Runner }) 
           <p>
             Coven runs your familiars on this computer. Run this in a terminal (it needs Node.js):
           </p>
-          <Command command="npm install -g @opencoven/cli" />
+          <Command command={installCommand} />
         </>
       )}
     </Step>

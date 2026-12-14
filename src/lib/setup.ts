@@ -7,10 +7,9 @@ export type SignInState = 'signed-in' | 'signed-out' | 'missing' | 'unknown';
 export type SetupReport = {
   platform: { ok: boolean; os: string };
   /**
-   * `ok` means installed and able to give Coven Code a model-round allowance.
-   * `installed` without `ok` is an older Coven, such as 0.4.10 from Chat
-   * v0.1.3; `required` is the version Chat installs. `path` is a copy that
-   * Chat's install would not replace, so the person has to update it.
+   * `ok` means qualified for Chat and able to give Coven Code a model-round allowance.
+   * `installed` without `ok` identifies an incompatible or unverifiable executable.
+   * `required` is the managed version. `path` is for local inspection only.
    */
   coven: { ok: boolean; installed?: boolean; version?: string; required?: string; path?: string };
   /**
@@ -136,7 +135,7 @@ export function setupComplete(value: SetupReport): boolean {
   );
 }
 
-/** Coven is installed, but too old to give Coven Code a model-round allowance. */
+/** Coven is installed, but Chat cannot verify compatibility. */
 export function covenOutdated(value: SetupReport): boolean {
   return !value.coven.ok && value.coven.installed === true;
 }

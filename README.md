@@ -300,7 +300,7 @@ Chat looks for updates in one place: the `updater` release on [GitHub](https://g
 
 Before the chat opens, Chat checks what it needs:
 
-- **Coven:** the Coven CLI is installed.
+- **Coven:** Chat checks the CLI version before using it. This build accepts Coven 0.5.3 with run-budget support. It skips incompatible copies even if they appear first in your terminal.
 - **Engine:** the Coven engine is installed and is version 0.9.4 or newer. An older engine, or one
   whose version Chat can't read, counts as not ready.
 - **Sign-in:** a model provider is signed in, through the engine's own sign-in, a Claude
@@ -314,9 +314,10 @@ When everything is in place, you see no setup screen and the chat opens as usual
 
 1. Chat downloads Coven's pinned release for this computer from `github.com/OpenCoven/coven`.
 2. Before unpacking, it checks the download against a SHA-256 built into Chat.
-3. It installs only the release's own executables, into `~/.local/bin` on macOS and Linux, or
-   `%LOCALAPPDATA%\Programs\OpenCoven\Coven` on Windows. Chat already looks for Coven in both.
-4. It then goes straight on to install the engine.
+3. Chat verifies the staged CLI version and run-budget support in a temporary workspace. It installs the executables under `~/.local/share/opencoven-chat/runtime/<version>` on macOS and Linux or `%LOCALAPPDATA%\Programs\OpenCoven\Chat\runtime\<version>` on Windows.
+4. Chat checks the activated version before continuing to engine setup.
+
+If setup offers **Update Coven**, Chat can install or repair its managed copy without replacing your terminal installation. Chat checks the managed folder first. If you see an audit database compatibility error, keep your data in place and check for updates to both Chat and any other apps that use Coven. Coven 0.5.2 cannot open the audit schema created by 0.5.3. If the error persists, include the support code and both version numbers in your report. Keep local paths and conversation contents private.
 
 **Install the engine:** Chat runs `coven engine install`, which downloads and verifies the engine
 itself, and shows its output as it goes. When the installed Coven would choose an engine older than

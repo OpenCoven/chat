@@ -405,27 +405,20 @@ fn shown_version(output: &str) -> String {
         .to_owned()
 }
 
-/// The Coven step for an installed Coven. It is ready only when it can give
-/// Coven Code a run budget, since every Coven Code send asks for one; an
-/// older Coven (0.4.10, from Chat v0.1.3, say) is offered the update.
-/// `shadow` is a copy that Chat's install would not replace: then the person
-/// has to update that copy, so the report names it.
-fn coven_report(takes_budgets: bool, shadow: Option<&Path>, version: Option<&str>) -> Value {
-    // Coven 0.5.1 advertises budgets but loses the conversation after Stop.
-    let needs_stop_fix = matches!(version, Some("coven v0.5.1" | "coven 0.5.1"));
-    let ready = takes_budgets && !needs_stop_fix;
+/// Keep path information local to setup. Never include it in copied diagnostics.
+fn coven_report(takes_budgets: bool, candidate: Option<&Path>, version: Option<&str>) -> Value {
+    let ready =
+        takes_budgets && version.is_some_and(crate::coven_runtime::cli_selection::qualified);
     let mut coven = json!({
         "ok": ready,
         "installed": true,
         "required": crate::coven_install::COVEN_VERSION,
     });
-    if !ready {
-        if let Some(path) = shadow
-            .and_then(Path::to_str)
-            .filter(|path| path.len() <= 1024)
-        {
-            coven["path"] = Value::String(path.to_owned());
-        }
+    if let Some(path) = candidate
+        .and_then(Path::to_str)
+        .filter(|path| path.len() <= 1024)
+    {
+        coven["path"] = Value::String(path.to_owned());
     }
     coven
 }
@@ -444,15 +437,26 @@ fn check() -> Result<Value, String> {
         claude_path().map(child_env::command),
         &["auth", "status", "--json"],
     );
-    if resolve_cli().is_err() {
-        return Ok(json!({
-            "platform": { "ok": true, "os": std::env::consts::OS },
-            "coven": { "ok": false },
-            "engine": { "ok": false },
-            "signIn": sign_in_report(SignIn::Missing, claude, SignIn::Missing),
-            "familiar": { "ok": false, "count": 0 },
-        }));
-    }
+    use crate::coven_runtime::cli_selection::{discover, Discovery};
+    let selected = match discover() {
+        Discovery::Ready(path) => path,
+        other => {
+            let mut coven = json!({"ok": false, "required": crate::coven_install::COVEN_VERSION});
+            if let Discovery::Unverified(path, version) = other {
+                coven = coven_report(false, Some(&path), None);
+                if let Some(version) = version {
+                    coven["version"] = Value::String(version);
+                }
+            }
+            return Ok(json!({
+                "platform": { "ok": true, "os": std::env::consts::OS },
+                "coven": coven,
+                "engine": { "ok": false },
+                "signIn": sign_in_report(SignIn::Missing, claude, SignIn::Missing),
+                "familiar": { "ok": false, "count": 0 },
+            }));
+        }
+    };
     let version = run_process(
         &["--version".into()],
         None,
@@ -477,7 +481,7 @@ fn check() -> Result<Value, String> {
         .and_then(|value| value.as_array().map(Vec::len));
     let mut coven = coven_report(
         crate::coven_runtime::cli_takes_run_budgets(),
-        crate::coven_runtime::cli_shadowing_install().as_deref(),
+        Some(&selected),
         version.as_deref(),
     );
     if let Some(version) = version {
@@ -858,10 +862,14 @@ mod tests {
 
     #[test]
     fn a_coven_without_run_budgets_is_offered_the_update() {
-        let ready = coven_report(true, Some(Path::new("/elsewhere/coven")), None);
+        let ready = coven_report(
+            true,
+            Some(Path::new("/elsewhere/coven")),
+            Some(&format!("coven v{}", crate::coven_install::COVEN_VERSION)),
+        );
         assert_eq!(ready["ok"], true);
         assert_eq!(ready["required"], crate::coven_install::COVEN_VERSION);
-        assert!(ready.get("path").is_none(), "a ready Coven needs no path");
+        assert_eq!(ready["path"], "/elsewhere/coven");
 
         let ours = coven_report(false, None, None);
         assert_eq!(ours["ok"], false);
@@ -880,16 +888,20 @@ mod tests {
     #[test]
     fn prior_pin_needs_update_even_when_it_supports_budgets() {
         assert_eq!(coven_report(true, None, Some("coven v0.5.1"))["ok"], false);
-        assert_eq!(coven_report(true, None, Some("coven v0.5.2"))["ok"], true);
+        assert_eq!(coven_report(true, None, Some("coven v0.5.2"))["ok"], false);
 
         let path = Path::new("/elsewhere/coven");
         let outdated = coven_report(true, Some(path), Some("coven v0.5.1"));
         assert_eq!(outdated["ok"], false);
         assert_eq!(outdated["path"], "/elsewhere/coven");
 
-        let current = coven_report(true, Some(path), Some("coven v0.5.2"));
+        let current = coven_report(
+            true,
+            Some(path),
+            Some(&format!("coven v{}", crate::coven_install::COVEN_VERSION)),
+        );
         assert_eq!(current["ok"], true);
-        assert!(current.get("path").is_none());
+        assert_eq!(current["path"], "/elsewhere/coven");
     }
 
     #[test]

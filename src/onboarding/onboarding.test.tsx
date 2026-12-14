@@ -167,12 +167,8 @@ describe('first-run setup', () => {
     const setup = { ...setupReturning(outdated, report()), run };
     await renderWith(setup);
     const coven = step('Coven');
-    expect(coven).toHaveTextContent(
-      'This computer has coven v0.4.10. Chat needs Coven 0.5.2 or newer.',
-    );
-    expect(coven).toHaveTextContent(
-      'Update Coven to use model-round allowances and send another message after Stop',
-    );
+    expect(coven).toHaveTextContent('This computer has coven v0.4.10. Chat supports Coven 0.5.2.');
+    expect(coven).toHaveTextContent('Chat can install or repair its own copy');
     expect(within(coven).queryByRole('button', { name: 'Install Coven' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Continue to Chat' })).toBeNull();
     expect(screen.queryByText('The chat')).not.toBeInTheDocument();
@@ -183,13 +179,13 @@ describe('first-run setup', () => {
     expect(screen.getByText('The chat')).toBeInTheDocument();
   });
 
-  it("names an older Coven that Chat's install would not replace, and offers no install", async () => {
+  it('offers a separate managed runtime when a terminal installation is incompatible', async () => {
     const path = '/Users/val/.local/lib/node_modules/@opencoven/cli/bin/coven';
     const run = vi.fn(async () => {});
     await renderWith({
       ...setupReturning(
         report({
-          coven: { ok: false, installed: true, version: 'coven v0.5.0', required: '0.5.2', path },
+          coven: { ok: false, installed: true, version: 'coven v0.5.2', required: '0.5.3', path },
           engine: { ok: false, installed: false },
         }),
       ),
@@ -197,9 +193,11 @@ describe('first-run setup', () => {
     });
     const coven = step('Coven');
     expect(within(coven).getByText(path)).toBeInTheDocument();
-    expect(coven).toHaveTextContent('Update that copy, or remove it, then choose Check again.');
-    // Whatever Chat installed would come after this copy and not be used.
-    expect(within(coven).queryByRole('button', { name: /Install Coven|Update Coven/ })).toBeNull();
+    expect(coven).toHaveTextContent('Chat supports Coven 0.5.3.');
+    expect(coven).toHaveTextContent(
+      'Your terminal installation and conversation history stay in place.',
+    );
+    expect(within(coven).getByRole('button', { name: 'Update Coven' })).toBeInTheDocument();
     expect(step('Coven engine')).toHaveTextContent('Update Coven first.');
   });
 
