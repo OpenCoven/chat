@@ -3,8 +3,8 @@ import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 
 import {
-  type CountUnit,
   CountedField,
+  type CountUnit,
   InspectorEmpty,
   InspectorNotice,
   measure,
