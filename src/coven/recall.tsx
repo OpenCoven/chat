@@ -68,19 +68,21 @@ function recall<T>(scope: Scope, action: string, data: Record<string, unknown> =
 // Match the host's UTF-8 limits and token budget in chat_recall.rs.
 const bytes = (value: string) => new TextEncoder().encode(value).length;
 const words = (query: string) => query.trim().split(/\s+/);
-const pageSize = 20;
 /** A host message without the "Error: " that String() puts in front of it. */
 const plain = (message: string) => message.replace(/^Error: /, '');
 
 /**
- * What the polite status says once a search settles, such as "Page 1 · 3
- * results for “release”". It changes once per search, after the debounce,
- * so a screen reader hears the count rather than every keystroke.
+ * What the polite status says once a search settles, such as "3 results for
+ * “release”". It changes once per search, after the debounce, so a screen
+ * reader hears the count rather than every keystroke.
  */
-export function summary(count: number, query: string, page: number) {
+export function summary(count: number, query: string, more = false) {
   const words = query.trim();
-  return `Page ${page} · ${count} ${count === 1 ? 'result' : 'results'}${words ? ` for “${words}”` : ''}`;
+  return `${count} ${count === 1 ? 'result' : 'results'}${words ? ` for “${words}”` : ''}${more ? ' · more below' : ''}`;
 }
+
+/** Typing waits this long after the last key before searching. */
+const SEARCH_DELAY = 200;
 
 const RESULT_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End']);
 
@@ -428,6 +430,11 @@ export function Recall({
   const [saveError, setSaveError] = useState('');
   const [error, setError] = useState('');
   const [page, setPage] = useState<Page>();
+  // A new search is on its way: the last results stay, dimmed, until it lands.
+  const [pending, setPending] = useState(false);
+  // The pending search replaces the results: if it fails, they go. A refresh
+  // after a write, or Load more, keeps what is shown.
+  const replacing = useRef(false);
   const [today, setToday] = useState(utcDay);
   const hasExpiry = page?.hits.some((hit) => !!hit.memory?.expires);
   useEffect(() => {
@@ -562,13 +569,28 @@ export function Recall({
         .then((result) => {
           if (!cancelled && version === writes.current) {
             setSearchError('');
-            setPage(result);
+            setPending(false);
+            replacing.current = false;
+            // Load more appends; reloading the same offset replaces that part only.
+            setPage((current) =>
+              offset && current
+                ? {
+                    ...result,
+                    stale: current.stale || result.stale,
+                    hits: [...current.hits.slice(0, offset), ...result.hits],
+                  }
+                : result,
+            );
           }
         })
         .catch((e) => {
-          if (!cancelled && version === writes.current) setSearchError(String(e));
+          if (cancelled || version !== writes.current) return;
+          setSearchError(String(e));
+          setPending(false);
+          if (replacing.current) setPage(undefined);
+          replacing.current = false;
         });
-    }, 120);
+    }, SEARCH_DELAY);
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -576,14 +598,16 @@ export function Recall({
   }, [familiar, head, query, after, before, offset, tick, topic, project, kind, view, invalid]);
 
   useEffect(() => {
-    if (page && paging.current) {
+    if (page && !pending && paging.current) {
       paging.current = false;
-      if (document.activeElement === document.body) {
-        const target = panel.current?.querySelector<HTMLElement>('.recall-hit') ?? search.current;
-        target?.focus();
+      const active = document.activeElement;
+      if (active === document.body || active?.classList.contains('recall-more')) {
+        const hits = panel.current?.querySelectorAll<HTMLElement>('.recall-hit');
+        // The first result Load more added, so reading continues where it stopped.
+        (hits?.[offset] ?? hits?.[0] ?? search.current)?.focus();
       }
     }
-  }, [page]);
+  }, [page, pending, offset]);
 
   async function open(hit: Hit) {
     const ticket = ++navigation.current;
@@ -610,7 +634,8 @@ export function Recall({
     navigation.current++;
     paging.current = focus;
     setSearchError('');
-    setPage(undefined);
+    setPending(true);
+    replacing.current = !next;
     setOffset(next);
   }
   function filter(set: (v: string) => void, value: string) {
@@ -676,7 +701,9 @@ export function Recall({
     setFiltersOpen(false);
     if (refocus) filterButton.current?.focus();
   }
-  const days = page && groupByDay(page.hits, (hit) => hit.day);
+  // Invalid input searches nothing, so nothing from an earlier search shows.
+  const shown = invalid ? undefined : page;
+  const days = shown && groupByDay(shown.hits, (hit) => hit.day);
   function entry(hit: Hit, grouped: boolean) {
     return (
       <Entry
@@ -721,7 +748,12 @@ export function Recall({
   }
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys only move focus between the results' own buttons.
-    <div className="recall" ref={panel} onKeyDown={moveBetweenResults}>
+    <div
+      className="recall"
+      ref={panel}
+      onKeyDown={moveBetweenResults}
+      data-pending={(pending && !!shown) || undefined}
+    >
       <div className="recall-head">
         <label htmlFor={searchId} className="recall-search-label">
           Search this familiar’s history
@@ -957,10 +989,10 @@ export function Recall({
         {progress ||
           (invalid || error || searchError
             ? ''
-            : !page
+            : !page || pending
               ? 'Searching…'
               : page.hits.length
-                ? summary(page.hits.length, query, offset / pageSize + 1)
+                ? summary(page.hits.length, query, page.more)
                 : '')}
       </output>
       {longQuery ? (
@@ -994,7 +1026,7 @@ export function Recall({
           Open Local history at the end of this list and choose Rebuild index to refresh results.
         </InspectorNotice>
       )}
-      {page && !page.hits.length && !progress && (
+      {page && !page.hits.length && !progress && !pending && (
         <InspectorEmpty
           title={view === 'Memory' ? 'No memories here' : 'No matches'}
           action={
@@ -1023,19 +1055,26 @@ export function Recall({
               entry(hit, day.label === 'Today' || day.label === 'Yesterday'),
             ),
           ])
-        : page?.hits.map((hit) => entry(hit, false))}
-      <div>
-        {page && offset > 0 && (
-          <button type="button" onClick={() => resetPage(offset - pageSize, true)}>
-            Previous
-          </button>
-        )}
-        {page?.more && (
-          <button type="button" onClick={() => resetPage(offset + pageSize, true)}>
-            Next results
-          </button>
-        )}
-      </div>
+        : shown?.hits.map((hit) => entry(hit, false))}
+      {!shown && !invalid && !error && !searchError && (
+        <div className="recall-skeleton" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </div>
+      )}
+      {shown?.more && (
+        <FamButton
+          size="sm"
+          className="recall-more"
+          aria-disabled={pending || undefined}
+          onClick={() => {
+            if (!pending) resetPage(shown.hits.length, true);
+          }}
+        >
+          {pending && offset ? 'Loading…' : 'Load more'}
+        </FamButton>
+      )}
       <Disclosure label="Local history">
         <p>
           Recall reads saved chats on this device. Rebuilding keeps your corrections and

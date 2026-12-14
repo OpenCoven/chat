@@ -280,20 +280,38 @@ it.each(['resolved', 'rejected'])(
   },
 );
 
-it('shows the next page once and moves focus to its first result', async () => {
+it('loads more below the results and moves focus to the first one it added', async () => {
   await showRecall((q) => ({
-    hits: [{ ...hit, excerpt: q.offset ? 'Second page' : 'First page' }],
+    hits: [{ ...hit, first: q.offset ?? 0, excerpt: q.offset ? 'Second batch' : 'First batch' }],
     more: !q.offset,
   }));
-  fireEvent.click(button('Next results'));
-  expect(screen.queryByText('First page')).toBeNull();
+  expect(screen.getByRole('status')).toHaveTextContent('1 result · more below');
+  const more = button('Load more');
+  more.focus();
+  fireEvent.click(more);
+  fireEvent.click(more);
+  // The first batch stays while the next one loads.
+  expect(button(/First batch/)).toBeInTheDocument();
   await settle();
-  expect(button(/Second page/)).toHaveFocus();
-  expect(screen.getByRole('status')).toHaveTextContent('Page 2');
-  fireEvent.click(button('Previous'));
+  expect(button(/First batch/)).toBeInTheDocument();
+  expect(button(/Second batch/)).toHaveFocus();
+  expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+  expect(screen.getByRole('status')).toHaveTextContent('2 results');
+  expect(requests('search').map((q) => q.offset)).toEqual([0, 1]);
+});
+
+it('keeps the last results, dimmed, until the next search lands', async () => {
+  const next = deferred();
+  await showRecall((q) => (q.query ? next.promise : undefined));
+  change(screen.getByRole('searchbox'), 'later');
   await settle();
-  expect(button(/First page/)).toHaveFocus();
-  expect(requests('search').map((q) => q.offset)).toEqual([0, 20, 0]);
+  const region = button(/Original decision/).closest('.recall');
+  expect(region).toHaveAttribute('data-pending');
+  expect(screen.getByRole('status')).toHaveTextContent('Searching…');
+  await act(async () => next.resolve({ hits: [], more: false }));
+  expect(region).not.toHaveAttribute('data-pending');
+  expect(screen.queryByText('Original decision')).toBeNull();
+  expect(screen.getByText('No matches')).toBeInTheDocument();
 });
 
 it('prevents double submissions and keeps edits on a failed memory save', async () => {
@@ -344,7 +362,7 @@ it('keeps failed write feedback after switching to the Memory view', async () =>
   await settle();
   expect(screen.getByRole('alert')).toHaveTextContent('Write failed');
   expect(screen.getByText('Some earlier chats can’t be searched.')).toBeVisible();
-  expect(screen.getByRole('status')).toHaveTextContent('Page 1');
+  expect(screen.getByRole('status')).toHaveTextContent('1 result');
 });
 
 it.each([false, true])('drops a retracted correction when refresh fails = %s', async (fail) => {
@@ -845,5 +863,5 @@ it('announces one summary per search, naming the words', async () => {
   await showRecall();
   change(screen.getByRole('searchbox'), 'decision');
   await settle();
-  expect(screen.getByRole('status')).toHaveTextContent('Page 1 · 1 result for “decision”');
+  expect(screen.getByRole('status')).toHaveTextContent('1 result for “decision”');
 });

@@ -406,3 +406,54 @@
   display: grid;
   gap: 8px;
 }
+
+/* R5: a search on its way dims the results it will replace, without moving them. */
+.recall > article,
+.recall > .recall-day-heading {
+  transition: opacity 120ms ease;
+}
+.recall[data-pending] > article,
+.recall[data-pending] > .recall-day-heading {
+  opacity: 0.5;
+}
+.recall .recall-more {
+  justify-self: center;
+  padding-inline: 12px;
+  border-radius: var(--radius-control);
+}
+.recall .recall-more[aria-disabled] {
+  cursor: progress;
+}
+
+/* Placeholder rows until the first results land; never content. */
+.recall-skeleton {
+  display: grid;
+  gap: 10px;
+}
+.recall-skeleton span {
+  display: block;
+  height: 52px;
+  border-radius: var(--radius-control);
+  background: var(--bg-hover);
+  animation: recall-skeleton 1.4s ease-in-out infinite;
+}
+.recall-skeleton span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.recall-skeleton span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes recall-skeleton {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .recall-skeleton span {
+    animation: none;
+  }
+  .recall > article,
+  .recall > .recall-day-heading {
+    transition: none;
+  }
+}

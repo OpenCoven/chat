@@ -108,6 +108,9 @@ async function installRecall(page: Page, mode: RecallMode) {
           };
         case 'search': {
           if (m.searchError) throw new Error(m.searchError);
+          // A held search shows the dimmed results it will replace.
+          const held = (window as unknown as { __holdSearch?: boolean }).__holdSearch;
+          if (held) await new Promise(() => {});
           const hits = m.empty
             ? []
             : excerpts.map(([excerpt, day, topics], i) => ({
@@ -186,6 +189,20 @@ for (const scheme of SCHEMES) {
       await shot(page, name('02-open'));
       await inspector.getByRole('searchbox').fill('release');
       await shot(page, name('03-results'));
+      await inspector.getByRole('button', { name: 'Load more' }).scrollIntoViewIfNeeded();
+      await shot(page, name('03d-load-more'));
+      await page.evaluate(() => {
+        (window as unknown as { __holdSearch?: boolean }).__holdSearch = true;
+      });
+      await inspector.getByRole('searchbox').fill('release notes');
+      await page.waitForSelector('.recall[data-pending]');
+      await page.waitForTimeout(300);
+      await shot(page, name('03e-searching'));
+      await page.evaluate(() => {
+        (window as unknown as { __holdSearch?: boolean }).__holdSearch = false;
+      });
+      await inspector.getByRole('searchbox').fill('release');
+      await page.waitForSelector('.recall:not([data-pending])');
       const filters = inspector.getByRole('button', { name: /^Filters/ });
       if (await filters.isVisible()) {
         await filters.click();
