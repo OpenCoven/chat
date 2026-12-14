@@ -502,7 +502,10 @@ fn check() -> Result<Value, String> {
 /// Reports each setup step as `{ ok, ... }`. Read-only: it starts Coven and
 /// the sign-in tools only to ask for their status.
 #[tauri::command]
-pub(crate) async fn setup_check() -> Result<Value, String> {
+pub(crate) async fn setup_check(diagnostics_only: Option<bool>) -> Result<Value, String> {
+    if diagnostics_only == Some(true) {
+        return blocking(|| Ok(crate::coven_runtime::cli_selection::diagnostics())).await;
+    }
     blocking(check).await
 }
 

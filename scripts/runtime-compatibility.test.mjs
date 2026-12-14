@@ -40,3 +40,16 @@ for (const kind of ['cli', 'engine']) {
     }
   });
 }
+
+test('the packaged runner follows managed and historical setup locations', async () => {
+  const { covenCli } = await import('./native-acceptance/installed-cli.mjs');
+  for (const windows of [true, false]) {
+    const args = { windows, home: '/user', local: '/local' };
+    const first = covenCli({ ...args, exists: () => false });
+    assert.ok(first.includes(policy.recommended));
+    assert.equal(covenCli({ ...args, exists: () => true }), first);
+    const legacy = covenCli({ ...args, exists: (p) => p !== first });
+    assert.ok(!legacy.includes(policy.recommended));
+    assert.ok(legacy.endsWith(windows ? 'coven.exe' : 'coven'));
+  }
+});

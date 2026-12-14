@@ -135,6 +135,67 @@ fn inspect(paths: Vec<PathBuf>) -> Discovery {
     fallback
 }
 
+// This path is available even when a store command cannot run. Never include
+// subprocess text, profile directories or candidate paths in the support JSON.
+pub(crate) fn diagnostics() -> Value {
+    let inherited = child_env::var_os("PATH").and_then(|value| {
+        std::env::split_paths(&value)
+            .filter(|p| p.is_absolute())
+            .map(|p| p.join(if cfg!(windows) { "coven.exe" } else { "coven" }))
+            .find(|p| executable(p))
+    });
+    let candidates = cli_search_list();
+    let managed = home().ok().and_then(|h| {
+        let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+        crate::coven_install::install_dir(cfg!(windows), &h, local.as_deref()).ok()
+    });
+    let (state, path, found) = match inspect(candidates) {
+        Discovery::Missing => ("missing", None, None),
+        Discovery::Unverified(path, label) => ("unverified", Some(path), label),
+        Discovery::Ready(path) => {
+            let release = version(&path, Duration::from_secs(3))
+                .filter(|v| qualified(v))
+                .and_then(|v| {
+                    v.split_ascii_whitespace()
+                        .nth(1)
+                        .map(|n| format!("coven {n}"))
+                });
+            (
+                if release.is_some() {
+                    "qualified"
+                } else {
+                    "unverified"
+                },
+                Some(path),
+                release,
+            )
+        }
+    };
+    let same = path
+        .as_deref()
+        .and_then(|p| p.canonicalize().ok())
+        .zip(inherited.and_then(|p| p.canonicalize().ok()))
+        .map(|(a, b)| a == b);
+    let source = match path.as_deref() {
+        None => "none",
+        Some(p) if p.parent() == managed.as_deref() => "managed",
+        Some(p)
+            if p.components()
+                .any(|part| part.as_os_str() == "node_modules") =>
+        {
+            "npm"
+        }
+        Some(_) => "external",
+    };
+    json!({
+        "path": path.as_deref().and_then(Path::to_str),
+        "support": {
+            "chat": env!("CARGO_PKG_VERSION"), "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
+            "state":state, "cli":found, "source":source, "recommended":COVEN_VERSION, "matchesLaunchPath":same,
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

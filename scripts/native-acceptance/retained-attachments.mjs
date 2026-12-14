@@ -18,6 +18,8 @@ import { fileURLToPath } from 'node:url';
 import { App, familiarRow, Native, outline, sleep, until, walk } from './driver.mjs';
 import { startModelFixture } from './fixture.mjs';
 
+import { covenCli } from './installed-cli.mjs';
+
 const [phase, binary, directory, cli] = process.argv.slice(2);
 assert.ok(
   process.platform === 'linux' && ['seed', 'verify'].includes(phase) && binary && directory && cli,
@@ -86,7 +88,7 @@ async function press(role, name) {
   await app.click(target);
 }
 const runtimeFacts = () => {
-  const coven = join(bin, 'coven');
+  const coven = covenCli({ home });
   const run = (exe, args) => execFileSync(exe, args, { env, encoding: 'utf8' }).trim();
   const engine = run(coven, ['engine', 'which']);
   const adapter = JSON.parse(run(coven, ['adapter', 'list', '--json'])).find(

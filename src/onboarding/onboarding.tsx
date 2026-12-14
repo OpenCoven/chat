@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import chatIconUrl from '../../assets/brand/chat-app-icon-rounded.svg';
 import { CopyButton } from '../coven/copy-button';
+import { RuntimeDetails } from '../coven/runtime-details';
 import { Disclosure, FamButton } from '../design/familiars-ui';
 import { Icon } from '../design/minimal-icons';
 import {
@@ -319,6 +320,7 @@ function CovenStep({ report, runner }: { report: SetupReport; runner: Runner }) 
           Chat can install or repair its own copy. Your terminal installation and conversation
           history stay in place.
         </p>
+        <RuntimeDetails />
         {runner.available ? (
           <RunControls step="install_coven" label="Update Coven" runner={runner} />
         ) : (
