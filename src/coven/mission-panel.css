@@ -150,73 +150,9 @@
 }
 
 /*
- * The one error card: a plain heading and what to do, Try again under them,
- * and the raw messages folded away below a hairline.
+ * The one error card is an InspectorNotice (src/design/inspector.tsx); only
+ * its raw messages, folded away under Technical details, are styled here.
  */
-.coven-missions-error {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
-  column-gap: 10px;
-  row-gap: 10px;
-  min-width: 0;
-  padding: 12px 12px 6px 14px;
-  border-color: color-mix(in oklch, var(--color-danger) 35%, var(--border-hairline));
-}
-
-.coven-missions-error-icon {
-  display: inline-flex;
-  margin-top: 1px;
-  color: var(--color-danger);
-}
-
-.coven-missions-error-copy {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-}
-
-.coven-missions-error-title {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: -0.01em;
-}
-
-.coven-missions-error-body {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.coven-missions-error-actions {
-  grid-column: 2;
-  display: flex;
-}
-
-.coven-missions-error-actions .fr-btn[aria-disabled="true"] {
-  opacity: 0.6;
-  cursor: progress;
-}
-
-.coven-missions-error-details {
-  grid-column: 1 / -1;
-  min-width: 0;
-  margin: 0 -6px 0 -8px;
-  padding-top: 4px;
-  border-top: 1px solid var(--border-hairline);
-}
-
-.coven-missions-error-details .fr-disclosure-trigger {
-  color: var(--text-secondary);
-  font-size: 11px;
-}
-
-.coven-missions-error-details .fr-disclosure-panel {
-  padding: 2px 6px 8px 8px;
-}
 
 /*
  * Long paths and stack traces wrap at any character and never push the panel

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Disclosure, FamButton } from '../design/familiars-ui';
-import { Icon } from '../design/minimal-icons';
+import { InspectorNotice } from '../design/inspector';
 import type { CovenFamiliar } from '../lib/coven-runtime';
 import {
   defaultMissions,
@@ -653,7 +653,6 @@ function MissionErrorCard({
   onFocusLost: () => void;
 }) {
   const card = useRef<HTMLElement>(null);
-  const headingId = useId();
   const focusLost = useRef(onFocusLost);
   focusLost.current = onFocusLost;
   // When a retry succeeds the card unmounts under the focused Try again.
@@ -666,41 +665,28 @@ function MissionErrorCard({
     };
   }, []);
   return (
-    // Only the heading and body are the alert. The busy label, the copy
-    // outcome and the opened details change inside the card, and inside an
-    // (atomic, assertive) alert each change would re-read all of it.
-    // biome-ignore lint/a11y/useSemanticElements: a labelled card, not a form fieldset; a fieldset's min-content width would also stop the raw details wrapping.
-    <section
+    <InspectorNotice
       ref={card}
-      className="coven-missions-error fr-card"
-      role="group"
-      aria-labelledby={headingId}
-    >
-      <span className="coven-missions-error-icon" aria-hidden="true">
-        <Icon name="warning-circle-fill" size={16} />
-      </span>
-      <div className="coven-missions-error-copy" role="alert">
-        <p id={headingId} className="coven-missions-error-title">
-          {heading}
-        </p>
-        <p className="coven-missions-error-body">
-          Check that Coven is running, then choose Try again.
-        </p>
-      </div>
-      <div className="coven-missions-error-actions">
+      tone="danger"
+      alert
+      className="coven-missions-error"
+      title={heading}
+      action={
         <FamButton size="sm" onClick={onRetry} aria-disabled={busy ? true : undefined}>
           {busy ?? 'Try again'}
         </FamButton>
-      </div>
-      <TechnicalDetails detail={detail} />
-    </section>
+      }
+      details={<TechnicalDetails detail={detail} />}
+    >
+      Check that Coven is running, then choose Try again.
+    </InspectorNotice>
   );
 }
 
 /** Raw messages from Coven, closed by default, under the plain words that explain them. */
 function TechnicalDetails({ detail }: { detail: string[] }) {
   return (
-    <Disclosure label="Technical details" className="coven-missions-error-details">
+    <Disclosure label="Technical details">
       <div className="coven-missions-error-raw">
         {detail.map((text) => (
           <pre key={text} className="coven-missions-error-pre">
