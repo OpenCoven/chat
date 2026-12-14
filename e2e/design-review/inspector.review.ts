@@ -298,7 +298,7 @@ const MISSION_STATES: [string, MissionScript][] = [
     '04-running',
     {
       prepare: [ready],
-      list: [{ missionId: MISSION, phase: 'active' }],
+      list: [{ missionId: MISSION, phase: 'committed' }],
       get: [view('running')],
     },
   ],

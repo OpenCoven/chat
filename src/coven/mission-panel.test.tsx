@@ -193,7 +193,14 @@ describe('Missions tab', () => {
       ),
     ).toBeVisible();
     expect(screen.getByText('Owner')).toBeVisible();
-    expect(screen.getByText(`principal:coven-local-owner:${'c'.repeat(32)}`)).toBeVisible();
+    // The owner in words; its identifier waits under the card's Technical details.
+    expect(screen.getByText('This computer’s Coven')).toBeVisible();
+    const owner = `Owner principal:coven-local-owner:${'c'.repeat(32)}`;
+    expect(screen.getByText(owner)).not.toBeVisible();
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Technical details' }).at(-1) as HTMLElement,
+    );
+    expect(screen.getByText(owner)).toBeVisible();
     expect(screen.getByText('Coven reported no usage.')).toBeVisible();
     expect(api.submit).toHaveBeenCalledWith({
       familiarId: 'sage',
@@ -374,7 +381,7 @@ describe('Missions tab', () => {
       get: vi.fn().mockResolvedValue({ kind: 'view', mission }),
     });
     render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
-    expect(await screen.findByText('450 cache read tokens · 0 cache write tokens')).toBeVisible();
+    expect(await screen.findByText('450 tokens read from cache, 0 written')).toBeVisible();
     expect(api.submit).not.toHaveBeenCalled();
   });
 

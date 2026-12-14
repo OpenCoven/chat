@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Disclosure, FamButton } from '../design/familiars-ui';
-import { CountedField, InspectorNotice } from '../design/inspector';
+import { CountedField, InspectorNotice, type PillTone, StatusPill } from '../design/inspector';
 import type { CovenFamiliar } from '../lib/coven-runtime';
 import {
   defaultMissions,
@@ -38,6 +38,28 @@ const STATE_LABEL: Record<MissionState, string> = {
   revoked: 'Stopped',
   unavailable: 'Couldn’t run',
 };
+
+/** The pill's tone repeats the state's words; it never carries meaning alone. */
+const STATE_TONE: Record<MissionState, PillTone> = {
+  queued: 'neutral',
+  running: 'active',
+  needs_approval: 'warning',
+  cancelling: 'active',
+  reconciling: 'active',
+  completed: 'success',
+  failed: 'danger',
+  cancelled: 'neutral',
+  rejected: 'warning',
+  revoked: 'warning',
+  unavailable: 'warning',
+};
+
+const LOCAL_OWNER = 'principal:coven-local-owner:';
+
+/** Who owns the mission in words; the exact identifier stays under Technical details. */
+function ownerText(principalId: string): string {
+  return principalId.startsWith(LOCAL_OWNER) ? 'This computer’s Coven' : principalId;
+}
 
 function reasonText(reason: MissionReason, name: string): string {
   switch (reason) {
@@ -133,18 +155,33 @@ function version(revisionId: string): string {
   return revisionId.slice(revisionId.lastIndexOf(':') + 1);
 }
 
+const count = (n: number) => n.toLocaleString('en-US');
+
 function usageText(view: MissionView): string | undefined {
   const usage = view.result?.usage;
   if (!view.result) return undefined;
   if (usage === null || usage === undefined) return 'Coven reported no usage.';
-  const parts = [
-    usage.inputTokens === undefined ? '' : `${usage.inputTokens} input tokens`,
-    usage.outputTokens === undefined ? '' : `${usage.outputTokens} output tokens`,
-    usage.cacheReadTokens === undefined ? '' : `${usage.cacheReadTokens} cache read tokens`,
-    usage.cacheWriteTokens === undefined ? '' : `${usage.cacheWriteTokens} cache write tokens`,
-    usage.costUsd === undefined ? '' : `$${usage.costUsd.toFixed(4)}`,
-  ].filter(Boolean);
-  return parts.length ? parts.join(' · ') : 'Coven reported no usage.';
+  const { inputTokens: input, outputTokens: output } = usage;
+  const { cacheReadTokens: read, cacheWriteTokens: written } = usage;
+  const tokens =
+    input !== undefined && output !== undefined
+      ? `${count(input)} tokens in, ${count(output)} out`
+      : input !== undefined
+        ? `${count(input)} tokens in`
+        : output !== undefined
+          ? `${count(output)} tokens out`
+          : '';
+  const cache =
+    read !== undefined && written !== undefined
+      ? `${count(read)} tokens read from cache, ${count(written)} written`
+      : read !== undefined
+        ? `${count(read)} tokens read from cache`
+        : written !== undefined
+          ? `${count(written)} tokens written to cache`
+          : '';
+  const cost = usage.costUsd === undefined ? '' : `$${usage.costUsd.toFixed(4)}`;
+  const text = [tokens, cache, cost].filter(Boolean).join(' · ');
+  return text || 'Coven reported no usage.';
 }
 
 function message(reason: unknown): string {
@@ -862,7 +899,9 @@ function MissionCard({
     <li className="coven-mission fr-card fr-card--lift" data-state={view.state}>
       <div className="coven-mission-head">
         <span className="coven-mission-title">{view.statement}</span>
-        <span className="coven-mission-state">{STATE_LABEL[view.state]}</span>
+        <StatusPill tone={STATE_TONE[view.state]} className="coven-mission-state">
+          {STATE_LABEL[view.state]}
+        </StatusPill>
       </div>
       {stopUnconfirmed ? (
         <output className="coven-mission-reason">
@@ -882,9 +921,9 @@ function MissionCard({
       <div className="fr-rows">
         <div className="fr-row">
           <span className="fr-row-label">Owner</span>
-          <code className="fr-row-value coven-row-value--path">
-            <bdi>{view.principalId}</bdi>
-          </code>
+          <span className="fr-row-value">
+            <bdi>{ownerText(view.principalId)}</bdi>
+          </span>
         </div>
         <div className="fr-row">
           <span className="fr-row-label">Project</span>
@@ -894,6 +933,7 @@ function MissionCard({
         </div>
         <div className="fr-row">
           <span className="fr-row-label">Sent</span>
+          {/* Dated as Overview dates Last activity (#809). */}
           <time className="fr-row-value" dateTime={view.submittedAt}>
             {formatAbsoluteTime(view.submittedAt)}
           </time>
@@ -911,6 +951,7 @@ function MissionCard({
           </div>
         ) : null}
       </div>
+      <TechnicalDetails detail={[`Mission ${view.missionId}`, `Owner ${view.principalId}`]} />
       {stopUnconfirmed ? (
         <div className="coven-missions-actions">
           <FamButton size="sm" onClick={onCheck}>

@@ -121,7 +121,7 @@
 
 .coven-mission-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
@@ -135,16 +135,9 @@
   white-space: nowrap;
 }
 
+/* The state is a StatusPill; its tone comes from the state (STATE_TONE). */
 .coven-mission-state {
   flex: none;
-  color: var(--text-secondary);
-  font-size: 11px;
-}
-
-.coven-mission[data-state="unavailable"] .coven-mission-state,
-.coven-mission[data-state="failed"] .coven-mission-state,
-.coven-mission[data-state="revoked"] .coven-mission-state {
-  color: var(--color-warning);
 }
 
 .coven-mission-reason {
