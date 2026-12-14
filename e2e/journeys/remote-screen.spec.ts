@@ -130,3 +130,51 @@ test('remote screen: the status names the desktop the server reports', async ({ 
   await expect(viewer).toContainText(/Connected to /);
   await expect(viewer).toContainText('Connected to sandbox:1 · view only', { timeout: 2_000 });
 });
+
+// A Mac on the tailnet: a vnc:// address asks for the Mac account's user name
+// as well as its password, and noVNC answers Apple Remote Desktop sign-in with
+// them, without a prompt. The fixture plays the Mac as the host's gate leaves
+// it, offering only security type 30 (https://github.com/OpenCoven/chat/issues/818).
+test('remote screen: a Mac on the tailnet signs in with its user name and password', async ({
+  page,
+}) => {
+  const problems = watchConsole(page);
+  const mac = 'vnc://studio-mac.example-tailnet.ts.net';
+  await installRuntimeFixture(page, { screen: { rfb: { desktopName: 'Studio Mac', ard: true } } });
+  await page.goto('/');
+  await expect(page.getByRole('textbox', { name: 'Message Local familiar' })).toBeEnabled();
+  await openScreenTab(page);
+  const viewer = page.getByRole('region', { name: 'Screen viewer' });
+
+  await test.step('Only a vnc:// address asks for a user name', async () => {
+    await viewer.getByLabel('Screen address').fill(address);
+    await expect(viewer.getByLabel('User name')).toHaveCount(0);
+    await viewer.getByLabel('Screen address').fill(mac);
+    await expect(viewer.getByLabel('User name')).toBeVisible();
+  });
+
+  await test.step('Editing the address clears both credentials', async () => {
+    await viewer.getByLabel('User name').fill('previous');
+    await viewer.getByLabel('Password', { exact: true }).fill('previous-password');
+    await viewer.getByLabel('Screen address').fill(address);
+    await expect(viewer.getByLabel('Password', { exact: true })).toHaveValue('');
+    await viewer.getByLabel('Screen address').fill(mac);
+    await expect(viewer.getByLabel('User name')).toHaveValue('');
+  });
+
+  await test.step('The sign-in is answered from the fields, and the Mac is shown', async () => {
+    await viewer.getByLabel('User name').fill('val');
+    await viewer.getByLabel('Password', { exact: true }).fill('secret-mac-password');
+    await viewer.getByRole('button', { name: 'Connect' }).click();
+    await expect(viewer).toContainText('Connected to Studio Mac · view only');
+    await expect(viewer.getByText('The Mac asks for a user name and password.')).toHaveCount(0);
+    expect(await screenRequests(page, 'coven_screen_connect')).toEqual([
+      { command: 'coven_screen_connect', args: { url: mac } },
+    ]);
+    expect(await screenRequests(page, 'screen_ard_answer')).toEqual([
+      { command: 'screen_ard_answer', args: { bytes: 256 } },
+    ]);
+  });
+
+  await endJourney(page, problems, ['secret-mac-password']);
+});

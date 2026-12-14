@@ -26,6 +26,7 @@ In either repository, use its private vulnerability reporting rather than a publ
 
 OpenCoven Chat does not persist authenticated conversation bodies in IndexedDB, `localStorage`, or `sessionStorage`. The window keeps only your selected familiar and your Settings choices in `localStorage`: display preferences, and the harness, model, reasoning and speed your messages ask for. Desktop window drafts stay in memory; native iPhone storage is described below. On Windows the window turns WebView2's general autofill off, and every text field is marked `autocomplete="off"`, so what you type is not kept in the web view's own autofill data either. Versions before v0.0.9 left that autofill on, so each time Chat starts on Windows it clears the web view's saved autofill data. It clears nothing else: your selected familiar and Settings stay. The desktop host keeps the following in Chat's local app data folder (on macOS, `~/Library/Application Support/ai.opencoven.chat`):
 
+- **Recall.** Each familiar’s local SQLite library contains sensitive search tokens, source identifiers, grouping labels, notes and retraction records. Recall reads excerpts from the saved transcripts. Rebuilding the index preserves user edits. Deleting the chat removes its Recall library. Quoted text added to a draft is shared with the selected runtime when you send it.
 - **Transcripts.** Chat saves one transcript per message you send, as
   `coven-transcripts/<session-id>.jsonl`, so your history survives restarts.
   On macOS and Linux each file is readable and writable only by your user
@@ -105,16 +106,22 @@ Then, in the folder that holds the installer and `SHA256SUMS`, run:
 shasum -a 256 -c --ignore-missing SHA256SUMS
 ```
 
-On Windows, run `Get-FileHash -Algorithm SHA256 <installer>` in PowerShell and
-compare the hash with that file's line in `SHA256SUMS`.
+On Windows, check both the checksum and the Authenticode signature. The [v0.1.8 release](https://github.com/OpenCoven/chat/releases/tag/v0.1.8) includes signed and timestamped `.exe` and `.msi` installers. Windows installers through v0.1.3 were unsigned. Check the release notes for your version.
+
+In PowerShell, set `$installer` to the exact filename you downloaded. This example checks the v0.1.8 setup wizard.
+
+```powershell
+$installer = '.\Coven.Chat_0.1.8_x64-setup.exe'
+Get-FileHash -Algorithm SHA256 -LiteralPath $installer
+Get-AuthenticodeSignature -LiteralPath $installer | Format-List Status, SignerCertificate, TimeStamperCertificate
+```
+
+Compare the hash with the matching line in `SHA256SUMS`. For a signed release, look for `Valid` and check the publisher and timestamp certificate. If the signature is missing or invalid, the publisher is unfamiliar, or Windows warns you about the installer, stop and verify the download before proceeding.
 
 - **macOS:** the app and disk images are signed and notarized.
-- **Windows:** the `.msi` and `.exe` installers are not code-signed yet, so
-  Windows SmartScreen shows **Windows protected your PC** the first time one
-  runs. Check the hash first, then choose **More info** and **Run anyway**.
 - **Linux:** the `.AppImage` and `.deb` are not signed.
 
-On Windows and Linux, the matching `SHA256SUMS` line is your integrity check.
+On Linux, check the download against its line in `SHA256SUMS`.
 
 > **Warning:** Treat a macOS build that isn't signed and notarized, or any download whose hash
 > doesn't match its `SHA256SUMS` line, as untrusted.

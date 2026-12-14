@@ -1546,14 +1546,16 @@ describe('Phase 1 SDK source contract authority', () => {
       );
       const identity = createFixtureIdentity(validator, rootTree);
 
+      // Git verifies the fixture objects in separate processes before the traversal limit
+      // is reached. The exact rejection below checks the limit; this timeout bounds hangs.
       expectFixtureLoaderFailure(
-        runFixtureContractLoader(validator, identity, 2_000),
+        runFixtureContractLoader(validator, identity, 30_000),
         'SDK validator module graph exceeds the traversal limit.',
       );
     } finally {
       rmSync(validator.root, { recursive: true, force: true });
     }
-  });
+  }, 60_000);
 
   test('loads committed authority from a SHA-256 validator repository', () => {
     const validator = validatorModuleFixture('sha256');

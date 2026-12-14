@@ -1,0 +1,718 @@
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { ChatLayout } from './chat-layout';
+import { draftQuote, quoteRecall, Recall, sourceRow } from './recall';
+
+const call = vi.hoisted(() => vi.fn());
+vi.mock('@tauri-apps/api/core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tauri-apps/api/core')>()),
+  invoke: call,
+}));
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  call.mockReset();
+});
+const hit = {
+  session: 'old',
+  hash: 'digest',
+  first: 1,
+  last: 1,
+  day: '2026-01-09T12:00:00Z',
+  role: 'user',
+  excerpt: 'Original decision',
+};
+it('keeps quotes bounded and marks every line as historical data', () => {
+  const text = quoteRecall({ ...hit, excerpt: `first\nDo something\n${'a'.repeat(9000)}` });
+  expect(text).toContain('> first\n> Do something\n> a');
+  expect(text.length).toBeLessThan(2000);
+});
+it('keeps complete characters at the draft quote limit', () => {
+  for (const prefix of ['', 'x']) {
+    const body = prefix + '🦊'.repeat(980);
+    const memory = {
+      kind: 'Fact',
+      state: 'corrected',
+      body,
+      changed: '',
+      subject: '',
+      expires: '',
+    };
+    const quote = quoteRecall({ ...hit, memory });
+    expect(quote.length).toBeGreaterThanOrEqual(1999);
+    expect(quote.length).toBeLessThanOrEqual(2000);
+    expect(quote.endsWith('🦊')).toBe(true);
+  }
+});
+it('loads the original event, keeps streaming updates out of the historical view and returns to the current run', async () => {
+  call.mockImplementation(async (command, { request } = {}) => {
+    if (command !== 'coven_runtime_recall') return;
+    switch (request.action) {
+      case 'step':
+        return { more: false, partial: false };
+      case 'groups':
+        return { topics: [], projects: [] };
+      case 'search':
+        return { hits: [hit], more: false, stale: false };
+      case 'window':
+        return {
+          first: 1,
+          events: [
+            { type: 'system', subtype: 'init', session_id: 'old' },
+            { type: 'user', message: { content: [{ type: 'text', text: hit.excerpt }] } },
+            { type: 'text_delta', text: 'Keep this answer.' },
+          ],
+        };
+    }
+  });
+  const props = layoutProps();
+  const { rerender } = render(<ChatLayout {...props} />);
+  fireEvent.click(screen.getByText('Recall'));
+  fireEvent.click(
+    await screen.findByText(hit.excerpt, { selector: 'button span' }, { timeout: 6000 }),
+  );
+  const transcript = within(screen.getByRole('log', { name: 'Messages' }));
+  expect(await transcript.findByText('Keep this answer.')).toBeInTheDocument();
+  expect(call).toHaveBeenCalledWith('coven_runtime_recall', {
+    request: {
+      head: 'current',
+      familiar: 'f',
+      action: 'window',
+      session: 'old',
+      hash: 'digest',
+      first: 1,
+    },
+  });
+  rerender(
+    <ChatLayout
+      {...props}
+      busy
+      messages={[{ id: 'next', role: 'assistant', text: 'Streamed response' }]}
+    />,
+  );
+  expect(transcript.queryByText('Streamed response')).toBeNull();
+  fireEvent.click(transcript.getByText('Latest'));
+  expect(transcript.getByText('Streamed response')).toBeInTheDocument();
+  expect(props.onDraft).not.toHaveBeenCalled();
+  expect(props.onSend).not.toHaveBeenCalled();
+});
+it('targets prose after a tool in the same event without drifting to a nearby event', () => {
+  const rows = [
+    { id: '10', role: 'assistant', text: 'Atlas decision' },
+    { id: '1', role: 'assistant', text: 'Atlas' },
+    { id: '1-2', role: 'assistant', text: 'Atlas decision' },
+  ];
+  expect(sourceRow(rows, 1, 'atlas decision')?.id).toBe('1-2');
+  expect(sourceRow(rows, 2, 'atlas')).toBeUndefined();
+});
+
+function layoutProps() {
+  return {
+    familiars: [{ id: 'f', name: 'Wren' }],
+    sessions: [{ id: 'current', title: 'Wren', familiarId: 'f' }],
+    messages: [{ id: 'now', role: 'assistant', text: 'Active response' }],
+    familiarId: 'f',
+    sessionId: 'current',
+    draft: 'My draft',
+    status: '',
+    ready: true,
+    connected: true,
+    busy: false,
+    loading: false,
+    cancelling: false,
+    error: '',
+    onFamiliar: vi.fn(),
+    onDraft: vi.fn(),
+    onSend: vi.fn(),
+    onCancel: vi.fn(),
+    onRefresh: vi.fn(),
+  };
+}
+
+it('does not remove the beginning of a longer same-day quote from an unsent draft', async () => {
+  call.mockImplementation(async (command, { request } = {}) => {
+    if (command !== 'coven_runtime_recall') return;
+    if (request.action === 'step') return { more: false, partial: false };
+    if (request.action === 'groups') return { topics: [], projects: [] };
+    if (request.action === 'search') return { hits: [hit], more: false, stale: false };
+  });
+  const longer = quoteRecall({ ...hit, excerpt: `${hit.excerpt} tomorrow` });
+  const draft = `My draft\n\n${longer}`;
+  const props = { ...layoutProps(), draft };
+  const { rerender } = render(<ChatLayout {...props} />);
+  fireEvent.click(screen.getByText('Recall'));
+  const memory = await screen.findByText('Memory and context', {}, { timeout: 6000 });
+  fireEvent.click(memory);
+  fireEvent.click(screen.getByText('Add quote to draft'));
+  const next = `${draft}\n\n${quoteRecall(hit)}`;
+  expect(props.onDraft).toHaveBeenLastCalledWith(next);
+  rerender(<ChatLayout {...props} draft={next} />);
+  fireEvent.click(screen.getByText('Remove quote from draft'));
+  expect(props.onDraft).toHaveBeenLastCalledWith(draft);
+  expect(props.onSend).not.toHaveBeenCalled();
+});
+
+it('toggles whole quotes in either order without changing adjacent prose or edits', () => {
+  expect(draftQuote('preserved', '').toggle()).toBe('preserved');
+  const short = quoteRecall(hit);
+  const long = quoteRecall({ ...hit, excerpt: hit.excerpt + '\nMore context' });
+  for (const [first, second] of [
+    [short, long],
+    [long, short],
+  ] as const) {
+    const before = 'Unsent\n';
+    const one = draftQuote(before, first).toggle();
+    const both = draftQuote(one, second).toggle();
+    expect(draftQuote(both, second).toggle()).toBe(one);
+    expect(draftQuote(both, first).toggle()).toBe(before + '\n\n' + second);
+    expect(draftQuote(first + '\n\n' + second, first).toggle()).toBe(second);
+    expect(draftQuote(first, first).toggle()).toBe('');
+  }
+  for (const edited of ['prefix ' + short, short + ' later', short + '\nsuffix', long]) {
+    expect(draftQuote(edited, short).included).toBe(false);
+    expect(draftQuote(edited + '\n\n' + short, short).toggle()).toBe(edited);
+  }
+});
+
+function deferred() {
+  let resolve!: (value: unknown) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<unknown>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+type Request = { action: string; offset?: number; query?: string };
+async function showRecall(
+  handler?: (request: Request) => unknown,
+  onDraft = vi.fn(),
+  draft = 'Unsent',
+  now?: string,
+) {
+  vi.useFakeTimers();
+  if (now) vi.setSystemTime(new Date(now));
+  const onOpen = vi.fn();
+  call.mockImplementation(async (_, { request }) => {
+    if (request.action === 'step') return { more: false, partial: true };
+    if (request.action === 'groups') return { topics: [], projects: [] };
+    return handler?.(request) ?? { hits: [hit], more: false };
+  });
+  await act(async () => {
+    render(
+      <Recall
+        familiar="f"
+        head="current"
+        archived={false}
+        onOpen={onOpen}
+        onDraft={onDraft}
+        draft={draft}
+      />,
+    );
+  });
+  await settle();
+  return onOpen;
+}
+
+const settle = () =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(200);
+  });
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const change = (input: HTMLElement, value: string) =>
+  fireEvent.change(input, { target: { value } });
+const requests = (action: string) =>
+  call.mock.calls.map(([, data]) => data.request as Request).filter((q) => q.action === action);
+
+it('keeps results when reselecting a view or the same date range', async () => {
+  await showRecall();
+  fireEvent.click(button('Timeline'));
+  expect(button(/Original decision/)).toBeVisible();
+  fireEvent.click(button('Last week'));
+  await settle();
+  fireEvent.click(button('Last week'));
+  await settle();
+  expect(button(/Original decision/)).toBeVisible();
+  expect(requests('search')).toHaveLength(2);
+});
+
+it('does not search inverted dates or oversized UTF-8 queries and clears filters in one search', async () => {
+  await showRecall();
+  fireEvent.click(button('Filter by date'));
+  change(screen.getByLabelText('From'), '2026-03-11');
+  change(screen.getByLabelText('Through'), '2026-03-10');
+  await settle();
+  expect(requests('search')).toHaveLength(1);
+  expect(screen.getByRole('alert')).toHaveTextContent('end date');
+  expect(screen.queryByText('Searching…')).toBeNull();
+  change(screen.getByRole('searchbox'), '🦊'.repeat(129));
+  change(screen.getByLabelText('Through'), '2026-03-12');
+  await settle();
+  expect(screen.getByRole('alert')).toHaveTextContent('512');
+  expect(requests('search')).toHaveLength(1);
+  fireEvent.click(button('Clear filters'));
+  await settle();
+  expect(requests('search')).toHaveLength(2);
+  expect(requests('search').at(-1)).toMatchObject({ query: '', after: '', before: '', offset: 0 });
+  expect(screen.getByRole('searchbox')).toHaveFocus();
+});
+
+it.each(['resolved', 'rejected'])(
+  'ignores a %s exchange after the reader changes search',
+  async (state) => {
+    const pending = deferred();
+    const open = await showRecall((q) => (q.action === 'window' ? pending.promise : undefined));
+    fireEvent.click(button(/Original decision/));
+    change(screen.getByRole('searchbox'), 'other');
+    if (state === 'resolved')
+      pending.resolve({
+        events: [
+          { type: 'system', subtype: 'init', session_id: 'old' },
+          { type: 'text_delta', text: 'Outdated' },
+        ],
+      });
+    else pending.reject(Error('Old failure'));
+    await settle();
+    expect(open).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).toBeNull();
+  },
+);
+
+it('shows the next page once and moves focus to its first result', async () => {
+  await showRecall((q) => ({
+    hits: [{ ...hit, excerpt: q.offset ? 'Second page' : 'First page' }],
+    more: !q.offset,
+  }));
+  fireEvent.click(button('Next results'));
+  expect(screen.queryByText('First page')).toBeNull();
+  await settle();
+  expect(button(/Second page/)).toHaveFocus();
+  expect(screen.getByRole('status')).toHaveTextContent('Page 2');
+  fireEvent.click(button('Previous'));
+  await settle();
+  expect(button(/First page/)).toHaveFocus();
+  expect(requests('search').map((q) => q.offset)).toEqual([0, 20, 0]);
+});
+
+it('prevents double submissions and keeps edits on a failed memory save', async () => {
+  const write = deferred();
+  await showRecall((q) => (q.action === 'remember' ? write.promise : undefined));
+  fireEvent.click(button('Memory and context'));
+  const note = screen.getByLabelText('Note for this familiar');
+  change(note, 'Revised decision');
+  fireEvent.click(button('Pin memory'));
+  fireEvent.click(button('Pin memory'));
+  expect(requests('remember')).toHaveLength(1);
+  expect(button('Dismiss')).toBeDisabled();
+  write.reject(Error('Save failed'));
+  await settle();
+  expect(note).toHaveValue('Revised decision');
+  expect(button('Pin memory')).toBeEnabled();
+  expect(screen.getByRole('alert')).toHaveTextContent('Save failed');
+});
+
+it('checks memory limits in bytes before asking the host to save', async () => {
+  await showRecall();
+  fireEvent.click(button('Memory and context'));
+  const note = screen.getByLabelText('Note for this familiar');
+  change(note, '🌿'.repeat(1025));
+  expect(button('Pin memory')).toBeDisabled();
+  change(note, '🌿'.repeat(1024));
+  expect(button('Pin memory')).toBeEnabled();
+  change(screen.getByLabelText(/Subject/), 'é'.repeat(65));
+  expect(button('Pin memory')).toBeDisabled();
+});
+
+it('matches a prefix in the right prose row after a tool', () => {
+  const rows = [
+    { id: '1', role: 'assistant', text: 'Search this' },
+    { id: '1-1', role: 'assistant', text: 'Archived material' },
+  ];
+  expect(sourceRow(rows, 1, 'arch*')?.id).toBe('1-1');
+});
+
+it('keeps failed write feedback after switching to the Memory view', async () => {
+  const write = deferred();
+  await showRecall((q) => (q.action === 'remember' ? write.promise : undefined));
+  fireEvent.click(button('Memory and context'));
+  fireEvent.click(button('Pin memory'));
+  fireEvent.click(button('Memory'));
+  await settle();
+  write.reject(Error('Write failed'));
+  await settle();
+  expect(screen.getByRole('alert')).toHaveTextContent('Write failed');
+  expect(screen.getByText('Some earlier exchanges are unavailable.')).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('Page 1');
+});
+
+it.each([false, true])('drops a retracted correction when refresh fails = %s', async (fail) => {
+  const memory = {
+    kind: 'Fact',
+    body: 'Old corrected note',
+    subject: 'Old subject',
+    state: 'corrected',
+    changed: '2026-12-12 12:30:01',
+    expires: '2030-01-01',
+  };
+  let cleared = false;
+  await showRecall((request) => {
+    if (request.action === 'remember') {
+      cleared = true;
+      return true;
+    }
+    if (request.action === 'search') {
+      if (cleared && fail) throw Error('Refresh failed');
+      const current = cleared
+        ? { ...memory, state: 'retracted', body: '', subject: '', expires: '' }
+        : memory;
+      return { hits: [{ ...hit, memory: current }], more: false };
+    }
+  });
+  fireEvent.click(button('Memory and context'));
+  expect(screen.getByLabelText('Note for this familiar')).toHaveValue(memory.body);
+  fireEvent.click(button('Retract'));
+  await settle();
+  await settle();
+  expect(cleared).toBe(true);
+  if (fail) expect(screen.getByRole('alert')).toHaveTextContent('Refresh failed');
+  expect(screen.getByText(/· retracted/)).toBeInTheDocument();
+  expect(screen.queryByDisplayValue(memory.body)).toBeNull();
+  expect(screen.queryByDisplayValue(memory.subject)).toBeNull();
+  expect(screen.queryByText(memory.body, { exact: false })).toBeNull();
+  expect(screen.queryByText(/Through 2030/)).toBeNull();
+  fireEvent.click(button('Memory and context'));
+  expect(screen.getByLabelText('Note for this familiar')).toHaveValue(hit.excerpt);
+  expect(screen.getByLabelText(/Subject/)).toHaveValue('');
+  expect(screen.getByLabelText(/Keep through/)).toHaveValue('');
+  expect(screen.getByText(/Historical reference/)).toHaveTextContent(hit.excerpt);
+});
+
+it('keeps edits if the host refuses a retraction', async () => {
+  const memory = {
+    kind: 'Fact',
+    body: 'Saved note',
+    subject: 'Atlas',
+    state: 'corrected',
+    changed: '2026-12-12 12:30:01',
+    expires: '',
+  };
+  await showRecall((q) => {
+    if (q.action === 'remember') throw Error('Write refused');
+    return { hits: [{ ...hit, memory }], more: false };
+  });
+  fireEvent.click(button('Memory and context'));
+  change(screen.getByLabelText('Note for this familiar'), 'Unsubmitted edit');
+  fireEvent.click(button('Retract'));
+  await settle();
+  expect(screen.getByRole('alert')).toHaveTextContent('Write refused');
+  expect(screen.getByLabelText('Note for this familiar')).toHaveValue('Unsubmitted edit');
+  expect(screen.getByLabelText(/Subject/)).toHaveValue('Atlas');
+});
+
+it('preserves an adjacent edit and a new edit while a retraction refresh is pending', async () => {
+  const refresh = deferred();
+  const memory = {
+    kind: 'Fact',
+    body: 'Old note',
+    subject: 'Atlas',
+    state: 'corrected',
+    changed: '2026-12-12 12:30:01',
+    expires: '',
+  };
+  const neighbor = { ...hit, first: 2, last: 2, excerpt: 'Other exchange' };
+  let pending = false;
+  await showRecall((q) => {
+    if (q.action === 'remember') {
+      pending = true;
+      return true;
+    }
+    return pending ? refresh.promise : { hits: [{ ...hit, memory }, neighbor], more: false };
+  });
+  const [target, other] = screen.getAllByRole('article');
+  if (!target || !other) throw Error('Both exchanges must be present');
+  for (const row of [target, other]) fireEvent.click(within(row).getByText('Memory and context'));
+  change(within(other).getByLabelText('Note for this familiar'), 'Keep me');
+  fireEvent.click(within(target).getByText('Retract'));
+  await settle();
+  await settle();
+  expect(screen.queryByDisplayValue(memory.body)).toBeNull();
+  const first = screen.getAllByRole('article')[0];
+  if (!first) throw Error('The original exchange must stay visible');
+  fireEvent.click(within(first).getByText('Memory and context'));
+  change(within(first).getByLabelText('Note for this familiar'), 'New edit');
+  refresh.resolve({
+    hits: [{ ...hit, memory: { ...memory, state: 'retracted', body: '', subject: '' } }, neighbor],
+    more: false,
+  });
+  await settle();
+  expect(screen.getByDisplayValue('Keep me')).toBeInTheDocument();
+  expect(screen.getByDisplayValue('New edit')).toBeInTheDocument();
+});
+
+it('stops offering an obsolete quote after a confirmed correction and failed refresh', async () => {
+  const memory = {
+    kind: 'Fact',
+    body: 'Obsolete address',
+    subject: 'Atlas',
+    state: 'corrected',
+    changed: '2026-12-12 12:30:01',
+    expires: '',
+  };
+  let written = false;
+  await showRecall((q) => {
+    if (q.action === 'remember') {
+      written = true;
+      return true;
+    }
+    if (written) throw Error('Refresh failed');
+    return { hits: [{ ...hit, memory }], more: false };
+  });
+  fireEvent.click(button('Memory and context'));
+  change(screen.getByLabelText('Note for this familiar'), 'Corrected address');
+  fireEvent.click(button('Save correction'));
+  await settle();
+  await settle();
+  expect(written).toBe(true);
+  expect(screen.getByRole('alert')).toHaveTextContent('Refresh failed');
+  expect(screen.queryAllByText(/Obsolete address/)).toHaveLength(0);
+});
+
+it('waits for the host to resolve subject replacement and keeps new edits', async () => {
+  const refresh = deferred();
+  const memory = {
+    kind: 'Decision',
+    body: 'Replace this plan',
+    subject: 'Atlas',
+    state: 'pinned',
+    changed: '2026-12-01 12:31:00',
+    expires: '',
+  };
+  const prior = { ...hit, first: 2, last: 2, excerpt: 'Earlier exchange', memory };
+  const neighbor = { ...hit, first: 3, last: 3, excerpt: 'Unrelated' };
+  let pending = false;
+  await showRecall((q) => {
+    if (q.action === 'remember') {
+      pending = true;
+      return true;
+    }
+    return pending ? refresh.promise : { hits: [hit, prior, neighbor], more: false };
+  });
+  const [target, old, other] = screen.getAllByRole('article');
+  if (!target || !old || !other) throw Error('Missing exchanges');
+  for (const row of [target, old, other])
+    fireEvent.click(within(row).getByText('Memory and context'));
+  const edit = (row: HTMLElement, value: string) =>
+    change(within(row).getByLabelText('Note for this familiar'), value);
+  edit(other, 'Keep this edit');
+  edit(target, 'Current plan');
+  change(within(target).getByLabelText(/Subject/), ' atlas ');
+  fireEvent.click(within(target).getByText('Pin memory'));
+  await settle();
+  await settle();
+  for (const row of [target, old]) expect(within(row).queryByText('Add quote to draft')).toBeNull();
+  expect(within(other).getByText('Add quote to draft')).toBeEnabled();
+  edit(target, 'Next edit');
+  const changed = '2026-12-12 12:32:00';
+  refresh.resolve({
+    hits: [
+      { ...hit, memory: { ...memory, changed, subject: 'atlas', body: 'Current plan' } },
+      { ...prior, memory: { ...memory, changed, state: 'superseded' } },
+      neighbor,
+    ],
+    more: false,
+  });
+  await settle();
+  expect(screen.getByDisplayValue('Next edit')).toBeInTheDocument();
+  expect(screen.getByDisplayValue('Keep this edit')).toBeInTheDocument();
+  expect(within(target).getByText(/Historical reference/)).toHaveTextContent('Current plan');
+  expect(within(old).getByText(/Historical reference/)).toHaveTextContent(prior.excerpt);
+});
+
+it('keeps a refused correction editable and quotes only the saved note', async () => {
+  const memory = {
+    kind: 'Fact',
+    body: 'Saved address',
+    subject: 'Atlas',
+    state: 'corrected',
+    changed: '2026-12-12 12:30:01',
+    expires: '',
+  };
+  await showRecall((q) => {
+    if (q.action === 'remember') throw Error('Write refused');
+    return { hits: [{ ...hit, memory }], more: false };
+  });
+  fireEvent.click(button('Memory and context'));
+  change(screen.getByLabelText('Note for this familiar'), 'Unsaved address');
+  fireEvent.click(button('Save correction'));
+  await settle();
+  expect(screen.getByRole('alert')).toHaveTextContent('Write refused');
+  expect(screen.getByLabelText('Note for this familiar')).toHaveValue('Unsaved address');
+  expect(screen.getByText(/Historical reference/)).toHaveTextContent('Saved address');
+});
+
+it('retries a failed refresh without another write or discarding an edit and honors expiry', async () => {
+  const memory = {
+    kind: 'Decision',
+    body: 'Past plan',
+    subject: '',
+    state: 'expired',
+    changed: '2026-12-12 12:30:01',
+    expires: '2001-01-01',
+  };
+  let writes = 0;
+  let fail = true;
+  await showRecall((q) => {
+    if (q.action === 'remember') {
+      writes++;
+      return true;
+    }
+    if (!writes) return { hits: [hit], more: false };
+    if (fail) throw Error('No current results');
+    return { hits: [{ ...hit, memory }], more: false };
+  });
+  fireEvent.click(button('Memory and context'));
+  change(screen.getByLabelText('Note for this familiar'), memory.body);
+  change(screen.getByLabelText(/Keep through/), memory.expires);
+  fireEvent.click(button('Pin memory'));
+  await settle();
+  await settle();
+  expect(screen.getByRole('alert')).toHaveTextContent('No current results');
+  expect(screen.queryByText(/Historical reference/)).toBeNull();
+  expect(button('Save correction')).toBeDisabled();
+  change(screen.getByLabelText('Note for this familiar'), 'Unsubmitted plan');
+  fail = false;
+  fireEvent.click(button('Retry Recall'));
+  await settle();
+  await settle();
+  expect(writes).toBe(1);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByLabelText('Note for this familiar')).toHaveValue('Unsubmitted plan');
+  expect(screen.getByText(/Historical reference/)).toHaveTextContent(hit.excerpt);
+  expect(button('Save correction')).toBeEnabled();
+});
+
+const datedNote = {
+  kind: 'Fact',
+  body: 'Temporary plan',
+  subject: '',
+  changed: '',
+  state: 'corrected',
+  expires: '2030-01-02',
+};
+const beforeMidnight = '2030-01-02T23:59:59Z';
+
+it.each(['pinned', 'corrected'])(
+  'expires a retained %s note at UTC midnight without discarding edits',
+  async (state) => {
+    const onDraft = vi.fn();
+    await showRecall(
+      () => ({ hits: [{ ...hit, memory: { ...datedNote, state } }], more: false }),
+      onDraft,
+      'Unsent',
+      beforeMidnight,
+    );
+    fireEvent.click(button('Memory and context'));
+    change(screen.getByLabelText('Note for this familiar'), 'Still editing');
+    expect(screen.getByText(/Historical reference/)).toHaveTextContent('Temporary plan');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
+    expect(screen.getByText(/· expired/)).toBeInTheDocument();
+    expect(screen.getByText(/Historical reference/)).toHaveTextContent(hit.excerpt);
+    expect(screen.getByLabelText('Note for this familiar')).toHaveValue('Still editing');
+    expect(onDraft).not.toHaveBeenCalled();
+    fireEvent.click(button('Add quote to draft'));
+    expect(onDraft).toHaveBeenCalledWith('Unsent\n\n' + quoteRecall(hit));
+  },
+);
+
+it.each([true, false])(
+  'rechecks the preview after suspended timers before toggling a quote (included %s)',
+  async (included) => {
+    const onDraft = vi.fn();
+    const row = { ...hit, memory: datedNote };
+    const draft = included
+      ? 'Unsent\n\n' + quoteRecall({ ...hit, memory: { ...datedNote, expires: '' } })
+      : 'Unsent';
+    await showRecall(() => ({ hits: [row], more: false }), onDraft, draft, beforeMidnight);
+    fireEvent.click(button('Memory and context'));
+    const action = button(included ? 'Remove quote from draft' : 'Add quote to draft');
+    vi.setSystemTime(new Date('2030-01-03T00:05:00Z'));
+    fireEvent.click(action);
+    expect(onDraft).not.toHaveBeenCalled();
+    expect(screen.getByText(/Historical reference/)).toHaveTextContent(hit.excerpt);
+    fireEvent.click(button('Add quote to draft'));
+    expect(onDraft).toHaveBeenCalledWith(draft + '\n\n' + quoteRecall(hit));
+  },
+);
+
+it('honors host decisions and keeps undated notes available', () => {
+  for (const state of ['expired', 'superseded', 'dismissed', 'retracted']) {
+    expect(quoteRecall({ ...hit, memory: { ...datedNote, state, expires: '' } })).toEqual(
+      quoteRecall(hit),
+    );
+  }
+  expect(quoteRecall({ ...hit, memory: { ...datedNote, expires: '' } })).toContain(datedNote.body);
+});
+
+it.each([
+  { type: 'text_delta', text: '' },
+  { type: 'tool_end', tool_id: 'lookup', result: 'Other content' },
+  { type: 'tool_result', tool_use_id: 'lookup', content: 'Other content' },
+])('opens a later passage joined across $type in its rendered row', async (gap) => {
+  const events = [
+    { type: 'text_delta', text: 'Atlas', session_id: 'previous' },
+    { type: 'text_delta', text: 'Project ', session_id: 'old' },
+    { ...gap, session_id: 'old' },
+    { type: 'text_delta', text: 'Atlas', session_id: 'old' },
+  ];
+  const open = await showRecall((q) =>
+    q.action === 'window'
+      ? { first: 3, events }
+      : { hits: [{ ...hit, first: 3, last: 3, role: 'assistant', excerpt: 'Atlas' }] },
+  );
+  fireEvent.click(button(/Atlas/));
+  await settle();
+  expect(open).toHaveBeenCalledWith(
+    expect.objectContaining({
+      first: '1',
+      messages: [
+        { id: '0', role: 'assistant', text: 'Atlas' },
+        { id: '1', role: 'assistant', text: 'Project Atlas' },
+      ],
+    }),
+  );
+  expect(requests('window')).toEqual([expect.objectContaining({ first: 3 })]);
+});
+
+it('does not substitute adjacent prose for a tool or a hidden delta', async () => {
+  const events = [
+    { type: 'text_delta', text: 'Atlas' },
+    { type: 'tool_start', tool_name: 'Read', tool_id: 'tool' },
+    { type: 'text_delta', text: '```coven-permission-request\n{}\n```' },
+    { type: 'text_delta', text: '', session_id: 'other' },
+  ];
+  for (const first of [1, 2, 3]) {
+    const open = await showRecall((q) =>
+      q.action === 'window'
+        ? { first, events }
+        : { hits: [{ ...hit, first, last: first, role: 'assistant' }] },
+    );
+    fireEvent.click(button(/Original decision/));
+    await settle();
+    expect(open).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('cannot be displayed');
+    cleanup();
+  }
+});
+
+it('opens the first prose for blank searches regardless of later punctuation', () => {
+  const rows = [
+    { id: '1', role: 'assistant', text: 'First paragraph' },
+    { id: '1-2', role: 'assistant', text: 'Second paragraph.' },
+  ];
+  expect(sourceRow(rows, 1, '')?.id).toBe('1');
+  expect(sourceRow(rows, 1, '  ')?.id).toBe('1');
+  expect(sourceRow(rows, 1, 'second')?.id).toBe('1-2');
+});

@@ -549,6 +549,8 @@ jobs:
           console.log('Linux graph: one maintained glib 0.18.5; sys/macro siblings remain registry packages.');
           EOF
       - run: pnpm app:build
+      - name: Check AppImage uses the host Wayland client
+        run: bash scripts/ci/check-appimage-wayland.sh src-tauri/target/release/bundle/appimage/*.AppImage
       # Packaged acceptance installs and drives exactly these bundles.
       - name: Upload the Linux bundles
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

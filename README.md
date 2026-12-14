@@ -6,19 +6,21 @@ happen. You don't need Cave, a Cave pairing, or a separate demo build.
 
 ## Start here
 
+[Open the Chat manual](manual/README.md) for the searchable installation guide, step-by-step tutorials, architecture diagrams and agent workflows. Run `node manual/run.mjs --serve` after installing dependencies.
+
 <p align="center"><a href="https://github.com/OpenCoven/chat/releases"><img src="assets/brand/download.svg" width="50%" alt="Download: Desktop prereleases" /></a><a href="#first-run-setup"><img src="assets/brand/setup.svg" width="50%" alt="First chat: Set up your familiar" /></a><a href="#developer-setup"><img src="assets/brand/build.svg" width="50%" alt="Build from source: Local developer setup" /></a><a href="SECURITY.md"><img src="assets/brand/access.svg" width="50%" alt="Know your access: Read the security notes" /></a></p>
 
 **[Download a desktop prerelease](https://github.com/OpenCoven/chat/releases)** · [First-run setup](#first-run-setup) · [Build from source](#developer-setup) · [Contribute](CONTRIBUTING.md) · [Report a problem](https://github.com/OpenCoven/chat/issues)
 
 ### Availability
 
-Download the installers and checksums for the [v0.1.8 prerelease](https://github.com/OpenCoven/chat/releases/tag/v0.1.8).
+Download the installers and checksums for the [v0.1.9 prerelease](https://github.com/OpenCoven/chat/releases/tag/v0.1.9). If Chat reports “Coven output exceeded the local safety limit” while loading a long session list, update without deleting your history.
 
 | Platform | Package | Before installing |
 | --- | --- | --- |
 | macOS, Apple silicon or Intel | `.dmg` for your processor | Signed and notarized |
 | Windows, x64 | `.exe` or `.msi` | Both installers are Authenticode-signed and timestamped. See the release notes for installation instructions. |
-| Linux, x64 | `.deb` or `.AppImage` | Unsigned. Needs glibc 2.39 or newer (Ubuntu 24.04 or later, for example) and the ALSA library (`libasound2t64` on Ubuntu); on older systems such as Ubuntu 22.04 or Debian 12, setup can't finish |
+| Linux, x64 | `.deb` or `.AppImage` | Unsigned. Needs glibc 2.39 or newer (Ubuntu 24.04 or later, for example), the ALSA library (`libasound2t64` on Ubuntu), and for AppImage the system Wayland client (`libwayland-client0` on Ubuntu, `libwayland-client` on Fedora), even under X11; on older systems such as Ubuntu 22.04 or Debian 12, setup can't finish |
 | iPhone companion | Distributed separately through TestFlight | Requires a paired, awake Mac on the same local network; [companion guide](docs/iphone-companion.md) |
 | Browser preview | Developer UI preview only | Cannot reach Coven or run chats; use the desktop app |
 
@@ -188,6 +190,8 @@ seconds without a sign of life, the row says it's still waiting, or still runnin
 **Jump to latest** returns you to new output after you scroll back, and counts the messages that
 arrived while you were reading.
 
+Chat stops a message after 10 minutes. The failure report gives the time limit first, followed by any engine diagnostics, so you can ask for a smaller step and send again.
+
 When a run ends, assistive technology announces how: the familiar's outcome and duration, or that
 a familiar replied or failed in another chat.
 
@@ -294,11 +298,12 @@ Chat looks for updates in one place: the `updater` release on [GitHub](https://g
 
 ## First-run setup
 
+During setup, Chat asks the selected CLI where the local database lives. It checks the audit schema and references without running a migration. If Chat reports a database problem, keep the database and its companion files together. Let active sessions finish and choose **Check again**. For an unrecognized schema, check for Chat and CLI updates. If the warning persists, share the support code and **Copy Coven version details** with support. Do not delete the database or reinstall over the same data to resolve the warning.
+
 Before the chat opens, Chat checks what it needs:
 
-- **Coven:** the Coven CLI is installed.
-- **Engine:** the Coven engine is installed and is version 0.9.4 or newer. An older engine, or one
-  whose version Chat can't read, counts as not ready.
+- **Coven:** Chat checks the CLI version before using it. This build accepts Coven 0.5.3 with run-budget support. It skips incompatible copies even if they appear first in your terminal.
+- **Engine:** Chat checks for a stable Coven Code version of 0.9.4 or newer during setup and before each Coven Code message. If the CLI reports a prerelease, a development build or an unreadable version, use the engine update offered by setup. If you set `COVEN_ENGINE_BIN`, update that executable or remove the override first.
 - **Sign-in:** a model provider is signed in, through the engine's own sign-in, a Claude
   subscription in Claude Code, or ChatGPT.
 - **Familiar:** at least one familiar exists.
@@ -310,9 +315,10 @@ When everything is in place, you see no setup screen and the chat opens as usual
 
 1. Chat downloads Coven's pinned release for this computer from `github.com/OpenCoven/coven`.
 2. Before unpacking, it checks the download against a SHA-256 built into Chat.
-3. It installs only the release's own executables, into `~/.local/bin` on macOS and Linux, or
-   `%LOCALAPPDATA%\Programs\OpenCoven\Coven` on Windows. Chat already looks for Coven in both.
-4. It then goes straight on to install the engine.
+3. Chat verifies the staged CLI version and run-budget support in a temporary workspace. It installs the executables under `~/.local/share/opencoven-chat/runtime/<version>` on macOS and Linux or `%LOCALAPPDATA%\Programs\OpenCoven\Chat\runtime\<version>` on Windows.
+4. Chat checks the activated version before continuing to engine setup.
+
+If setup offers **Update Coven**, Chat can install or repair its managed copy without replacing your terminal installation. Chat checks the managed folder first. If you see an audit database compatibility error, keep your data in place and check for updates to both Chat and any other apps that use Coven. Coven 0.5.2 cannot open the audit schema created by 0.5.3. If the error persists, include the support code and both version numbers in your report. Keep local paths and conversation contents private.
 
 **Install the engine:** Chat runs `coven engine install`, which downloads and verifies the engine
 itself, and shows its output as it goes. When the installed Coven would choose an engine older than
@@ -407,6 +413,10 @@ description is the draft, or else the last message.
 The thread header captions the familiar's name with when their chat last moved (hover for the full
 timestamp). An empty thread shows the familiar's purpose under its heading.
 
+Open **Recall** in the details panel to search this familiar’s saved exchanges. Search by whole words or use a trailing asterisk for a prefix such as `arch*`. Browse Topics, Projects, Timeline or Memory and combine the filters with a date range. Recall searches the first 12 words of a query up to 512 UTF-8 bytes. **Clear filters** resets the search and date range within the current view. Selecting a result opens its original turn. **Latest** returns to the current conversation. You can keep reading an earlier exchange as a reply arrives.
+
+Expand **Memory and context** to review a quote before adding it to your draft. Edit or remove the text before sending. **Remove quote from draft** matches the whole quoted block, including its date. If you edit the block, remove your version directly in the composer. Pin a note, correct it or retract it without changing the original exchange. A suggested memory needs your review. Repository mentions grant no access. See [Recall and recovery](docs/recall.md).
+
 The inspector's Overview shows:
 
 - the familiar's purpose, identity, and workspace, each path with its own **Copy** control;
@@ -489,6 +499,10 @@ line leaves out the engine's own log lines below ERROR, which are never the reas
 When Coven couldn't reach the model's server, the notice names the server and says to check your
 internet connection, then use **Try again**.
 
+When a run ends with Claude’s five-hour usage limit, Chat groups matching provider notices from that run into one **Run interrupted** card. The card shows the reset time and time zone from the provider. **Review this turn from the beginning** takes you to the submitted message when it is in the loaded history. Open **View diagnostic report** on desktop to inspect or copy the original failure.
+
+With a compatible Coven Code engine and Claude Code provider, the card lists each researcher's last recorded state. A finished researcher keeps its saved result. After the provider's reset, **Resume** continues a specific unfinished researcher when the provider supplied a checkpoint and the Mac verifies that the installed engine supports recovery in this conversation. Recovery protocol 1 supports older conversations that Coven continues without a model-round allowance. Chats using an allowance keep their saved progress and can draft a follow-up. Chat records the request on the Mac so that a second device can check its outcome. For older runs or a researcher whose outcome is unknown, use **Review this turn from the beginning** and **Draft a follow-up** to choose what to do next. **Stop run** remains available while the familiar is working.
+
 Assistant replies render Markdown headings, lists, emphasis, quotes, code, tables, and task lists.
 Wide code and tables scroll inside the message. Raw HTML is disabled, and remote Markdown images
 aren't fetched automatically. Only web (`http` and `https`) links and in-page `#` links stay links;
@@ -560,10 +574,12 @@ provider reports calls as text only, so those rows carry the one-line summary al
 
 ## Missions
 
-The inspector's **Missions** tab asks the selected familiar to look into something in a project,
-without a chat. A mission is read-only: Coven runs it on this computer with tools that can only
-read files, so it can't change files, run commands, or use paid cloud services. Chat sends it
-through your installed Coven (`coven missions`) and shows only what Coven reports.
+The inspector's **Missions** tab is for read-only work in a familiar's project. Mission support depends on the installed version of Coven.
+
+- The published Chat v0.1.9 installer offers Coven 0.5.2. It can record a mission, but the mission ends as *Couldn't run* with “Nothing ran”.
+- The current development build selects Coven 0.5.3. It offers a different read-only mission format. Chat can't send a mission with that format yet, so the tab reports that read-only missions are unavailable. Keep your current installation and data in place. Downgrading can make the local database unreadable.
+
+When the installed Coven offers a format Chat supports, follow these steps.
 
 1. Give the mission a title, say what to look into, and choose a project folder and a time
    limit. The folder list offers the familiar's declared projects.
@@ -574,12 +590,7 @@ through your installed Coven (`coven missions`) and shows only what Coven report
    *Finished* or *Couldn't run*, with the reason in plain words. **Cancel mission** stops one
    that hasn't finished.
 
-With Coven 0.5.3, which Chat installs today, Chat can't prepare a mission because the required
-read envelope is unavailable. No mission is sent. Coven 0.5.2 records missions but can't run them
-yet, so each one ends as *Couldn't run* with "Nothing ran". An older Coven, such as the 0.4.10
-that earlier Chat releases installed, can't take missions at all, and the tab says **Missions need
-a newer version of Coven**. In each case, Chat says so instead of showing progress that didn't
-happen.
+Older versions such as Coven 0.4.10 lack the Missions command. In that case the tab says **Missions need a newer version of Coven**.
 
 When Chat can't confirm that Coven received a mission, the mission shows *Checking whether Coven
 received this mission* and Chat keeps asking with the same request. It never reports that nothing
@@ -592,34 +603,35 @@ last case, the tab shows the `coven familiar-ledger register` command to run. Wh
 check the familiar or load its earlier missions at all, the tab shows one error card with **Try
 again**. The raw errors stay folded under **Technical details**, with a copy control.
 
-Chat keeps each mission's keys in a private folder, so it shows the mission again after a
-restart and can still learn the outcome of one it was sending when it closed (see
-`SECURITY.md` and `docs/mission-storage-design.md`). **Remove** forgets a finished mission, or
-one Coven says it no longer has. Chat asks Coven first, so a mission still at work stays listed
-until it finishes. The window never receives those keys, and no mission text reaches browser
-storage.
+Chat keeps each mission's recovery keys in a private folder. After restart, the card identifies the owner Coven reported. If Chat closed before receiving the first answer, it may have no verified owner. It keeps that record and says why it cannot show the mission. If Coven cannot find a previously acknowledged mission, restore the original Coven setup and choose **Check again**. **Remove** forgets a finished mission. The window never receives recovery keys, and no mission text reaches browser storage. See `SECURITY.md` and `docs/mission-storage-design.md`.
 
 ## Remote screen (VNC)
 
-The details panel's **Screen** tab, after Overview, Activity and Missions, opens the viewer. Enter the
-WebSocket address of a VNC server that speaks the noVNC transport (for example, the `websockify`
-endpoint of a Daytona sandbox, with its access token in the query string) and an optional password,
-then choose **Connect**. The desktop appears scaled to fit and starts in **view only** mode; clear
-that toggle to send mouse and keyboard input. The status line names the desktop the server
-reports, or the familiar when the server names none. A failure names the reason the host saw: an HTTP status instead of a WebSocket upgrade, a
-refused or timed-out connection, a handshake that didn't complete, or a server that rejected the
-password.
+The details panel's **Screen** tab, after Overview, Recall, Activity and Missions, opens the viewer. It takes two kinds of address:
 
-The window never opens the connection itself. The desktop host performs the WebSocket upgrade,
-forwards opaque frames both ways, and reports the close. The host:
+- **A Mac on your tailnet:** `vnc://` and the Mac's Tailscale name or `100.x` address, such as `vnc://studio-mac.your-tailnet.ts.net`, with an optional port from 1 to 65535 (5900 by default). Turn on Screen Sharing on the Mac (System Settings > General > Sharing), then enter the Mac account's **User name** and **Password**.
+- **A WebSocket bridge:** the WebSocket address of a VNC server that speaks the noVNC transport (for example, the `websockify` endpoint of a Daytona sandbox, with its access token in the query string) and an optional password.
+
+Editing the screen address clears both sign-in fields. Enter credentials only after checking the address. Choose **Connect**. The desktop appears scaled to fit and starts in **view only** mode. Clear that toggle to send mouse and keyboard input. The status line names the desktop the server reports, or the familiar when the server names none. If the server asks for a sign-in you left blank, the viewer asks for it. A failure message explains whether the host received an HTTP status instead of a WebSocket upgrade, the connection failed or timed out, the handshake stalled or the server rejected the password.
+
+The window never opens the connection itself. The desktop host makes it, forwards the screen's data both ways, and reports the close. The host:
 
 - adds no credentials or headers and follows no redirects;
-- refuses anything but `ws://` and `wss://`;
-- caps a message at 64 KiB upstream and 16 MiB downstream;
+- refuses anything but `vnc://`, `ws://` and `wss://`;
+- limits each send to 64 KiB and each incoming WebSocket message to 16 MiB;
 - holds at most two screens per window.
 
-Its error messages never repeat the address, because the address may carry a token. The address
-and password live only in the viewer while it's open. Moving to another tab of the details panel,
+For a `vnc://` address, Chat allows 15 seconds for name lookup, connection attempts and the initial sign-in negotiation. The viewer also closes a stalled connection after 30 seconds, pausing while it waits for you to enter credentials.
+
+- Chat resolves the name once. Every answer and the local end of the connected socket must fall within `100.64.0.0/10` or `fd7a:115c:a1e0::/48`. Chat connects only to the addresses it checked.
+- Chat accepts RFB 3.7 and later 3.x versions and offers the viewer only Apple Remote Desktop sign-in. It closes the connection if the server omits that option or the viewer selects another.
+
+**Confirm Tailscale is connected and check the Mac’s address before you sign in.** VNC leaves the screen and input unencrypted. You rely on Tailscale’s tunnel for encryption. Both address checks can pass on a network using carrier-grade NAT because it shares the IPv4 range. These checks cannot establish that traffic crossed the tunnel or identify the computer that answered. For a VNC server that signs in with a password alone, such as TigerVNC on Linux, put a `websockify` bridge in front of it and use its `wss://` address.
+
+The Screen tab is for you to watch a machine. A familiar doesn't see or drive it. Letting a familiar work on a Mac on your tailnet is engine work, tracked in [OpenCoven/coven-code#647](https://github.com/OpenCoven/coven-code/issues/647) and [OpenCoven/coven#1970](https://github.com/OpenCoven/coven/issues/1970).
+
+Its error messages never repeat the address, because the address may carry a token. The address,
+user name and password live only in the viewer while it's open. Moving to another tab of the details panel,
 or closing the details panel, keeps the connection, so you can come back to it. Choosing another
 familiar ends it. So do **Close screen** (which returns the panel to Overview) and closing the
 window. Nothing is written to browser storage. In the browser (`pnpm dev`), the viewer says that screen viewing needs

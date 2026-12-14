@@ -20,6 +20,8 @@ Read both check runs and commit statuses on the exact PR head. A superseded succ
 
 Issue rows show dated State, the latest unreleased claim, linked open PR references, possible stale or contradictory state, and the recorded next action and owner. These are aids to reading the tracker, not an automatic claim transfer or a natural-language decision engine. Read the latest owner comments yourself, especially when the State block is old. A possible stale claim still requires checking its branch activity and release comments before takeover.
 
+Local checks count both paths of a move, including a staged deletion under `apps/ios/`. A selected PR uses its own changed files. When the checkout differs, read the head warning and any separate local deployment result. The doctor compares the PR head, base and file count after pagination. If the revisions change, files are missing or repeated, rename evidence is incomplete or the PR exceeds 3,000 files, deployment and the need for `ci:full` remain unknown. Inspect both revisions and the complete diff before proceeding.
+
 The deployment row interprets the current iOS workflow conservatively. Changes under `apps/ios/` currently cause a main-push TestFlight upload, which must respect #645's hold. Native Rust changes trigger companion CI but do not select an upload on a normal merge with a known before SHA. An unrecognized or changed iOS workflow remains unknown and requires manual review. No release, TestFlight, installed-device or human acceptance is credited by doctor.
 
 ## First run

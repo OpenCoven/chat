@@ -50,6 +50,51 @@ The command builds a separately identified desktop app, verifies the published C
 
 Each invocation prints its directory under `.artifacts/installer-pin/`. Inspect `result.json` for versions, process paths, outcome and request count, `last-tree.txt` for the window state, and `app.log` and `requests.jsonl` for host and fixture evidence. A capability rejection before dispatch leaves the model request count at zero. The script exits non-zero for that rejection as well as for a failure, so read `outcome` in `result.json` to tell them apart: `completed` is a pass, `run-budget capability rejected` means the CLI refused the run budget before dispatch (expected for a Chat revision that sends one, such as #654, against a CLI that can't apply it), and `incomplete` is any other failure. The window's own files stay in the disposable home too: the script starts the app with `CFFIXED_USER_HOME` set to that home, so the WebView writes `Library/WebKit/opencoven-chat` and `Library/Caches/opencoven-chat` inside it rather than under your `~/Library`. A plain scratch `HOME`, as in `app:dev`, doesn't redirect those. To compare an older Chat revision, run the same script by absolute path from that revision’s clean checkout after installing its dependencies.
 
+### Exercise the no-launch Missions contract
+
+This check reproduces the published v0.1.9 behavior. Run it on macOS with `jq` from a clean, isolated checkout of the v0.1.9 tag using its pinned tools. Leave the version guard intact. The test expects Coven 0.5.2 and the `r0-read.1` envelope, which records work and settles it as unavailable. It needs a familiar with an active ledger revision. Creating a roster entry alone leaves the ledger empty. Use a short temporary path for the daemon socket.
+
+On current main the installer reader returns 0.5.3, so the guard stops before downloading anything. To check compatibility in a disposable profile with its own running daemon, run `coven missions envelopes --json | jq -r '.envelopes[].id'` using that profile's CLI. Version 0.5.3 reports `r0-read.2`. Chat expects `r0-read.1` and refuses submission without it. Follow the compatibility work in [#155](https://github.com/OpenCoven/chat/issues/155). Do not substitute a different envelope or run an older CLI against an upgraded store.
+
+```bash
+(
+  set -euo pipefail
+  test_bin=$(cargo test --locked --manifest-path src-tauri/Cargo.toml --lib --no-run --message-format=json |
+    jq -ers '[.[] | select(.reason == "compiler-artifact" and .profile.test and .executable) | .executable] | select(length == 1) | .[0]')
+  pin=$(node --input-type=module <<'JS'
+import { readFileSync } from 'node:fs';
+import { pinFor, pinSource } from './scripts/native-acceptance/installer-pin-source.mjs';
+console.log(JSON.stringify(pinFor(readFileSync(pinSource, 'utf8'), process.arch)));
+JS
+  )
+  asset=$(jq -er 'select(.version == "0.5.2") | .asset' <<<"$pin")
+  digest=$(jq -er '.sha256' <<<"$pin")
+  TMPDIR=/tmp node scripts/coven-scratch-homes.mjs -- bash -s -- "$test_bin" "$asset" "$digest" <<'SH'
+set -euo pipefail
+cd "$HOME"
+mkdir -p .local/bin Atlas
+echo 'Example project' > Atlas/README.md
+curl -fsSL --retry 3 -o cli.tar.gz "https://github.com/OpenCoven/coven/releases/download/v0.5.2/$2"
+printf '%s  cli.tar.gz\n' "$3" | shasum -a 256 -c -
+tar -xzf cli.tar.gz -C .local/bin
+isolated() {
+  env -i HOME="$HOME" COVEN_HOME="$COVEN_HOME" COVEN_CODE_HOME="$COVEN_CODE_HOME" \
+    USER=scratch TMPDIR=/tmp PATH="$HOME/.local/bin:/usr/bin:/bin" "$@"
+}
+isolated coven daemon start
+trap 'isolated coven daemon stop' EXIT
+isolated coven missions envelopes --json | jq -e '.envelopes | any(.id == "r0-read.1")'
+isolated coven familiars create --json -- Finch
+isolated coven familiar-ledger register finch
+isolated env COVEN_CHAT_MISSION_SMOKE_FAMILIAR=finch COVEN_CHAT_MISSION_SMOKE_PROJECT="$HOME/Atlas" \
+  "$1" installed_coven_missions_round_trip --ignored --nocapture --test-threads=1 | tee test.log
+grep -F 'test result: ok. 1 passed' test.log
+SH
+)
+```
+
+Require one test to run. Look for `CAPABILITY_UNSUPPORTED` for the incorrect digest, `REVISION_CONFLICT` for the stale revision, then a committed mission read back as `unavailable` and two settled cancellations. The trap stops only the scratch daemon. No model should run. A passing receipt leaves live execution, principal and project binding, in-flight cancellation, restart and real result delivery open under [#155](https://github.com/OpenCoven/chat/issues/155).
+
 ### Verify retained attachments on packaged Linux
 
 To run the complete Debian install and upgrade on a fresh Ubuntu runner, dispatch **Native acceptance** on the candidate branch with `attachment_upgrade_run` set to the CI run ID that produced its `linux-bundle` artifact. The workflow checks the source revision and records both installed package versions, the candidate digest and the UI observations. You can also run `bash scripts/native-acceptance/linux/attachment-upgrade.sh "$bundle_directory" "$new_output_directory"` on a disposable Ubuntu machine.
@@ -137,6 +182,8 @@ End-to-end tests use Playwright and bind a fixed preview port:
 ```bash
 corepack pnpm test:e2e
 ```
+
+Playwright clears its output directory before each run. Browser traces and screenshots go in `test-results/playwright/`, and the design review runner uses `test-results/design-review/` for its test output. Keep these separate from Vitest fixtures and Phase 1 evidence. Avoid passing the shared `test-results/` directory to `--output`.
 
 New behavior needs a test. Bug fixes need a regression test that fails before the fix.
 

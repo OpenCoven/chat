@@ -15,8 +15,7 @@ use std::{
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-/// The Coven release Chat installs. Moving it means updating every digest
-/// below from that release's `SHA256SUMS`.
+/// Generated with the target pins by node scripts/runtime-compatibility.mjs --write.
 pub(crate) const COVEN_VERSION: &str = "0.5.3";
 /// Larger than any Coven release asset; a bigger response is refused.
 const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
@@ -75,8 +74,7 @@ pub(crate) fn download_url(release: &Release) -> String {
     )
 }
 
-/// Where Chat installs Coven. Both are already on Chat's search list: the
-/// user's `~/.local/bin` elsewhere, a per-user program folder on Windows.
+/// Chat owns only this versioned directory. Leave existing PATH installations alone.
 pub(crate) fn install_dir(
     windows: bool,
     home: &Path,
@@ -84,10 +82,15 @@ pub(crate) fn install_dir(
 ) -> Result<PathBuf, String> {
     if windows {
         local_app_data
-            .map(windows_install_dir)
+            .map(|base| {
+                base.join("Programs/OpenCoven/Chat/runtime")
+                    .join(COVEN_VERSION)
+            })
             .ok_or_else(|| "Cannot locate the local programs folder.".to_owned())
     } else {
-        Ok(home.join(".local").join("bin"))
+        Ok(home
+            .join(".local/share/opencoven-chat/runtime")
+            .join(COVEN_VERSION))
     }
 }
 
@@ -267,8 +270,14 @@ pub(crate) async fn install(
         .map(PathBuf::from)
         .filter(|path| path.is_absolute());
     let destination = install_dir(windows, &home, local_app_data.as_deref())?;
-    fs::create_dir_all(&destination).map_err(|_| "Coven's install folder could not be created.")?;
-    let staging = destination.join(format!(".coven-install-{}", uuid::Uuid::new_v4()));
+    crate::coven_runtime::cli_selection::daemon_preflight()?;
+    if crate::coven_runtime::resolve_cli().is_ok() && crate::coven_runtime::cli_takes_run_budgets()
+    {
+        return Ok(json!({ "version": COVEN_VERSION, "installed": true }));
+    }
+    let parent = destination.parent().ok_or("Invalid Chat runtime folder.")?;
+    fs::create_dir_all(parent).map_err(|_| "Coven's install folder could not be created.")?;
+    let staging = parent.join(format!(".coven-install-{}", uuid::Uuid::new_v4()));
     fs::create_dir(&staging).map_err(|_| "Coven's install folder could not be created.")?;
     let result = async {
         let client = reqwest::Client::builder()
@@ -301,34 +310,75 @@ pub(crate) async fn install(
         let unpacked = staging.join("unpacked");
         fs::create_dir(&unpacked).map_err(|_| "Coven could not be unpacked.")?;
         unpack(windows, &archive, &unpacked, &release)?;
-        install_files(&unpacked, &destination, release.files)?;
-        Ok::<(), String>(())
+        let ready = staging.join("ready");
+        fs::create_dir(&ready).map_err(|_| "Could not stage Coven.")?;
+        install_files(&unpacked, &ready, release.files)?;
+        let candidate = ready.join(release.files[0]);
+        crate::coven_runtime::cli_selection::validate_staged(candidate, &staging, cancel)?;
+        if cancel.load(Ordering::SeqCst) {
+            return Err("Coven installation cancelled.".into());
+        }
+        activate(&ready, &destination, || {
+            let installed = crate::coven_runtime::resolve_cli()?;
+            if installed != destination.join(release.files[0])
+                || !crate::coven_runtime::cli_takes_run_budgets()
+            {
+                return Err(
+                    "Chat could not verify the activated Coven release. Choose Check again.".into(),
+                );
+            }
+            Ok(())
+        })
     }
     .await;
     let _ = fs::remove_dir_all(&staging);
     result?;
-    let installed = crate::coven_runtime::resolve_cli()
-        .map_err(|_| "Coven was installed but Chat cannot find it. Choose Check again.")?;
-    if !crate::coven_runtime::cli_takes_run_budgets() {
-        return Err(still_outdated(
-            crate::coven_runtime::cli_shadowing_install().as_deref(),
-        ));
-    }
-    Ok(json!({ "version": COVEN_VERSION, "installed": installed.is_file() }))
+    Ok(json!({ "version": COVEN_VERSION, "installed": true }))
 }
 
-/// The install finished, but the Coven Chat uses still can't take a run
-/// budget. Usually another copy comes first on Chat's search list.
-fn still_outdated(shadow: Option<&Path>) -> String {
-    match shadow {
-        Some(path) => format!(
-            "Coven {COVEN_VERSION} was installed, but Chat still uses the older Coven at {}. Update that copy, or remove it, then choose Check again.",
-            path.display()
-        ),
-        None => format!(
-            "Coven {COVEN_VERSION} was installed, but Coven still can't give Coven Code chats a model-round allowance. Run coven adapter list --json in a terminal to see what it reports."
-        ),
+// Only the managed version directory is eligible for repair. Keep any
+// displaced directory outside temporary staging, even if recovery fails.
+fn activate(
+    ready: &Path,
+    destination: &Path,
+    verify: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let backup = destination.with_file_name(format!(".previous-{}", uuid::Uuid::new_v4()));
+    let displaced = match fs::symlink_metadata(destination) {
+        Ok(info) if info.is_dir() => {
+            fs::rename(destination, &backup).map_err(|_| {
+                "Cannot move the previous Chat runtime. Check for running sessions before retrying."
+            })?;
+            true
+        }
+        Ok(_) => {
+            return Err(
+                "The Chat runtime location is not a directory. No files were changed.".into(),
+            )
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(_) => return Err("Cannot inspect the Chat runtime folder.".into()),
+    };
+    let activated = fs::rename(ready, destination).is_ok();
+    let result = if activated {
+        verify()
+    } else {
+        Err("Could not activate the staged Coven release.".into())
+    };
+    if result.is_err() {
+        if activated {
+            fs::rename(destination, ready).map_err(|_| {
+                "Could not deactivate the unverified runtime. Previous files were retained."
+                    .to_string()
+            })?;
+        }
+        if displaced {
+            fs::rename(&backup, destination).map_err(|_| {
+                "Could not restore the previous runtime. Its files were retained.".to_string()
+            })?;
+        }
     }
+    result
 }
 
 #[cfg(test)]
@@ -336,21 +386,33 @@ mod tests {
     use super::*;
     use std::process::Command;
 
-    #[test]
-    fn an_install_that_leaves_an_older_coven_in_use_says_which() {
-        let shadowed = still_outdated(Some(Path::new("/home/val/.local/lib/node_modules/coven")));
-        assert!(shadowed.contains(COVEN_VERSION), "{shadowed}");
-        assert!(
-            shadowed.contains("/home/val/.local/lib/node_modules/coven"),
-            "{shadowed}"
-        );
-        assert!(still_outdated(None).contains("coven adapter list --json"));
-    }
-
     fn temp(name: &str) -> PathBuf {
         let path = std::env::temp_dir().join(format!("opencoven-{name}-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&path).unwrap();
         path
+    }
+
+    #[test]
+    fn repair_restores_previous_directory_on_failed_verification() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let destination = root.join("managed");
+        let ready = root.join("ready");
+        for path in [&destination, &ready] {
+            fs::create_dir_all(path).unwrap();
+        }
+        fs::write(destination.join("old"), "old").unwrap();
+        fs::write(ready.join("new"), "new").unwrap();
+        assert!(activate(&ready, &destination, || Err("failed".into())).is_err());
+        assert!(destination.join("old").is_file());
+        assert!(ready.join("new").is_file());
+        activate(&ready, &destination, || Ok(())).unwrap();
+        assert!(destination.join("new").is_file());
+        assert!(fs::read_dir(&root).unwrap().any(|entry| entry
+            .unwrap()
+            .path()
+            .join("old")
+            .is_file()));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -382,12 +444,15 @@ mod tests {
         let home = Path::new("/home/val");
         assert_eq!(
             install_dir(false, home, None).unwrap(),
-            home.join(".local").join("bin")
+            home.join(".local/share/opencoven-chat/runtime")
+                .join(COVEN_VERSION)
         );
         let local = Path::new("/c/Users/val/AppData/Local");
         assert_eq!(
             install_dir(true, home, Some(local)).unwrap(),
-            local.join("Programs").join("OpenCoven").join("Coven")
+            local
+                .join("Programs/OpenCoven/Chat/runtime")
+                .join(COVEN_VERSION)
         );
         assert!(install_dir(true, home, None).is_err());
     }

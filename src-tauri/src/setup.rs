@@ -48,8 +48,8 @@ const CLAUDE_INSTALLER: &str = if cfg!(windows) {
 /// finite model-round budget: Coven checks the engine before every Coven Code
 /// send, and refuses the send when it can't. Engines before 0.9.1 also start a
 /// familiar that is signed in with Claude without the access Chat asked for,
-/// and lack 0.9.1's security fixes. Moving this means updating every digest
-/// in [`engine_archive_sha256`] from that engine release's `SHA256SUMS`.
+/// and lack 0.9.1's security fixes. Generate this and the archive pins with
+/// `node scripts/runtime-compatibility.mjs --write`.
 const ENGINE_VERSION: &str = "0.9.4";
 
 /// SHA-256 of the [`ENGINE_VERSION`] release archive `coven engine install`
@@ -72,18 +72,23 @@ fn engine_archive_sha256(os: &str, arch: &str) -> Option<&'static str> {
     }
 }
 
-/// The leading `major.minor.patch` of a version, whatever follows it:
-/// "0.9.1", "v0.9.1" and "0.9.1-4-gabc123" all read as (0, 9, 1).
+/// Only a stable numeric release satisfies the offline minimum. A prerelease
+/// or a dirty build can omit functionality present in the corresponding tag.
 fn version_triple(version: &str) -> Option<(u64, u64, u64)> {
-    let mut parts = version.trim().trim_start_matches('v').splitn(3, '.');
-    let major = parts.next()?.parse().ok()?;
-    let minor = parts.next()?.parse().ok()?;
-    let patch: String = parts
-        .next()?
-        .chars()
-        .take_while(char::is_ascii_digit)
-        .collect();
-    Some((major, minor, patch.parse().ok()?))
+    let version = version.trim();
+    let mut parts = version.strip_prefix('v').unwrap_or(version).split('.');
+    let mut component = || {
+        let part = parts.next()?;
+        if part.is_empty()
+            || (part.len() > 1 && part.starts_with('0'))
+            || !part.bytes().all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+        part.parse::<u64>().ok()
+    };
+    let triple = (component()?, component()?, component()?);
+    parts.next().is_none().then_some(triple)
 }
 
 /// Whether `version` is at least [`ENGINE_VERSION`]. `None` when it cannot be
@@ -362,6 +367,22 @@ fn engine_path() -> Option<PathBuf> {
     engine_status().path
 }
 
+pub(crate) fn require_task_recovery() -> Result<(), String> {
+    let supported = engine_path()
+        .map(child_env::managed_engine_command)
+        .and_then(|command| probe(command, &["--task-recovery-capabilities"]).ok())
+        .filter(|(code, _)| *code == 0)
+        .and_then(|(_, s)| serde_json::from_str::<Value>(&s).ok())
+        .is_some_and(|v| {
+            v["provider_task_recovery"] == 1 && v["profile"] == "claude-local-research"
+        });
+    if supported {
+        Ok(())
+    } else {
+        Err(crate::chat_recovery::UNSUPPORTED.into())
+    }
+}
+
 /// The model-provider step is satisfied by any route that is signed in: the
 /// engine's own sign-in, a Claude subscription through Claude Code, or
 /// ChatGPT through the engine's Codex sign-in.
@@ -389,27 +410,20 @@ fn shown_version(output: &str) -> String {
         .to_owned()
 }
 
-/// The Coven step for an installed Coven. It is ready only when it can give
-/// Coven Code a run budget, since every Coven Code send asks for one; an
-/// older Coven (0.4.10, from Chat v0.1.3, say) is offered the update.
-/// `shadow` is a copy that Chat's install would not replace: then the person
-/// has to update that copy, so the report names it.
-fn coven_report(takes_budgets: bool, shadow: Option<&Path>, version: Option<&str>) -> Value {
-    // Coven 0.5.1 advertises budgets but loses the conversation after Stop.
-    let needs_stop_fix = matches!(version, Some("coven v0.5.1" | "coven 0.5.1"));
-    let ready = takes_budgets && !needs_stop_fix;
+/// Keep path information local to setup. Never include it in copied diagnostics.
+fn coven_report(takes_budgets: bool, candidate: Option<&Path>, version: Option<&str>) -> Value {
+    let ready =
+        takes_budgets && version.is_some_and(crate::coven_runtime::cli_selection::qualified);
     let mut coven = json!({
         "ok": ready,
         "installed": true,
         "required": crate::coven_install::COVEN_VERSION,
     });
-    if !ready {
-        if let Some(path) = shadow
-            .and_then(Path::to_str)
-            .filter(|path| path.len() <= 1024)
-        {
-            coven["path"] = Value::String(path.to_owned());
-        }
+    if let Some(path) = candidate
+        .and_then(Path::to_str)
+        .filter(|path| path.len() <= 1024)
+    {
+        coven["path"] = Value::String(path.to_owned());
     }
     coven
 }
@@ -428,10 +442,39 @@ fn check() -> Result<Value, String> {
         claude_path().map(child_env::command),
         &["auth", "status", "--json"],
     );
-    if resolve_cli().is_err() {
+    use crate::coven_runtime::cli_selection::{discover, Discovery};
+    if let Err(problem) = crate::coven_runtime::cli_selection::daemon_preflight() {
         return Ok(json!({
             "platform": { "ok": true, "os": std::env::consts::OS },
-            "coven": { "ok": false },
+            "coven": { "ok": false, "daemonProblem": problem },
+            "engine": { "ok": false },
+            "signIn": sign_in_report(SignIn::Missing, claude, SignIn::Missing),
+            "familiar": { "ok": false, "count": 0 },
+        }));
+    }
+    let selected = match discover() {
+        Discovery::Ready(path) => path,
+        other => {
+            let mut coven = json!({"ok": false, "required": crate::coven_install::COVEN_VERSION});
+            if let Discovery::Unverified(path, version) = other {
+                coven = coven_report(false, Some(&path), None);
+                if let Some(version) = version {
+                    coven["version"] = Value::String(version);
+                }
+            }
+            return Ok(json!({
+                "platform": { "ok": true, "os": std::env::consts::OS },
+                "coven": coven,
+                "engine": { "ok": false },
+                "signIn": sign_in_report(SignIn::Missing, claude, SignIn::Missing),
+                "familiar": { "ok": false, "count": 0 },
+            }));
+        }
+    };
+    if let Err(problem) = crate::coven_runtime::audit_preflight::check() {
+        return Ok(json!({
+            "platform": { "ok": true, "os": std::env::consts::OS },
+            "coven": { "ok": false, "databaseProblem": problem },
             "engine": { "ok": false },
             "signIn": sign_in_report(SignIn::Missing, claude, SignIn::Missing),
             "familiar": { "ok": false, "count": 0 },
@@ -461,7 +504,7 @@ fn check() -> Result<Value, String> {
         .and_then(|value| value.as_array().map(Vec::len));
     let mut coven = coven_report(
         crate::coven_runtime::cli_takes_run_budgets(),
-        crate::coven_runtime::cli_shadowing_install().as_deref(),
+        Some(&selected),
         version.as_deref(),
     );
     if let Some(version) = version {
@@ -482,7 +525,10 @@ fn check() -> Result<Value, String> {
 /// Reports each setup step as `{ ok, ... }`. Read-only: it starts Coven and
 /// the sign-in tools only to ask for their status.
 #[tauri::command]
-pub(crate) async fn setup_check() -> Result<Value, String> {
+pub(crate) async fn setup_check(diagnostics_only: Option<bool>) -> Result<Value, String> {
+    if diagnostics_only == Some(true) {
+        return blocking(|| Ok(crate::coven_runtime::cli_selection::diagnostics())).await;
+    }
     blocking(check).await
 }
 
@@ -842,10 +888,14 @@ mod tests {
 
     #[test]
     fn a_coven_without_run_budgets_is_offered_the_update() {
-        let ready = coven_report(true, Some(Path::new("/elsewhere/coven")), None);
+        let ready = coven_report(
+            true,
+            Some(Path::new("/elsewhere/coven")),
+            Some(&format!("coven v{}", crate::coven_install::COVEN_VERSION)),
+        );
         assert_eq!(ready["ok"], true);
         assert_eq!(ready["required"], crate::coven_install::COVEN_VERSION);
-        assert!(ready.get("path").is_none(), "a ready Coven needs no path");
+        assert_eq!(ready["path"], "/elsewhere/coven");
 
         let ours = coven_report(false, None, None);
         assert_eq!(ours["ok"], false);
@@ -864,16 +914,20 @@ mod tests {
     #[test]
     fn prior_pin_needs_update_even_when_it_supports_budgets() {
         assert_eq!(coven_report(true, None, Some("coven v0.5.1"))["ok"], false);
-        assert_eq!(coven_report(true, None, Some("coven v0.5.2"))["ok"], true);
+        assert_eq!(coven_report(true, None, Some("coven v0.5.2"))["ok"], false);
 
         let path = Path::new("/elsewhere/coven");
         let outdated = coven_report(true, Some(path), Some("coven v0.5.1"));
         assert_eq!(outdated["ok"], false);
         assert_eq!(outdated["path"], "/elsewhere/coven");
 
-        let current = coven_report(true, Some(path), Some("coven v0.5.2"));
+        let current = coven_report(
+            true,
+            Some(path),
+            Some(&format!("coven v{}", crate::coven_install::COVEN_VERSION)),
+        );
         assert_eq!(current["ok"], true);
-        assert!(current.get("path").is_none());
+        assert_eq!(current["path"], "/elsewhere/coven");
     }
 
     #[test]
@@ -902,13 +956,18 @@ mod tests {
     }
 
     #[test]
-    fn versions_compare_by_their_leading_numbers() {
+    fn only_stable_engine_versions_satisfy_the_minimum() {
         for (version, triple) in [
             ("0.9.1", Some((0, 9, 1))),
             ("v0.9.1\n", Some((0, 9, 1))),
             ("0.10.0", Some((0, 10, 0))),
-            ("0.9.1-4-gabc123", Some((0, 9, 1))),
-            ("1.0.0+build", Some((1, 0, 0))),
+            ("0.9.1-4-gabc123", None),
+            ("0.9.4-rc.1", None),
+            ("0.9.4-dirty", None),
+            ("0.9.4.1", None),
+            ("vv0.9.4", None),
+            ("0.09.4", None),
+            ("1.0.0+build", None),
             ("0.9", None),
             ("0.9.x", None),
             ("latest", None),

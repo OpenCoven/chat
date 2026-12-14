@@ -66,6 +66,7 @@ const covenRuntimeCommands = [
   'coven_runtime_sessions',
   'coven_runtime_chat_lifecycle',
   'coven_runtime_read',
+  'coven_runtime_recall',
   'coven_runtime_read_attachment',
   'coven_runtime_send',
   'coven_runtime_cancel',
@@ -833,7 +834,11 @@ describe('Phase 1 specification guards', () => {
     expect(registeredCommandNames(commands)).toEqual(expected);
     expect(invokeHandlerCommandNames(lib)).toEqual([
       ...companionCommands.map((command) => `companion::${command}`),
-      ...covenRuntimeCommands.map((command) => `coven_runtime::${command}`),
+      ...covenRuntimeCommands.map((command) =>
+        command === 'coven_runtime_recall'
+          ? 'coven_runtime::recall::coven_runtime_recall'
+          : `coven_runtime::${command}`,
+      ),
       ...missionCommands.map((command) => `coven_runtime::missions::${command}`),
       ...screenRelayCommands.map((command) => `screen_relay::${command}`),
       ...setupCommands.map((command) => `setup::${command}`),
@@ -842,7 +847,12 @@ describe('Phase 1 specification guards', () => {
       ...expected,
     ]);
     const setup = readText('src-tauri/src/setup.rs');
-    expect(setup).toMatch(/pub\(crate\)\s+async\s+fn\s+setup_check\(\)/);
+    // A boolean selects the local version report. No caller-provided paths or commands.
+    expect(setup).toMatch(
+      /pub\(crate\)\s+async\s+fn\s+setup_check\(diagnostics_only: Option<bool>\)/,
+    );
+    expect(setup).toContain('if diagnostics_only == Some(true)');
+    expect(setup).toContain('blocking(|| Ok(crate::coven_runtime::cli_selection::diagnostics()))');
     expect(setup).toMatch(
       /"install_coven" => Ok\(Self::InstallCoven\),\s*"install_engine" => Ok\(Self::InstallEngine\),\s*"sign_in_claude" => Ok\(Self::SignInClaude\),\s*"sign_in_chatgpt" => Ok\(Self::SignInChatgpt\),\s*_ => Err/,
     );

@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import {
   classifyWorktree,
@@ -112,4 +116,56 @@ describe('worktree audit', () => {
   test('reports a vanished directory as prunable', () => {
     expect(classifyWorktree({ ...landedAndIdle, missing: true }).verdict).toBe('prunable');
   });
+});
+
+describe('retirement inventory', () => {
+  test('finds disconnected paths and unoccupied merged branches from a linked checkout', () => {
+    const root = mkdtempSync(join(tmpdir(), 'chat-audit-'));
+    const script = join(process.cwd(), 'scripts/agent-worktrees.mjs');
+    const git = (...args: string[]) =>
+      execFileSync(
+        'git',
+        ['-c', 'user.name=Audit', '-c', 'user.email=audit@example.org', ...args],
+        {
+          cwd: root,
+          encoding: 'utf8',
+        },
+      ).trim();
+    try {
+      git('init', '-q', '-b', 'main');
+      git('commit', '--no-gpg-sign', '--allow-empty', '-qm', 'base');
+      const head = git('rev-parse', 'HEAD');
+      git('branch', 'done/topic');
+      const parent = join(git('rev-parse', '--show-toplevel'), '.worktrees');
+      const checkout = join(parent, 'active task');
+      git('worktree', 'add', '-q', '-b', 'active', checkout);
+      git('commit', '--no-gpg-sign', '--allow-empty', '-qm', 'new');
+      git('branch', 'pending');
+      for (const name of ['evidence', 'lost task', 'copy']) mkdirSync(join(parent, name));
+      writeFileSync(join(parent, 'lost task', '.git'), 'gitdir: /missing\n');
+      mkdirSync(join(parent, 'copy', '.git'));
+      symlinkSync(checkout, join(parent, 'alias'), 'junction');
+      const run = (...args: string[]) =>
+        execFileSync(process.execPath, [script, '--offline', ...args], {
+          cwd: checkout,
+          encoding: 'utf8',
+        });
+      expect(Array.isArray(JSON.parse(run('--json')))).toBe(true);
+      const before = JSON.parse(run('--inventory', '--json'));
+      expect(before.base).toBeNull();
+      expect(before.mergedBranches).toEqual([]);
+      expect(before.unregistered).toEqual([join(parent, 'copy'), join(parent, 'lost task')]);
+      git('update-ref', 'refs/remotes/origin/main', head);
+      const refs = git('show-ref');
+      const result = JSON.parse(run('--inventory', '--json'));
+      expect(result.base).toBe(head);
+      expect(result.worktrees).toHaveLength(2);
+      expect(result.mergedBranches).toEqual([{ branch: 'done/topic', head }]);
+      expect(run('--inventory')).toContain('done/topic');
+      expect(git('show-ref')).toBe(refs);
+      expect(readFileSync(join(parent, 'lost task', '.git'), 'utf8')).toBe('gitdir: /missing\n');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 30000);
 });

@@ -349,19 +349,92 @@ async function selectText(s, script) {
     return selection.toString();`);
 }
 
+// WebView2 can send fresh Enter presses during the held-key probe. A run
+// then reloads the transcript. Select only once the original cell is back.
+export async function selectQuoteCell(s) {
+  return until(
+    'the original table cell after the held-Enter probe',
+    () =>
+      selectText(
+        s,
+        `
+      if (document.querySelector('.oc-composer[data-running]')) return null;
+      const cell = [...document.querySelectorAll('.fr-bubble--familiar td')]
+        .find((node) => node.textContent.trim() === 'a | b');
+      if (!cell) return null;
+      range.selectNodeContents(cell);`,
+      ),
+    60_000,
+  );
+}
+
 /** Row 3, the parts a keyboard and a programmatic selection can prove. */
 export async function quoteRow(s, familiar, requests) {
   const row = new Row('504-3', 'Quote selection and Enter on the action (keyboard part)');
   try {
     const composer = await composerOf(s, familiar);
     await clearComposer(s, composer);
-    const passage = `const bubble = [...document.querySelectorAll('.fr-bubble--familiar')]
-        .find((node) => node.textContent.includes('three steps'));
+    const reply = `const bubble = [...document.querySelectorAll('.fr-bubble--familiar')]
+        .find((node) => node.textContent.includes('three steps'));`;
+    // The resize and Settings can leave this earlier reply above the
+    // transcript viewport, even after its link has received focus.
+    let previousBounds = null;
+    const bounds = await until(
+      'both ends of the quote passage to be visible and stable',
+      async () => {
+        const current = await s.execute(`${reply}
+          const first = bubble.querySelector('p');
+          const last = bubble.querySelector('li [role="link"]');
+          const boxes = [first, last].map(node => node.getBoundingClientRect());
+          const visible = [first, last].every((node, i) => {
+            const { left, top, width, height } = boxes[i];
+            return width > 0 && height > 0 &&
+              node.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+          });
+          if (!visible) {
+            bubble.scrollIntoView({ block: 'center', behavior: 'instant' });
+            return null;
+          }
+          return boxes.map(b => Math.round(b.top)).join(':');`);
+        const stable = current !== null && current === previousBounds;
+        previousBounds = current;
+        return stable && current;
+      },
+      5_000,
+    );
+    row.note('paragraph and link positions before selection', bounds);
+    const passage = `${reply}
       const items = bubble.querySelectorAll('li');
       range.setStart(bubble.querySelector('p'), 0);
       range.setEnd(items[0], items[0].childNodes.length);`;
-    const selected = await selectText(s, passage);
+    // WebKitGTK can select just a newline after the compact table row (#883).
+    // Establish the input before judging the action. Only an empty selection
+    // gets one more attempt, with the earlier reply brought into view.
+    let selected = await selectText(s, passage);
+    if (!selected.trim()) {
+      row.note('empty first selection before focusing the reply', selected);
+      // Scrolling alone can leave the composer focused and the selection
+      // empty. Focus the fixture link without activating it, then select
+      // between text nodes in its reply instead of block boundaries.
+      const link = await s.one('link', 'Handoff check');
+      await link.focus();
+      row.expect('focus reaches the passage', await s.isActive(link), true);
+      selected = await selectText(
+        s,
+        `const link = document.activeElement;
+        const bubble = link.closest('.fr-bubble--familiar');
+        const start = bubble.querySelector('p').firstChild;
+        const end = link.firstChild;
+        range.setStart(start, 0);
+        range.setEnd(end, end.length);`,
+      );
+    }
     row.note('selection across a paragraph break and a list item', selected);
+    row.expect(
+      'complete quote passage',
+      selected.trim().replace(/\s+/g, ' '),
+      'The plan has three steps. First, read the source. Handoff check',
+    );
     const quote = await s.one('button', 'Quote selection');
     row.check('Quote selection offered', Boolean(quote));
     row.check(
@@ -478,12 +551,7 @@ export async function quoteRow(s, familiar, requests) {
     }
 
     await clearComposer(s, composer);
-    const cell = await selectText(
-      s,
-      `const cell = [...document.querySelectorAll('.fr-bubble--familiar td')]
-        .find((node) => node.textContent.trim() === 'a | b');
-      range.selectNodeContents(cell);`,
-    );
+    const cell = await selectQuoteCell(s);
     row.note('selection inside one table cell', cell);
     await (await s.one('button', 'Quote selection')).click();
     row.expect('a table cell quotes', await composer.property('value'), '> a | b\n\n');
@@ -569,6 +637,35 @@ async function resize(s, width, height) {
   );
 }
 
+export async function waitForTableLayout(s) {
+  // WebKit can report the new window size while React still shows the wide
+  // inspector. Its bounds can hold still long enough to pass all five polls.
+  let last = null;
+  let steady = 0;
+  const settled = Date.now();
+  await until(
+    'the compact layout to settle at 480x520',
+    async () => {
+      const now = await s.execute(`
+        const shell = document.querySelector(
+          '.coven-chat[data-tier="compact"][data-sidebar="closed"][data-inspector="closed"]'
+        );
+        const thread = shell?.querySelector('.fr-thread');
+        const inspector = shell?.querySelector('.fr-inspector');
+        if (!thread || !inspector || shell.querySelector('.coven-inspector-resizer')) return null;
+        return [thread, inspector].map((el) => {
+          const box = el.getBoundingClientRect();
+          return [box.left, box.width].map(Math.round).join(',');
+        }).join(';');`);
+      steady = now !== null && now === last ? steady + 1 : 0;
+      last = now;
+      return steady >= 5 && Date.now() - settled >= 1_000;
+    },
+    10_000,
+    200,
+  );
+}
+
 /** Row 5: tables at 480x520 with Larger text. */
 export async function tableRow(s, familiar) {
   const row = new Row('504-5', 'Tables and Copy table Markdown at 480x520 with Larger text');
@@ -591,23 +688,7 @@ export async function tableRow(s, familiar) {
     await send(s, familiar, '[[table]] Show me the table.', 'button', 'Expand table');
     const size = await resize(s, 480, 520);
     row.note('viewport after resizing to 480x520', size);
-    // The rails collapse with a transition; judge the layout once it holds still.
-    let last = '';
-    let steady = 0;
-    const settled = Date.now();
-    await until(
-      'the layout to settle at 480x520',
-      async () => {
-        const now = await s.execute(
-          "return [...document.querySelectorAll('.fr-inspector, .coven-inspector-resizer, .fr-thread')].map((el) => { const b = el.getBoundingClientRect(); return [b.left, b.width].map(Math.round).join(','); }).join(';');",
-        );
-        steady = now === last ? steady + 1 : 0;
-        last = now;
-        return steady >= 5 && Date.now() - settled >= 1_000;
-      },
-      10_000,
-      200,
-    );
+    await waitForTableLayout(s);
     row.note(
       'inspector and its resize handle at 480x520',
       await s.execute(`const aside = document.querySelector('.fr-inspector');

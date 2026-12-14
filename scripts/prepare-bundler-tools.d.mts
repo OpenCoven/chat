@@ -1,12 +1,13 @@
 export type BundlerTool = {
   name: string;
   repository: string;
-  id: number;
+  id?: number;
+  ref?: string;
   size: number;
   sha256: string;
 };
 export type AssetFetcher = (url: URL, options: RequestInit) => Promise<Response>;
-export const TOOLS: Record<'apprun' | 'linuxdeploy' | 'wix', BundlerTool>;
+export const TOOLS: Record<'apprun' | 'linuxdeploy' | 'gtk' | 'wix', BundlerTool>;
 export function downloadVerifiedTool(
   tool: BundlerTool,
   token: string | undefined,

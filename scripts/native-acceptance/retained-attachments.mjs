@@ -18,6 +18,8 @@ import { fileURLToPath } from 'node:url';
 import { App, familiarRow, Native, outline, sleep, until, walk } from './driver.mjs';
 import { startModelFixture } from './fixture.mjs';
 
+import { covenCli } from './installed-cli.mjs';
+
 const [phase, binary, directory, cli] = process.argv.slice(2);
 assert.ok(
   process.platform === 'linux' && ['seed', 'verify'].includes(phase) && binary && directory && cli,
@@ -86,7 +88,7 @@ async function press(role, name) {
   await app.click(target);
 }
 const runtimeFacts = () => {
-  const coven = join(bin, 'coven');
+  const coven = covenCli({ home });
   const run = (exe, args) => execFileSync(exe, args, { env, encoding: 'utf8' }).trim();
   const engine = run(coven, ['engine', 'which']);
   const adapter = JSON.parse(run(coven, ['adapter', 'list', '--json'])).find(
@@ -183,7 +185,7 @@ function retainedPath(record) {
   return join(data, 'coven-attachments', record.attachment_run_id, '0-' + filename);
 }
 async function select(i) {
-  await press('button', names[i]);
+  await app.chooseFamiliar(names[i], { timeout: 45000 });
   await app.one('textbox', 'Message ' + names[i], { timeout: 45000 });
 }
 async function send(i) {
@@ -317,8 +319,9 @@ try {
     await select(0);
     await preview(0, 'Return');
     await press('button', 'Restore chat');
-    await toggleArchived();
-    await select(0);
+    // Restore returns to the active list and keeps Amber selected (#806).
+    await app.one('button', familiarRow(names[1]), { timeout: 45000 });
+    await app.one('textbox', 'Message ' + names[0], { timeout: 45000 });
     await preview(0);
     const files = savedInputs().map(retainedPath);
     const removed = files.find((p) => readFileSync(p, 'utf8') === contents[0]);

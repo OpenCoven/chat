@@ -18,11 +18,11 @@
   },
   "harness": {
     "repository": "OpenCoven/chat",
-    "revision": "ce849122ffc3c2eb0f62bc2c9cd07efc7f9db680"
+    "revision": "f86a795023dbfd465707e86b9c4a068beb40c555"
   },
   "harnessAuthority": {
-    "revision": "ce849122ffc3c2eb0f62bc2c9cd07efc7f9db680",
-    "tree": "cd4e9a0df133834921d1836a6fbef0cedc2f4ac9",
+    "revision": "f86a795023dbfd465707e86b9c4a068beb40c555",
+    "tree": "8d32e0f841c9c0a26fa38d38aea8351fdb30d322",
     "files": [
       {
         "path": "scripts/phase1-conformance.mjs",
@@ -153,13 +153,13 @@
     "productionDeltas": [
       {
         "path": "src-tauri/Cargo.toml",
-        "blob": "165944b6671808997a713be0550cefbe136f9a41",
-        "sha256": "44911aa9600306aff021be6f20cdd125124f54d820c35d1558bf17df90c82b17"
+        "blob": "7085adac8d111ca470fc1d15cc48a64e13c96ff8",
+        "sha256": "03bff579ecaf5004eba0674ec78b2426d4eaa6d1fe2a9ba0b96a7fb9f4ff2d26"
       },
       {
         "path": "src-tauri/Cargo.lock",
-        "blob": "8f4fdc0672b68f510e27f96e20e2759b17f83259",
-        "sha256": "448c03a3e073bed8f336331661d9da5060fd47be72c9aab3c68f1c7a7e64f7e0"
+        "blob": "26e60f53c0707929ca41ed479f4d7c9f8ae8bfc5",
+        "sha256": "f7b8a4c7304d938d76c78cabafa893e64736349f594111ebc44a5c7924182756"
       },
       {
         "path": "src-tauri/src/bin/phase1-native-rpc.rs",
@@ -198,8 +198,8 @@
       },
       {
         "path": "src-tauri/src/lib.rs",
-        "blob": "66404555b0a36100bd3930a988df50ad2dacdcb1",
-        "sha256": "520fd23dd7fad1e10a339a41d3f29baf46febf02b497466826958fac33759cfb"
+        "blob": "e78a06ece7b85bd112796ef19782a54522674c9a",
+        "sha256": "e19ccf2a60e85f3ec160722ab9fc520fc9faad5f67b81ae7d94f31eb63077fb2"
       }
     ]
   },

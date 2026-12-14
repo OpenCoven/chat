@@ -114,6 +114,24 @@ async fn accepted_send_is_idempotent_changed_replays_fail_and_stop_uses_same_run
             .0,
         200
     );
+    let mut competing = send("request-2");
+    competing["recoveryId"] = json!("unfinished-child");
+    let (code, failed) = request(&host, "POST", "/v1/send", Some(competing.clone()), "").await;
+    assert_eq!(code, 200);
+    assert_eq!(failed["status"], "failed");
+    assert_eq!(failed["error"], "A run is already active on your Mac. Wait for it to finish, then refresh this conversation.");
+    assert_eq!(
+        request(&host, "GET", "/v1/run?id=request-2", None, "")
+            .await
+            .1,
+        failed
+    );
+    assert_eq!(
+        request(&host, "POST", "/v1/send", Some(competing), "")
+            .await
+            .1,
+        failed
+    );
     let mut changed = send("request-1");
     changed["prompt"] = json!("different");
     assert_eq!(
@@ -166,6 +184,31 @@ async fn accepted_send_is_idempotent_changed_replays_fail_and_stop_uses_same_run
     reopened.disable();
     std::fs::remove_dir_all(root).unwrap();
 }
+#[tokio::test]
+async fn the_phone_cannot_choose_a_harness_for_a_fresh_or_resumed_chat() {
+    let root = temp();
+    let backend = Arc::new(FixtureBackend::default());
+    let host = Host::start(&root, Ipv4Addr::LOCALHOST, backend.clone()).unwrap();
+    let alias = crate::companion::backend::session_alias("saved");
+    for (id, session) in [("fresh", Value::Null), ("resume", json!(alias))] {
+        let mut input = send(id);
+        input["sessionId"] = session;
+        serde_json::from_value::<SendRequest>(input.clone())
+            .unwrap()
+            .validate()
+            .unwrap();
+        input["harness"] = json!("codex");
+        assert_eq!(
+            request(&host, "POST", "/v1/send", Some(input), "").await.0,
+            400,
+            "{id} must reject a harness override"
+        );
+    }
+    assert_eq!(backend.starts.load(Ordering::SeqCst), 0);
+    host.disable();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[tokio::test]
 async fn parser_bounds_and_unknown_fields_fail_before_execution() {
     let root = temp();

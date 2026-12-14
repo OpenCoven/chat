@@ -3,6 +3,7 @@ mod chat_approvals;
 mod chat_canonical;
 mod chat_lifecycle;
 mod chat_origin;
+mod chat_recovery;
 #[cfg(feature = "phase1-conformance")]
 mod cleanup_grant;
 mod commands;
@@ -288,6 +289,7 @@ fn builder() -> tauri::Builder<tauri::Wry> {
             coven_runtime::coven_runtime_sessions,
             coven_runtime::coven_runtime_chat_lifecycle,
             coven_runtime::coven_runtime_read,
+            coven_runtime::recall::coven_runtime_recall,
             coven_runtime::coven_runtime_read_attachment,
             coven_runtime::coven_runtime_send,
             coven_runtime::coven_runtime_cancel,

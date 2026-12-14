@@ -49,7 +49,7 @@ import { ChatLifecycleActions, ChatLifecycleControls } from './chat-lifecycle';
 import { CompanionPanel } from './companion-panel';
 import { ContextPicker } from './context-picker';
 import { CopyButton } from './copy-button';
-import type { ChatMessage, RunBudgetEvidence } from './events';
+import type { ChatMessage, ResearchAction, RunBudgetEvidence } from './events';
 import { LinkReviewContext } from './external-link-review';
 import { FamiliarAvatar } from './familiar-avatar';
 import { FamiliarPortrait } from './familiar-portrait';
@@ -86,6 +86,7 @@ import {
   useTypeToCompose,
   useWindowEscape,
 } from './rail-shortcuts';
+import { type Location, Recall } from './recall';
 import {
   activityTime,
   formatAbsoluteTime,
@@ -206,6 +207,7 @@ export type ChatLayoutProps = Readonly<{
   onEditDraft?: EditDraft | undefined;
   /** Sends the draft with the run options the reader set in Settings › Model. */
   onSend: (options: RunOptions) => void;
+  onResumeResearch?: ((task: ResearchAction, options: RunOptions) => void) | undefined;
   /** The model the conversation's latest run reported; absent or empty when none did. */
   model?: string | undefined;
   onCancel: () => void;
@@ -463,6 +465,8 @@ type TranscriptBlockProps = Readonly<{
   withCard: boolean;
   cardOpen: boolean;
   onShowCard: () => void;
+  onDraftNextStep: (() => void) | undefined;
+  onResumeResearch: ((task: ResearchAction) => void) | undefined;
 }>;
 
 /** Two tool rows show the same thing. */
@@ -504,6 +508,23 @@ export function sameBlock(a: TranscriptBlockData, b: TranscriptBlockData): boole
     x.id === y.id &&
     x.role === y.role &&
     x.text === y.text &&
+    x.notice === y.notice &&
+    x.report === y.report &&
+    x.progressStart === y.progressStart &&
+    x.researchActions?.length === y.researchActions?.length &&
+    (x.researchActions ?? []).every((a, i) => {
+      const b = y.researchActions?.[i];
+      return (
+        b &&
+        a.id === b.id &&
+        a.name === b.name &&
+        a.resetAt === b.resetAt &&
+        a.requested === b.requested &&
+        a.outcome === b.outcome
+      );
+    }) &&
+    x.workProgress?.length === y.workProgress?.length &&
+    (x.workProgress ?? []).every((line, i) => line === y.workProgress?.[i]) &&
     xs.length === ys.length &&
     xs.every((file, index) => {
       const other = ys[index];
@@ -515,6 +536,46 @@ export function sameBlock(a: TranscriptBlockData, b: TranscriptBlockData): boole
         other.source?.index === file.source?.index
       );
     })
+  );
+}
+
+function ResumeResearch({
+  task,
+  onResume,
+}: Readonly<{ task: ResearchAction; onResume: ((task: ResearchAction) => void) | undefined }>) {
+  const [now, setNow] = useState(Date.now);
+  const due = (task.resetAt ?? 0) * 1000;
+  useEffect(() => {
+    if (due <= now) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(due - now + 50, 2147483647));
+    return () => clearTimeout(timer);
+  }, [due, now]);
+  if (task.outcome === 'completed')
+    return <output>{task.name} finished. Its result is saved in this conversation.</output>;
+  if (task.outcome === 'stopped')
+    return (
+      <output>
+        Recovery stopped for {task.name}. Review its saved progress before continuing.
+      </output>
+    );
+  if (task.outcome === 'unconfirmed')
+    return (
+      <output>
+        The provider did not confirm completion of {task.name}. Review the saved work or draft a
+        follow-up.
+      </output>
+    );
+  if (task.requested)
+    return (
+      <output>
+        The Mac recorded a recovery request for {task.name}. Refresh to check progress or review the
+        saved work.
+      </output>
+    );
+  return (
+    <button type="button" disabled={!onResume || now < due} onClick={() => onResume?.(task)}>
+      {`Resume ${task.name}`}
+    </button>
   );
 }
 
@@ -531,6 +592,8 @@ const TranscriptBlock = memo(
     withCard,
     cardOpen,
     onShowCard,
+    onDraftNextStep,
+    onResumeResearch,
   }: TranscriptBlockProps) {
     const blockId = block.kind === 'tools' ? block.id : block.message.id;
     return block.kind === 'tools' ? (
@@ -546,6 +609,61 @@ const TranscriptBlock = memo(
           </div>
         </div>
       </div>
+    ) : block.message.notice === 'interruption' ? (
+      <section
+        className="coven-notice coven-notice--diagnostic"
+        aria-label="Interrupted run"
+        data-block-id={blockId}
+      >
+        <h3>Run interrupted</h3>
+        <p>{block.message.text}</p>
+        {block.message.workProgress?.length ? (
+          <ul aria-label="Recorded research progress">
+            {block.message.workProgress.map((line, index) => (
+              <li key={`${index}-${line}`}>{line}</li>
+            ))}
+          </ul>
+        ) : (
+          <p>
+            Review the saved replies and tool activity above. The provider did not report which
+            researchers finished. You can name the remaining work in a follow-up.
+          </p>
+        )}
+        {block.message.progressStart && (
+          <button
+            type="button"
+            onClick={(event) => {
+              const start = event.currentTarget
+                .closest('.fr-transcript')
+                ?.querySelector<HTMLElement>(`[data-block-id="${block.message.progressStart}"]`);
+              if (start) {
+                start.focus({ preventScroll: true });
+                start.scrollIntoView({ block: 'start' });
+              }
+            }}
+          >
+            Review this turn from the beginning
+          </button>
+        )}
+        {block.message.researchActions?.map((task) => (
+          <ResumeResearch key={task.id} task={task} onResume={onResumeResearch} />
+        ))}
+        {onDraftNextStep && (
+          <button type="button" onClick={onDraftNextStep}>
+            Draft a follow-up
+          </button>
+        )}
+        {block.message.report && (
+          <Disclosure label="View diagnostic report">
+            <pre>{block.message.report}</pre>
+            <CopyButton
+              className="coven-notice-copy"
+              text={block.message.report}
+              label="Copy report"
+            />
+          </Disclosure>
+        )}
+      </section>
     ) : block.message.role === 'output' ? (
       // Raw engine output: text the runtime printed outside the
       // protocol. Shown as it came, attributed to no one.
@@ -566,7 +684,7 @@ const TranscriptBlock = memo(
         {block.message.text}
       </p>
     ) : block.message.role === 'user' ? (
-      <div className="fr-user fr-msg" data-block-id={blockId}>
+      <div className="fr-user fr-msg" tabIndex={-1} data-block-id={blockId}>
         <div className="fr-user-body">
           <div className="fr-bubble fr-bubble--user coven-message" data-quote-source={blockId}>
             {block.message.text}
@@ -656,6 +774,8 @@ const TranscriptBlock = memo(
     previous.cardOpen === next.cardOpen &&
     previous.onReadAttachment === next.onReadAttachment &&
     previous.onShowCard === next.onShowCard &&
+    previous.onDraftNextStep === next.onDraftNextStep &&
+    previous.onResumeResearch === next.onResumeResearch &&
     sameBlock(previous.block, next.block),
 );
 
@@ -754,6 +874,10 @@ export function ChatLayout(props: ChatLayoutProps) {
   }
   const [inspector, setInspector] = useState(() => tier === 'wide');
   const [query, setQuery] = useState('');
+  const [visits, setVisits] = useState<Location[]>([]);
+  const visit = visits.at(-1);
+  const reviewing = visit?.familiar === props.familiarId && Boolean(props.sessionId);
+  if (visit && !reviewing) setVisits([]);
   const [tab, setTab] = useState<InspectorTab>('overview');
   // The familiar whose Screen tab has been opened. Its viewer stays mounted,
   // hidden, while another tab shows, so the connection survives the switch.
@@ -917,7 +1041,12 @@ export function ChatLayout(props: ChatLayoutProps) {
   // An existing chat keeps the harness it started on. Before the harness could
   // be chosen, Chat started every chat on Coven Code.
   const chatHarness = session ? (session.harness ?? 'coven-code') : undefined;
-  const run = runOptions(preferences, chatHarness);
+  const run = useMemo(() => runOptions(preferences, chatHarness), [preferences, chatHarness]);
+  const { onResumeResearch } = props;
+  const resumeResearch = useCallback(
+    (task: ResearchAction) => onResumeResearch?.(task, run),
+    [onResumeResearch, run],
+  );
   // Only Coven Code takes attached files; the host refuses them for the others.
   const onAttach = canAttach(run, chatHarness) ? props.onAttach : undefined;
   const name = familiar?.name ?? 'Coven';
@@ -1063,6 +1192,11 @@ export function ChatLayout(props: ChatLayoutProps) {
     },
   };
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const draftNextStep = useCallback(() => {
+    const field = composerRef.current;
+    field?.focus();
+    field?.scrollIntoView?.({ block: 'nearest' });
+  }, []);
   // The field turns off while a run stops and while the chat is read again after a
   // run, and that drops focus. If the field had it, give it back when the field comes
   // on again, unless focus has already gone somewhere else. Chromium takes focus off
@@ -1159,6 +1293,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   const previousSession = useRef(props.sessionId);
   // biome-ignore lint/correctness/useExhaustiveDependencies: new messages and the live row change the transcript's scroll height; a passage waiting to be quoted holds it, and letting go of one is no reason to scroll.
   useEffect(() => {
+    if (reviewing) return;
     if (previousSession.current !== props.sessionId) {
       // A position held for an earlier-turns read belongs to the old chat.
       keepFromBottom.current = null;
@@ -1175,7 +1310,23 @@ export function ChatLayout(props: ChatLayoutProps) {
     }
     if (transcript && nearBottom.current && !quote.holding)
       transcript.scrollTop = transcript.scrollHeight;
-  }, [props.messages, props.sessionId, props.busy, props.loading]);
+  }, [props.messages, props.sessionId, props.busy, props.loading, reviewing]);
+  useEffect(() => {
+    if (!visit) return;
+    const node = transcriptRef.current?.querySelector<HTMLElement>(
+      `[data-block-id="${visit.first}"]`,
+    );
+    if (!node) return;
+    node.tabIndex = -1;
+    node.focus({ preventScroll: true });
+    node.scrollIntoView?.({ block: 'center' });
+    node.classList.add('recall-target');
+    const timer = setTimeout(() => node.classList.remove('recall-target'), 2400);
+    return () => {
+      clearTimeout(timer);
+      node.classList.remove('recall-target');
+    };
+  }, [visit]);
   const unseen = showLatest ? Math.max(0, props.messages.length - seenCount.current) : 0;
   const lastMessage = props.messages[props.messages.length - 1];
   const counts = useMemo(() => activityCounts(props.messages), [props.messages]);
@@ -1190,7 +1341,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   // keystroke.
   const blocks = useMemo(() => {
     const built: TranscriptBlockData[] = [];
-    for (const message of props.messages) {
+    for (const message of reviewing && visit ? visit.messages : props.messages) {
       const last = built[built.length - 1];
       if (message.tool) {
         const row: ToolRow = {
@@ -1208,12 +1359,12 @@ export function ChatLayout(props: ChatLayoutProps) {
       }
     }
     const tail = built[built.length - 1];
-    if (runningTool && tail?.kind === 'tools') {
+    if (!reviewing && runningTool && tail?.kind === 'tools') {
       const row = tail.rows[tail.rows.length - 1];
       if (row) tail.rows[tail.rows.length - 1] = { ...row, running: true };
     }
     return built;
-  }, [props.messages, runningTool]);
+  }, [props.messages, runningTool, reviewing, visit]);
   // Find in the conversation. Matches are marked on the page element itself,
   // so stepping through them does not re-render the memoised history.
   const [findOpen, setFindOpen] = useState(false);
@@ -1854,6 +2005,36 @@ export function ChatLayout(props: ChatLayoutProps) {
             }}
           >
             <div className="fr-column">
+              {reviewing && visit && (
+                <div className="recall-nav">
+                  <span>Reading {visit.day.slice(0, 10)}</span>
+                  {visits.length > 1 && (
+                    <button type="button" onClick={() => setVisits((v) => v.slice(0, -1))}>
+                      Back
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab('recall');
+                      openInspector();
+                    }}
+                  >
+                    Results
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      nearBottom.current = true;
+                      setVisits([]);
+                      setShowLatest(false);
+                      transcriptRef.current?.focus();
+                    }}
+                  >
+                    Latest
+                  </button>
+                </div>
+              )}
               {props.status && !props.ready ? (
                 <Disclosure label="Coven setup required" defaultOpen className="coven-connection">
                   <div className="coven-status-row">
@@ -1866,7 +2047,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                   </div>
                 </Disclosure>
               ) : null}
-              {props.partialHistory ? (
+              {!reviewing && props.partialHistory ? (
                 <div className="coven-notice coven-history-notice" role="note">
                   {props.onLoadEarlier ? (
                     <>
@@ -1946,6 +2127,12 @@ export function ChatLayout(props: ChatLayoutProps) {
                   withCard={Boolean(familiar)}
                   cardOpen={inspector && tab === 'overview'}
                   onShowCard={onShowCard}
+                  onDraftNextStep={composerDisabled ? undefined : draftNextStep}
+                  onResumeResearch={
+                    props.ready && !props.busy && !props.loading && onResumeResearch
+                      ? resumeResearch
+                      : undefined
+                  }
                 />
               </LinkReviewContext.Provider>
               {props.budget?.unfinished ? (
@@ -1967,7 +2154,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                   )}
                 </div>
               ) : null}
-              {liveRow ? (
+              {!reviewing && liveRow ? (
                 <div className="fr-thinking-row coven-live-row">
                   <FamiliarAvatar name={name} avatarUrl={familiar?.avatarUrl} size={22} />
                   <ThinkingIndicator label={liveRow} />
@@ -1975,7 +2162,11 @@ export function ChatLayout(props: ChatLayoutProps) {
               ) : null}
               {/* A chat Coven couldn't load isn't a new one: its error says what
                 happened, and "the start of your conversation" would contradict it. */}
-              {!props.messages.length && !props.loading && !runHere && !session?.unavailable ? (
+              {!reviewing &&
+              !props.messages.length &&
+              !props.loading &&
+              !runHere &&
+              !session?.unavailable ? (
                 <div className="fr-thread-empty">
                   {familiar ? (
                     <FamiliarAvatar name={name} avatarUrl={familiar.avatarUrl} size={36} ring />
@@ -2003,7 +2194,7 @@ export function ChatLayout(props: ChatLayoutProps) {
           </div>
           <div className="fr-composer-wrap">
             <div className="fr-composer-inner" ref={composerAreaRef}>
-              {showLatest && (
+              {!reviewing && showLatest && (
                 <button
                   type="button"
                   className="coven-jump-latest"
@@ -2296,6 +2487,26 @@ export function ChatLayout(props: ChatLayoutProps) {
               />
             </div>
             <section className="fr-inspector-panel" aria-label={titleCase(tab)}>
+              {tab === 'recall' &&
+                (session && familiar && !session.unavailable ? (
+                  <Recall
+                    key={`${familiar.id}:${session.id}`}
+                    familiar={familiar.id}
+                    head={session.id}
+                    draft={props.draft}
+                    archived={!!session.archived}
+                    onOpen={(location) => {
+                      setVisits((v) => [...v.slice(-4), location]);
+                      if (inspectorOverlay) closeDrawers();
+                    }}
+                    onDraft={(draft) => {
+                      props.onDraft(draft);
+                      if (inspectorOverlay) closeDrawers();
+                    }}
+                  />
+                ) : (
+                  <p>Open a saved conversation to explore its history.</p>
+                ))}
               {tab === 'overview' ? (
                 <div className="fr-stack">
                   {familiar ? (

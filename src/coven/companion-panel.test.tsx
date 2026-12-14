@@ -26,6 +26,11 @@ describe('iPhone companion controls', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Turn on companion' }));
     expect(await screen.findByLabelText('Private pairing link')).toHaveValue(link);
     expect(await screen.findByAltText('Scan with Chat on your iPhone')).toBeVisible();
+    const help = screen.getByRole('button', { name: 'My iPhone can’t connect' });
+    expect(help).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(help);
+    expect(help).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText(/Local Network access/)).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Close companion' }));
     expect(screen.queryByLabelText('Private pairing link')).not.toBeInTheDocument();
     expect(api.disable).not.toHaveBeenCalled();

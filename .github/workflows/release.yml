@@ -410,6 +410,10 @@ jobs:
       # The pull-request run tested a temporary merge commit. Re-run the
       # release-relevant checks against the exact, API-verified tagged tree.
       - run: corepack pnpm install --frozen-lockfile
+      - name: Verify qualified Coven and engine releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/runtime-compatibility.mjs --live
       - run: corepack pnpm lint
       - run: corepack pnpm typecheck
       - run: corepack pnpm test:unit:normal
@@ -505,6 +509,12 @@ jobs:
         with:
           toolchain: 1.95.0
           targets: ${{ matrix.target }}
+
+      - name: Prepare verified Linux bundler tools
+        if: runner.os == 'Linux'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/prepare-bundler-tools.mjs
 
       # Tauri's Linux build needs the GTK and WebKit development headers. This
       # list is transcribed from .github/ci-image/Dockerfile (which bakes the
@@ -855,6 +865,9 @@ jobs:
             fi
           done
           corepack pnpm exec tauri build "${args[@]}"
+      - name: Check AppImage uses the host Wayland client
+        if: runner.os == 'Linux'
+        run: bash scripts/ci/check-appimage-wayland.sh src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage
 
       # Tauri notarizes and staples the .app, then builds the .dmg around it
       # and stops, so the image itself shipped un-notarized through v0.0.3
@@ -1517,6 +1530,14 @@ jobs:
           fi
 
           notes="docs/release-notes/${TAG}.md"
+          # #924: the signed v0.1.9 tag predates its corrected signing notice.
+          # A dispatch may change only that sentence, to the reviewed bytes.
+          if [[ "$TAG" == v0.1.9 && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            test "$(git rev-parse HEAD)" = fd31c14d9841b8ef6e1a220f8cfc8fbc76669b3b
+            sed 's|^Before installing, check that your Mac disk image .*timestamp\.|Both Mac disk images are signed and notarized. Both Windows installers are Authenticode-signed and timestamped.|' "$notes" > "$notes.tmp"
+            echo "9f10ede3fd6cd406f08a7ce3db406e41d0538d5bb359089dd16786591717f346  $notes.tmp" | shasum -a 256 -c -
+            mv "$notes.tmp" "$notes"
+          fi
           node scripts/release-notes.mjs "${TAG}" release
           if [ "${WINDOWS_SIGNED}" != "true" ] || ! grep -Fqi 'Authenticode-signed' "${notes}"; then
             echo "::error::Verify Windows signing and document the signed installers in the release notes."
