@@ -52,7 +52,9 @@ Each invocation prints its directory under `.artifacts/installer-pin/`. Inspect 
 
 ### Exercise the no-launch Missions contract
 
-On macOS with `jq`, use the pinned tools from the repository root. The ignored test needs a familiar with an active ledger revision. Creating a roster entry alone leaves the ledger empty. This check uses Coven 0.5.2 and its `r0-read.1` envelope, which records work and settles it as unavailable. Stop and review [#155](https://github.com/OpenCoven/chat/issues/155) if the installer pin or envelope changes. Use a short temporary path for the daemon socket.
+This check reproduces the published v0.1.9 behavior. Run it on macOS with `jq` from a clean, isolated checkout of the v0.1.9 tag using its pinned tools. Leave the version guard intact. The test expects Coven 0.5.2 and the `r0-read.1` envelope, which records work and settles it as unavailable. It needs a familiar with an active ledger revision. Creating a roster entry alone leaves the ledger empty. Use a short temporary path for the daemon socket.
+
+On current main the installer reader returns 0.5.3, so the guard stops before downloading anything. To check compatibility in a disposable profile with its own running daemon, run `coven missions envelopes --json | jq -r '.envelopes[].id'` using that profile's CLI. Version 0.5.3 reports `r0-read.2`. Chat expects `r0-read.1` and refuses submission without it. Follow the compatibility work in [#155](https://github.com/OpenCoven/chat/issues/155). Do not substitute a different envelope or run an older CLI against an upgraded store.
 
 ```bash
 (
