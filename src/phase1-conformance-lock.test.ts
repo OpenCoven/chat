@@ -80,8 +80,8 @@ const committedHarnessAuthority = JSON.parse(
   readFileSync(resolve(projectRoot, 'phase1-conformance.lock.json'), 'utf8'),
 ).harnessAuthority;
 const expectedBehaviorAuthority = {
-  revision: 'f86a795023dbfd465707e86b9c4a068beb40c555',
-  tree: '8d32e0f841c9c0a26fa38d38aea8351fdb30d322',
+  revision: '4b96c1abddd2f27a43ee47153aee18bfb766257d',
+  tree: 'c497df7eb823603c2fb2eb9988c29ec7b7de1322',
   files: [
     {
       path: 'scripts/owned-temp-directory.mjs',
@@ -135,8 +135,8 @@ const expectedBehaviorAuthority = {
     },
     {
       path: '.github/workflows/ci.yml',
-      blob: '60cf6856207f23be30bc49962911b4affa2715cd',
-      sha256: 'c0ae5405786337914fef82fb63f0d83c092e94252af9846be9c18b1ec7735f20',
+      blob: '702f9784341f81de3f6e056a9a4925a9c230dbd8',
+      sha256: 'bb00ef73fb4d907bc20c9f3737bec8609dbe7be956d5331c689e04550c38fbd3',
     },
     {
       path: '.github/workflows/client-v1-conformance.yml',
