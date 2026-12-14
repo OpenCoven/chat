@@ -165,6 +165,9 @@ describe('first-run setup', () => {
       setupReturning(report({ coven: { ok: false, databaseProblem }, engine: { ok: false } })),
     );
     expect(step('Coven')).toHaveTextContent(databaseProblem);
+    expect(screen.queryByText(/Install Coven first/)).toBeNull();
+    expect(screen.queryByRole('heading', { name: /Model sign-in/ })).toBeNull();
+    expect(screen.queryByRole('heading', { name: /A familiar/ })).toBeNull();
     expect(
       screen.queryByRole('button', {
         name: /Install Coven|Update Coven|Continue to Chat|Create familiar/,
@@ -183,6 +186,9 @@ describe('first-run setup', () => {
       ),
     );
     expect(step('Coven')).toHaveTextContent('Finish active sessions first.');
+    expect(screen.queryByText(/Install Coven first/)).toBeNull();
+    expect(screen.queryByRole('heading', { name: /Model sign-in/ })).toBeNull();
+    expect(screen.queryByRole('heading', { name: /A familiar/ })).toBeNull();
     expect(
       screen.queryByRole('button', { name: /Install Coven|Update Coven|Continue to Chat/ }),
     ).toBeNull();

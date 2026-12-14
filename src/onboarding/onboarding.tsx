@@ -169,9 +169,13 @@ export function Onboarding({
         ) : (
           <ol className="coven-onboarding-steps">
             <CovenStep report={phase.report} runner={runner} />
-            <EngineStep report={phase.report} runner={runner} />
-            <SignInStep report={phase.report} runner={runner} />
-            <FamiliarStep report={phase.report} setup={setup} onCreated={() => void check()} />
+            {!phase.report.coven.databaseProblem && !phase.report.coven.daemonProblem && (
+              <>
+                <EngineStep report={phase.report} runner={runner} />
+                <SignInStep report={phase.report} runner={runner} />
+                <FamiliarStep report={phase.report} setup={setup} onCreated={() => void check()} />
+              </>
+            )}
           </ol>
         )}
         {phase.kind === 'checking' ? null : (
@@ -439,15 +443,7 @@ function EngineStep({ report, runner }: { report: SetupReport; runner: Runner })
           <Command command={command} />
         </>
       ) : (
-        <p>
-          {report.coven.databaseProblem
-            ? 'Check the database first.'
-            : report.coven.daemonProblem
-              ? 'Check the running daemon first.'
-              : covenOutdated(report)
-                ? 'Update Coven first.'
-                : 'Install Coven first.'}
-        </p>
+        <p>{covenOutdated(report) ? 'Update Coven first.' : 'Install Coven first.'}</p>
       )}
     </Step>
   );
