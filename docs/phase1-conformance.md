@@ -3146,6 +3146,10 @@ The v0.1.6 release preparation landed in [PR #768](https://github.com/OpenCoven/
 
 [PR #864](https://github.com/OpenCoven/chat/pull/864) landed in merge commit `8c6c8227cce0e0d9474c2611ab504613866934be`, tree `ba17627b62145d4f350255318a6d55e207e29e8b`. All 25 governed files match the v0.1.8 authority. Three of the ten production entries changed. `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` record recovery dependencies, and `src-tauri/src/lib.rs` declares the recovery module. The Chat, SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This update records source identity only.
 
+## v0.1.10 package-version authority
+
+[PR #945](https://github.com/OpenCoven/chat/pull/945) merged at `45824ba03cbbdeaf9c848bedbcfb85c16141e3f6`, tree `1f5a2904f28572436213bcd2a8ff62e342f4abe8`. All governed harness files match the CLI discovery and AppImage authority. Only two production entries changed. The Chat package version in `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` is now 0.1.10. The SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This entry records source identity only.
+
 ## CLI discovery and AppImage authority
 
 [PR #938](https://github.com/OpenCoven/chat/pull/938) landed at `f54ad25f6a41c2a7b5a4a379e9b6d0561527ffa2` with one parent. The next first-parent merge, [PR #940](https://github.com/OpenCoven/chat/pull/940) at `4b96c1abddd2f27a43ee47153aee18bfb766257d`, tree `c497df7eb823603c2fb2eb9988c29ec7b7de1322`, retained all three changed files byte for byte. It supplies the merge required by the authority check.
