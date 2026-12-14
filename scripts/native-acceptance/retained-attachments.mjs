@@ -185,7 +185,7 @@ function retainedPath(record) {
   return join(data, 'coven-attachments', record.attachment_run_id, '0-' + filename);
 }
 async function select(i) {
-  await press('button', names[i]);
+  await app.chooseFamiliar(names[i], { timeout: 45000 });
   await app.one('textbox', 'Message ' + names[i], { timeout: 45000 });
 }
 async function send(i) {
