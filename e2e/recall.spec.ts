@@ -100,7 +100,7 @@ for (const width of [1440, 900, 480]) {
       await expect(hit).toBeVisible();
       await page.getByRole('button', { name: 'Timeline', exact: true }).click();
       await expect(hit).toBeVisible();
-      await expect(page.locator('.recall output')).toContainText('Page 1');
+      await expect(page.locator('.recall output')).toContainText('Page 1 · 1 result for “archive”');
       // A filter shows as a removable chip; Clear all removes it and the words.
       await page.getByRole('button', { name: 'Filters', exact: true }).click();
       await page.getByRole('button', { name: 'Last month' }).click();

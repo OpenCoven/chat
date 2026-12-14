@@ -1,5 +1,11 @@
 import { invoke } from '@tauri-apps/api/core';
-import { useEffect, useId, useRef, useState } from 'react';
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { Disclosure, FamButton } from '../design/familiars-ui';
 import { InspectorEmpty, InspectorNotice } from '../design/inspector';
 import { Icon } from '../design/minimal-icons';
@@ -65,6 +71,37 @@ const words = (query: string) => query.trim().split(/\s+/);
 const pageSize = 20;
 /** A host message without the "Error: " that String() puts in front of it. */
 const plain = (message: string) => message.replace(/^Error: /, '');
+
+/**
+ * What the polite status says once a search settles, such as "Page 1 · 3
+ * results for “release”". It changes once per search, after the debounce,
+ * so a screen reader hears the count rather than every keystroke.
+ */
+export function summary(count: number, query: string, page: number) {
+  const words = query.trim();
+  return `Page ${page} · ${count} ${count === 1 ? 'result' : 'results'}${words ? ` for “${words}”` : ''}`;
+}
+
+const RESULT_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End']);
+
+/**
+ * Up and Down move between results, Home and End to the first and last,
+ * from any result's own button. Tab still reaches each result's controls.
+ */
+function moveBetweenResults(event: ReactKeyboardEvent<HTMLElement>) {
+  const target = event.target as HTMLElement;
+  if (!RESULT_KEYS.has(event.key) || !target.classList.contains('recall-hit')) return;
+  const hits = [...event.currentTarget.querySelectorAll<HTMLElement>('.recall-hit')];
+  const at = hits.indexOf(target);
+  const next =
+    event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? hits.length - 1
+        : Math.min(hits.length - 1, Math.max(0, at + (event.key === 'ArrowDown' ? 1 : -1)));
+  event.preventDefault();
+  hits[next]?.focus();
+}
 
 // A single assistant event can render as several prose rows separated by tools.
 export function sourceRow(messages: ChatMessage[], first: number, query: string) {
@@ -683,7 +720,8 @@ export function Recall({
     );
   }
   return (
-    <div className="recall" ref={panel}>
+    // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys only move focus between the results' own buttons.
+    <div className="recall" ref={panel} onKeyDown={moveBetweenResults}>
       <div className="recall-head">
         <label htmlFor={searchId} className="recall-search-label">
           Search this familiar’s history
@@ -922,7 +960,7 @@ export function Recall({
             : !page
               ? 'Searching…'
               : page.hits.length
-                ? `Page ${offset / pageSize + 1} · ${page.hits.length} ${page.hits.length === 1 ? 'result' : 'results'} on this page`
+                ? summary(page.hits.length, query, offset / pageSize + 1)
                 : '')}
       </output>
       {longQuery ? (

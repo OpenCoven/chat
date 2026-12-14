@@ -818,3 +818,32 @@ it('merges a topic into another by choosing it, not by typing its name', async (
   // The view follows the merge to the group it joined.
   expect(button('Remove filter: release')).toBeInTheDocument();
 });
+
+it('moves between results with the arrow keys, Home and End', async () => {
+  await showRecall(() => ({
+    hits: ['One', 'Two', 'Three'].map((excerpt, first) => ({ ...hit, first, excerpt })),
+    more: false,
+  }));
+  const one = button(/One/);
+  one.focus();
+  fireEvent.keyDown(one, { key: 'ArrowDown' });
+  expect(button(/Two/)).toHaveFocus();
+  fireEvent.keyDown(button(/Two/), { key: 'End' });
+  expect(button(/Three/)).toHaveFocus();
+  fireEvent.keyDown(button(/Three/), { key: 'ArrowDown' });
+  expect(button(/Three/)).toHaveFocus();
+  fireEvent.keyDown(button(/Three/), { key: 'Home' });
+  expect(one).toHaveFocus();
+  // The keys belong to the results only: in the search field they do nothing here.
+  const search = screen.getByRole('searchbox');
+  search.focus();
+  fireEvent.keyDown(search, { key: 'ArrowDown' });
+  expect(search).toHaveFocus();
+});
+
+it('announces one summary per search, naming the words', async () => {
+  await showRecall();
+  change(screen.getByRole('searchbox'), 'decision');
+  await settle();
+  expect(screen.getByRole('status')).toHaveTextContent('Page 1 · 1 result for “decision”');
+});
