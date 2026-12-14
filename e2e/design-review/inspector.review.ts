@@ -381,6 +381,10 @@ for (const scheme of SCHEMES) {
           await inspector.getByRole('button', { name: 'Review mission' }).click();
           await shot(page, name('03-review'));
         }
+        if (state === '05-finished') {
+          await inspector.getByRole('button', { name: 'Remove', exact: true }).click();
+          await shot(page, name('05b-remove-confirm'));
+        }
         await page.close();
       }
 

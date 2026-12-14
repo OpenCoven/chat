@@ -496,6 +496,13 @@ describe('Missions tab', () => {
     expect(api.get).toHaveBeenCalledWith(ID);
     expect(api.watch).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    // It asks once; Keep leaves the mission where it was.
+    expect(api.remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    expect(screen.getByText('Couldn’t run')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(screen.getByRole('group', { name: 'Remove this mission?' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove mission' }));
     await waitFor(() => expect(screen.queryByText('Couldn’t run')).not.toBeInTheDocument());
     expect(api.remove).toHaveBeenCalledWith(ID);
   });
@@ -793,5 +800,19 @@ describe('Missions tab errors', () => {
     expect(screen.getByText('5 over the 200 limit')).toBeVisible();
     expect(title).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByRole('button', { name: 'Review mission' })).toBeDisabled();
+  });
+
+  it('labels a mission Coven no longer has, and asks before forgetting it', async () => {
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+      get: vi.fn().mockResolvedValue({ kind: 'gone', missionId: ID }),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    expect(await screen.findByText('Not found')).toBeVisible();
+    expect(screen.getByText(/Coven no longer has this mission/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(api.remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove mission' }));
+    await waitFor(() => expect(api.remove).toHaveBeenCalledWith(ID));
   });
 });

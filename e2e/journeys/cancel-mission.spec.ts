@@ -171,6 +171,7 @@ test('cancelling a mission: stop one, keep the other, and a cancel that comes to
 
   await test.step('Remove forgets the cancelled mission and leaves the finished one', async () => {
     await card(firstTitle).getByRole('button', { name: 'Remove' }).click();
+    await card(firstTitle).getByRole('button', { name: 'Remove mission' }).click();
     await expect(card(firstTitle)).toHaveCount(0);
     await expect(card(secondTitle)).toContainText('Finished');
     expect(await requests('mission_remove')).toEqual([

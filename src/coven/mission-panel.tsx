@@ -54,6 +54,15 @@ const STATE_TONE: Record<MissionState, PillTone> = {
   unavailable: 'warning',
 };
 
+/** What a card without Coven's view of the mission is waiting on, in a word or two. */
+const KIND_PILL: Record<string, [string, PillTone]> = {
+  checking: ['Checking', 'active'],
+  'never-sent': ['Not sent', 'neutral'],
+  gone: ['Not found', 'warning'],
+  unverified: ['Owner unverified', 'warning'],
+  mismatch: ['Other Coven setup', 'warning'],
+};
+
 const LOCAL_OWNER = 'principal:coven-local-owner:';
 
 /** Who owns the mission in words; the exact identifier stays under Technical details. */
@@ -857,7 +866,32 @@ function MissionCard({
   onRemove: () => void;
 }) {
   const view = viewOf(answer);
+  // Remove asks once, in place: Chat forgets the mission and can't show it again.
+  const [confirming, setConfirming] = useState(false);
+  const confirmId = useId();
+  const removeAction = confirming ? (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset draws its legend into the rule above it.
+    <div className="coven-mission-confirm" role="group" aria-labelledby={confirmId}>
+      <strong id={confirmId}>Remove this mission?</strong>
+      <p>Chat forgets it and can’t show it again.</p>
+      <div className="coven-missions-actions">
+        <FamButton size="sm" onClick={() => setConfirming(false)}>
+          Keep
+        </FamButton>
+        <FamButton size="sm" variant="primary" onClick={onRemove}>
+          Remove mission
+        </FamButton>
+      </div>
+    </div>
+  ) : (
+    <div className="coven-missions-actions">
+      <FamButton size="sm" onClick={() => setConfirming(true)}>
+        Remove
+      </FamButton>
+    </div>
+  );
   if (!view) {
+    const [pill, tone] = KIND_PILL[answer.kind] ?? ['Mission', 'neutral'];
     const text =
       answer.kind === 'checking'
         ? 'Checking whether Coven received this mission. Chat will keep asking.'
@@ -870,22 +904,27 @@ function MissionCard({
               : 'Restore the original Coven setup to view this mission.';
     return (
       <li className="coven-mission fr-card fr-card--lift" data-kind={answer.kind}>
-        <p>{text}</p>
-        <div className="coven-missions-actions">
-          {answer.kind === 'checking' || answer.kind === 'mismatch' ? (
-            <FamButton size="sm" onClick={onCheck}>
-              Check again
-            </FamButton>
-          ) : answer.kind === 'gone' ? (
-            <FamButton size="sm" onClick={onRemove}>
-              Remove
-            </FamButton>
-          ) : (
-            <FamButton size="sm" onClick={onDismiss}>
-              Dismiss
-            </FamButton>
-          )}
+        <div className="coven-mission-head">
+          <StatusPill tone={tone} className="coven-mission-state">
+            {pill}
+          </StatusPill>
         </div>
+        <p className="coven-mission-reason">{text}</p>
+        {answer.kind === 'gone' ? (
+          removeAction
+        ) : (
+          <div className="coven-missions-actions">
+            {answer.kind === 'checking' || answer.kind === 'mismatch' ? (
+              <FamButton size="sm" onClick={onCheck}>
+                Check again
+              </FamButton>
+            ) : (
+              <FamButton size="sm" onClick={onDismiss}>
+                Dismiss
+              </FamButton>
+            )}
+          </div>
+        )}
       </li>
     );
   }
@@ -965,11 +1004,7 @@ function MissionCard({
           </FamButton>
         </div>
       ) : view.terminal ? (
-        <div className="coven-missions-actions">
-          <FamButton size="sm" onClick={onRemove}>
-            Remove
-          </FamButton>
-        </div>
+        removeAction
       ) : null}
     </li>
   );

@@ -236,3 +236,24 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* Remove asks once, in place, before Chat forgets the mission. */
+.coven-mission-confirm {
+  display: grid;
+  gap: 6px;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.coven-mission-confirm strong {
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.coven-mission-confirm p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
