@@ -14,7 +14,11 @@ happen. You don't need Cave, a Cave pairing, or a separate demo build.
 
 ### Availability
 
-Download the installers and checksums for the [v0.1.9 prerelease](https://github.com/OpenCoven/chat/releases/tag/v0.1.9). If Chat reports “Coven output exceeded the local safety limit” while loading a long session list, update without deleting your history.
+Download the installers and checksums for the [v0.1.10 prerelease](https://github.com/OpenCoven/chat/releases/tag/v0.1.10). From v0.1.3 or later, save your work and choose **Settings › About › Check for updates**, then **Restart to update**.
+
+If you saw “unsupported ward_audit schema fingerprint”, keep your database, familiars and conversations in place. Choose **Update Coven** if prompted. Chat can install its own compatible CLI without replacing your terminal copy. If the error persists, finish any active work, update other apps sharing the same database and choose **Check again**. Share the version report without local paths or messages. Avoid downgrading or deleting any database files.
+
+On Fedora, use the new AppImage directly if the old window could not open. On Ubuntu, use the Debian package if you depend on screen-reader heading navigation during setup. [AppImage accessibility issue](https://github.com/OpenCoven/chat/issues/962)
 
 | Platform | Package | Before installing |
 | --- | --- | --- |
@@ -577,7 +581,7 @@ provider reports calls as text only, so those rows carry the one-line summary al
 The inspector's **Missions** tab is for read-only work in a familiar's project. Mission support depends on the installed version of Coven.
 
 - The published Chat v0.1.9 installer offers Coven 0.5.2. It can record a mission, but the mission ends as *Couldn't run* with “Nothing ran”.
-- The v0.1.10 candidate selects Coven 0.5.3. It offers a different read-only mission format. Chat can't send a mission with that format yet, so the tab reports that read-only missions are unavailable. Keep your current installation and data in place. Downgrading can make the local database unreadable.
+- Chat v0.1.10 selects Coven 0.5.3. It offers a different read-only mission format. Chat can't send a mission with that format yet, so the tab reports that read-only missions are unavailable. Keep your current installation and data in place. Downgrading can make the local database unreadable.
 
 When the installed Coven offers a format Chat supports, follow these steps.
 
