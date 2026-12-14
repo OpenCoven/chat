@@ -586,8 +586,9 @@ When the installed Coven offers a format Chat supports, follow these steps.
    instructions show how much room is left near their limits, and the form says what is still
    missing before you can review. Once missions are listed, the form waits behind **New
    mission**; **Cancel** clears it.
-2. **Review mission** shows exactly what will be sent: the familiar and the version Coven has on
-   record for it, the project, how it runs, and the time limit. Nothing is sent until you choose
+2. **Review mission** shows exactly what will be sent: the title and instructions first, then the
+   familiar and the version Coven has on record for it, the project, how it runs, and the time
+   limit. The exact revision is under **Technical details**. Nothing is sent until you choose
    **Send mission**.
 3. The mission then shows Coven's state for it, such as *Waiting to start*, *Running*,
    *Finished* or *Couldn't run*, with the reason in plain words. **Cancel mission** stops one

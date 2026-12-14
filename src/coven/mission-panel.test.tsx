@@ -179,6 +179,11 @@ describe('Missions tab', () => {
     expect(review).toHaveTextContent(REVISION);
     expect(review).toHaveTextContent('/work/chat');
     expect(review).toHaveTextContent('On this computer, read-only. No paid cloud.');
+    // The title leads; the exact revision waits under Technical details.
+    expect(within(review).getByRole('heading', { name: 'Why does the build fail?' })).toBeVisible();
+    expect(within(review).getByText(`Revision ${REVISION}`)).not.toBeVisible();
+    fireEvent.click(within(review).getByRole('button', { name: 'Technical details' }));
+    expect(within(review).getByText(`Revision ${REVISION}`)).toBeVisible();
     expect(api.submit).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Send mission' }));
     expect(await screen.findByText('Couldn’t run')).toBeVisible();

@@ -526,26 +526,15 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
           aria-label="Review mission"
         >
           <span className="fr-eyebrow">Review before sending</span>
+          {/* What is sent leads: the title, then the instructions as written. */}
+          <h3 className="coven-missions-review-title">{statement.trim()}</h3>
+          <p className="coven-missions-review-prompt">{prompt}</p>
           <div className="fr-rows">
-            <div className="fr-row">
-              <span className="fr-row-label">Mission</span>
-              <span className="fr-row-value">{statement.trim()}</span>
-            </div>
-            <div className="fr-row coven-missions-instructions">
-              <span className="fr-row-label">Instructions</span>
-              <p>{prompt}</p>
-            </div>
             <div className="fr-row">
               <span className="fr-row-label">Familiar</span>
               <span className="fr-row-value">
                 {name}, version {version(preparation.revisionId)}
               </span>
-            </div>
-            <div className="fr-row">
-              <span className="fr-row-label">Revision</span>
-              <code className="fr-row-value coven-row-value--path" title={preparation.rootId}>
-                <bdi>{preparation.revisionId}</bdi>
-              </code>
             </div>
             <div className="fr-row">
               <span className="fr-row-label">Project</span>
@@ -562,6 +551,10 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
               <span className="fr-row-value">{timeLimit} minutes</span>
             </div>
           </div>
+          {/* The exact revision Coven will check, for anyone comparing it with Coven's own record. */}
+          <TechnicalDetails
+            detail={[`Revision ${preparation.revisionId}`, `Root ${preparation.rootId}`]}
+          />
           <p className="coven-missions-detail">
             If Coven can’t run the mission, it ends as “Couldn’t run” and nothing in the project
             changes.

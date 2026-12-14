@@ -91,17 +91,6 @@
   direction: ltr;
 }
 
-.coven-missions-review .fr-row.coven-missions-instructions {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
-}
-
-.coven-missions-instructions p {
-  margin: 0;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
 .coven-missions-status,
 .coven-missions-detail {
   display: block;
@@ -231,4 +220,26 @@
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: end;
+}
+
+/* Review: the mission itself first, then where and how it runs. */
+.coven-missions-review-title {
+  margin: 2px 0 0;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.coven-missions-review-prompt {
+  max-height: 180px;
+  margin: 0 0 4px;
+  padding: 8px 10px;
+  overflow: auto;
+  border-left: 2px solid var(--border-strong);
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
