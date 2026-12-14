@@ -319,8 +319,9 @@ try {
     await select(0);
     await preview(0, 'Return');
     await press('button', 'Restore chat');
-    await toggleArchived();
-    await select(0);
+    // Restore returns to the active list and keeps Amber selected (#806).
+    await app.one('button', familiarRow(names[1]), { timeout: 45000 });
+    await app.one('textbox', 'Message ' + names[0], { timeout: 45000 });
     await preview(0);
     const files = savedInputs().map(retainedPath);
     const removed = files.find((p) => readFileSync(p, 'utf8') === contents[0]);
