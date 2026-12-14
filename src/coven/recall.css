@@ -381,3 +381,23 @@
 .recall .recall-range [aria-pressed="true"] {
   color: var(--text-primary);
 }
+
+/*
+ * The search tip describes the field for assistive tech and shows in the
+ * no-results state. Showing it on focus moved the header under a pointer
+ * that was already pressing Filters, so it stays out of the layout.
+ */
+.recall .recall-tip {
+  display: none;
+}
+.recall .fr-notice button,
+.recall .fr-inspector-empty button {
+  justify-self: start;
+}
+.recall .fr-inspector-empty {
+  padding: 32px 12px;
+}
+.recall-edit-group[data-open="true"] {
+  display: grid;
+  gap: 8px;
+}

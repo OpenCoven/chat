@@ -94,7 +94,7 @@ for (const width of [1440, 900, 480]) {
       const toggle = page.getByRole('button', { name: 'Show inspector' });
       if (await toggle.isVisible()) await toggle.click();
       await page.getByRole('button', { name: 'Recall', exact: true }).click();
-      const search = page.getByRole('searchbox', { name: 'Search this conversation' });
+      const search = page.getByRole('searchbox', { name: 'Search this familiar’s history' });
       await search.fill('archive');
       const hit = page.getByRole('button', { name: /Keep the archive local/ });
       await expect(hit).toBeVisible();

@@ -343,7 +343,7 @@ it('keeps failed write feedback after switching to the Memory view', async () =>
   write.reject(Error('Write failed'));
   await settle();
   expect(screen.getByRole('alert')).toHaveTextContent('Write failed');
-  expect(screen.getByText('Some earlier exchanges are unavailable.')).toBeVisible();
+  expect(screen.getByText('Some earlier chats can’t be searched.')).toBeVisible();
   expect(screen.getByRole('status')).toHaveTextContent('Page 1');
 });
 
@@ -741,4 +741,80 @@ it('keeps filters behind one button, shows each as a removable chip, and closes 
   expect(requests('search').at(-1)).toMatchObject({ kind: '', after: '2026-03-01' });
   expect(button('Filters, 1 on')).toHaveFocus();
   expect(button('Remove filter: From Mar 1')).toBeInTheDocument();
+});
+
+it('says what to change when nothing matches, and offers Clear all once something is set', async () => {
+  await showRecall((q) => (q.action === 'search' ? { hits: [], more: false } : undefined));
+  expect(screen.getByText('No matches')).toBeInTheDocument();
+  expect(screen.getByText(/End a word with \* to match its beginning\./)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Clear all' })).toBeNull();
+  change(screen.getByRole('searchbox'), 'nothing');
+  await settle();
+  fireEvent.click(
+    within(screen.getByText('No matches').parentElement as HTMLElement).getByRole('button', {
+      name: 'Clear all',
+    }),
+  );
+  await settle();
+  expect(screen.getByRole('searchbox')).toHaveValue('');
+  expect(screen.getByRole('searchbox')).toHaveFocus();
+});
+
+it('names the familiar’s history and describes the prefix search', async () => {
+  await showRecall();
+  const search = screen.getByRole('searchbox', { name: 'Search this familiar’s history' });
+  expect(search).toHaveAccessibleDescription(/End a word with \* to match its beginning/);
+});
+
+it('points a stale page to Rebuild index in plain words', async () => {
+  await showRecall((q) =>
+    q.action === 'search' ? { hits: [hit], more: false, stale: true } : undefined,
+  );
+  expect(screen.getByRole('group', { name: 'Some messages changed' })).toHaveTextContent(
+    'choose Rebuild index',
+  );
+});
+
+it('merges a topic into another by choosing it, not by typing its name', async () => {
+  vi.useFakeTimers();
+  call.mockImplementation(async (_, { request }) => {
+    if (request.action === 'step') return { more: false, partial: false };
+    if (request.action === 'groups')
+      return {
+        topics: [
+          { name: 'release', count: 3, day: '2026-12-01' },
+          { name: 'releases', count: 1, day: '2026-11-01' },
+        ],
+        projects: [],
+      };
+    if (request.action === 'refine') return true;
+    return { hits: [hit], more: false };
+  });
+  await act(async () => {
+    render(
+      <Recall
+        familiar="f"
+        head="current"
+        archived={false}
+        onOpen={vi.fn()}
+        onDraft={vi.fn()}
+        draft=""
+      />,
+    );
+  });
+  await settle();
+  fireEvent.click(button('Topics'));
+  await settle();
+  fireEvent.click(button(/^releases/));
+  await settle();
+  fireEvent.click(button('Edit releases'));
+  change(screen.getByLabelText('Merge into'), 'release');
+  await settle();
+  expect(requests('refine').at(-1)).toMatchObject({
+    kind: 'topic',
+    query: 'releases',
+    body: 'release',
+  });
+  // The view follows the merge to the group it joined.
+  expect(button('Remove filter: release')).toBeInTheDocument();
 });

@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Disclosure } from '../design/familiars-ui';
+import { InspectorEmpty, InspectorNotice } from '../design/inspector';
 import { Icon } from '../design/minimal-icons';
 import type { CovenRunEvent } from '../lib/coven-runtime';
 import { type ChatMessage, projectEvents } from './events';
@@ -265,9 +266,11 @@ function Entry({
         </span>
       </button>
       {hit.suggestion && !hit.memory && (
-        <small>Suggested {hit.suggestion.toLowerCase()} · Check the exchange before pinning</small>
+        <small>Looks like a {hit.suggestion.toLowerCase()}. Review it before you pin it.</small>
       )}
-      {hit.awaitingMemory && <p>Memory saved. Waiting for current results before quoting.</p>}
+      {hit.awaitingMemory && (
+        <p>Memory saved. Checking the latest results before you can quote it.</p>
+      )}
       {hit.memory && !hit.awaitingMemory && (
         <p>
           {hit.memory.kind} · {hit.memory.state}
@@ -462,7 +465,7 @@ export function Recall({
       let n = 0;
       setPartialHistory(false);
       setError('');
-      setProgress(retry ? 'Checking saved exchanges…' : 'Preparing history…');
+      setProgress(retry ? 'Checking saved chats…' : 'Preparing history…');
       do {
         const action = rebuild.current ? 'rebuild' : 'step';
         rebuild.current = false;
@@ -471,7 +474,7 @@ export function Recall({
           action,
         );
         if (cancelled) return;
-        setProgress(more ? 'Indexing earlier exchanges…' : '');
+        setProgress(more ? 'Indexing earlier chats…' : '');
         setPartialHistory(!more && partial);
         if (!more || n++ % 10 === 0) setTick((x) => x + 1);
         if (!more) return;
@@ -681,7 +684,7 @@ export function Recall({
     <div className="recall" ref={panel}>
       <div className="recall-head">
         <label htmlFor={searchId} className="recall-search-label">
-          Search this conversation
+          Search this familiar’s history
         </label>
         <div className="recall-search-row">
           <div className="recall-search">
@@ -696,7 +699,8 @@ export function Recall({
               autoComplete="off"
               value={query}
               onChange={(e) => filter(setQuery, e.target.value)}
-              placeholder="Words or a prefix like arch*"
+              placeholder="Search words"
+              aria-describedby={`${searchId}-tip`}
             />
           </div>
           <button
@@ -717,6 +721,9 @@ export function Recall({
             )}
           </button>
         </div>
+        <small id={`${searchId}-tip`} className="recall-tip">
+          End a word with * to match its beginning, such as arch*.
+        </small>
         <fieldset className="recall-views" aria-label="Recall view">
           {['Timeline', 'Topics', 'Projects', 'Memory'].map((v) => (
             <button
@@ -836,7 +843,7 @@ export function Recall({
                 <button type="button" onClick={() => filter(choose, g.name)}>
                   <strong>{g.name}</strong>
                   <small>
-                    {g.count} {g.count === 1 ? 'exchange' : 'exchanges'} · {dayLabel(g.day)}
+                    {g.count} {g.count === 1 ? 'chat' : 'chats'} · {dayLabel(g.day)}
                   </small>
                 </button>
               </li>
@@ -865,25 +872,47 @@ export function Recall({
       ) : null}
       {view === 'Projects' && page && (
         <small>
-          Recorded workspace · {page.workspace}. Repository names below are mentions only.
+          Works in {page.workspace}. These projects are only mentioned in chats; naming one doesn’t
+          give this familiar access to it.
         </small>
       )}
       {group && (view === 'Projects' || view === 'Topics') && (
-        <Disclosure label={`Refine ${group}`}>
+        <Disclosure label={`Edit ${group}`} className="recall-edit-group">
           <label>
-            Rename or use another group’s name to merge
+            Rename
             <input autoComplete="off" value={rename} onChange={(e) => setRename(e.target.value)} />
           </label>
           <button type="button" disabled={!rename.trim()} onClick={() => refine(rename.trim())}>
             Save name
           </button>
+          {groupList.some((g) => g.name !== group) && (
+            <label>
+              Merge into
+              <select
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) refine(e.target.value);
+                }}
+              >
+                <option value="">Choose a {axis === 'topic' ? 'topic' : 'project'}…</option>
+                {groupList
+                  .filter((g) => g.name !== group)
+                  .map((g) => (
+                    <option key={g.name} value={g.name}>
+                      {g.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
           <button type="button" onClick={() => refine('')}>
-            Hide group
+            Hide {group}
           </button>
+          <small>Local history lists what you renamed, merged or hid, and undoes it.</small>
         </Disclosure>
       )}
-      {saveError && <p role="alert">Memory change failed. {saveError}</p>}
-      {partialHistory && <p>Some earlier exchanges are unavailable.</p>}
+      {saveError && <p role="alert">Couldn’t save the memory. {saveError}</p>}
+      {partialHistory && <p>Some earlier chats can’t be searched.</p>}
       <output>
         {progress ||
           (invalid || error || searchError
@@ -901,26 +930,47 @@ export function Recall({
       )}
       {invalidDates && <p role="alert">Choose an end date on or after the start date.</p>}
       {(error || searchError) && (
-        <div role="alert">
-          <p>{error || searchError}</p>
-          <button
-            type="button"
-            onClick={() => {
-              if (!error && page?.hits.some((row) => row.awaitingMemory)) setTick((x) => x + 1);
-              else retryIndex(false);
-            }}
-          >
-            Retry Recall
-          </button>
-        </div>
+        <InspectorNotice
+          tone="danger"
+          alert
+          title="Recall couldn’t load results"
+          action={
+            <button
+              type="button"
+              onClick={() => {
+                if (!error && page?.hits.some((row) => row.awaitingMemory)) setTick((x) => x + 1);
+                else retryIndex(false);
+              }}
+            >
+              Retry Recall
+            </button>
+          }
+        >
+          {error || searchError}
+        </InspectorNotice>
       )}
-      {page?.stale && <p>Some messages changed. Rebuild to refresh results.</p>}
+      {page?.stale && (
+        <InspectorNotice tone="warning" title="Some messages changed">
+          Open Local history at the end of this list and choose Rebuild index to refresh results.
+        </InspectorNotice>
+      )}
       {page && !page.hits.length && !progress && (
-        <p>
+        <InspectorEmpty
+          title={view === 'Memory' ? 'No memories here' : 'No matches'}
+          action={
+            chips.length || query ? (
+              <button type="button" className="recall-clear" onClick={clearAll}>
+                Clear all
+              </button>
+            ) : undefined
+          }
+        >
           {view === 'Memory'
-            ? 'No matching memories. Pin a note from a saved exchange.'
-            : 'No matches in this conversation.'}
-        </p>
+            ? 'Pin a note from any result’s Memory and context.'
+            : chips.length
+              ? 'Try other words, or remove a filter.'
+              : 'Try other words. End a word with * to match its beginning.'}
+        </InspectorEmpty>
       )}
       {/* One flat list, so a result keeps its editor when headings come or go. */}
       {days
@@ -948,7 +998,7 @@ export function Recall({
       </div>
       <Disclosure label="Local history">
         <p>
-          Recall reads saved exchanges on this device. Rebuilding keeps your corrections and
+          Recall reads saved chats on this device. Rebuilding keeps your corrections and
           retractions.
         </p>
         {groups?.refinements?.map(({ axis, original, replacement }) => (
