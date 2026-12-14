@@ -299,10 +299,11 @@ function CovenStep({ report, runner }: { report: SetupReport; runner: Runner }) 
       </Step>
     );
   }
-  if (report.coven.daemonProblem) {
+  const problem = report.coven.databaseProblem ?? report.coven.daemonProblem;
+  if (problem) {
     return (
       <Step title="Coven" done={false}>
-        <p role="alert">{report.coven.daemonProblem}</p>
+        <p role="alert">{problem}</p>
         <RuntimeDetails />
       </Step>
     );
@@ -439,11 +440,13 @@ function EngineStep({ report, runner }: { report: SetupReport; runner: Runner })
         </>
       ) : (
         <p>
-          {report.coven.daemonProblem
-            ? 'Check the running daemon first.'
-            : covenOutdated(report)
-              ? 'Update Coven first.'
-              : 'Install Coven first.'}
+          {report.coven.databaseProblem
+            ? 'Check the database first.'
+            : report.coven.daemonProblem
+              ? 'Check the running daemon first.'
+              : covenOutdated(report)
+                ? 'Update Coven first.'
+                : 'Install Coven first.'}
         </p>
       )}
     </Step>

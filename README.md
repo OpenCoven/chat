@@ -298,6 +298,8 @@ Chat looks for updates in one place: the `updater` release on [GitHub](https://g
 
 ## First-run setup
 
+During setup, Chat asks the selected CLI where the local database lives. It checks the audit schema and references without running a migration. If Chat reports a database problem, keep the database and its companion files together. Let active sessions finish and choose **Check again**. For an unrecognized schema, check for Chat and CLI updates. If the warning persists, share the support code and **Copy Coven version details** with support. Do not delete the database or reinstall over the same data to resolve the warning.
+
 Before the chat opens, Chat checks what it needs:
 
 - **Coven:** Chat checks the CLI version before using it. This build accepts Coven 0.5.3 with run-budget support. It skips incompatible copies even if they appear first in your terminal.

@@ -235,6 +235,7 @@ pub(crate) fn diagnostics() -> Value {
         "path": path.as_deref().and_then(Path::to_str),
         "support": {
             "chat": env!("CARGO_PKG_VERSION"), "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
+            "wardAudit": if state == "qualified" { super::audit_preflight::support_state() } else { "not_checked" },
             "daemonCheck": if daemon_preflight().is_ok() { "clear" } else { "blocked" },
             "state":state, "cli":found, "source":source, "recommended":COVEN_VERSION, "matchesLaunchPath":same,
         }

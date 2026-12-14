@@ -471,6 +471,15 @@ fn check() -> Result<Value, String> {
             }));
         }
     };
+    if let Err(problem) = crate::coven_runtime::audit_preflight::check() {
+        return Ok(json!({
+            "platform": { "ok": true, "os": std::env::consts::OS },
+            "coven": { "ok": false, "databaseProblem": problem },
+            "engine": { "ok": false },
+            "signIn": sign_in_report(SignIn::Missing, claude, SignIn::Missing),
+            "familiar": { "ok": false, "count": 0 },
+        }));
+    }
     let version = run_process(
         &["--version".into()],
         None,

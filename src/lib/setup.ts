@@ -14,6 +14,7 @@ export type SetupReport = {
   coven: {
     ok: boolean;
     daemonProblem?: string;
+    databaseProblem?: string;
     installed?: boolean;
     version?: string;
     required?: string;
@@ -93,6 +94,7 @@ function report(value: unknown): value is SetupReport {
       (typeof coven.version === 'string' && coven.version.length <= 256)) &&
     (coven.installed === undefined || typeof coven.installed === 'boolean') &&
     shortText(coven.daemonProblem, 512) &&
+    shortText(coven.databaseProblem, 512) &&
     shortText(coven.required, 64) &&
     shortText(coven.path, 1024) &&
     step(engine) &&

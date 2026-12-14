@@ -12,6 +12,7 @@ test('checks on demand and copies only version information', async () => {
     state: 'qualified',
     cli: 'coven v0.5.3',
     source: 'managed',
+    wardAudit: 'unknown',
     matchesLaunchPath: false,
   };
   invoke.mockResolvedValueOnce({ path: '/private/profile/coven', support });

@@ -500,6 +500,9 @@ fn cli_search_list() -> Vec<PathBuf> {
     )
 }
 
+#[path = "audit_preflight.rs"]
+pub(crate) mod audit_preflight;
+
 #[path = "cli_selection.rs"]
 pub(crate) mod cli_selection;
 
@@ -851,7 +854,7 @@ fn execute_command_output(
     let diagnostic = stderr_text(&errors);
     if !status.is_some_and(|status| status.success()) {
         if diagnostic.contains("unsupported ward_audit schema fingerprint") {
-            return Err("Coven could not recognize the local audit database. Keep your data in place. Check for updates to Chat and Coven, then retry. If this continues, contact support with code WARD_SCHEMA_UNKNOWN.".into());
+            return Err(audit_preflight::UNKNOWN.into());
         }
         return Err(format!("Coven command failed. {diagnostic}"));
     }

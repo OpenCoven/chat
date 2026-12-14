@@ -31,6 +31,14 @@ export function validate(m) {
     assert.match(source.threads, /^[0-9a-f]{40}$/);
     assert.match(source.engineDefault, stable);
   }
+  const threads = read('src-tauri/Cargo.toml').match(
+    /^coven-threads-core = .*rev = "([0-9a-f]{40})"/m,
+  )?.[1];
+  assert.equal(
+    threads,
+    m.reviewedSources[m.recommended].threads,
+    'Chat must use the reviewed Threads classifier',
+  );
   const versions = [...m.qualified, ...m.incompatible];
   assert.equal(new Set(versions).size, versions.length);
   for (const version of [...versions, m.engine.chatMinimum]) assert.match(version, stable);

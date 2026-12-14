@@ -13,6 +13,7 @@ type Details = {
     source: 'managed' | 'external' | 'npm' | 'none';
     state: 'qualified' | 'unverified' | 'missing';
     recommended: string;
+    wardAudit: string;
     daemonCheck: 'clear' | 'blocked';
     matchesLaunchPath: boolean | null;
   };

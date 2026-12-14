@@ -159,6 +159,20 @@ describe('first-run setup', () => {
     expect(screen.getByText('The chat')).toBeInTheDocument();
   });
 
+  it('keeps an unknown database out of the installer and conversation', async () => {
+    const databaseProblem = 'Keep your data in place. Support code WARD_SCHEMA_UNKNOWN.';
+    await renderWith(
+      setupReturning(report({ coven: { ok: false, databaseProblem }, engine: { ok: false } })),
+    );
+    expect(step('Coven')).toHaveTextContent(databaseProblem);
+    expect(
+      screen.queryByRole('button', {
+        name: /Install Coven|Update Coven|Continue to Chat|Create familiar/,
+      }),
+    ).toBeNull();
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeEnabled();
+  });
+
   it('holds setup without offering to reinstall over an incompatible daemon', async () => {
     await renderWith(
       setupReturning(
