@@ -15,7 +15,7 @@ import { release } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { covenCli } from '../native-acceptance/installed-cli.mjs';
+import { covenCli, historicalWindowsEnv } from '../native-acceptance/installed-cli.mjs';
 import { accessRow } from './access-row.mjs';
 import { ASKING_SOURCE, approvalRows, askingOffRow, askingRowsFor } from './approval.mjs';
 import { defaultBrowser, quitBrowsers } from './browser.mjs';
@@ -170,9 +170,9 @@ rows.push(setup);
 let child;
 let reader;
 
-function spawnApp(logName, app = options.app) {
+function spawnApp(logName, app = options.app, launchEnv = env) {
   const started = spawn(app, [], {
-    env,
+    env: launchEnv,
     detached: PLATFORM !== 'windows',
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -480,8 +480,9 @@ async function drive() {
     rows.push(blocked);
   } else if (PLATFORM === 'windows' && options['upgrade-from'] && options['upgrade-to']) {
     // Row 578 starts v0.0.8 from its own folder, which differs once the product name changed.
-    const launch = async (logName, app = options.app) => {
-      const started = spawnApp(logName, app);
+    const launch = async (logName, app = options.app, { historical = false } = {}) => {
+      const launchEnv = historical ? historicalWindowsEnv(env, covenCli()) : env;
+      const started = spawnApp(logName, app, launchEnv);
       const shown = await attach(started, screen);
       await shown.activate();
       await shown.setFrame(FRAMES.wide).catch(() => undefined);

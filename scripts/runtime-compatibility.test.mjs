@@ -89,3 +89,13 @@ source = "git+https://github.com/OpenCoven/coven-threads?rev=${threads}#${thread
   ])
     assert.throws(() => verifySource(policy, version, { ...fixture, ...patch }));
 });
+
+test('only the historical Windows app inherits the managed CLI prefix', async () => {
+  const { historicalWindowsEnv } = await import('./native-acceptance/installed-cli.mjs');
+  for (const key of ['Path', 'PATH']) {
+    const env = { [key]: 'C:\\Windows', LOCALAPPDATA: 'D:\\Local' };
+    const old = historicalWindowsEnv(env, 'D:\\Managed Runtime\\coven.exe');
+    assert.deepEqual(old, { ...env, [key]: 'D:\\Managed Runtime;C:\\Windows' });
+    assert.equal(env[key], 'C:\\Windows');
+  }
+});
