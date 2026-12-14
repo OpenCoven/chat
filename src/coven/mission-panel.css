@@ -44,10 +44,21 @@
 }
 
 .coven-missions-review,
-.coven-missions-gate {
+/* A command to run sits on its own row, with its Copy button beside it. */
+  .coven-missions-command {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 6px 6px 6px 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  background: var(--bg-hover);
+}
+.coven-missions-command code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .coven-missions-review .fr-row {
@@ -141,7 +152,12 @@
 
 /* The intro takes focus only when the error card goes away under it. */
 .coven-missions-intro {
+  padding: 14px 16px;
   outline: none;
+}
+
+.coven-missions-intro p {
+  margin: 0;
 }
 
 .coven-missions-intro:focus-visible {

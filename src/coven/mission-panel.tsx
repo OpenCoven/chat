@@ -64,24 +64,52 @@ function reasonText(reason: MissionReason, name: string): string {
   }
 }
 
-function unavailableText(
+type Unavailable = {
+  title: string;
+  body: string;
+  /** A command the person runs themselves, offered with a Copy button. */
+  command?: string;
+};
+
+function unavailableNotice(
   preparation: Extract<MissionPreparation, { status: 'unavailable' }>,
   familiar: MissionFamiliar,
   name: string,
-): string {
+): Unavailable {
   switch (preparation.reason) {
     case 'update-coven':
-      return 'Missions need a newer version of Coven. Update Coven, then choose Try again.';
+      return {
+        title: 'Update Coven to use Missions',
+        body: 'Missions need a newer version of Coven. Update Coven, then choose Try again.',
+      };
     case 'coven-not-ready':
-      return 'Coven isn’t running, or was started before an update, so it can’t take a mission. Start or restart Coven, then choose Try again.';
+      return {
+        title: 'Coven isn’t ready for missions',
+        body: 'Coven isn’t running, or was started before an update, so it can’t take a mission. Start or restart Coven, then choose Try again.',
+      };
     case 'no-read-envelope':
-      return 'This version of Coven doesn’t offer read-only missions, so Chat can’t send one.';
-    case 'familiar-unregistered':
-      return `Coven hasn’t registered ${name} for missions. In a terminal, run coven familiar-ledger register ${familiar.id}, then choose Try again.`;
+      return {
+        title: 'This Coven can’t run read-only missions',
+        body: 'This version of Coven doesn’t offer read-only missions, so Chat can’t send one. Chat only sends missions that can’t change anything.',
+      };
+    case 'familiar-unregistered': {
+      const command = `coven familiar-ledger register ${familiar.id}`;
+      return {
+        title: `${name} isn’t set up for missions`,
+        body: `Coven hasn’t registered ${name} for missions. Run this command in a terminal, then choose Try again.`,
+        command,
+      };
+    }
     case 'familiar-inactive':
-      return `${name}’s current version isn’t active in Coven, so Coven won’t take a mission for ${name}.`;
+      return {
+        title: `${name}’s current version isn’t active`,
+        body: `${name}’s current version isn’t active in Coven, so Coven won’t take a mission for ${name}.`,
+      };
     case 'ledger-unreadable':
-      return `Chat couldn’t read ${name}’s record in Coven.`;
+      return {
+        title: `Chat couldn’t read ${name}’s record`,
+        body: `Chat couldn’t read ${name}’s record in Coven. Choose Try again; if it keeps failing, Technical details has Coven’s message.`,
+      };
   }
 }
 
@@ -467,14 +495,11 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
           Checking whether Coven can take a mission for {name}…
         </output>
       ) : preparation.status === 'unavailable' ? (
-        <div className="coven-missions-gate fr-card fr-card--lift">
-          <p>{unavailableText(preparation, familiar, name)}</p>
-          <FamButton size="sm" onClick={retry}>
-            Try again
-          </FamButton>
-          {/* Last, as in the error card: the plain words and the fix come first. */}
-          {preparation.detail ? <TechnicalDetails detail={[preparation.detail]} /> : null}
-        </div>
+        <UnavailableNotice
+          notice={unavailableNotice(preparation, familiar, name)}
+          detail={preparation.detail}
+          onRetry={retry}
+        />
       ) : reviewing ? (
         <section
           className="coven-missions-review fr-card fr-card--lift"
@@ -684,6 +709,39 @@ function MissionErrorCard({
 }
 
 /** Raw messages from Coven, closed by default, under the plain words that explain them. */
+function UnavailableNotice({
+  notice,
+  detail,
+  onRetry,
+}: {
+  notice: Unavailable;
+  detail: string;
+  onRetry: () => void;
+}) {
+  return (
+    <InspectorNotice
+      tone="warning"
+      className="coven-missions-gate"
+      title={notice.title}
+      action={
+        <FamButton size="sm" variant="primary" onClick={onRetry}>
+          Try again
+        </FamButton>
+      }
+      // Last, as in the error card: the plain words and the fix come first.
+      details={detail ? <TechnicalDetails detail={[detail]} /> : undefined}
+    >
+      {notice.body}
+      {notice.command ? (
+        <span className="coven-missions-command">
+          <code>{notice.command}</code>
+          <CopyButton text={notice.command} label="Copy command" />
+        </span>
+      ) : null}
+    </InspectorNotice>
+  );
+}
+
 function TechnicalDetails({ detail }: { detail: string[] }) {
   return (
     <Disclosure label="Technical details">

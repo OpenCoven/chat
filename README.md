@@ -599,7 +599,9 @@ refuses it, and Chat asks you to review it again.
 
 When the familiar can't take a mission, the tab says why and offers **Try again**. That happens
 when Coven is too old to have missions, isn't running, or doesn't know the familiar yet. For the
-last case, the tab shows the `coven familiar-ledger register` command to run. When Chat can't
+last case, the tab shows the `coven familiar-ledger register` command to run, with **Copy
+command** beside it. Each case is one notice: a heading that names it, what to do, and **Try
+again**. When Chat can't
 check the familiar or load its earlier missions at all, the tab shows one error card with **Try
 again**. The raw errors stay folded under **Technical details**, with a copy control.
 

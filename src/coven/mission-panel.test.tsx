@@ -122,11 +122,15 @@ describe('Missions tab', () => {
     });
     render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
     expect(await screen.findByText(/Missions need a newer version of Coven/)).toBeVisible();
+    expect(screen.getByRole('group', { name: 'Update Coven to use Missions' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy command' })).toBeNull();
     expect(screen.queryByLabelText('Title')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(
-      await screen.findByText(/run coven familiar-ledger register sage, then choose Try again/),
-    ).toBeVisible();
+    // The command is set as code and offered with its own Copy button.
+    const notice = await screen.findByRole('group', { name: 'Sage isn’t set up for missions' });
+    expect(notice).toHaveTextContent('Run this command in a terminal, then choose Try again.');
+    expect(within(notice).getByText('coven familiar-ledger register sage').tagName).toBe('CODE');
+    expect(within(notice).getByRole('button', { name: 'Copy command' })).toBeVisible();
     expect(api.prepare).toHaveBeenCalledTimes(2);
     expect(api.submit).not.toHaveBeenCalled();
   });
