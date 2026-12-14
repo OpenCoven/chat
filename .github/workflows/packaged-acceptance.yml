@@ -111,6 +111,8 @@ jobs:
             libwebkit2gtk-4.1-dev librsvg2-dev patchelf libfuse2 file
       - run: corepack pnpm install --frozen-lockfile
       - run: corepack pnpm exec tauri build --target x86_64-unknown-linux-gnu --bundles appimage
+      - name: Check AppImage uses the host Wayland client
+        run: bash scripts/ci/check-appimage-wayland.sh src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: linux-appimage-release-build

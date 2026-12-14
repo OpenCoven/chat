@@ -510,6 +510,12 @@ jobs:
           toolchain: 1.95.0
           targets: ${{ matrix.target }}
 
+      - name: Prepare verified Linux bundler tools
+        if: runner.os == 'Linux'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/prepare-bundler-tools.mjs
+
       # Tauri's Linux build needs the GTK and WebKit development headers. This
       # list is transcribed from .github/ci-image/Dockerfile (which bakes the
       # same packages into the CI image) so a release links against the same
@@ -859,6 +865,9 @@ jobs:
             fi
           done
           corepack pnpm exec tauri build "${args[@]}"
+      - name: Check AppImage uses the host Wayland client
+        if: runner.os == 'Linux'
+        run: bash scripts/ci/check-appimage-wayland.sh src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage
 
       # Tauri notarizes and staples the .app, then builds the .dmg around it
       # and stops, so the image itself shipped un-notarized through v0.0.3
