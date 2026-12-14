@@ -318,7 +318,7 @@ When everything is in place, you see no setup screen and the chat opens as usual
 3. Chat verifies the staged CLI version and run-budget support in a temporary workspace. It installs the executables under `~/.local/share/opencoven-chat/runtime/<version>` on macOS and Linux or `%LOCALAPPDATA%\Programs\OpenCoven\Chat\runtime\<version>` on Windows.
 4. Chat checks the activated version before continuing to engine setup.
 
-If setup offers **Update Coven**, Chat can install or repair its managed copy without replacing your terminal installation. Chat checks the managed folder first. If you see an audit database compatibility error, keep your data in place and check for updates to both Chat and any other apps that use Coven. Coven 0.5.2 cannot open the audit schema created by 0.5.3. If the error persists, include the support code and both version numbers in your report. Keep local paths and conversation contents private.
+If setup offers **Update Coven**, Chat can install or repair its managed copy without replacing your terminal installation. Chat checks the managed folder first. If you see “unsupported ward_audit schema fingerprint” or another audit database compatibility error, keep your data in place and check for updates to both Chat and any other apps that use Coven. Coven 0.5.2 cannot open the audit schema created by 0.5.3. If the error persists, include the support code and both version numbers in your report. Keep local paths and conversation contents private.
 
 **Install the engine:** Chat runs `coven engine install`, which downloads and verifies the engine
 itself, and shows its output as it goes. When the installed Coven would choose an engine older than
@@ -577,7 +577,7 @@ provider reports calls as text only, so those rows carry the one-line summary al
 The inspector's **Missions** tab is for read-only work in a familiar's project. Mission support depends on the installed version of Coven.
 
 - The published Chat v0.1.9 installer offers Coven 0.5.2. It can record a mission, but the mission ends as *Couldn't run* with “Nothing ran”.
-- The current development build selects Coven 0.5.3. It offers a different read-only mission format. Chat can't send a mission with that format yet, so the tab reports that read-only missions are unavailable. Keep your current installation and data in place. Downgrading can make the local database unreadable.
+- The v0.1.10 candidate selects Coven 0.5.3. It offers a different read-only mission format. Chat can't send a mission with that format yet, so the tab reports that read-only missions are unavailable. Keep your current installation and data in place. Downgrading can make the local database unreadable.
 
 When the installed Coven offers a format Chat supports, follow these steps.
 

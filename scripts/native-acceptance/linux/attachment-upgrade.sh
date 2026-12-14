@@ -10,11 +10,25 @@ cd "$out"
 mapfile -t candidates < <(find "$bundle" -type f -name '*.deb')
 test "${#candidates[@]}" = 1
 candidate=${candidates[0]}
-curl -fsSL --retry 3 -o published.deb https://github.com/OpenCoven/chat/releases/download/v0.1.3/Coven.Chat_0.1.3_amd64.deb
-curl -fsSL --retry 3 -o cli.tar.gz https://github.com/OpenCoven/coven/releases/download/v0.4.10/coven-v0.4.10-linux-x64.tar.gz
-sha256sum -c <<'SUMS'
-a827ce8f319443bda773d4b4de8fcc842b0f1313fb2b50ce2c7cd53b4ddf8f07  published.deb
-01589044d05f1dd40823c218531386c6cdc89648a5a3ca4056a0b672c80db7cc  cli.tar.gz
+export ATTACHMENT_BASELINE=${ATTACHMENT_BASELINE:-0.1.3}
+case "$ATTACHMENT_BASELINE" in
+  0.1.3)
+    cli=0.4.10
+    deb_sha=a827ce8f319443bda773d4b4de8fcc842b0f1313fb2b50ce2c7cd53b4ddf8f07
+    cli_sha=01589044d05f1dd40823c218531386c6cdc89648a5a3ca4056a0b672c80db7cc
+    ;;
+  0.1.9)
+    cli=0.5.2
+    deb_sha=a298319365d1d639c1dc107836d5c2246284acb85c6382c6911c979b04327d56
+    cli_sha=9639342c6714d72cb84fc141069305dfe2c46f95a963bc380e22fd65769dab97
+    ;;
+  *) exit 2 ;;
+esac
+curl -fsSL --retry 3 -o published.deb "https://github.com/OpenCoven/chat/releases/download/v$ATTACHMENT_BASELINE/Coven.Chat_${ATTACHMENT_BASELINE}_amd64.deb"
+curl -fsSL --retry 3 -o cli.tar.gz "https://github.com/OpenCoven/coven/releases/download/v$cli/coven-v$cli-linux-x64.tar.gz"
+sha256sum -c <<SUMS
+$deb_sha  published.deb
+$cli_sha  cli.tar.gz
 SUMS
 tar xf cli.tar.gz -C bin
 sha256sum "$candidate"
@@ -43,3 +57,4 @@ drive() {
 drive seed "$out/published.deb"
 sudo apt-get install -y -qq "$candidate"
 drive verify "$candidate"
+cmp bin/coven profile/home/.local/bin/coven

@@ -81,19 +81,21 @@ PREVIOUS=v0.1.1   # the release before it
    git status   # must be clean
    ```
 
-2. **Bump the version in all four places to the same value.** The release workflow fails if
+2. **Bump the version in all five places to the same value.** The release workflow fails if
    these disagree with the tag. Update:
 
    - `package.json` → `"version"`
+   - `runtime-compatibility.json` → `"chat"`
    - `src-tauri/tauri.conf.json` → `"version"`
    - `src-tauri/Cargo.toml` → `[package] version`
    - `src-tauri/Cargo.lock` → the `opencoven-chat` entry. Let Cargo write it after the other
-     three; the diff is one line.
+     four. The diff is one line.
 
    ```bash
    cargo metadata --manifest-path src-tauri/Cargo.toml --format-version 1 --offline > /dev/null
    # each must show $VERSION without the leading v
    node -p "require('./package.json').version"
+   node -p "require('./runtime-compatibility.json').chat"
    node -p "require('./src-tauri/tauri.conf.json').version"
    grep -m1 '^version' src-tauri/Cargo.toml
    grep -A1 '^name = "opencoven-chat"' src-tauri/Cargo.lock
