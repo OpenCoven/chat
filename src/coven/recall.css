@@ -359,3 +359,25 @@
 .recall-groups small {
   flex: none;
 }
+
+/* Results under the reader's own dates (#944). */
+.recall .recall-day-heading {
+  margin: 10px 0 -4px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.recall .recall-day-heading + article {
+  border-top: 0;
+}
+.recall mark {
+  padding: 0 1px;
+  border-radius: 3px;
+  background: color-mix(in oklch, var(--accent-presence) 24%, transparent);
+  color: inherit;
+}
+.recall .recall-range [aria-pressed="true"] {
+  color: var(--text-primary);
+}

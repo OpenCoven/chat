@@ -740,5 +740,5 @@ it('keeps filters behind one button, shows each as a removable chip, and closes 
   await settle();
   expect(requests('search').at(-1)).toMatchObject({ kind: '', after: '2026-03-01' });
   expect(button('Filters, 1 on')).toHaveFocus();
-  expect(button('Remove filter: 2026-03-01 – Today')).toBeInTheDocument();
+  expect(button('Remove filter: From Mar 1')).toBeInTheDocument();
 });

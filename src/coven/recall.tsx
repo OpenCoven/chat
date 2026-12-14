@@ -4,6 +4,16 @@ import { Disclosure } from '../design/familiars-ui';
 import { Icon } from '../design/minimal-icons';
 import type { CovenRunEvent } from '../lib/coven-runtime';
 import { type ChatMessage, projectEvents } from './events';
+import {
+  dayLabel,
+  dayTimeLabel,
+  groupByDay,
+  highlight,
+  lastMonth,
+  lastWeek,
+  rangeLabel,
+  timeLabel,
+} from './recall-dates';
 import './recall.css';
 
 const kinds = [
@@ -175,6 +185,8 @@ export function draftQuote(draft: string, quote: string) {
 
 function Entry({
   hit: result,
+  query,
+  grouped,
   today,
   onDayChange,
   open,
@@ -184,6 +196,10 @@ function Entry({
   archived,
 }: {
   hit: Hit;
+  /** The search's words, marked in the excerpt. */
+  query: string;
+  /** Under a one-day heading (Today, Yesterday) the card shows only the time. */
+  grouped: boolean;
   today: string;
   onDayChange: (day: string) => void;
   open: () => void;
@@ -232,9 +248,21 @@ function Entry({
     <article>
       <button type="button" className="recall-hit" onClick={open}>
         <small>
-          {hit.day.slice(0, 10)} · {hit.role === 'user' ? 'You' : 'Reply'}
+          {hit.role === 'user' ? 'You' : 'Reply'} ·{' '}
+          <time dateTime={hit.day}>
+            {grouped ? timeLabel(hit.day) || dayLabel(hit.day) : dayTimeLabel(hit.day)}
+          </time>
         </small>
-        <span>{hit.excerpt}</span>
+        <span>
+          {highlight(hit.excerpt, query).map((part, i) =>
+            part.match ? (
+              // biome-ignore lint/suspicious/noArrayIndexKey: parts are positional and never reorder.
+              <mark key={i}>{part.text}</mark>
+            ) : (
+              part.text
+            ),
+          )}
+        </span>
       </button>
       {hit.suggestion && !hit.memory && (
         <small>Suggested {hit.suggestion.toLowerCase()} · Check the exchange before pinning</small>
@@ -243,7 +271,7 @@ function Entry({
       {hit.memory && !hit.awaitingMemory && (
         <p>
           {hit.memory.kind} · {hit.memory.state}
-          {hit.memory.changed && ` · ${hit.memory.changed} UTC`}
+          {hit.memory.changed && ` · ${dayTimeLabel(hit.memory.changed)}`}
           <br />
           {hit.memory.subject && <strong>{hit.memory.subject} · </strong>}
           {hit.memory.body}
@@ -579,7 +607,7 @@ export function Recall({
   if (after || before)
     chips.push({
       key: 'dates',
-      label: `${after || 'Beginning'} – ${before || 'Today'}`,
+      label: rangeLabel(after, before),
       clear: () => range('', ''),
     });
   if (topic) chips.push({ key: 'topic', label: topic, clear: () => filter(setTopic, '') });
@@ -605,6 +633,49 @@ export function Recall({
   function closeFilters(refocus: boolean) {
     setFiltersOpen(false);
     if (refocus) filterButton.current?.focus();
+  }
+  const days = page && groupByDay(page.hits, (hit) => hit.day);
+  function entry(hit: Hit, grouped: boolean) {
+    return (
+      <Entry
+        key={editorKey(hit)}
+        hit={hit}
+        query={query}
+        grouped={grouped}
+        today={today}
+        onDayChange={setToday}
+        archived={archived}
+        open={() => void open(hit)}
+        draft={draft}
+        onDraft={onDraft}
+        save={async (kind, body, state, subject, expires) => {
+          setSaveError('');
+          try {
+            await recall(scope, 'remember', {
+              ...reference(hit),
+              kind,
+              body,
+              state,
+              subject,
+              expires,
+            });
+            writes.current++;
+            const saved = {
+              kind,
+              body,
+              state,
+              subject: subject?.trim() ?? '',
+              expires: expires ?? '',
+              changed: '',
+            };
+            setPage((current) => current && afterWrite(current, hit, saved));
+            setTick((x) => x + 1);
+          } catch (e) {
+            setSaveError(String(e));
+          }
+        }}
+      />
+    );
   }
   return (
     <div className="recall" ref={panel}>
@@ -673,25 +744,15 @@ export function Recall({
             <div className="recall-range">
               <button
                 type="button"
-                onClick={() => {
-                  const end = new Date();
-                  end.setUTCDate(end.getUTCDate() - ((end.getUTCDay() + 6) % 7) - 1);
-                  const through = end.toISOString().slice(0, 10);
-                  end.setUTCDate(end.getUTCDate() - 6);
-                  range(end.toISOString().slice(0, 10), through);
-                }}
+                aria-pressed={after === lastWeek()[0] && before === lastWeek()[1]}
+                onClick={() => range(...lastWeek())}
               >
                 Last week
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  const end = new Date();
-                  end.setUTCDate(0);
-                  const through = end.toISOString().slice(0, 10);
-                  end.setUTCDate(1);
-                  range(end.toISOString().slice(0, 10), through);
-                }}
+                aria-pressed={after === lastMonth()[0] && before === lastMonth()[1]}
+                onClick={() => range(...lastMonth())}
               >
                 Last month
               </button>
@@ -775,7 +836,7 @@ export function Recall({
                 <button type="button" onClick={() => filter(choose, g.name)}>
                   <strong>{g.name}</strong>
                   <small>
-                    {g.count} {g.count === 1 ? 'exchange' : 'exchanges'} · {g.day.slice(0, 10)}
+                    {g.count} {g.count === 1 ? 'exchange' : 'exchanges'} · {dayLabel(g.day)}
                   </small>
                 </button>
               </li>
@@ -861,44 +922,18 @@ export function Recall({
             : 'No matches in this conversation.'}
         </p>
       )}
-      {page?.hits.map((hit) => (
-        <Entry
-          key={editorKey(hit)}
-          hit={hit}
-          today={today}
-          onDayChange={setToday}
-          archived={archived}
-          open={() => void open(hit)}
-          draft={draft}
-          onDraft={onDraft}
-          save={async (kind, body, state, subject, expires) => {
-            setSaveError('');
-            try {
-              await recall(scope, 'remember', {
-                ...reference(hit),
-                kind,
-                body,
-                state,
-                subject,
-                expires,
-              });
-              writes.current++;
-              const saved = {
-                kind,
-                body,
-                state,
-                subject: subject?.trim() ?? '',
-                expires: expires ?? '',
-                changed: '',
-              };
-              setPage((current) => current && afterWrite(current, hit, saved));
-              setTick((x) => x + 1);
-            } catch (e) {
-              setSaveError(String(e));
-            }
-          }}
-        />
-      ))}
+      {/* One flat list, so a result keeps its editor when headings come or go. */}
+      {days
+        ? days.flatMap((day, n) => [
+            <h3 key={`day-${n}-${day.label}`} className="recall-day-heading">
+              {day.label}
+            </h3>,
+            // Under Today or Yesterday the time alone is enough; later headings span days.
+            ...day.items.map((hit) =>
+              entry(hit, day.label === 'Today' || day.label === 'Yesterday'),
+            ),
+          ])
+        : page?.hits.map((hit) => entry(hit, false))}
       <div>
         {page && offset > 0 && (
           <button type="button" onClick={() => resetPage(offset - pageSize, true)}>
