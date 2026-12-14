@@ -49,6 +49,8 @@ remote as history, and the version is not reused (§ 6.3).
 
 ## 1. Release checklist
 
+Select `all_installers=true` in Native acceptance for both the final candidate and the published release. This adds the Windows setup executable and Linux AppImage to the two Mac disk images, MSI and Debian package. Run the attachment upgrades separately as described in CONTRIBUTING.md.
+
 A release is two pull requests, a signed tag, and checks on what was published. Do the steps
 in order, and start each stage only when the one before it is done.
 
