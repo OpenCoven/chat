@@ -159,6 +159,22 @@ describe('first-run setup', () => {
     expect(screen.getByText('The chat')).toBeInTheDocument();
   });
 
+  it('holds setup without offering to reinstall over an incompatible daemon', async () => {
+    await renderWith(
+      setupReturning(
+        report({
+          coven: { ok: false, daemonProblem: 'Finish active sessions first.' },
+          engine: { ok: false },
+        }),
+      ),
+    );
+    expect(step('Coven')).toHaveTextContent('Finish active sessions first.');
+    expect(
+      screen.queryByRole('button', { name: /Install Coven|Update Coven|Continue to Chat/ }),
+    ).toBeNull();
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeEnabled();
+  });
+
   it('updates a Coven too old for run budgets, as Chat v0.1.3 left it, and holds the chat back until then', async () => {
     const outdated = report({
       coven: { ok: false, installed: true, version: 'coven v0.4.10', required: '0.5.2' },

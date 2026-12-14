@@ -270,6 +270,7 @@ pub(crate) async fn install(
         .map(PathBuf::from)
         .filter(|path| path.is_absolute());
     let destination = install_dir(windows, &home, local_app_data.as_deref())?;
+    crate::coven_runtime::cli_selection::daemon_preflight()?;
     if crate::coven_runtime::resolve_cli().is_ok() && crate::coven_runtime::cli_takes_run_budgets()
     {
         return Ok(json!({ "version": COVEN_VERSION, "installed": true }));

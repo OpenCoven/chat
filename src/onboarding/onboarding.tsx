@@ -299,6 +299,14 @@ function CovenStep({ report, runner }: { report: SetupReport; runner: Runner }) 
       </Step>
     );
   }
+  if (report.coven.daemonProblem) {
+    return (
+      <Step title="Coven" done={false}>
+        <p role="alert">{report.coven.daemonProblem}</p>
+        <RuntimeDetails />
+      </Step>
+    );
+  }
   const { version, required, path } = report.coven;
   const installCommand =
     required && /^\d+\.\d+\.\d+$/.test(required)
@@ -430,7 +438,13 @@ function EngineStep({ report, runner }: { report: SetupReport; runner: Runner })
           <Command command={command} />
         </>
       ) : (
-        <p>{covenOutdated(report) ? 'Update Coven first.' : 'Install Coven first.'}</p>
+        <p>
+          {report.coven.daemonProblem
+            ? 'Check the running daemon first.'
+            : covenOutdated(report)
+              ? 'Update Coven first.'
+              : 'Install Coven first.'}
+        </p>
       )}
     </Step>
   );

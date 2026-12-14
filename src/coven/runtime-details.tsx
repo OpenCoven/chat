@@ -13,6 +13,7 @@ type Details = {
     source: 'managed' | 'external' | 'npm' | 'none';
     state: 'qualified' | 'unverified' | 'missing';
     recommended: string;
+    daemonCheck: 'clear' | 'blocked';
     matchesLaunchPath: boolean | null;
   };
 };
@@ -61,6 +62,9 @@ export function RuntimeDetails() {
             <p style={{ overflowWrap: 'anywhere' }}>
               <code>{details.path}</code>
             </p>
+          ) : null}
+          {info.daemonCheck === 'blocked' ? (
+            <p>Check the running Coven daemon before continuing.</p>
           ) : null}
           {info.matchesLaunchPath === false ? (
             <p>

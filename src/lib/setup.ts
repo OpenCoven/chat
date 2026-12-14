@@ -11,7 +11,14 @@ export type SetupReport = {
    * `installed` without `ok` identifies an incompatible or unverifiable executable.
    * `required` is the managed version. `path` is for local inspection only.
    */
-  coven: { ok: boolean; installed?: boolean; version?: string; required?: string; path?: string };
+  coven: {
+    ok: boolean;
+    daemonProblem?: string;
+    installed?: boolean;
+    version?: string;
+    required?: string;
+    path?: string;
+  };
   /**
    * `ok` means installed and new enough. `installed` without `ok` is an
    * engine older than `required`, or one whose version could not be read
@@ -85,6 +92,7 @@ function report(value: unknown): value is SetupReport {
     (coven.version === undefined ||
       (typeof coven.version === 'string' && coven.version.length <= 256)) &&
     (coven.installed === undefined || typeof coven.installed === 'boolean') &&
+    shortText(coven.daemonProblem, 512) &&
     shortText(coven.required, 64) &&
     shortText(coven.path, 1024) &&
     step(engine) &&

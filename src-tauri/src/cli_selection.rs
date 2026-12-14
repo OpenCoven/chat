@@ -8,6 +8,7 @@ struct Policy {
     format: u32,
     recommended: String,
     qualified: Vec<String>,
+    daemon: Vec<String>,
     incompatible: Vec<String>,
 }
 
@@ -39,6 +40,49 @@ pub(crate) fn qualified(output: &str) -> bool {
             && p.qualified.iter().any(|v| v == version)
             && !p.incompatible.iter().any(|v| v == version)
     })
+}
+
+// A v1 daemon can still have an older store writer. A compatible API alone
+// cannot make it safe for a newer CLI to migrate a shared profile.
+fn check_daemon(home: &Path) -> Result<(), String> {
+    use coven_client::{DaemonClient, DaemonEndpoint};
+    #[cfg(unix)]
+    let marker = home.join("coven.sock");
+    #[cfg(windows)]
+    let marker = home.join("daemon.json");
+    let absent =
+        matches!(fs::symlink_metadata(&marker), Err(e) if e.kind()==std::io::ErrorKind::NotFound);
+    #[cfg(unix)]
+    if absent {
+        return Ok(());
+    }
+    let unavailable = "Chat could not verify the local Coven daemon. Check its status and retry. Leave active sessions running.";
+    let endpoint = match DaemonEndpoint::discover(home) {
+        Ok(endpoint) => endpoint,
+        #[cfg(windows)]
+        Err(_) if absent => return Ok(()),
+        Err(_) => return Err(unavailable.into()),
+    };
+    let health = DaemonClient::new(endpoint)
+        .health()
+        .map_err(|_| unavailable.to_owned())?;
+    if !policy().is_some_and(|p| p.daemon.contains(&health.api_version))
+        || !qualified(&format!("coven {}", health.coven_version))
+    {
+        return Err(format!("The running Coven daemon is incompatible with Chat. Finish active sessions, then restart the daemon using Coven {COVEN_VERSION} and choose Check again. Keep your existing data."));
+    }
+    Ok(())
+}
+
+pub(crate) fn daemon_preflight() -> Result<(), String> {
+    let profile = match std::env::var_os("COVEN_HOME").filter(|value| !value.is_empty()) {
+        Some(value) => PathBuf::from(value),
+        None => home()?.join(".coven"),
+    };
+    if !profile.is_absolute() {
+        return Err("Set COVEN_HOME to an absolute folder and reopen Chat.".into());
+    }
+    check_daemon(&profile)
 }
 
 fn version(path: &Path, timeout: Duration) -> Option<String> {
@@ -191,6 +235,7 @@ pub(crate) fn diagnostics() -> Value {
         "path": path.as_deref().and_then(Path::to_str),
         "support": {
             "chat": env!("CARGO_PKG_VERSION"), "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
+            "daemonCheck": if daemon_preflight().is_ok() { "clear" } else { "blocked" },
             "state":state, "cli":found, "source":source, "recommended":COVEN_VERSION, "matchesLaunchPath":same,
         }
     })
@@ -199,6 +244,18 @@ pub(crate) fn diagnostics() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires a disposable profile with a running released daemon"]
+    fn published_daemon_boundary() {
+        let profile = PathBuf::from(std::env::var_os("CHAT_TEST_DAEMON_HOME").unwrap());
+        let result = check_daemon(&profile);
+        if std::env::var("CHAT_TEST_DAEMON_VERSION").unwrap() == "0.5.2" {
+            assert!(result.unwrap_err().contains("incompatible"));
+        } else {
+            result.unwrap();
+        }
+    }
 
     #[test]
     fn rejects_unqualified_releases_and_ambiguous_versions() {

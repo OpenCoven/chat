@@ -504,6 +504,7 @@ fn cli_search_list() -> Vec<PathBuf> {
 pub(crate) mod cli_selection;
 
 pub(crate) fn resolve_cli() -> Result<PathBuf, String> {
+    cli_selection::daemon_preflight()?;
     cli_selection::select(cli_search_list())
 }
 

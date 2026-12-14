@@ -438,6 +438,15 @@ fn check() -> Result<Value, String> {
         &["auth", "status", "--json"],
     );
     use crate::coven_runtime::cli_selection::{discover, Discovery};
+    if let Err(problem) = crate::coven_runtime::cli_selection::daemon_preflight() {
+        return Ok(json!({
+            "platform": { "ok": true, "os": std::env::consts::OS },
+            "coven": { "ok": false, "daemonProblem": problem },
+            "engine": { "ok": false },
+            "signIn": sign_in_report(SignIn::Missing, claude, SignIn::Missing),
+            "familiar": { "ok": false, "count": 0 },
+        }));
+    }
     let selected = match discover() {
         Discovery::Ready(path) => path,
         other => {
