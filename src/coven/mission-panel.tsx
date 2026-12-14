@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Disclosure, FamButton } from '../design/familiars-ui';
-import { InspectorNotice } from '../design/inspector';
+import { CountedField, InspectorNotice } from '../design/inspector';
 import type { CovenFamiliar } from '../lib/coven-runtime';
 import {
   defaultMissions,
@@ -199,7 +199,10 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
   const [timeLimit, setTimeLimit] = useState<number>(10);
   const [reviewing, setReviewing] = useState(false);
   const reviewPanel = useRef<HTMLElement>(null);
-  const titleInput = useRef<HTMLInputElement>(null);
+  const titleInput = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  // With missions listed, the form folds behind New mission until it's wanted.
+  const [composing, setComposing] = useState(false);
+  const openForm = useRef(false);
   const moveFocus = useRef(false);
   function changeReview(next: boolean) {
     moveFocus.current = true;
@@ -211,6 +214,12 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
       (reviewing ? reviewPanel : titleInput).current?.focus();
     }
   }, [reviewing]);
+  useLayoutEffect(() => {
+    if (openForm.current && composing) {
+      openForm.current = false;
+      titleInput.current?.focus();
+    }
+  }, [composing]);
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -370,6 +379,14 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
     prompt.trim().length > 0 &&
     new TextEncoder().encode(prompt).length <= PROMPT_LIMIT &&
     project.trim().length > 0;
+  // What still stops Review, once the person has started. Limits have counters.
+  const missing = [
+    statement.trim() ? '' : 'a title',
+    prompt.trim() ? '' : `what ${name} should look into`,
+    project.trim() ? '' : 'a project folder',
+  ].filter(Boolean);
+  const started = statement.length > 0 || prompt.length > 0;
+  const formShown = composing || started || tracked.length === 0;
 
   async function send() {
     if (!ready || sending) return;
@@ -398,6 +415,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
           setReviewing(false);
           setStatement('');
           setPrompt('');
+          setComposing(false);
           break;
         }
         case 'refused':
@@ -557,7 +575,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
             </FamButton>
           </div>
         </section>
-      ) : (
+      ) : formShown ? (
         <form
           className="coven-missions-form fr-card fr-card--lift"
           aria-label="New mission"
@@ -566,30 +584,28 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
             if (complete) changeReview(true);
           }}
         >
-          <label htmlFor={`${id}-statement`} className="coven-missions-label">
-            Title
-          </label>
-          <input
+          <CountedField
             ref={titleInput}
             id={`${id}-statement`}
-            className="coven-missions-input"
-            autoComplete="off"
+            label="Title"
             value={statement}
+            onChange={setStatement}
+            limit={STATEMENT_LIMIT}
             maxLength={STATEMENT_LIMIT * 2}
+            inputClassName="coven-missions-input"
             placeholder="Why does the build fail?"
-            onChange={(event) => setStatement(event.target.value)}
           />
-          <label htmlFor={`${id}-prompt`} className="coven-missions-label">
-            What should {name} look into?
-          </label>
-          <textarea
+          <CountedField
             id={`${id}-prompt`}
-            className="coven-missions-input coven-missions-prompt"
-            autoComplete="off"
+            label={`What should ${name} look into?`}
             value={prompt}
+            onChange={setPrompt}
+            limit={PROMPT_LIMIT}
+            unit="bytes"
+            multiline
             rows={4}
+            inputClassName="coven-missions-input coven-missions-prompt"
             placeholder="Read the last CI log and explain why the build fails."
-            onChange={(event) => setPrompt(event.target.value)}
           />
           <label htmlFor={`${id}-project`} className="coven-missions-label">
             Project folder
@@ -628,12 +644,46 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
               </option>
             ))}
           </select>
+          {started && missing.length ? (
+            <small className="coven-missions-hint">
+              Add {missing.join(' and ')} to review the mission.
+            </small>
+          ) : null}
           <div className="coven-missions-actions">
             <FamButton size="sm" variant="primary" type="submit" disabled={!complete}>
               Review mission
             </FamButton>
+            {tracked.length ? (
+              <FamButton
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setStatement('');
+                  setPrompt('');
+                  setComposing(false);
+                  requestAnimationFrame(() => document.getElementById(`${id}-new`)?.focus());
+                }}
+              >
+                Cancel
+              </FamButton>
+            ) : null}
           </div>
         </form>
+      ) : (
+        <div className="coven-missions-actions">
+          <FamButton
+            id={`${id}-new`}
+            size="sm"
+            variant="primary"
+            leadingIcon="plus"
+            onClick={() => {
+              openForm.current = true;
+              setComposing(true);
+            }}
+          >
+            New mission
+          </FamButton>
+        </div>
       )}
       {notice ? (
         <p className="coven-missions-notice" role="alert">

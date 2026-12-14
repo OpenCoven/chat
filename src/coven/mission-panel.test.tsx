@@ -70,6 +70,9 @@ function client(overrides: Partial<Missions> = {}): Missions {
 }
 
 async function compose() {
+  // With missions listed, the form waits behind New mission.
+  const add = screen.queryByRole('button', { name: 'New mission' });
+  if (add) fireEvent.click(add);
   fireEvent.change(await screen.findByLabelText('Title'), {
     target: { value: 'Why does the build fail?' },
   });
@@ -748,5 +751,35 @@ describe('Missions tab errors', () => {
     outside.focus();
     expect(await screen.findByLabelText('Title')).toBeVisible();
     expect(outside).toHaveFocus();
+  });
+
+  it('folds the form behind New mission once missions are listed, and restores it on Cancel', async () => {
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    const add = await screen.findByRole('button', { name: 'New mission' });
+    expect(screen.queryByLabelText('Title')).toBeNull();
+    fireEvent.click(add);
+    const title = await screen.findByLabelText('Title');
+    expect(title).toHaveFocus();
+    fireEvent.change(title, { target: { value: 'Draft' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('button', { name: 'New mission' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'New mission' }));
+    expect(await screen.findByLabelText('Title')).toHaveValue('');
+  });
+
+  it('says what is still missing before Review, and counts the title near its limit', async () => {
+    render(<MissionPanel familiar={familiar} name="Sage" missions={client()} />);
+    const title = await screen.findByLabelText('Title');
+    expect(screen.queryByText(/to review the mission/)).toBeNull();
+    fireEvent.change(title, { target: { value: 'x'.repeat(190) } });
+    expect(screen.getByText('Add what Sage should look into to review the mission.')).toBeVisible();
+    expect(screen.getByText('190 of 200')).toBeVisible();
+    fireEvent.change(title, { target: { value: 'x'.repeat(205) } });
+    expect(screen.getByText('5 over the 200 limit')).toBeVisible();
+    expect(title).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('button', { name: 'Review mission' })).toBeDisabled();
   });
 });

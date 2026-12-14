@@ -25,6 +25,15 @@
   font-size: 12px;
 }
 
+.coven-missions-input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.coven-missions-hint {
+  color: var(--text-secondary);
+}
+
 .coven-missions-prompt {
   resize: vertical;
   min-height: 72px;

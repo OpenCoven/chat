@@ -582,7 +582,10 @@ The inspector's **Missions** tab is for read-only work in a familiar's project. 
 When the installed Coven offers a format Chat supports, follow these steps.
 
 1. Give the mission a title, say what to look into, and choose a project folder and a time
-   limit. The folder list offers the familiar's declared projects.
+   limit. The folder list offers the familiar's declared projects. The title and the
+   instructions show how much room is left near their limits, and the form says what is still
+   missing before you can review. Once missions are listed, the form waits behind **New
+   mission**; **Cancel** clears it.
 2. **Review mission** shows exactly what will be sent: the familiar and the version Coven has on
    record for it, the project, how it runs, and the time limit. Nothing is sent until you choose
    **Send mission**.

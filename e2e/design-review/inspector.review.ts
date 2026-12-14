@@ -373,6 +373,7 @@ for (const scheme of SCHEMES) {
         await shot(page, name(state));
         if (state === '02-form') {
           await inspector.getByLabel('Title').fill('Why does the build fail?');
+          await shot(page, name('02c-form-missing'));
           await inspector
             .getByLabel('What should Local familiar look into?')
             .fill('Read the last CI log and say which step broke.');
