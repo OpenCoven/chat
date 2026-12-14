@@ -156,6 +156,19 @@
   margin: 0;
 }
 
+.coven-missions-steps {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0 0;
+  padding-inline-start: 18px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.coven-missions-steps li::marker {
+  color: var(--text-muted);
+}
+
 .coven-missions-intro:focus-visible {
   outline: var(--ring-width) solid var(--ring-focus);
   outline-offset: var(--ring-offset);

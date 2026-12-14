@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { MissionAnswer, MissionPreparation, Missions, MissionView } from '../lib/missions';
 import { MissionPanel } from './mission-panel';
@@ -814,5 +814,24 @@ describe('Missions tab errors', () => {
     expect(api.remove).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Remove mission' }));
     await waitFor(() => expect(api.remove).toHaveBeenCalledWith(ID));
+  });
+
+  it('explains a first mission in three steps, and only before there is one', async () => {
+    render(<MissionPanel familiar={familiar} name="Sage" missions={client()} />);
+    const steps = await screen.findByRole('list', { name: 'How a mission works' });
+    expect(within(steps).getAllByRole('listitem')).toHaveLength(3);
+    expect(steps).toHaveTextContent('Nothing is sent before Send mission.');
+    cleanup();
+    render(
+      <MissionPanel
+        familiar={familiar}
+        name="Sage"
+        missions={client({
+          list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+        })}
+      />,
+    );
+    expect(await screen.findByRole('button', { name: 'New mission' })).toBeVisible();
+    expect(screen.queryByRole('list', { name: 'How a mission works' })).toBeNull();
   });
 });

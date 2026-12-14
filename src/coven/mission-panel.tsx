@@ -539,6 +539,14 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
           Ask {name} to look into something in a project. A mission runs on this computer and only
           reads: it can’t change files, run commands, or use paid cloud services.
         </p>
+        {/* Before the first mission: how one goes, in three steps. No sample missions. */}
+        {ready && !tracked.length && !reviewing ? (
+          <ol className="coven-missions-steps" aria-label="How a mission works">
+            <li>Say what {name} should look into, and in which project.</li>
+            <li>Review exactly what will be sent. Nothing is sent before Send mission.</li>
+            <li>{name} reads the project here. The result appears below as a card.</li>
+          </ol>
+        ) : null}
       </div>
       {loadError || listError ? (
         <MissionErrorCard

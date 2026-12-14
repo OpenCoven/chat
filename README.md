@@ -579,7 +579,7 @@ The inspector's **Missions** tab is for read-only work in a familiar's project. 
 - The published Chat v0.1.9 installer offers Coven 0.5.2. It can record a mission, but the mission ends as *Couldn't run* with “Nothing ran”.
 - The current development build selects Coven 0.5.3. It offers a different read-only mission format. Chat can't send a mission with that format yet, so the tab reports that read-only missions are unavailable. Keep your current installation and data in place. Downgrading can make the local database unreadable.
 
-When the installed Coven offers a format Chat supports, follow these steps.
+When the installed Coven offers a format Chat supports, follow these steps. Before your first mission, the tab lists them in short form above the form.
 
 1. Give the mission a title, say what to look into, and choose a project folder and a time
    limit. The folder list offers the familiar's declared projects. The title and the
