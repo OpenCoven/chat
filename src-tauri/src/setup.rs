@@ -48,8 +48,8 @@ const CLAUDE_INSTALLER: &str = if cfg!(windows) {
 /// finite model-round budget: Coven checks the engine before every Coven Code
 /// send, and refuses the send when it can't. Engines before 0.9.1 also start a
 /// familiar that is signed in with Claude without the access Chat asked for,
-/// and lack 0.9.1's security fixes. Moving this means updating every digest
-/// in [`engine_archive_sha256`] from that engine release's `SHA256SUMS`.
+/// and lack 0.9.1's security fixes. Generate this and the archive pins with
+/// `node scripts/runtime-compatibility.mjs --write`.
 const ENGINE_VERSION: &str = "0.9.4";
 
 /// SHA-256 of the [`ENGINE_VERSION`] release archive `coven engine install`

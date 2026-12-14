@@ -410,6 +410,10 @@ jobs:
       # The pull-request run tested a temporary merge commit. Re-run the
       # release-relevant checks against the exact, API-verified tagged tree.
       - run: corepack pnpm install --frozen-lockfile
+      - name: Verify qualified Coven and engine releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/runtime-compatibility.mjs --live
       - run: corepack pnpm lint
       - run: corepack pnpm typecheck
       - run: corepack pnpm test:unit:normal

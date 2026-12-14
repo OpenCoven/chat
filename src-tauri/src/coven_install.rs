@@ -15,8 +15,7 @@ use std::{
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-/// The Coven release Chat installs. Moving it means updating every digest
-/// below from that release's `SHA256SUMS`.
+/// Generated with the target pins by node scripts/runtime-compatibility.mjs --write.
 pub(crate) const COVEN_VERSION: &str = "0.5.3";
 /// Larger than any Coven release asset; a bigger response is refused.
 const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;

@@ -3,12 +3,42 @@
 use super::*;
 use crate::coven_install::COVEN_VERSION;
 
+#[derive(Deserialize)]
+struct Policy {
+    format: u32,
+    recommended: String,
+    qualified: Vec<String>,
+    incompatible: Vec<String>,
+}
+
+fn policy() -> Option<&'static Policy> {
+    static POLICY: OnceLock<Option<Policy>> = OnceLock::new();
+    POLICY
+        .get_or_init(|| serde_json::from_str(include_str!("../../runtime-compatibility.json")).ok())
+        .as_ref()
+}
+
 pub(crate) fn qualified(output: &str) -> bool {
-    let Some(version) = output.trim().strip_prefix("coven ") else {
+    let Some(text) = output.trim().strip_prefix("coven ") else {
         return false;
     };
-    let version = version.split_once(" (").map_or(version, |(v, _)| v);
-    version.strip_prefix('v').unwrap_or(version) == COVEN_VERSION
+    if text.contains(['\n', '\r']) {
+        return false;
+    }
+    let version = match text.split_once(" (") {
+        Some((version, detail)) if detail.starts_with("engine ") && detail.ends_with(')') => {
+            version
+        }
+        Some(_) => return false,
+        None => text,
+    };
+    let version = version.strip_prefix('v').unwrap_or(version);
+    policy().is_some_and(|p| {
+        p.format == 1
+            && p.recommended == COVEN_VERSION
+            && p.qualified.iter().any(|v| v == version)
+            && !p.incompatible.iter().any(|v| v == version)
+    })
 }
 
 fn version(path: &Path, timeout: Duration) -> Option<String> {
@@ -118,6 +148,8 @@ mod tests {
             "coven v0.5.3-rc.1",
             "coven v9.9.9",
             "other v0.5.3",
+            "coven v0.5.3 (dirty)",
+            "coven v0.5.3 (engine fake)\nmore",
         ] {
             assert!(!qualified(text), "{text}");
         }

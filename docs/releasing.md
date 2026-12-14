@@ -869,3 +869,13 @@ gh api repos/OpenCoven/chat/branches/main/protection \
 
 These rules are the guarantee the release pipeline assumes: that what is tagged
 on `main` has passed CI and is composed of non-rewritten history.
+
+## Qualifying Coven runtime changes
+
+The Chat release owner maintains [runtime-compatibility.json](../runtime-compatibility.json). Update its Chat version in the same PR as the application version. The stable channel applies to the CLI, even for Chat prereleases. Each qualified CLI must support all listed targets, the daemon API, the audit schema and the run-budget capability. Unlisted builds, including development builds and prereleases, need qualification before they can be selected. The managed release is the recommended one. Its engine default may be older than Chat's minimum, in which case setup supplies the reviewed engine release and checksum.
+
+1. Inspect the Runtime compatibility workflow on pull requests, main and the six-hour schedule. When the latest CLI differs, the job prints the proposed release and artifact metadata and fails. Check the CLI's release notes, dependency revisions, migration code and release receipts before accepting the proposal.
+2. Coordinate database changes with the CLI, Threads and other desktop maintainers before publication. Qualify readers and daemon compatibility before enabling new writers. Exercise a running old daemon, upgrades, restart and both directions of the database boundary with disposable homes. If an existing reader cannot reopen a migrated store, ship a compatible reader or explicit stop with recovery first. Never roll the store back to make an old executable start.
+3. Check release archives against their published checksums and review contents. Record the versions, target assets, digests and sizes in the manifest. Run `node scripts/runtime-compatibility.mjs --write` and inspect the generated installer changes. Keep `scripts/ward-boundary.mjs` pinned to the historical pair.
+4. Run `node --test scripts/runtime-compatibility.test.mjs`, `node scripts/runtime-compatibility.mjs --live` and `node scripts/ward-boundary.mjs` on Linux x64 or macOS arm64. The live check uses GitHub REST. Discovery uses the embedded policy offline.
+5. Confirm packaged first conversations and continuation after restart on Fedora, Ubuntu, macOS and Windows. Record each exact artifact and distinguish native results from the automated CLI checks. The release workflow checks the reviewed pins against GitHub again before building. If promotion fails, keep the previous qualified pair available for stores it supports and communicate the required upgrade to anyone already on the new schema.

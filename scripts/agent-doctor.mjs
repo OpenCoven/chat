@@ -462,11 +462,9 @@ export function collectDoctor({
     checkSha && api(`repos/OpenCoven/chat/commits/${checkSha}/statuses?per_page=100`, true);
   const releases = api('repos/OpenCoven/coven/releases?per_page=100', true);
   const engineReleases = api('repos/OpenCoven/coven-code/releases?per_page=100', true);
-  const installerPin =
-    read('src-tauri/src/coven_install.rs').match(/const COVEN_VERSION: &str = "([^"]+)"/)?.[1] ??
-    null;
-  const engineSetupPin =
-    read('src-tauri/src/setup.rs').match(/const ENGINE_VERSION: &str = "([^"]+)"/)?.[1] ?? null;
+  const policy = JSON.parse(read('runtime-compatibility.json') || '{}');
+  const installerPin = policy.recommended ?? null;
+  const engineSetupPin = policy.engine?.chatMinimum ?? null;
   const runtime = assessRuntime({
     chatSha: head,
     installerPin,
