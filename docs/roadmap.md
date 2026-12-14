@@ -20,7 +20,9 @@ GitHub published **v0.1.8** as a prerelease on December 11. It fixes a duplicate
 
 ## Follow-up checks
 
-Keep the Coven installer at 0.5.2 pending [the rollback and Missions review](https://github.com/OpenCoven/chat/pull/871). Verify [Screen on two physical Macs](https://github.com/OpenCoven/chat/issues/818#issuecomment-7651240978) and the outstanding accessibility checks separately. Follow [legacy retry handling](https://github.com/OpenCoven/chat/issues/892), [damaged mission timestamps](https://github.com/OpenCoven/chat/issues/894) and [long-list typing](https://github.com/OpenCoven/chat/issues/893) in their own issues.
+The published v0.1.9 installer offers Coven 0.5.2. [CLI discovery on main](https://github.com/OpenCoven/chat/pull/938) selects 0.5.3. Follow [runtime compatibility](https://github.com/OpenCoven/chat/issues/937) and [Missions support](https://github.com/OpenCoven/chat/issues/155) before qualifying a new release. A database opened by 0.5.3 may no longer work with 0.5.2.
+
+[Legacy retry handling](https://github.com/OpenCoven/chat/pull/909) landed after v0.1.9. Verify [Screen on two physical Macs](https://github.com/OpenCoven/chat/issues/818#issuecomment-7651240978) and the outstanding accessibility checks separately. Follow [damaged mission timestamps](https://github.com/OpenCoven/chat/issues/894) and [long-list typing](https://github.com/OpenCoven/chat/issues/893) in their own issues.
 
 The [desktop sweep](https://github.com/OpenCoven/chat/issues/793) also delivered local calendar dates, first-reply status, clearer Missions guidance, restored-chat selection, setup scrolling and a single Settings control in the compact familiar list. Earlier verification covered [cancellation, engine setup and restart](https://github.com/OpenCoven/chat/issues/824#issuecomment-7631056826) and [Linux native acceptance](https://github.com/OpenCoven/chat/issues/838#issuecomment-7631132312).
 

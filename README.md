@@ -574,10 +574,12 @@ provider reports calls as text only, so those rows carry the one-line summary al
 
 ## Missions
 
-The inspector's **Missions** tab asks the selected familiar to look into something in a project,
-without a chat. A mission is read-only: Coven runs it on this computer with tools that can only
-read files, so it can't change files, run commands, or use paid cloud services. Chat sends it
-through your installed Coven (`coven missions`) and shows only what Coven reports.
+The inspector's **Missions** tab is for read-only work in a familiar's project. Mission support depends on the installed version of Coven.
+
+- The published Chat v0.1.9 installer offers Coven 0.5.2. It can record a mission, but the mission ends as *Couldn't run* with “Nothing ran”.
+- The current development build selects Coven 0.5.3. It offers a different read-only mission format. Chat can't send a mission with that format yet, so the tab reports that read-only missions are unavailable. Keep your current installation and data in place. Downgrading can make the local database unreadable.
+
+When the installed Coven offers a format Chat supports, follow these steps.
 
 1. Give the mission a title, say what to look into, and choose a project folder and a time
    limit. The folder list offers the familiar's declared projects.
@@ -588,10 +590,7 @@ through your installed Coven (`coven missions`) and shows only what Coven report
    *Finished* or *Couldn't run*, with the reason in plain words. **Cancel mission** stops one
    that hasn't finished.
 
-The Coven that Chat installs today (0.5.2) records missions but can't run them yet, so each one
-ends as *Couldn't run* with "Nothing ran". An older Coven, such as the 0.4.10 that earlier Chat
-releases installed, can't take missions at all, and the tab says **Missions need a newer version
-of Coven**. Either way, Chat says so instead of showing progress that didn't happen.
+Older versions such as Coven 0.4.10 lack the Missions command. In that case the tab says **Missions need a newer version of Coven**.
 
 When Chat can't confirm that Coven received a mission, the mission shows *Checking whether Coven
 received this mission* and Chat keeps asking with the same request. It never reports that nothing
