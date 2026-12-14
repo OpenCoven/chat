@@ -791,11 +791,16 @@ describe('canonical familiar controller', () => {
         session.id === id ? { ...session, archived: state === 'archived' } : session,
       );
     });
+    vi.mocked(api.readSession).mockImplementation(async (id) => ({
+      session: id === second.id ? second : first,
+      events: id === second.id ? [{ type: 'text_delta', session_id: id, text: 'Saved reply' }] : [],
+    }));
     await ready(api);
     expect(screen.queryByRole('button', { name: 'Other familiar' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Show archived' }));
     await waitFor(() => expect(screen.getByTestId('familiar')).toHaveTextContent('g'));
     expect(screen.getByRole('textbox')).toBeDisabled();
+    expect(await screen.findByText('Saved reply')).toBeInTheDocument();
     click('Restore');
     await waitFor(() =>
       expect(api.changeChatLifecycle).toHaveBeenCalledExactlyOnceWith('two', 'active'),
@@ -804,6 +809,7 @@ describe('canonical familiar controller', () => {
     await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
     expect(screen.getByTestId('familiar')).toHaveTextContent('g');
     expect(screen.getByTestId('head')).toHaveTextContent('two');
+    expect(screen.getByText('Saved reply')).toBeInTheDocument();
     // …and the list is back to the active chats, where it now appears.
     expect(screen.getByRole('checkbox', { name: 'Show archived' })).not.toBeChecked();
     expect(screen.getByRole('button', { name: 'Other familiar' })).toBeInTheDocument();
