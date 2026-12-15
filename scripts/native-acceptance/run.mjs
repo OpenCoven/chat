@@ -22,6 +22,7 @@ import { defaultBrowser, quitBrowsers } from './browser.mjs';
 import { App, Native, outline, PLATFORM, screenshot, sleep, until } from './driver.mjs';
 import { engineHomeRow } from './engine-home-row.mjs';
 import { startModelFixture } from './fixture.mjs';
+import { checkSetupHeadings } from './linux/setup-headings.mjs';
 import { modelRow } from './model-row.mjs';
 import { portraitBaseline, portraitRow, reduceMotion } from './portraits.mjs';
 import {
@@ -230,6 +231,13 @@ async function setUp(app) {
   setup.note('first screen', phase);
   if (phase === 'chat')
     throw new Error('The profile already had Coven set up; it is not a fresh profile.');
+  if (PLATFORM === 'linux') {
+    // Check the roles delivered over AT-SPI before installation changes the step names.
+    const headings = await app.all('heading');
+    const observed = headings.map(({ raw }) => ({ name: raw.name, level: raw.level }));
+    writeFileSync(join(out, 'setup-headings.json'), JSON.stringify(observed, null, 2));
+    checkSetupHeadings(observed);
+  }
   await app.click(await app.one('button', 'Install Coven'));
   await until(
     'Install Coven, then its engine',

@@ -64,7 +64,7 @@ def summary(node):
         item["desc"] = node.description
     try:
         attributes = dict(a.split(":", 1) for a in node.getAttributes() if ":" in a)
-        for key in ("id", "class", "tag", "xml-roles"):
+        for key in ("id", "class", "tag", "xml-roles", "level"):
             if key in attributes:
                 item[key] = attributes[key]
     except Exception:
