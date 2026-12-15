@@ -1,6 +1,12 @@
 # Missions and Recall polish: checks for the #944 stack
 
-[#944](https://github.com/OpenCoven/chat/issues/944) polished the inspector's Recall and Missions tabs in fourteen stacked pull requests, [#946](https://github.com/OpenCoven/chat/pull/946) to [#960](https://github.com/OpenCoven/chat/pull/960). The spec is [2026-12-14-missions-recall-polish.md](../superpowers/specs/2026-12-14-missions-recall-polish.md). This record says what was checked on the top of the stack, `fd1cb878`, and what still needs a person.
+[#944](https://github.com/OpenCoven/chat/issues/944) polished the inspector's Recall and Missions tabs in fourteen stacked pull requests, [#946](https://github.com/OpenCoven/chat/pull/946) to [#960](https://github.com/OpenCoven/chat/pull/960). The spec is [2026-12-14-missions-recall-polish.md](../superpowers/specs/2026-12-14-missions-recall-polish.md). This record says what was checked on the top of the stack, first at `fd1cb878` and again after an independent review, and what still needs a person.
+
+## Independent review and full CI, December 15
+
+A separate reviewer read the whole stack as one change and reported 15 defects. All are fixed, in [#954](https://github.com/OpenCoven/chat/pull/954) for Recall and [#960](https://github.com/OpenCoven/chat/pull/960) for Missions. The [list](https://github.com/OpenCoven/chat/issues/964#issuecomment-7741550925) says what each one was. The pull requests between them still contain some of those defects, so don't release from a point inside the stack.
+
+[Rehearsal #965](https://github.com/OpenCoven/chat/pull/965) merged the corrected stack with `main` at `1db572af` and passed CI with `ci:full` at `5264bfda`: Rust, web checks, the browser suite, macOS conformance, Windows supervisor behavior, and the MSI, Debian and AppImage packages. Those Rust, Windows and macOS jobs don't run on the stack's own pull requests.
 
 ## What ran on `fd1cb878`
 
