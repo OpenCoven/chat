@@ -49,6 +49,8 @@ remote as history, and the version is not reused (§ 6.3).
 
 ## 1. Release checklist
 
+Select `all_installers=true` in Native acceptance for both the final candidate and the published release. This adds the Windows setup executable and Linux AppImage to the two Mac disk images, MSI and Debian package. Run the attachment upgrades separately as described in CONTRIBUTING.md.
+
 A release is two pull requests, a signed tag, and checks on what was published. Do the steps
 in order, and start each stage only when the one before it is done.
 
@@ -81,19 +83,21 @@ PREVIOUS=v0.1.1   # the release before it
    git status   # must be clean
    ```
 
-2. **Bump the version in all four places to the same value.** The release workflow fails if
+2. **Bump the version in all five places to the same value.** The release workflow fails if
    these disagree with the tag. Update:
 
    - `package.json` → `"version"`
+   - `runtime-compatibility.json` → `"chat"`
    - `src-tauri/tauri.conf.json` → `"version"`
    - `src-tauri/Cargo.toml` → `[package] version`
    - `src-tauri/Cargo.lock` → the `opencoven-chat` entry. Let Cargo write it after the other
-     three; the diff is one line.
+     four. The diff is one line.
 
    ```bash
    cargo metadata --manifest-path src-tauri/Cargo.toml --format-version 1 --offline > /dev/null
    # each must show $VERSION without the leading v
    node -p "require('./package.json').version"
+   node -p "require('./runtime-compatibility.json').chat"
    node -p "require('./src-tauri/tauri.conf.json').version"
    grep -m1 '^version' src-tauri/Cargo.toml
    grep -A1 '^name = "opencoven-chat"' src-tauri/Cargo.lock

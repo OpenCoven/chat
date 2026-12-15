@@ -1,6 +1,6 @@
 # Roadmap
 
-> **Status (2026-12-13).** Each issue’s latest owner update takes precedence over this roadmap. Refresh the release section when the candidate or its publication status changes.
+> **Status (2026-12-14).** Each issue’s latest owner update takes precedence over this roadmap. Refresh the release section when the candidate or its publication status changes.
 
 Use this plan to distinguish published features, work on main and remaining acceptance checks. See the [September conformance log](archive/2026-09-conformance-log.md) for the earlier consolidation work.
 
@@ -12,6 +12,8 @@ Published Chat v0.1.5 reopened the original attachment on macOS, Windows and Ubu
 
 ## Shipped
 
+GitHub published [v0.1.10](https://github.com/OpenCoven/chat/releases/tag/v0.1.10) on December 14. Chat selects compatible Coven 0.5.3 installations, uses Fedora’s system Wayland client and preserves restored transcripts. [Release verification](verification/2026-12-14-release-v0.1.10.md)
+
 GitHub published [v0.1.9](https://github.com/OpenCoven/chat/releases/tag/v0.1.9) on December 13. It restores active and archived chats when the session list exceeds 16 MiB. The release also includes Recall, legacy history recovery for marked chats and the Screen tab. Updating does not require deleting history. [Release checks](https://github.com/OpenCoven/chat/actions/runs/49138569509) · [Installed checks](https://github.com/OpenCoven/chat/actions/runs/49140554009)
 
 GitHub published **v0.1.8** as a prerelease on December 11. It fixes a duplicate VoiceOver inspector button on macOS. The release includes both macOS DMGs, Windows MSI and setup installers, Linux AppImage and Debian packages, updater artifacts and checksums. [Downloads](https://github.com/OpenCoven/chat/releases/tag/v0.1.8) · [Verification record](verification/2026-12-11-release-v0.1.8.md)
@@ -20,7 +22,7 @@ GitHub published **v0.1.8** as a prerelease on December 11. It fixes a duplicate
 
 ## Follow-up checks
 
-The published v0.1.9 installer offers Coven 0.5.2. [CLI discovery on main](https://github.com/OpenCoven/chat/pull/938) selects 0.5.3. Follow [runtime compatibility](https://github.com/OpenCoven/chat/issues/937) and [Missions support](https://github.com/OpenCoven/chat/issues/155) before qualifying a new release. A database opened by 0.5.3 may no longer work with 0.5.2.
+Follow [AppImage setup heading accessibility](https://github.com/OpenCoven/chat/issues/962) and [Missions support](https://github.com/OpenCoven/chat/issues/155). Keep Coven 0.5.3 installed. A database it has opened may no longer work with 0.5.2.
 
 [Legacy retry handling](https://github.com/OpenCoven/chat/pull/909) landed after v0.1.9. Verify [Screen on two physical Macs](https://github.com/OpenCoven/chat/issues/818#issuecomment-7651240978) and the outstanding accessibility checks separately. Follow [damaged mission timestamps](https://github.com/OpenCoven/chat/issues/894) and [long-list typing](https://github.com/OpenCoven/chat/issues/893) in their own issues.
 

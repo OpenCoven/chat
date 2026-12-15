@@ -23,11 +23,14 @@ import { covenCli } from './installed-cli.mjs';
 const [phase, binary, directory, cli] = process.argv.slice(2);
 assert.ok(
   process.platform === 'linux' && ['seed', 'verify'].includes(phase) && binary && directory && cli,
-  'Usage: node retained-attachments.mjs seed|verify <packaged executable> <disposable directory> <Coven 0.4.10 CLI>',
+  'Usage: node retained-attachments.mjs seed|verify <packaged executable> <disposable directory> <baseline CLI>',
 );
 // What Chat v0.1.3's own setup leaves behind: Coven 0.4.10 in ~/.local/bin and
 // the managed engine 0.9.1, installed by version and digest (v0.1.3 setup.rs).
 const V013_ENGINE = ['0.9.1', 'f9e426e7fecc01696ff40a0cc2702cd4069b27daad53ff57fe49db49330e1b9f'];
+const baseline = process.env.ATTACHMENT_BASELINE ?? '0.1.3';
+assert.ok(['0.1.3', '0.1.9'].includes(baseline));
+const V019_ENGINE = ['0.9.4', 'ee57c47ef504def94aaefa156873d02adc7e98c8499d96f7d22bdd14ffba38af'];
 const work = resolve(directory),
   home = join(work, 'home'),
   bin = join(home, '.local/bin');
@@ -56,7 +59,7 @@ if (phase === 'seed') {
   mkdirSync(bin, { recursive: true });
   copyFileSync(resolve(cli), join(bin, 'coven'));
   chmodSync(join(bin, 'coven'), 0o755);
-  const [version, sha256] = V013_ENGINE;
+  const [version, sha256] = baseline === '0.1.9' ? V019_ENGINE : V013_ENGINE;
   execFileSync(
     join(bin, 'coven'),
     ['engine', 'install', '--version', version, '--sha256', sha256],
@@ -236,6 +239,7 @@ async function send(i) {
     savedInputs().some((record) => readFileSync(retainedPath(record), 'utf8') === contents[i]),
     'expected staged bytes',
   );
+  if (baseline === '0.1.9') return preview(i);
   assert.equal(
     await app.count('button', 'Preview ' + filename),
     0,
@@ -297,7 +301,7 @@ try {
     for (let i = 0; i < 2; i++) await send(i);
     await close();
     writeFileSync(join(work, 'seed-complete'), filename);
-    console.log('v0.1.3 runtime: ' + JSON.stringify(runtimeFacts()));
+    console.log('v' + baseline + ' runtime: ' + JSON.stringify(runtimeFacts()));
   } else {
     const facts = runtimeFacts();
     console.log('Upgraded runtime after ' + setupSteps.join(', ') + ': ' + JSON.stringify(facts));
