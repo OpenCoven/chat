@@ -250,6 +250,11 @@
   overflow-wrap: anywhere;
 }
 
+.coven-missions-review-prompt:focus-visible {
+  outline: 2px solid var(--accent-presence);
+  outline-offset: 2px;
+}
+
 /* Remove asks once, in place, before Chat forgets the mission. */
 .coven-mission-confirm {
   display: grid;

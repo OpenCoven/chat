@@ -834,4 +834,63 @@ describe('Missions tab errors', () => {
     expect(await screen.findByRole('button', { name: 'New mission' })).toBeVisible();
     expect(screen.queryByRole('list', { name: 'How a mission works' })).toBeNull();
   });
+
+  it('keeps the form while someone is in it, even when its text is cleared', async () => {
+    render(<MissionPanel familiar={familiar} name="Sage" missions={client()} />);
+    const title = await screen.findByLabelText('Title');
+    title.focus();
+    fireEvent.change(title, { target: { value: 'Wrong' } });
+    fireEvent.change(title, { target: { value: '' } });
+    expect(screen.getByLabelText('Title')).toHaveFocus();
+  });
+
+  it('offers New mission, not a first mission, while Coven answers about saved ones', async () => {
+    let answer!: (value: MissionAnswer) => void;
+    const get = vi.fn(
+      () =>
+        new Promise<MissionAnswer>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+      get,
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New mission' }));
+    expect(screen.queryByRole('list', { name: 'How a mission works' })).toBeNull();
+    const title = screen.getByLabelText('Title');
+    fireEvent.change(title, { target: { value: 'Wrong' } });
+    await act(async () => answer({ kind: 'view', mission: view() }));
+    fireEvent.change(title, { target: { value: '' } });
+    expect(screen.getByLabelText('Title')).toBe(title);
+  });
+
+  it('keeps keyboard focus through Remove, Keep and Remove mission', async () => {
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+    });
+    const { container } = render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    expect(screen.getByRole('button', { name: 'Keep' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    expect(screen.getByRole('button', { name: 'Remove' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    const confirm = screen.getByRole('button', { name: 'Remove mission' });
+    confirm.focus();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(container.querySelector('.coven-missions-intro')).toHaveFocus());
+  });
+
+  it('lets the keyboard reach long instructions in the review', async () => {
+    render(<MissionPanel familiar={familiar} name="Sage" missions={client()} />);
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Build' } });
+    fireEvent.change(screen.getByLabelText('What should Sage look into?'), {
+      target: { value: 'Read the log' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Review mission' }));
+    const text = screen.getByRole('group', { name: 'Instructions' });
+    expect(text).toHaveTextContent('Read the log');
+    expect(text).toHaveAttribute('tabindex', '0');
+  });
 });

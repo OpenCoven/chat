@@ -272,6 +272,8 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
   // The attempt each load last finished for; behind `attempt` means in flight.
   const [preparedFor, setPreparedFor] = useState(-1);
   const [listedFor, setListedFor] = useState(-1);
+  // How many missions Chat has saved, known before Coven answers about each.
+  const [saved, setSaved] = useState<number>();
   const intro = useRef<HTMLDivElement>(null);
   // The familiar this panel currently shows. A late answer for another one is
   // dropped (M-11 b).
@@ -373,8 +375,9 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
     const generation = ownerGeneration.current;
     void missions
       .list(familiarId)
-      .then((list) =>
-        Promise.all(
+      .then((list) => {
+        if (alive) setSaved(list.length);
+        return Promise.all(
           list.map(async (entry) => {
             if (!alive || generation !== ownerGeneration.current) return;
             pendingReads.current.add(entry.missionId);
@@ -388,8 +391,8 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
             record(entry.missionId, answer);
             if (watching(answer)) follow(entry.missionId);
           }),
-        ),
-      )
+        );
+      })
       .then(() => {
         if (alive && generation === ownerGeneration.current) setListError('');
       })
@@ -432,7 +435,10 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
     project.trim() ? '' : 'a project folder',
   ].filter(Boolean);
   const started = statement.length > 0 || prompt.length > 0;
-  const formShown = composing || started || tracked.length === 0;
+  // Until the first list answers, nobody knows whether this is a first mission.
+  const listing = saved === undefined && listedFor < 0;
+  const none = !tracked.length && (listedFor >= 0 || !saved);
+  const formShown = composing || started || none;
 
   async function send() {
     if (!ready || sending) return;
@@ -512,6 +518,10 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
 
   function dismiss(missionId: string) {
     setTracked((list) => list.filter((item) => item.missionId !== missionId));
+    // The card goes with the button just pressed; keep focus in the panel.
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) intro.current?.focus();
+    });
   }
 
   async function remove(missionId: string) {
@@ -540,7 +550,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
           reads: it can’t change files, run commands, or use paid cloud services.
         </p>
         {/* Before the first mission: how one goes, in three steps. No sample missions. */}
-        {ready && !tracked.length && !reviewing ? (
+        {ready && !listing && none && !reviewing ? (
           <ol className="coven-missions-steps" aria-label="How a mission works">
             <li>Say what {name} should look into, and in which project.</li>
             <li>Review exactly what will be sent. Nothing is sent before Send mission.</li>
@@ -562,7 +572,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
           onFocusLost={() => intro.current?.focus()}
         />
       ) : null}
-      {loadError ? null : !preparation ? (
+      {loadError ? null : !preparation || (ready && listing) ? (
         <output className="coven-missions-status" aria-live="polite">
           Checking whether Coven can take a mission for {name}…
         </output>
@@ -582,7 +592,16 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
           <span className="fr-eyebrow">Review before sending</span>
           {/* What is sent leads: the title, then the instructions as written. */}
           <h3 className="coven-missions-review-title">{statement.trim()}</h3>
-          <p className="coven-missions-review-prompt">{prompt}</p>
+          {/* biome-ignore lint/a11y/useSemanticElements: a labelled scroller, not a form fieldset. */}
+          <div
+            className="coven-missions-review-prompt"
+            role="group"
+            aria-label="Instructions"
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: WebKit can't scroll it by keyboard otherwise.
+            tabIndex={0}
+          >
+            {prompt}
+          </div>
           <div className="fr-rows">
             <div className="fr-row">
               <span className="fr-row-label">Familiar</span>
@@ -626,6 +645,8 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
         <form
           className="coven-missions-form fr-card fr-card--lift"
           aria-label="New mission"
+          // Once someone is in the form it stays, whatever the list does meanwhile.
+          onFocus={() => setComposing(true)}
           onSubmit={(event) => {
             event.preventDefault();
             if (complete) changeReview(true);
@@ -877,13 +898,21 @@ function MissionCard({
   // Remove asks once, in place: Chat forgets the mission and can't show it again.
   const [confirming, setConfirming] = useState(false);
   const confirmId = useId();
+  const asked = useRef(false);
+  // Each button goes away when pressed, so focus moves to the one that
+  // replaces it: Keep, the safe answer, then back to Remove.
+  useEffect(() => {
+    if (confirming) document.getElementById(`${confirmId}-keep`)?.focus();
+    else if (asked.current) document.getElementById(`${confirmId}-remove`)?.focus();
+    asked.current = confirming;
+  }, [confirming, confirmId]);
   const removeAction = confirming ? (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset draws its legend into the rule above it.
     <div className="coven-mission-confirm" role="group" aria-labelledby={confirmId}>
       <strong id={confirmId}>Remove this mission?</strong>
       <p>Chat forgets it and can’t show it again.</p>
       <div className="coven-missions-actions">
-        <FamButton size="sm" onClick={() => setConfirming(false)}>
+        <FamButton id={`${confirmId}-keep`} size="sm" onClick={() => setConfirming(false)}>
           Keep
         </FamButton>
         <FamButton size="sm" variant="primary" onClick={onRemove}>
@@ -893,7 +922,7 @@ function MissionCard({
     </div>
   ) : (
     <div className="coven-missions-actions">
-      <FamButton size="sm" onClick={() => setConfirming(true)}>
+      <FamButton id={`${confirmId}-remove`} size="sm" onClick={() => setConfirming(true)}>
         Remove
       </FamButton>
     </div>
