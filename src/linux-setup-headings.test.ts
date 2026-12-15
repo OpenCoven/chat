@@ -1,19 +1,20 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-function workflow(name: string) {
-  return readFileSync(`.github/workflows/${name}.yml`, 'utf8');
+function section(name: string, start: string, end: string) {
+  const text = readFileSync(`.github/workflows/${name}.yml`, 'utf8');
+  const from = text.indexOf(start);
+  const to = text.indexOf(end, from + start.length);
+  expect(from, start).toBeGreaterThanOrEqual(0);
+  expect(to, end).toBeGreaterThan(from);
+  return text.slice(from, to);
 }
 
 describe('Linux setup headings (#962)', () => {
   it('builds the release and both AppImage checks on the same qualified Ubuntu image', () => {
-    const release = workflow('release').split('- platform: linux-x86_64')[1].split('    steps:')[0];
-    const packaged = workflow('packaged-acceptance')
-      .split('\n  appimage:')[1]
-      .split('\n  linux:')[0];
-    const native = workflow('native-acceptance')
-      .split('\n  linux:')[1]
-      .split('\n  attachment-upgrade:')[0];
+    const release = section('release', '- platform: linux-x86_64', '    steps:');
+    const packaged = section('packaged-acceptance', '\n  appimage:', '\n  linux:');
+    const native = section('native-acceptance', '\n  linux:', '\n  attachment-upgrade:');
     expect(release).toMatch(/^ +runner: ubuntu-24\.04$/m);
     expect(release).toContain('target: x86_64-unknown-linux-gnu');
     for (const job of [packaged, native]) {
