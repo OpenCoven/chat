@@ -51,6 +51,8 @@ remote as history, and the version is not reused (§ 6.3).
 
 Select `all_installers=true` in Native acceptance for both the final candidate and the published release. This adds the Windows setup executable and Linux AppImage to the two Mac disk images, MSI and Debian package. Run the attachment upgrades separately as described in CONTRIBUTING.md.
 
+Before tagging, compare the Linux builder in the release, packaged acceptance and native acceptance workflows. All three must use the same Ubuntu image and target. On the fresh AppImage and Debian runs, check `first-tree.txt` and `setup-headings.json` for one level-one setup heading and four level-two steps. Stop if any heading appears as a document frame, even when the window looks correct. Repeat on the published bytes. See [#962](https://github.com/OpenCoven/chat/issues/962).
+
 A release is two pull requests, a signed tag, and checks on what was published. Do the steps
 in order, and start each stage only when the one before it is done.
 
