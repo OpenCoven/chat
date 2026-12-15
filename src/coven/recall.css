@@ -164,6 +164,11 @@
   overflow-wrap: anywhere;
 }
 
+/* A result focused by keyboard stops below the sticky header, not under it. */
+.recall .recall-hit {
+  scroll-margin-top: calc(var(--recall-head-height, 120px) + 8px);
+}
+
 /*
  * The header (#944): search, one Filters button, the view switch, the
  * filter panel and the chips for what's on. It stays put while results

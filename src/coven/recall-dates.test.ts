@@ -45,11 +45,14 @@ describe('labels', () => {
     expect(dayTimeLabel('2026-12-09', now)).toBe('Dec 9');
   });
 
-  it('headings run Today, Yesterday, This week, then the month', () => {
+  it('headings run Today, Yesterday, This week, Last week, then the month', () => {
     expect(groupLabel(new Date(2026, 11, 10, 1).toISOString(), now)).toBe('Today');
     expect(groupLabel('2026-12-09', now)).toBe('Yesterday');
-    expect(groupLabel('2026-12-05', now)).toBe('This week');
-    expect(groupLabel('2026-11-30', now)).toBe('November 2026');
+    // The week began on Monday the 7th, as the Last week filter counts it.
+    expect(groupLabel('2026-12-07', now)).toBe('This week');
+    expect(groupLabel('2026-12-06', now)).toBe('Last week');
+    expect(groupLabel(lastWeek(now)[0], now)).toBe('Last week');
+    expect(groupLabel('2026-11-29', now)).toBe('November 2026');
   });
 
   it('names a range the way the chip shows it', () => {
@@ -107,6 +110,24 @@ describe('highlight', () => {
       .filter((p) => p.match)
       .map((p) => p.text);
     expect(marked).toEqual(['arch', 'archive']);
+  });
+
+  it('marks a term with punctuation as its words in a row, not each on its own', () => {
+    const marked = (text: string, query: string) =>
+      highlight(text, query)
+        .filter((p) => p.match)
+        .map((p) => p.text);
+    expect(marked('Shipped v0.1.2 with 2 fixes', 'v0.1.2')).toEqual(['v0.1.2']);
+    expect(marked('Use node.js, not node', 'node.js')).toEqual(['node.js']);
+    expect(marked('v0.1.10 and v0.2.1', 'v0.1*')).toEqual(['v0.1']);
+  });
+
+  it('ignores accents either way round, and keeps the text as written', () => {
+    expect(highlight('the café', 'cafe').at(-1)).toEqual({ text: 'café', match: true });
+    expect(highlight('the cafe\u0301', 'café').at(-1)).toEqual({
+      text: 'cafe\u0301',
+      match: true,
+    });
   });
 
   it('marks nothing for an empty search', () => {

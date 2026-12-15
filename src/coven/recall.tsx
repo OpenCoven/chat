@@ -84,6 +84,12 @@ export function summary(count: number, query: string, more = false) {
 /** Typing waits this long after the last key before searching. */
 const SEARCH_DELAY = 200;
 
+/** The host reads this many rows per request, counting the ones it skips. */
+const BATCH = 20;
+
+const sameHit = (a: Hit, b: Hit) =>
+  a.session === b.session && a.hash === b.hash && a.first === b.first;
+
 const RESULT_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End']);
 
 /**
@@ -370,7 +376,6 @@ function Entry({
             onChange={setSubject}
             limit={128}
             unit="bytes"
-            maxLength={100}
             disabled={saving}
           />
           <small className="recall-editor-hint">
@@ -438,7 +443,12 @@ export function Recall({
   const [project, setProject] = useState('');
   const [kind, setKind] = useState('');
   const [rename, setRename] = useState('');
-  const [offset, setOffset] = useState(0);
+  const [merge, setMerge] = useState('');
+  // A new object for every request, so asking for the same batch again searches again.
+  const [batch, setBatch] = useState({ offset: 0 });
+  // What the shown results came from: the last batch read, and the refresh it
+  // belongs to. After a newer refresh, every batch is read again.
+  const loaded = useRef({ tick: 0, offset: 0 });
   const [retry, setRetry] = useState(0);
   const rebuild = useRef(false);
   const [tick, setTick] = useState(0);
@@ -475,7 +485,9 @@ export function Recall({
   const writes = useRef(0);
   const search = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const paging = useRef(false);
+  const header = useRef<HTMLDivElement>(null);
+  // While Load more runs: how many results were shown before it.
+  const paging = useRef<number | undefined>(undefined);
   const [searchError, setSearchError] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [allGroups, setAllGroups] = useState(false);
@@ -571,39 +583,53 @@ export function Recall({
   useEffect(() => {
     if (!tick || invalid) return;
     const version = writes.current;
+    const { offset } = batch;
+    // Load more reads one batch and appends it. A refresh reads every batch
+    // again, so a change to an earlier result settles too.
+    const append = offset > 0 && loaded.current.tick === tick;
     let cancelled = false;
+    async function read() {
+      const hits: Hit[] = [];
+      let stale = false;
+      for (let at = append ? offset : 0; ; at += BATCH) {
+        const result = await recall<Page>({ familiar, head }, 'search', {
+          query,
+          after,
+          before,
+          offset: at,
+          topic,
+          project,
+          kind,
+          view,
+        });
+        hits.push(...result.hits);
+        stale ||= result.stale;
+        if (cancelled || at >= offset || !result.more) return { ...result, hits, stale };
+      }
+    }
     const timer = setTimeout(() => {
-      void recall<Page>({ familiar, head }, 'search', {
-        query,
-        after,
-        before,
-        offset,
-        topic,
-        project,
-        kind,
-        view,
-      })
+      void read()
         .then((result) => {
           if (!cancelled && version === writes.current) {
             setSearchError('');
             setPending(false);
             replacing.current = false;
-            // Load more appends; reloading the same offset replaces that part only.
-            setPage((current) =>
-              offset && current
-                ? {
-                    ...result,
-                    stale: current.stale || result.stale,
-                    hits: [...current.hits.slice(0, offset), ...result.hits],
-                  }
-                : result,
-            );
+            loaded.current = { tick, offset };
+            setPage((current) => {
+              const kept = append && current ? current.hits : [];
+              const hits = [...kept];
+              // History can move between reads; a result shows once.
+              for (const hit of result.hits)
+                if (!hits.some((row) => sameHit(row, hit))) hits.push(hit);
+              return { ...result, hits, stale: result.stale || (append && !!current?.stale) };
+            });
           }
         })
         .catch((e) => {
           if (cancelled || version !== writes.current) return;
           setSearchError(String(e));
           setPending(false);
+          paging.current = undefined;
           if (replacing.current) setPage(undefined);
           replacing.current = false;
         });
@@ -612,19 +638,32 @@ export function Recall({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [familiar, head, query, after, before, offset, tick, topic, project, kind, view, invalid]);
+  }, [familiar, head, query, after, before, batch, tick, topic, project, kind, view, invalid]);
 
   useEffect(() => {
-    if (page && !pending && paging.current) {
-      paging.current = false;
+    if (page && !pending && paging.current !== undefined) {
+      const added = paging.current;
+      paging.current = undefined;
       const active = document.activeElement;
       if (active === document.body || active?.classList.contains('recall-more')) {
         const hits = panel.current?.querySelectorAll<HTMLElement>('.recall-hit');
         // The first result Load more added, so reading continues where it stopped.
-        (hits?.[offset] ?? hits?.[0] ?? search.current)?.focus();
+        (hits?.[added] ?? hits?.[hits.length - 1] ?? search.current)?.focus();
       }
     }
-  }, [page, pending, offset]);
+  }, [page, pending]);
+
+  // The header grows with filters and chips. Results keep clear of it when
+  // focus scrolls them into view.
+  useEffect(() => {
+    const node = header.current;
+    if (!node || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      panel.current?.style.setProperty('--recall-head-height', `${node.offsetHeight}px`);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
 
   async function open(hit: Hit) {
     const ticket = ++navigation.current;
@@ -647,17 +686,20 @@ export function Recall({
       if (ticket === navigation.current) setSearchError(String(e));
     }
   }
-  function resetPage(next = 0, focus = false) {
+  function resetPage(next = 0, shownBefore?: number) {
     navigation.current++;
-    paging.current = focus;
+    paging.current = shownBefore;
     setSearchError('');
     setPending(true);
     replacing.current = !next;
-    setOffset(next);
+    setBatch({ offset: next });
   }
   function filter(set: (v: string) => void, value: string) {
     set(value);
-    if (set === setView || set === setTopic || set === setProject) setRename('');
+    if (set === setView || set === setTopic || set === setProject) {
+      setRename('');
+      setMerge('');
+    }
     resetPage();
   }
   function range(start: string, end: string) {
@@ -678,11 +720,20 @@ export function Recall({
   const related = [...new Set(page?.hits.flatMap((hit) => hit.topics ?? []))]
     .filter((name) => name !== topic && groups?.topics.some((g) => g.name === name))
     .slice(0, 4);
+  /** Filter by a group. Its button goes away, so focus moves to Filters, as when a chip goes. */
+  function pick(set: (v: string) => void, name: string) {
+    filter(set, name);
+    filterButton.current?.focus();
+  }
   function refine(body: string) {
     const ticket = navigation.current;
     void recall(scope, 'refine', { kind: axis, query: group, body })
       .then(() => {
-        if (ticket === navigation.current) filter(choose, body);
+        if (ticket === navigation.current) {
+          filter(choose, body);
+          // Hiding a group closes its Edit section, with the button just pressed.
+          if (!body) filterButton.current?.focus();
+        }
         setTick((x) => x + 1);
       })
       .catch((e) => setError(String(e)));
@@ -709,6 +760,7 @@ export function Recall({
     setProject('');
     setKind('');
     setRename('');
+    setMerge('');
     setAfter('');
     setBefore('');
     resetPage();
@@ -771,7 +823,7 @@ export function Recall({
       onKeyDown={moveBetweenResults}
       data-pending={(pending && !!shown) || undefined}
     >
-      <div className="recall-head">
+      <div className="recall-head" ref={header}>
         <label htmlFor={searchId} className="recall-search-label">
           Search this familiar’s history
         </label>
@@ -872,6 +924,10 @@ export function Recall({
                 />
               </label>
             </div>
+            <small>
+              Dates here follow UTC, so a chat early or late in your day can count as the day before
+              or after.
+            </small>
             {view === 'Timeline' && (
               <div className="recall-range">
                 <button
@@ -929,7 +985,7 @@ export function Recall({
           <ul className="recall-groups" aria-label={view === 'Topics' ? 'Topics' : 'Projects'}>
             {groupList.slice(0, allGroups ? undefined : 6).map((g) => (
               <li key={g.name}>
-                <button type="button" onClick={() => filter(choose, g.name)}>
+                <button type="button" onClick={() => pick(choose, g.name)}>
                   <strong>{g.name}</strong>
                   <small>
                     {g.count} {g.count === 1 ? 'chat' : 'chats'} · {dayLabel(g.day)}
@@ -953,7 +1009,7 @@ export function Recall({
         <div className="recall-suggestions">
           <small>Also discussed in these results</small>
           {related.map((name) => (
-            <button key={name} type="button" onClick={() => filter(setTopic, name)}>
+            <button key={name} type="button" onClick={() => pick(setTopic, name)}>
               {name}
             </button>
           ))}
@@ -975,24 +1031,25 @@ export function Recall({
             Save name
           </button>
           {groupList.some((g) => g.name !== group) && (
-            <label>
-              Merge into
-              <select
-                value=""
-                onChange={(e) => {
-                  if (e.target.value) refine(e.target.value);
-                }}
-              >
-                <option value="">Choose a {axis === 'topic' ? 'topic' : 'project'}…</option>
-                {groupList
-                  .filter((g) => g.name !== group)
-                  .map((g) => (
-                    <option key={g.name} value={g.name}>
-                      {g.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
+            <>
+              <label>
+                Merge into
+                {/* Choosing only picks: a closed menu changes on one key press. */}
+                <select value={merge} onChange={(e) => setMerge(e.target.value)}>
+                  <option value="">Choose a {axis === 'topic' ? 'topic' : 'project'}…</option>
+                  {groupList
+                    .filter((g) => g.name !== group)
+                    .map((g) => (
+                      <option key={g.name} value={g.name}>
+                        {g.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <button type="button" disabled={!merge} onClick={() => refine(merge)}>
+                Merge
+              </button>
+            </>
           )}
           <button type="button" onClick={() => refine('')}>
             Hide {group}
@@ -1002,7 +1059,10 @@ export function Recall({
       )}
       {saveError && <p role="alert">Couldn’t save the memory. {saveError}</p>}
       {partialHistory && <p>Some earlier chats can’t be searched.</p>}
-      <output>
+      {/* With no results the card below says so on screen; this says it aloud. */}
+      <output
+        className={page && !page.hits.length && !pending && !progress ? 'recall-tip' : undefined}
+      >
         {progress ||
           (invalid || error || searchError
             ? ''
@@ -1010,7 +1070,7 @@ export function Recall({
               ? 'Searching…'
               : page.hits.length
                 ? summary(page.hits.length, query, page.more)
-                : '')}
+                : `No results${query.trim() ? ` for “${query.trim()}”` : ''}`)}
       </output>
       {longQuery ? (
         <p role="alert">Shorten the search to 512 UTF-8 bytes or fewer.</p>
@@ -1043,7 +1103,7 @@ export function Recall({
           Open Local history at the end of this list and choose Rebuild index to refresh results.
         </InspectorNotice>
       )}
-      {page && !page.hits.length && !progress && !pending && (
+      {page && !page.hits.length && !page.more && !progress && !pending && (
         <InspectorEmpty
           title={view === 'Memory' ? 'No memories here' : 'No matches'}
           action={
@@ -1086,10 +1146,10 @@ export function Recall({
           className="recall-more"
           aria-disabled={pending || undefined}
           onClick={() => {
-            if (!pending) resetPage(shown.hits.length, true);
+            if (!pending) resetPage(loaded.current.offset + BATCH, shown.hits.length);
           }}
         >
-          {pending && offset ? 'Loading…' : 'Load more'}
+          {pending && batch.offset ? 'Loading…' : 'Load more'}
         </FamButton>
       )}
       <Disclosure label="Local history">

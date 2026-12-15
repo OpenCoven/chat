@@ -184,7 +184,14 @@ function deferred() {
   });
   return { promise, resolve, reject };
 }
-type Request = { action: string; offset?: number; query?: string };
+type Request = {
+  action: string;
+  offset?: number;
+  query?: string;
+  kind?: string;
+  body?: string;
+  state?: string;
+};
 async function showRecall(
   handler?: (request: Request) => unknown,
   onDraft = vi.fn(),
@@ -196,7 +203,7 @@ async function showRecall(
   const onOpen = vi.fn();
   call.mockImplementation(async (_, { request }) => {
     if (request.action === 'step') return { more: false, partial: true };
-    if (request.action === 'groups') return { topics: [], projects: [] };
+    if (request.action === 'groups') return handler?.(request) ?? { topics: [], projects: [] };
     return handler?.(request) ?? { hits: [hit], more: false };
   });
   await act(async () => {
@@ -297,7 +304,108 @@ it('loads more below the results and moves focus to the first one it added', asy
   expect(button(/Second batch/)).toHaveFocus();
   expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   expect(screen.getByRole('status')).toHaveTextContent('2 results');
-  expect(requests('search').map((q) => q.offset)).toEqual([0, 1]);
+  // The host counts 20 rows per batch, however many it returned.
+  expect(requests('search').map((q) => q.offset)).toEqual([0, 20]);
+});
+
+const rowsOf = (count: number) =>
+  Array.from({ length: count }, (_, i) => ({ ...hit, first: i, excerpt: `Row ${i}.` }));
+const batchOf = <T,>(rows: T[], offset = 0) => ({
+  hits: rows.slice(offset, offset + 20),
+  more: rows.length > offset + 20,
+});
+const shownRows = () =>
+  [...document.querySelectorAll('.recall-hit')].map(
+    (n) => /Row \d+\./.exec(n.textContent ?? '')?.[0],
+  );
+
+const loadMore = () => document.querySelector('.recall-more') as HTMLElement;
+
+it('tries a failed Load more again', async () => {
+  const rows = rowsOf(30);
+  let fail = true;
+  await showRecall((q) => {
+    if (q.action !== 'search') return undefined;
+    if (q.offset && fail) throw Error('busy');
+    return batchOf(rows, q.offset);
+  });
+  fireEvent.click(loadMore());
+  await settle();
+  expect(screen.getByRole('alert')).toHaveTextContent('busy');
+  expect(shownRows()).toHaveLength(20);
+  fail = false;
+  fireEvent.click(loadMore());
+  await settle();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(shownRows()).toHaveLength(30);
+  expect(requests('search').map((q) => q.offset)).toEqual([0, 20, 20]);
+});
+
+it('settles a note pinned on an earlier batch after Load more', async () => {
+  const rows: (typeof hit & { memory?: unknown })[] = rowsOf(30);
+  await showRecall((q) => {
+    if (q.action === 'remember') {
+      const { kind, body, state } = q;
+      rows[0] = {
+        ...hit,
+        first: 0,
+        excerpt: 'Row 0.',
+        memory: { kind, body, state, subject: '', expires: '', changed: '2026-12-15 10:00:00' },
+      };
+      return true;
+    }
+    return q.action === 'search' ? batchOf(rows, q.offset) : undefined;
+  });
+  fireEvent.click(loadMore());
+  await settle();
+  // Queries stay inside the first result: role lookups across 30 are slow.
+  const first = within(document.querySelector('article') as HTMLElement);
+  fireEvent.click(first.getByRole('button', { name: 'Memory and context' }));
+  fireEvent.click(first.getByRole('button', { name: 'Pin memory' }));
+  await settle();
+  await settle();
+  expect(screen.queryByText(/Checking the latest results/)).toBeNull();
+  expect(shownRows()).toHaveLength(30);
+});
+
+it('shows each result once when the host skips changed messages', async () => {
+  const rows = rowsOf(30);
+  await showRecall((q) => {
+    if (q.action !== 'search') return undefined;
+    const page = batchOf(rows, q.offset);
+    return { ...page, stale: !q.offset, hits: page.hits.filter((h) => ![3, 5].includes(h.first)) };
+  });
+  fireEvent.click(loadMore());
+  await settle();
+  expect(shownRows()).toHaveLength(28);
+  expect(new Set(shownRows()).size).toBe(28);
+});
+
+it('loads past a first batch the host skipped entirely', async () => {
+  const rows = rowsOf(30);
+  await showRecall((q) =>
+    q.action === 'search'
+      ? { ...batchOf(rows, q.offset), stale: true, ...(q.offset ? {} : { hits: [] }) }
+      : undefined,
+  );
+  expect(screen.queryByText('No matches')).toBeNull();
+  fireEvent.click(loadMore());
+  await settle();
+  expect(shownRows()).toHaveLength(10);
+});
+
+it('moves focus to Filters when choosing a topic takes its button away', async () => {
+  await showRecall((q) =>
+    q.action === 'groups'
+      ? { topics: [{ name: 'release', count: 3, day: '2026-12-01' }], projects: [] }
+      : undefined,
+  );
+  fireEvent.click(button('Topics'));
+  await settle();
+  button(/^release/).focus();
+  fireEvent.click(button(/^release/));
+  await settle();
+  expect(button('Filters, 1 on')).toHaveFocus();
 });
 
 it('keeps the last results, dimmed, until the next search lands', async () => {
@@ -312,6 +420,8 @@ it('keeps the last results, dimmed, until the next search lands', async () => {
   expect(region).not.toHaveAttribute('data-pending');
   expect(screen.queryByText('Original decision')).toBeNull();
   expect(screen.getByText('No matches')).toBeInTheDocument();
+  // The card isn't live, so the status says it for a screen reader.
+  expect(screen.getByRole('status')).toHaveTextContent('No results for “later”');
 });
 
 it('prevents double submissions and keeps edits on a failed memory save', async () => {
@@ -737,7 +847,7 @@ it('opens the first prose for blank searches regardless of later punctuation', (
 });
 
 it('keeps filters behind one button, shows each as a removable chip, and closes on Escape', async () => {
-  await showRecall();
+  await showRecall(undefined, undefined, undefined, '2026-03-20T12:00:00Z');
   const filters = button('Filters');
   expect(filters).toHaveAttribute('aria-expanded', 'false');
   expect(screen.queryByLabelText('From')).toBeNull();
@@ -826,7 +936,11 @@ it('merges a topic into another by choosing it, not by typing its name', async (
   fireEvent.click(button(/^releases/));
   await settle();
   fireEvent.click(button('Edit releases'));
+  // Choosing only picks the topic; nothing merges until Merge is pressed.
+  expect(button('Merge')).toBeDisabled();
   change(screen.getByLabelText('Merge into'), 'release');
+  expect(requests('refine')).toHaveLength(0);
+  fireEvent.click(button('Merge'));
   await settle();
   expect(requests('refine').at(-1)).toMatchObject({
     kind: 'topic',

@@ -56,14 +56,20 @@ export function dayTimeLabel(value: string | undefined, now = new Date()): strin
   return time ? `${dayLabel(value, now)}, ${time}` : dayLabel(value, now);
 }
 
-/** The heading a result sits under: Today, Yesterday, This week, then the month. */
+/**
+ * The heading a result sits under: Today, Yesterday, This week, Last week,
+ * then the month. Weeks run Monday to Sunday, as the Last week filter does.
+ */
 export function groupLabel(value: string | undefined, now = new Date()): string {
   const date = recallTime(value);
   if (!date) return 'Undated';
   const ago = daysAgo(date, now);
   if (ago <= 0) return 'Today';
   if (ago === 1) return 'Yesterday';
-  if (ago < 7) return 'This week';
+  const day = localDate(date);
+  const [start, end] = lastWeek(now);
+  if (day > end) return 'This week';
+  if (day >= start) return 'Last week';
   return date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 }
 
@@ -120,32 +126,51 @@ export function rangeLabel(after: string, before: string, now = new Date()): str
   return `Through ${dayLabel(before, now)}`;
 }
 
+/** Lower case without accents, as the host's index compares words. */
+const fold = (word: string) => word.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const WORD = /[\p{L}\p{N}\p{M}]+/gu;
+
 /**
  * The excerpt split around the words a search matched, for <mark>. Terms
- * match whole words, or a word's beginning when they end in *, as the host
- * searches; case is ignored.
+ * match whole words, or a word's beginning when they end in *. A term with
+ * punctuation, such as v0.1.2, matches its words in a row. Case and accents
+ * are ignored. All as the host searches.
  */
 export function highlight(text: string, query: string): { text: string; match: boolean }[] {
   const terms = query
     .trim()
     .split(/\s+/)
     .slice(0, 12)
-    .map((t) => t.toLowerCase())
-    .filter((t) => t.replace(/\*$/, '').length > 0);
+    .map((term) => ({
+      words: (term.match(WORD) ?? []).map(fold),
+      prefix: term.endsWith('*'),
+    }))
+    .filter((term) => term.words.length > 0);
   if (!terms.length) return [{ text, match: false }];
+  const tokens = [...text.matchAll(WORD)].map((m) => ({
+    word: fold(m[0]),
+    start: m.index,
+    end: m.index + m[0].length,
+  }));
   const parts: { text: string; match: boolean }[] = [];
-  const word = /[\p{L}\p{N}]+/gu;
   let at = 0;
-  for (const m of text.matchAll(word)) {
-    const token = m[0].toLowerCase();
-    const hit = terms.some((t) =>
-      t.endsWith('*') ? token.startsWith(t.slice(0, -1)) : token === t,
-    );
-    if (!hit) continue;
-    const start = m.index ?? 0;
-    if (start > at) parts.push({ text: text.slice(at, start), match: false });
-    parts.push({ text: m[0], match: true });
-    at = start + m[0].length;
+  for (let i = 0; i < tokens.length; i++) {
+    // The longest term that starts at this word.
+    let length = 0;
+    for (const { words, prefix } of terms) {
+      const found = words.every((word, n) => {
+        const token = tokens[i + n]?.word;
+        return prefix && n === words.length - 1 ? token?.startsWith(word) : token === word;
+      });
+      if (found) length = Math.max(length, words.length);
+    }
+    const first = tokens[i];
+    const last = tokens[i + length - 1];
+    if (!length || !first || !last) continue;
+    if (first.start > at) parts.push({ text: text.slice(at, first.start), match: false });
+    parts.push({ text: text.slice(first.start, last.end), match: true });
+    at = last.end;
+    i += length - 1;
   }
   if (at < text.length) parts.push({ text: text.slice(at), match: false });
   return parts;
