@@ -16,7 +16,7 @@ The capture script covers 1440 and 480 px, the widths the inspector is designed 
 
 ## What the installed Coven can reach
 
-This computer has `coven v0.5.3 (engine coven-code 0.9.4, pinned 0.9.3)`. As [the Recall and runtime record](2026-12-12-recall-runtime.md#cli-continuity-and-missions) found, 0.5.3 advertises only the `r0-read.2` mission format. Chat requires `r0-read.1`. On this Coven, the Missions tab can therefore only reach the **This Coven can't run read-only missions** notice (M1). The form, review, cards, recovery and Remove states were checked with the fixture only. They need a Coven that offers `r0-read.1`, or [#871](https://github.com/OpenCoven/chat/pull/871), before anyone can see them against a real daemon.
+This computer has `coven v0.5.3 (engine coven-code 0.9.4, pinned 0.9.3)`. As [the Recall and runtime record](2026-12-12-recall-runtime.md#cli-continuity-and-missions) found, 0.5.3 advertises only the `r0-read.2` mission format. Chat requires `r0-read.1`. On this Coven, the Missions tab can therefore only reach the **This Coven can't run read-only missions** notice (M1). The form, review, cards, recovery and Remove states were checked with the fixture only. Seeing them against a real daemon waits on Coven: a release that can run a read-only mission ([coven#1608](https://github.com/OpenCoven/coven/issues/1608)), and Chat support for the format it offers ([#155](https://github.com/OpenCoven/chat/issues/155)). Coven 0.5.2 did offer `r0-read.1`, but it settled every mission as `authority_unavailable` without running it.
 
 ## For a person: the desktop app
 
