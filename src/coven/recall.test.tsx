@@ -184,7 +184,14 @@ function deferred() {
   });
   return { promise, resolve, reject };
 }
-type Request = { action: string; offset?: number; query?: string };
+type Request = {
+  action: string;
+  offset?: number;
+  query?: string;
+  kind?: string;
+  body?: string;
+  state?: string;
+};
 async function showRecall(
   handler?: (request: Request) => unknown,
   onDraft = vi.fn(),
@@ -196,7 +203,7 @@ async function showRecall(
   const onOpen = vi.fn();
   call.mockImplementation(async (_, { request }) => {
     if (request.action === 'step') return { more: false, partial: true };
-    if (request.action === 'groups') return { topics: [], projects: [] };
+    if (request.action === 'groups') return handler?.(request) ?? { topics: [], projects: [] };
     return handler?.(request) ?? { hits: [hit], more: false };
   });
   await act(async () => {
@@ -229,6 +236,7 @@ it('keeps results when reselecting a view or the same date range', async () => {
   await showRecall();
   fireEvent.click(button('Timeline'));
   expect(button(/Original decision/)).toBeVisible();
+  fireEvent.click(button('Filters'));
   fireEvent.click(button('Last week'));
   await settle();
   fireEvent.click(button('Last week'));
@@ -239,7 +247,7 @@ it('keeps results when reselecting a view or the same date range', async () => {
 
 it('does not search inverted dates or oversized UTF-8 queries and clears filters in one search', async () => {
   await showRecall();
-  fireEvent.click(button('Filter by date'));
+  fireEvent.click(button('Filters'));
   change(screen.getByLabelText('From'), '2026-03-11');
   change(screen.getByLabelText('Through'), '2026-03-10');
   await settle();
@@ -251,7 +259,7 @@ it('does not search inverted dates or oversized UTF-8 queries and clears filters
   await settle();
   expect(screen.getByRole('alert')).toHaveTextContent('512');
   expect(requests('search')).toHaveLength(1);
-  fireEvent.click(button('Clear filters'));
+  fireEvent.click(button('Clear all'));
   await settle();
   expect(requests('search')).toHaveLength(2);
   expect(requests('search').at(-1)).toMatchObject({ query: '', after: '', before: '', offset: 0 });
@@ -279,20 +287,141 @@ it.each(['resolved', 'rejected'])(
   },
 );
 
-it('shows the next page once and moves focus to its first result', async () => {
+it('loads more below the results and moves focus to the first one it added', async () => {
   await showRecall((q) => ({
-    hits: [{ ...hit, excerpt: q.offset ? 'Second page' : 'First page' }],
+    hits: [{ ...hit, first: q.offset ?? 0, excerpt: q.offset ? 'Second batch' : 'First batch' }],
     more: !q.offset,
   }));
-  fireEvent.click(button('Next results'));
-  expect(screen.queryByText('First page')).toBeNull();
+  expect(screen.getByRole('status')).toHaveTextContent('1 result · more below');
+  const more = button('Load more');
+  more.focus();
+  fireEvent.click(more);
+  fireEvent.click(more);
+  // The first batch stays while the next one loads.
+  expect(button(/First batch/)).toBeInTheDocument();
   await settle();
-  expect(button(/Second page/)).toHaveFocus();
-  expect(screen.getByRole('status')).toHaveTextContent('Page 2');
-  fireEvent.click(button('Previous'));
+  expect(button(/First batch/)).toBeInTheDocument();
+  expect(button(/Second batch/)).toHaveFocus();
+  expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+  expect(screen.getByRole('status')).toHaveTextContent('2 results');
+  // The host counts 20 rows per batch, however many it returned.
+  expect(requests('search').map((q) => q.offset)).toEqual([0, 20]);
+});
+
+const rowsOf = (count: number) =>
+  Array.from({ length: count }, (_, i) => ({ ...hit, first: i, excerpt: `Row ${i}.` }));
+const batchOf = <T,>(rows: T[], offset = 0) => ({
+  hits: rows.slice(offset, offset + 20),
+  more: rows.length > offset + 20,
+});
+const shownRows = () =>
+  [...document.querySelectorAll('.recall-hit')].map(
+    (n) => /Row \d+\./.exec(n.textContent ?? '')?.[0],
+  );
+
+const loadMore = () => document.querySelector('.recall-more') as HTMLElement;
+
+it('tries a failed Load more again', async () => {
+  const rows = rowsOf(30);
+  let fail = true;
+  await showRecall((q) => {
+    if (q.action !== 'search') return undefined;
+    if (q.offset && fail) throw Error('busy');
+    return batchOf(rows, q.offset);
+  });
+  fireEvent.click(loadMore());
   await settle();
-  expect(button(/First page/)).toHaveFocus();
-  expect(requests('search').map((q) => q.offset)).toEqual([0, 20, 0]);
+  expect(screen.getByRole('alert')).toHaveTextContent('busy');
+  expect(shownRows()).toHaveLength(20);
+  fail = false;
+  fireEvent.click(loadMore());
+  await settle();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(shownRows()).toHaveLength(30);
+  expect(requests('search').map((q) => q.offset)).toEqual([0, 20, 20]);
+});
+
+it('settles a note pinned on an earlier batch after Load more', async () => {
+  const rows: (typeof hit & { memory?: unknown })[] = rowsOf(30);
+  await showRecall((q) => {
+    if (q.action === 'remember') {
+      const { kind, body, state } = q;
+      rows[0] = {
+        ...hit,
+        first: 0,
+        excerpt: 'Row 0.',
+        memory: { kind, body, state, subject: '', expires: '', changed: '2026-12-15 10:00:00' },
+      };
+      return true;
+    }
+    return q.action === 'search' ? batchOf(rows, q.offset) : undefined;
+  });
+  fireEvent.click(loadMore());
+  await settle();
+  // Queries stay inside the first result: role lookups across 30 are slow.
+  const first = within(document.querySelector('article') as HTMLElement);
+  fireEvent.click(first.getByRole('button', { name: 'Memory and context' }));
+  fireEvent.click(first.getByRole('button', { name: 'Pin memory' }));
+  await settle();
+  await settle();
+  expect(screen.queryByText(/Checking the latest results/)).toBeNull();
+  expect(shownRows()).toHaveLength(30);
+});
+
+it('shows each result once when the host skips changed messages', async () => {
+  const rows = rowsOf(30);
+  await showRecall((q) => {
+    if (q.action !== 'search') return undefined;
+    const page = batchOf(rows, q.offset);
+    return { ...page, stale: !q.offset, hits: page.hits.filter((h) => ![3, 5].includes(h.first)) };
+  });
+  fireEvent.click(loadMore());
+  await settle();
+  expect(shownRows()).toHaveLength(28);
+  expect(new Set(shownRows()).size).toBe(28);
+});
+
+it('loads past a first batch the host skipped entirely', async () => {
+  const rows = rowsOf(30);
+  await showRecall((q) =>
+    q.action === 'search'
+      ? { ...batchOf(rows, q.offset), stale: true, ...(q.offset ? {} : { hits: [] }) }
+      : undefined,
+  );
+  expect(screen.queryByText('No matches')).toBeNull();
+  fireEvent.click(loadMore());
+  await settle();
+  expect(shownRows()).toHaveLength(10);
+});
+
+it('moves focus to Filters when choosing a topic takes its button away', async () => {
+  await showRecall((q) =>
+    q.action === 'groups'
+      ? { topics: [{ name: 'release', count: 3, day: '2026-12-01' }], projects: [] }
+      : undefined,
+  );
+  fireEvent.click(button('Topics'));
+  await settle();
+  button(/^release/).focus();
+  fireEvent.click(button(/^release/));
+  await settle();
+  expect(button('Filters, 1 on')).toHaveFocus();
+});
+
+it('keeps the last results, dimmed, until the next search lands', async () => {
+  const next = deferred();
+  await showRecall((q) => (q.query ? next.promise : undefined));
+  change(screen.getByRole('searchbox'), 'later');
+  await settle();
+  const region = button(/Original decision/).closest('.recall');
+  expect(region).toHaveAttribute('data-pending');
+  expect(screen.getByRole('status')).toHaveTextContent('Searching…');
+  await act(async () => next.resolve({ hits: [], more: false }));
+  expect(region).not.toHaveAttribute('data-pending');
+  expect(screen.queryByText('Original decision')).toBeNull();
+  expect(screen.getByText('No matches')).toBeInTheDocument();
+  // The card isn't live, so the status says it for a screen reader.
+  expect(screen.getByRole('status')).toHaveTextContent('No results for “later”');
 });
 
 it('prevents double submissions and keeps edits on a failed memory save', async () => {
@@ -342,8 +471,8 @@ it('keeps failed write feedback after switching to the Memory view', async () =>
   write.reject(Error('Write failed'));
   await settle();
   expect(screen.getByRole('alert')).toHaveTextContent('Write failed');
-  expect(screen.getByText('Some earlier exchanges are unavailable.')).toBeVisible();
-  expect(screen.getByRole('status')).toHaveTextContent('Page 1');
+  expect(screen.getByText('Some earlier chats can’t be searched.')).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('1 result');
 });
 
 it.each([false, true])('drops a retracted correction when refresh fails = %s', async (fail) => {
@@ -715,4 +844,138 @@ it('opens the first prose for blank searches regardless of later punctuation', (
   expect(sourceRow(rows, 1, '')?.id).toBe('1');
   expect(sourceRow(rows, 1, '  ')?.id).toBe('1');
   expect(sourceRow(rows, 1, 'second')?.id).toBe('1-2');
+});
+
+it('keeps filters behind one button, shows each as a removable chip, and closes on Escape', async () => {
+  await showRecall(undefined, undefined, undefined, '2026-03-20T12:00:00Z');
+  const filters = button('Filters');
+  expect(filters).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByLabelText('From')).toBeNull();
+
+  fireEvent.click(filters);
+  expect(filters).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(button('Decisions only'));
+  change(screen.getByLabelText('From'), '2026-03-01');
+  await settle();
+  expect(requests('search').at(-1)).toMatchObject({ kind: 'Decision', after: '2026-03-01' });
+  expect(button('Filters, 2 on')).toBeInTheDocument();
+
+  fireEvent.keyDown(screen.getByLabelText('From'), { key: 'Escape' });
+  expect(screen.queryByLabelText('From')).toBeNull();
+  expect(button('Filters, 2 on')).toHaveFocus();
+
+  fireEvent.click(button('Remove filter: Decisions'));
+  await settle();
+  expect(requests('search').at(-1)).toMatchObject({ kind: '', after: '2026-03-01' });
+  expect(button('Filters, 1 on')).toHaveFocus();
+  expect(button('Remove filter: From Mar 1')).toBeInTheDocument();
+});
+
+it('says what to change when nothing matches, and offers Clear all once something is set', async () => {
+  await showRecall((q) => (q.action === 'search' ? { hits: [], more: false } : undefined));
+  expect(screen.getByText('No matches')).toBeInTheDocument();
+  expect(screen.getByText(/End a word with \* to match its beginning\./)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Clear all' })).toBeNull();
+  change(screen.getByRole('searchbox'), 'nothing');
+  await settle();
+  fireEvent.click(
+    within(screen.getByText('No matches').parentElement as HTMLElement).getByRole('button', {
+      name: 'Clear all',
+    }),
+  );
+  await settle();
+  expect(screen.getByRole('searchbox')).toHaveValue('');
+  expect(screen.getByRole('searchbox')).toHaveFocus();
+});
+
+it('names the familiar’s history and describes the prefix search', async () => {
+  await showRecall();
+  const search = screen.getByRole('searchbox', { name: 'Search this familiar’s history' });
+  expect(search).toHaveAccessibleDescription(/End a word with \* to match its beginning/);
+});
+
+it('points a stale page to Rebuild index in plain words', async () => {
+  await showRecall((q) =>
+    q.action === 'search' ? { hits: [hit], more: false, stale: true } : undefined,
+  );
+  expect(screen.getByRole('group', { name: 'Some messages changed' })).toHaveTextContent(
+    'choose Rebuild index',
+  );
+});
+
+it('merges a topic into another by choosing it, not by typing its name', async () => {
+  vi.useFakeTimers();
+  call.mockImplementation(async (_, { request }) => {
+    if (request.action === 'step') return { more: false, partial: false };
+    if (request.action === 'groups')
+      return {
+        topics: [
+          { name: 'release', count: 3, day: '2026-12-01' },
+          { name: 'releases', count: 1, day: '2026-11-01' },
+        ],
+        projects: [],
+      };
+    if (request.action === 'refine') return true;
+    return { hits: [hit], more: false };
+  });
+  await act(async () => {
+    render(
+      <Recall
+        familiar="f"
+        head="current"
+        archived={false}
+        onOpen={vi.fn()}
+        onDraft={vi.fn()}
+        draft=""
+      />,
+    );
+  });
+  await settle();
+  fireEvent.click(button('Topics'));
+  await settle();
+  fireEvent.click(button(/^releases/));
+  await settle();
+  fireEvent.click(button('Edit releases'));
+  // Choosing only picks the topic; nothing merges until Merge is pressed.
+  expect(button('Merge')).toBeDisabled();
+  change(screen.getByLabelText('Merge into'), 'release');
+  expect(requests('refine')).toHaveLength(0);
+  fireEvent.click(button('Merge'));
+  await settle();
+  expect(requests('refine').at(-1)).toMatchObject({
+    kind: 'topic',
+    query: 'releases',
+    body: 'release',
+  });
+  // The view follows the merge to the group it joined.
+  expect(button('Remove filter: release')).toBeInTheDocument();
+});
+
+it('moves between results with the arrow keys, Home and End', async () => {
+  await showRecall(() => ({
+    hits: ['One', 'Two', 'Three'].map((excerpt, first) => ({ ...hit, first, excerpt })),
+    more: false,
+  }));
+  const one = button(/One/);
+  one.focus();
+  fireEvent.keyDown(one, { key: 'ArrowDown' });
+  expect(button(/Two/)).toHaveFocus();
+  fireEvent.keyDown(button(/Two/), { key: 'End' });
+  expect(button(/Three/)).toHaveFocus();
+  fireEvent.keyDown(button(/Three/), { key: 'ArrowDown' });
+  expect(button(/Three/)).toHaveFocus();
+  fireEvent.keyDown(button(/Three/), { key: 'Home' });
+  expect(one).toHaveFocus();
+  // The keys belong to the results only: in the search field they do nothing here.
+  const search = screen.getByRole('searchbox');
+  search.focus();
+  fireEvent.keyDown(search, { key: 'ArrowDown' });
+  expect(search).toHaveFocus();
+});
+
+it('announces one summary per search, naming the words', async () => {
+  await showRecall();
+  change(screen.getByRole('searchbox'), 'decision');
+  await settle();
+  expect(screen.getByRole('status')).toHaveTextContent('1 result for “decision”');
 });
