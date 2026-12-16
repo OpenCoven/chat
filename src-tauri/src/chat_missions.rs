@@ -465,6 +465,9 @@ pub(crate) enum MissionPreparation {
         /// its own copy, so a difference is a warning and never a refusal.
         #[serde(skip_serializing_if = "Option::is_none")]
         claude_found: Option<String>,
+        /// The command that installs the needed version, for the person to run.
+        /// Chat never runs it.
+        claude_install: String,
     },
     Unavailable {
         /// `update-coven`, `coven-not-ready`, `no-read-envelope`,
@@ -1214,6 +1217,17 @@ fn installed_claude() -> Option<String> {
     (output.code == Some(0)).then(|| claude_version(&output.stdout))?
 }
 
+/// How to install the Claude Code version Coven runs missions with. Either way
+/// gives the build Coven checks for, by its digest
+/// (docs/verification/2026-12-16-missions-scoped-read.md).
+fn claude_install(installed: bool) -> String {
+    if installed {
+        format!("claude install {CLAUDE_VERSION}")
+    } else {
+        format!("curl -fsSL https://claude.ai/install.sh | bash -s {CLAUDE_VERSION}")
+    }
+}
+
 fn prepare(
     run: Run,
     runs_here: bool,
@@ -1340,6 +1354,7 @@ fn prepare(
     if head.and_then(|head| head["status"].as_str()) != Some("active") {
         return unavailable("familiar-inactive", String::new());
     }
+    let claude_found = claude();
     Ok(MissionPreparation::Ready {
         familiar_id: familiar_id.to_owned(),
         root_id: root.to_owned(),
@@ -1347,7 +1362,8 @@ fn prepare(
         envelope_id: ENVELOPE_ID,
         envelope_digest,
         claude_needed: CLAUDE_VERSION,
-        claude_found: claude(),
+        claude_install: claude_install(claude_found.is_some()),
+        claude_found,
     })
 }
 

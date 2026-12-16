@@ -13,13 +13,20 @@ const ready = (n: number) => ({
   familiarId: 'fixture-familiar',
   rootId: ROOT,
   revisionId: revision(n),
-  envelopeId: 'r0-read.1',
+  envelopeId: 'r0-read.2',
   envelopeDigest: DIGEST,
+  claudeNeeded: '2.1.305',
+  claudeFound: '2.1.305',
+  claudeInstall: 'claude install 2.1.305',
 });
+const scopes = [
+  { path: 'README.md', recursive: false },
+  { path: 'src/app', recursive: true },
+];
 const title = 'Why does the build fail?';
 const ask = 'Read the last CI log and say which step broke.';
-// What the Coven that Chat installs today answers: it records the mission but
-// can't run it, so it settles as unavailable with nothing ran.
+// What Coven 0.5.3 answers when it can't start a mission: it records it, then
+// settles it as unavailable without saying why.
 const settled = {
   kind: 'view',
   mission: {
@@ -34,6 +41,8 @@ const settled = {
     principalId: `principal:coven-local-owner:${'c'.repeat(32)}`,
     statement: title,
     projectCwd: '/fixture/familiars/0/workspace',
+    envelopeId: 'r0-read.2',
+    scopes,
     submittedAt: '2026-12-07T12:00:00.000Z',
     validUntil: '2026-12-07T12:10:00.000Z',
     attempts: 0,
@@ -48,17 +57,38 @@ const settled = {
 };
 
 // Journey 11: ask a familiar to look into something, through every honest
-// state the README promises: too old a Coven, a familiar that changed after
-// review, an unconfirmed send that Chat keeps asking about, and the outcome.
+// state the README promises: too old a Coven, no saved API key, choosing what
+// the familiar may read, a familiar that changed after review, an unconfirmed
+// send that Chat keeps asking about, and the outcome.
 // README: "Missions".
-test('missions: update Coven, review, re-review after a change, confirm, read the outcome, remove', async ({
+test('missions: update Coven, save a key, choose files, review, re-review after a change, confirm, read the outcome, remove', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const problems = watchConsole(page);
   await installRuntimeFixture(page, {
     missions: {
-      prepare: [{ status: 'unavailable', reason: 'update-coven', detail: '' }, ready(4), ready(5)],
+      prepare: [
+        { status: 'unavailable', reason: 'update-coven', detail: '' },
+        { status: 'unavailable', reason: 'missing-key', detail: '' },
+        ready(4),
+        ready(5),
+      ],
+      readable: {
+        '': {
+          path: '',
+          entries: [
+            { name: 'src', path: 'src', folder: true, selectable: false },
+            { name: 'README.md', path: 'README.md', folder: false, selectable: true },
+          ],
+          more: false,
+        },
+        src: {
+          path: 'src',
+          entries: [{ name: 'app', path: 'src/app', folder: true, selectable: true }],
+          more: false,
+        },
+      },
       submit: [
         {
           kind: 'refused',
@@ -91,11 +121,46 @@ test('missions: update Coven, review, re-review after a change, confirm, read th
     await expect(inspector.getByLabel('Title')).toHaveCount(0);
   });
 
-  await test.step('After updating, Try again offers the mission form', async () => {
+  await test.step('Without a saved API key, the tab gives the command that saves one', async () => {
+    await inspector.getByRole('button', { name: 'Try again' }).click();
+    await expect(inspector.getByText('pbpaste | coven automations api-key set')).toBeVisible();
+    await expect(inspector.getByLabel('Title')).toHaveCount(0);
+  });
+
+  await test.step('With a key saved, Try again offers the mission form', async () => {
     await inspector.getByRole('button', { name: 'Try again' }).click();
     await expect(inspector.getByLabel('Title')).toBeVisible();
     await inspector.getByLabel('Title').fill(title);
     await inspector.getByLabel('What should Local familiar look into?').fill(ask);
+  });
+
+  await test.step('Nothing can be sent until something is chosen to read', async () => {
+    await expect(inspector.getByRole('button', { name: 'Review mission' })).toBeDisabled();
+    await inspector.getByRole('button', { name: 'Choose files and folders' }).click();
+    await inspector.getByRole('button', { name: 'Add README.md' }).click();
+    // A top-level folder opens, but can't be added whole.
+    await expect(inspector.getByRole('button', { name: 'Add src', exact: true })).toHaveCount(0);
+    await inspector.getByRole('button', { name: 'Open src' }).click();
+    await inspector.getByRole('button', { name: 'Add src/app' }).click();
+    await inspector.getByRole('button', { name: 'Done choosing' }).click();
+    expect((await requests()).filter(({ command }) => command === 'mission_readable')).toEqual([
+      {
+        command: 'mission_readable',
+        args: {
+          familiarId: 'fixture-familiar',
+          projectCwd: '/fixture/familiars/0/workspace',
+          folder: '',
+        },
+      },
+      {
+        command: 'mission_readable',
+        args: {
+          familiarId: 'fixture-familiar',
+          projectCwd: '/fixture/familiars/0/workspace',
+          folder: 'src',
+        },
+      },
+    ]);
   });
 
   await test.step('Review mission shows exactly what will be sent, and sends nothing', async () => {
@@ -104,7 +169,12 @@ test('missions: update Coven, review, re-review after a change, confirm, read th
     await expect(review).toContainText('Local familiar, version 4');
     await expect(review).toContainText(revision(4));
     await expect(review).toContainText('/fixture/familiars/0/workspace');
-    await expect(review).toContainText('On this computer, read-only. No paid cloud.');
+    await expect(
+      review.getByRole('list', { name: 'Local familiar may read' }).getByRole('listitem'),
+    ).toHaveText(['README.md', 'src/app and everything in it']);
+    await expect(review).toContainText(
+      'Anthropic, through Claude Code 2.1.305 on this computer. Anthropic bills your saved API key.',
+    );
     expect((await requests()).some((request) => request.command === 'mission_submit')).toBe(false);
   });
 
@@ -135,6 +205,7 @@ test('missions: update Coven, review, re-review after a change, confirm, read th
         statement: title,
         prompt: ask,
         projectCwd: '/fixture/familiars/0/workspace',
+        scopes,
         timeoutMinutes: 10,
       },
     });
@@ -150,7 +221,7 @@ test('missions: update Coven, review, re-review after a change, confirm, read th
     await expect(inspector.getByText('Couldn’t run')).toBeVisible();
     await expect(
       inspector.getByText(
-        'Nothing ran. This version of Coven records missions but can’t run them yet.',
+        'Nothing ran. Coven couldn’t start the mission, and didn’t say why. Check that Coven finds Claude Code 2.1.305 and that your saved Anthropic API key is the right one, then send it again.',
       ),
     ).toBeVisible();
     expect(await requests()).toContainEqual({

@@ -111,10 +111,12 @@ describe('mission answers from the host', () => {
       envelopeDigest: '3'.repeat(64),
       claudeNeeded: '2.1.305',
       claudeFound: '2.1.348',
+      claudeInstall: 'claude install 2.1.305',
     };
     expect(isMissionPreparation(ready)).toBe(true);
     expect(isMissionPreparation({ ...ready, claudeFound: undefined })).toBe(true);
     expect(isMissionPreparation({ ...ready, claudeNeeded: undefined })).toBe(false);
+    expect(isMissionPreparation({ ...ready, claudeInstall: undefined })).toBe(false);
     expect(isMissionPreparation({ ...ready, claudeFound: 'rm -rf' })).toBe(false);
     // A window never falls back to the older format.
     expect(isMissionPreparation({ ...ready, envelopeId: 'r0-read.1' })).toBe(false);

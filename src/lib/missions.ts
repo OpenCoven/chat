@@ -41,6 +41,8 @@ export type MissionPreparation =
       claudeNeeded: string;
       /** The version Chat finds here. Coven looks for its own, so this only warns. */
       claudeFound?: string;
+      /** The command that installs the needed version, for the person to run. */
+      claudeInstall: string;
     }
   | { status: 'unavailable'; reason: MissionUnavailableReason; detail: string };
 
@@ -336,7 +338,8 @@ export function isMissionPreparation(value: unknown): value is MissionPreparatio
     typeof value.envelopeDigest === 'string' &&
     DIGEST.test(value.envelopeDigest) &&
     version(value.claudeNeeded) &&
-    optional(value.claudeFound, version)
+    optional(value.claudeFound, version) &&
+    text(value.claudeInstall, 200)
   );
 }
 

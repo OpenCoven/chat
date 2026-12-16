@@ -7,18 +7,20 @@ import {
   type MissionAnswer,
   type MissionPreparation,
   type MissionReason,
+  type MissionScope,
   type MissionState,
   type Missions,
   type MissionView,
 } from '../lib/missions';
 import { CopyButton } from './copy-button';
+import { MissionScopes, ScopeText } from './mission-scopes';
 import { formatAbsoluteTime } from './relative-time';
 import './mission-panel.css';
 
 /**
- * The inspector's Missions tab (#155): send one read-only diagnosis mission to
- * the selected familiar through Coven, follow it, and cancel it. Every state
- * shown is Coven's; nothing is inferred or simulated here.
+ * The inspector's Missions tab (#155, #967): send one mission that reads only
+ * the files and folders the person chose, follow it, and cancel it. Every
+ * state shown is Coven's; nothing is inferred or simulated here.
  */
 
 const TIME_LIMITS = [5, 10, 15, 30, 60] as const;
@@ -30,7 +32,7 @@ const STATE_LABEL: Record<MissionState, string> = {
   running: 'Running',
   needs_approval: 'Needs your approval',
   cancelling: 'Stopping',
-  reconciling: 'Checking what happened',
+  reconciling: 'Outcome unknown',
   completed: 'Finished',
   failed: 'Failed',
   cancelled: 'Cancelled',
@@ -45,7 +47,7 @@ const STATE_TONE: Record<MissionState, PillTone> = {
   running: 'active',
   needs_approval: 'warning',
   cancelling: 'active',
-  reconciling: 'active',
+  reconciling: 'warning',
   completed: 'success',
   failed: 'danger',
   cancelled: 'neutral',
@@ -70,20 +72,35 @@ function ownerText(principalId: string): string {
   return principalId.startsWith(LOCAL_OWNER) ? 'This computer’s Coven' : principalId;
 }
 
-function reasonText(reason: MissionReason, name: string): string {
-  switch (reason) {
+type Ready = Extract<MissionPreparation, { status: 'ready' }>;
+
+/** The format before Coven 0.5.3, which recorded missions but never ran one. */
+const OLDER_FORMAT = 'r0-read.1';
+
+/** Why a mission never started, or stopped, and what to do about it. */
+function reasonText(view: MissionView, name: string, ready: Ready | undefined): string {
+  // Only a mission with no attempt is known to have done nothing.
+  const outcome =
+    view.attempts === 0 ? 'Nothing ran.' : 'It had started, so part of it may have run.';
+  switch (view.reason as MissionReason) {
     case 'authority_unavailable':
-      return 'Nothing ran. This version of Coven records missions but can’t run them yet.';
+      if (view.envelopeId === OLDER_FORMAT)
+        return `${outcome} The Coven you had then recorded missions but couldn’t run them.`;
+      if (ready?.claudeFound && ready.claudeFound !== ready.claudeNeeded)
+        return `${outcome} Coven couldn’t start the mission. It needs Claude Code ${ready.claudeNeeded}, and Chat found ${ready.claudeFound}.`;
+      return `${outcome} Coven couldn’t start the mission, and didn’t say why. Check that Coven finds Claude Code${ready ? ` ${ready.claudeNeeded}` : ''} and that your saved Anthropic API key is the right one, then send it again.`;
     case 'runtime_unavailable':
-      return 'Nothing ran. The tool this mission needs isn’t available in Coven.';
+      return `${outcome} The tool this mission needs isn’t available in Coven.`;
     case 'envelope_unsupported':
-      return 'Nothing ran. Coven no longer runs missions this way.';
+      return `${outcome} Coven no longer runs missions this way.`;
     case 'expired_before_dispatch':
-      return 'Nothing ran. Coven couldn’t start the mission in time.';
+      return `${outcome} Coven couldn’t start the mission in time. Send it again.`;
     case 'familiar_revision_stale':
-      return `Nothing ran. ${name} changed before the mission started.`;
+      return `${outcome} ${name} changed before the mission started. Send it again to use the current version.`;
     case 'familiar_revision_revoked':
-      return `${name}’s current version was withdrawn, so Coven stopped the mission.`;
+      return view.terminal
+        ? `${outcome} ${name}’s current version was withdrawn, so Coven stopped the mission.`
+        : `${name}’s current version was withdrawn while the mission ran. Coven asked it to stop, but can’t confirm that it did.`;
     case 'grant_revoked':
       return 'Your permission for this mission was withdrawn, so Coven stopped it.';
     case 'timeout':
@@ -91,8 +108,13 @@ function reasonText(reason: MissionReason, name: string): string {
     case 'harness_failed':
       return `${name}’s run failed.`;
     case 'ambiguous_execution':
-      return 'Coven is checking whether the mission finished. It will say once it knows.';
+      return `Coven can’t confirm how this mission ended. It may have finished, or stopped partway. ${holdText(name)}`;
   }
+}
+
+/** Coven 0.5.3 keeps the project's one place for a mission it can't account for. */
+function holdText(name: string): string {
+  return `${name} can’t take another mission in this project until Coven settles this one.`;
 }
 
 type Unavailable = {
@@ -101,6 +123,9 @@ type Unavailable = {
   /** A command the person runs themselves, offered with a Copy button. */
   command?: string;
 };
+
+/** Saves the copied key. Coven reads it from the clipboard, so it's never typed or shown. */
+const SAVE_KEY = 'pbpaste | coven automations api-key set';
 
 function unavailableNotice(
   preparation: Extract<MissionPreparation, { status: 'unavailable' }>,
@@ -120,8 +145,25 @@ function unavailableNotice(
       };
     case 'no-read-envelope':
       return {
-        title: 'This Coven can’t run read-only missions',
-        body: 'This version of Coven doesn’t offer read-only missions, so Chat can’t send one. Chat only sends missions that can’t change anything.',
+        title: 'This Coven can’t take missions from Chat',
+        body: 'This version of Coven doesn’t offer missions that read only the files you choose. Chat sends no other kind. Update Coven, then choose Try again.',
+      };
+    case 'unsupported-computer':
+      return {
+        title: 'Missions don’t run on this computer yet',
+        body: 'This version of Coven runs missions only on Macs with Apple silicon.',
+      };
+    case 'missing-key':
+      return {
+        title: 'Save an Anthropic API key to use Missions',
+        body: 'Missions use your own API key, and Anthropic bills it. A Claude subscription doesn’t cover them. Copy the key, run this command in a terminal, then choose Try again.',
+        command: SAVE_KEY,
+      };
+    case 'key-unreadable':
+      return {
+        title: 'Coven couldn’t read your saved API key',
+        body: 'Save it again: copy the key, run this command in a terminal, then choose Try again.',
+        command: SAVE_KEY,
       };
     case 'familiar-unregistered': {
       const command = `coven familiar-ledger register ${familiar.id}`;
@@ -144,20 +186,34 @@ function unavailableNotice(
   }
 }
 
+/** Why Coven turned a new mission down. A refused one is never started. */
 function refusalText(answer: Extract<MissionAnswer, { kind: 'refused' }>, name: string): string {
   switch (answer.code) {
     case 'REVISION_CONFLICT':
-      return `${name} changed since you reviewed this mission. Review it again before sending.`;
+      // Coven names the newer version when there is one.
+      return answer.currentRevisionId
+        ? `${name} changed since you reviewed this mission. Review it again before sending.`
+        : `${name}’s current version was withdrawn, so Coven won’t take a mission for ${name}. The mission wasn’t started.`;
     case 'CAPABILITY_UNSUPPORTED':
       return 'Coven changed how missions run since you reviewed this one. Review it again before sending.';
     case 'CONCURRENCY_LIMIT':
-      return 'Coven is already working on a mission in this project. Wait for it to finish, then send again.';
+      return `Coven still holds an earlier mission for ${name} in this project, so this one wasn’t started. Wait for that one to finish, or choose another project folder.`;
+    case 'AUTHORITY_REQUIRED':
+      return 'Coven’s setup on this computer changed, so this mission wasn’t started. Choose Review mission to check it again.';
     case 'NOT_FOUND':
-      return `Coven doesn’t recognize ${name} or this project any more. Choose Try again to reload.`;
+      return `Coven doesn’t recognize ${name} or this project any more. The mission wasn’t started. Choose Try again to reload.`;
     default:
-      return `Coven didn’t accept the mission: ${answer.message || answer.code}. Nothing was sent to ${name}.`;
+      return `Coven didn’t accept the mission: ${answer.message || answer.code}. It wasn’t started.`;
   }
 }
+
+/** Refusals that mean what the person reviewed is out of date. */
+const REVIEW_AGAIN: readonly string[] = [
+  'REVISION_CONFLICT',
+  'CAPABILITY_UNSUPPORTED',
+  'AUTHORITY_REQUIRED',
+  'NOT_FOUND',
+];
 
 /** The revision's position in the familiar's history, shown as its version. */
 function version(revisionId: string): string {
@@ -242,6 +298,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
   const [prompt, setPrompt] = useState('');
   const projects = familiar.projectAccess ?? [];
   const [project, setProject] = useState(projects[0]?.path ?? '');
+  const [scopes, setScopes] = useState<MissionScope[]>([]);
   const [timeLimit, setTimeLimit] = useState<number>(10);
   const [reviewing, setReviewing] = useState(false);
   const reviewPanel = useRef<HTMLElement>(null);
@@ -427,12 +484,14 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
     [...statement.trim()].length <= STATEMENT_LIMIT &&
     prompt.trim().length > 0 &&
     new TextEncoder().encode(prompt).length <= PROMPT_LIMIT &&
-    project.trim().length > 0;
+    project.trim().length > 0 &&
+    scopes.length > 0;
   // What still stops Review, once the person has started. Limits have counters.
   const missing = [
     statement.trim() ? '' : 'a title',
     prompt.trim() ? '' : `what ${name} should look into`,
     project.trim() ? '' : 'a project folder',
+    scopes.length ? '' : 'a file or folder to read',
   ].filter(Boolean);
   const started = statement.length > 0 || prompt.length > 0;
   // Until the first list answers, nobody knows whether this is a first mission.
@@ -440,8 +499,12 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
   const none = !tracked.length && (listedFor >= 0 || !saved);
   const formShown = composing || started || none;
 
+  // State settles a render later, so a second press in the same moment would
+  // still see `sending` as false, and a second send is a second mission.
+  const sendingNow = useRef(false);
   async function send() {
-    if (!ready || sending) return;
+    if (!ready || sendingNow.current) return;
+    sendingNow.current = true;
     setSending(true);
     const generation = ownerGeneration.current;
     setNotice('');
@@ -452,6 +515,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
         revisionId: ready.revisionId,
         envelopeDigest: ready.envelopeDigest,
         projectCwd: project.trim(),
+        scopes,
         statement: statement.trim(),
         prompt,
         timeoutMinutes: timeLimit,
@@ -467,14 +531,14 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
           setReviewing(false);
           setStatement('');
           setPrompt('');
+          setScopes([]);
           setComposing(false);
           break;
         }
         case 'refused':
           setNotice(refusalText(answer, name));
           setReviewing(false);
-          if (answer.code === 'REVISION_CONFLICT' || answer.code === 'CAPABILITY_UNSUPPORTED')
-            setAttempt((value) => value + 1);
+          if (REVIEW_AGAIN.includes(answer.code)) setAttempt((value) => value + 1);
           break;
         case 'not-sent':
           setNotice(`The mission wasn’t sent, so nothing changed. ${answer.message}`.trim());
@@ -486,6 +550,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
       if (current.current === familiarId && generation === ownerGeneration.current)
         setNotice(message(reason));
     } finally {
+      sendingNow.current = false;
       setSending(false);
     }
   }
@@ -546,15 +611,18 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
         tabIndex={-1}
       >
         <p>
-          Ask {name} to look into something in a project. A mission runs on this computer and only
-          reads: it can’t change files, run commands, or use paid cloud services.
+          Ask {name} to look into something in a project. {name} reads only the files and folders
+          you choose, and gets no tools to change files or run commands. What {name} reads goes to
+          Anthropic, which bills your API key.
         </p>
         {/* Before the first mission: how one goes, in three steps. No sample missions. */}
         {ready && !listing && none && !reviewing ? (
           <ol className="coven-missions-steps" aria-label="How a mission works">
-            <li>Say what {name} should look into, and in which project.</li>
+            <li>
+              Say what {name} should look into, and choose what {name} may read.
+            </li>
             <li>Review exactly what will be sent. Nothing is sent before Send mission.</li>
-            <li>{name} reads the project here. The result appears below as a card.</li>
+            <li>Follow the mission below, where Coven says how it ended.</li>
           </ol>
         ) : null}
       </div>
@@ -572,6 +640,9 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
           onFocusLost={() => intro.current?.focus()}
         />
       ) : null}
+      {ready && !listing && formShown && !loadError ? (
+        <ClaudeNotice ready={ready} onRetry={retry} />
+      ) : null}
       {loadError ? null : !preparation || (ready && listing) ? (
         <output className="coven-missions-status" aria-live="polite">
           Checking whether Coven can take a mission for {name}…
@@ -582,7 +653,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
           detail={preparation.detail}
           onRetry={retry}
         />
-      ) : reviewing ? (
+      ) : reviewing && ready ? (
         <section
           className="coven-missions-review fr-card fr-card--lift"
           ref={reviewPanel}
@@ -616,8 +687,24 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
               </code>
             </div>
             <div className="fr-row">
-              <span className="fr-row-label">Runs</span>
-              <span className="fr-row-value">On this computer, read-only. No paid cloud.</span>
+              <span className="fr-row-label">May read</span>
+              <ul
+                className="fr-row-value coven-missions-scope-list"
+                aria-label={`${name} may read`}
+              >
+                {scopes.map((scope) => (
+                  <li key={scope.path}>
+                    <ScopeText scope={scope} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="fr-row">
+              <span className="fr-row-label">Goes to</span>
+              <span className="fr-row-value">
+                Anthropic, through Claude Code {ready.claudeNeeded} on this computer. Anthropic
+                bills your saved API key.
+              </span>
             </div>
             <div className="fr-row">
               <span className="fr-row-label">Time limit</span>
@@ -626,11 +713,15 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
           </div>
           {/* The exact revision Coven will check, for anyone comparing it with Coven's own record. */}
           <TechnicalDetails
-            detail={[`Revision ${preparation.revisionId}`, `Root ${preparation.rootId}`]}
+            detail={[
+              `Revision ${preparation.revisionId}`,
+              `Root ${preparation.rootId}`,
+              `Format ${ready.envelopeId}`,
+            ]}
           />
           <p className="coven-missions-detail">
-            If Coven can’t run the mission, it ends as “Couldn’t run” and nothing in the project
-            changes.
+            {name} gets tools to read these items and no others, and none to change files or run
+            commands. If Coven can’t start the mission, it ends as “Couldn’t run”.
           </p>
           <div className="coven-missions-actions">
             <FamButton size="sm" onClick={() => changeReview(false)} disabled={sending}>
@@ -686,7 +777,11 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
             placeholder="/path/to/project"
             spellCheck={false}
             autoComplete="off"
-            onChange={(event) => setProject(event.target.value)}
+            onChange={(event) => {
+              setProject(event.target.value);
+              // Each path belongs to the project it was chosen in.
+              setScopes([]);
+            }}
           />
           {projects.length ? (
             <datalist id={`${id}-projects`}>
@@ -697,6 +792,15 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
               ))}
             </datalist>
           ) : null}
+          <MissionScopes
+            key={project.trim()}
+            familiarId={familiarId}
+            name={name}
+            project={project.trim()}
+            scopes={scopes}
+            onChange={setScopes}
+            missions={missions}
+          />
           <label htmlFor={`${id}-limit`} className="coven-missions-label">
             Time limit
           </label>
@@ -728,6 +832,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
                 onClick={() => {
                   setStatement('');
                   setPrompt('');
+                  setScopes([]);
                   setComposing(false);
                   requestAnimationFrame(() => document.getElementById(`${id}-new`)?.focus());
                 }}
@@ -765,6 +870,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
               key={missionId}
               answer={answer}
               name={name}
+              ready={ready}
               onCancel={() => void act(missionId, 'cancel')}
               onCheck={() => void act(missionId, 'get')}
               onDismiss={() => dismiss(missionId)}
@@ -774,6 +880,34 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
         </ul>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * Says when the Claude Code Chat finds isn't the version Coven runs missions
+ * with. Coven looks for its own copy, so this warns and never blocks.
+ */
+function ClaudeNotice({ ready, onRetry }: { ready: Ready; onRetry: () => void }) {
+  const { claudeNeeded: needed, claudeFound: found, claudeInstall: command } = ready;
+  if (found === needed) return null;
+  return (
+    <InspectorNotice
+      tone="warning"
+      title={`Missions need Claude Code ${needed}`}
+      action={
+        <FamButton size="sm" onClick={onRetry}>
+          Try again
+        </FamButton>
+      }
+    >
+      {found
+        ? `Chat found ${found}. Coven can’t start a mission with another version. Run this command in a terminal, then choose Try again. It changes the version for everything on this computer that uses Claude Code, and Claude Code may update itself again later.`
+        : 'Chat didn’t find Claude Code, so Coven may not be able to start a mission. Run this command in a terminal to install it, then choose Try again.'}
+      <span className="coven-missions-command">
+        <code>{command}</code>
+        <CopyButton text={command} label="Copy command" />
+      </span>
+    </InspectorNotice>
   );
 }
 
@@ -882,6 +1016,7 @@ function TechnicalDetails({ detail }: { detail: string[] }) {
 function MissionCard({
   answer,
   name,
+  ready,
   onCancel,
   onCheck,
   onDismiss,
@@ -889,6 +1024,8 @@ function MissionCard({
 }: {
   answer: MissionAnswer;
   name: string;
+  /** What Coven needs to start a mission, to explain one it couldn't. */
+  ready: Ready | undefined;
   onCancel: () => void;
   onCheck: () => void;
   onDismiss: () => void;
@@ -971,6 +1108,38 @@ function MissionCard({
   const cancellable =
     !stopUnconfirmed && ['queued', 'running', 'needs_approval'].includes(view.state);
   const usage = usageText(view);
+  const held = !view.terminal && view.state === 'reconciling';
+  const cancelAction = confirming ? (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset draws its legend into the rule above it.
+    <div className="coven-mission-confirm" role="group" aria-labelledby={confirmId}>
+      <strong id={confirmId}>Cancel this mission?</strong>
+      <p>
+        If it has started, Coven may not be able to confirm that it stopped. {name} then can’t take
+        another mission in this project until Coven settles this one.
+      </p>
+      <div className="coven-missions-actions">
+        <FamButton id={`${confirmId}-keep`} size="sm" onClick={() => setConfirming(false)}>
+          Keep it
+        </FamButton>
+        <FamButton
+          size="sm"
+          variant="primary"
+          onClick={() => {
+            setConfirming(false);
+            onCancel();
+          }}
+        >
+          Cancel mission
+        </FamButton>
+      </div>
+    </div>
+  ) : (
+    <div className="coven-missions-actions">
+      <FamButton id={`${confirmId}-remove`} size="sm" onClick={() => setConfirming(true)}>
+        Cancel mission
+      </FamButton>
+    </div>
+  );
   return (
     <li className="coven-mission fr-card fr-card--lift" data-state={view.state}>
       <div className="coven-mission-head">
@@ -981,10 +1150,15 @@ function MissionCard({
       </div>
       {stopUnconfirmed ? (
         <output className="coven-mission-reason">
-          Coven received the stop request. The mission may still be running.
+          {view.cancellation === 'pending'
+            ? 'Coven received the stop request. The mission may still be running.'
+            : `You asked Coven to stop this mission, but Coven can’t confirm that it did. Part of it may have run. ${holdText(name)}`}
         </output>
       ) : view.reason ? (
-        <p className="coven-mission-reason">{reasonText(view.reason, name)}</p>
+        <p className="coven-mission-reason">
+          {reasonText(view, name, ready)}
+          {held && view.reason !== 'ambiguous_execution' ? ` ${holdText(name)}` : null}
+        </p>
       ) : null}
       {answer.kind === 'settled' ? (
         <p className="coven-mission-reason">
@@ -1008,6 +1182,24 @@ function MissionCard({
           </code>
         </div>
         <div className="fr-row">
+          <span className="fr-row-label">May read</span>
+          {view.scopes ? (
+            <ul className="fr-row-value coven-missions-scope-list">
+              {view.scopes.map((scope) => (
+                <li key={`${scope.path}:${scope.recursive}`}>
+                  <ScopeText scope={scope} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <span className="fr-row-value coven-missions-wrap">
+              {view.envelopeId === OLDER_FORMAT
+                ? `Sent in an older format, ${view.envelopeId}, with no list of files`
+                : 'No files were listed'}
+            </span>
+          )}
+        </div>
+        <div className="fr-row">
           <span className="fr-row-label">Sent</span>
           {/* Dated as Overview dates Last activity (#809). */}
           <time className="fr-row-value" dateTime={view.submittedAt}>
@@ -1027,19 +1219,21 @@ function MissionCard({
           </div>
         ) : null}
       </div>
-      <TechnicalDetails detail={[`Mission ${view.missionId}`, `Owner ${view.principalId}`]} />
-      {stopUnconfirmed ? (
+      <TechnicalDetails
+        detail={[
+          `Mission ${view.missionId}`,
+          `Owner ${view.principalId}`,
+          `Format ${view.envelopeId}`,
+        ]}
+      />
+      {stopUnconfirmed || held ? (
         <div className="coven-missions-actions">
           <FamButton size="sm" onClick={onCheck}>
             Check again
           </FamButton>
         </div>
       ) : cancellable ? (
-        <div className="coven-missions-actions">
-          <FamButton size="sm" onClick={onCancel}>
-            Cancel mission
-          </FamButton>
-        </div>
+        cancelAction
       ) : view.terminal ? (
         removeAction
       ) : null}

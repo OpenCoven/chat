@@ -374,6 +374,7 @@ fn preparing_names_the_exact_revision_and_envelope() {
             envelope_digest: DIGEST.into(),
             claude_needed: "2.1.305",
             claude_found: Some("2.1.348".into()),
+            claude_install: "claude install 2.1.305".into(),
         }
     );
     let calls: Vec<Vec<String>> = fake.calls().into_iter().map(|call| call.args).collect();

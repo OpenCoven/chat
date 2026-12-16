@@ -735,6 +735,10 @@ fn the_claude_version_belongs_to_the_coven_chat_installs() {
     // descriptor that release runs missions with, then updating these.
     assert_eq!(crate::coven_install::COVEN_VERSION, "0.5.3");
     assert_eq!(CLAUDE_VERSION, "2.1.305");
+    assert_eq!(
+        claude_install(false),
+        "curl -fsSL https://claude.ai/install.sh | bash -s 2.1.305"
+    );
     let offered = &recorded("envelopes")["stdout"]["envelopes"];
     assert_eq!(offered.as_array().unwrap().len(), 1);
     assert_eq!(offered[0]["id"], ENVELOPE_ID);

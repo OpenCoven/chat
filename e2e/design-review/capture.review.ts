@@ -180,8 +180,19 @@ async function install(page: Page, f: Fixture = {}) {
                 familiarId: args.familiarId,
                 rootId: `familiar:${'a'.repeat(32)}`,
                 revisionId: `familiar-revision:${'a'.repeat(32)}:4`,
-                envelopeId: 'r0-read.1',
+                envelopeId: 'r0-read.2',
                 envelopeDigest: '3'.repeat(64),
+                claudeNeeded: '2.1.305',
+                claudeFound: '2.1.305',
+                claudeInstall: 'claude install 2.1.305',
+              };
+            case 'mission_readable':
+              return {
+                path: args.folder,
+                entries: [
+                  { name: 'README.md', path: 'README.md', folder: false, selectable: true },
+                ],
+                more: false,
               };
             case 'mission_list':
               return o.retainedMission
@@ -201,6 +212,8 @@ async function install(page: Page, f: Fixture = {}) {
                   principalId: 'principal:fixture',
                   statement: 'Diagnose the build failure',
                   projectCwd: '/fixture/workspace',
+                  envelopeId: 'r0-read.2',
+                  scopes: [{ path: 'README.md', recursive: false }],
                   submittedAt: '2026-11-04T12:00:00Z',
                   validUntil: '2026-11-04T12:10:00Z',
                   attempts: 1,
@@ -895,13 +908,15 @@ for (const scheme of SCHEMES) {
           .getByLabel('What should Astra look into?')
           .fill('Read the build log and explain the failure.');
         await page.getByLabel('Project folder').fill('/fixture/workspace');
+        await page.getByRole('button', { name: 'Choose files and folders' }).click();
+        await page.getByRole('button', { name: 'Add README.md' }).click();
         const name = `mission-${scheme}-${size}-${textSize}`;
         await shot(page, `${name}-compose`);
         const reviewButton = page.getByRole('button', { name: 'Review mission' });
         await reviewButton.focus();
         await reviewButton.press('Enter');
         const review = page.getByRole('region', { name: 'Review mission' });
-        await review.getByText('On this computer, read-only. No paid cloud.').waitFor();
+        await review.getByText('Anthropic bills your saved API key.').waitFor();
         const instructions = review.getByText('Read the build log and explain the failure.');
         await expect(instructions).toBeVisible();
         const labelBox = await review.getByText('Instructions', { exact: true }).boundingBox();
@@ -932,7 +947,7 @@ for (const scheme of SCHEMES) {
     await page.goto('/');
     await page.getByRole('button', { name: 'Show inspector', exact: true }).click();
     await page.locator('.fr-inspector').getByRole('button', { name: 'Missions' }).click();
-    const usage = page.getByText('450 cache read tokens · 0 cache write tokens');
+    const usage = page.getByText('450 tokens read from cache, 0 written');
     await usage.scrollIntoViewIfNeeded();
     await expect(usage).toBeInViewport();
     const fits = await usage.evaluate((el) => {
