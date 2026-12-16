@@ -20,6 +20,7 @@ const NATIVE_COMMANDS: &[&str] = &[
     "coven_runtime_decline",
     "coven_runtime_permission_log",
     "mission_prepare",
+    "mission_readable",
     "mission_list",
     "mission_remove",
     "mission_submit",

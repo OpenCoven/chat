@@ -12,9 +12,22 @@ export type MissionUnavailableReason =
   | 'update-coven'
   | 'coven-not-ready'
   | 'no-read-envelope'
+  | 'unsupported-computer'
+  | 'missing-key'
+  | 'key-unreadable'
   | 'familiar-unregistered'
   | 'familiar-inactive'
   | 'ledger-unreadable';
+
+/** One file, or one folder with everything in it, inside the mission's project. */
+export type MissionScope = { path: string; recursive: boolean };
+
+/** The names in one folder of a project, for choosing what a mission may read. */
+export type ReadableFolder = {
+  path: string;
+  entries: { name: string; path: string; folder: boolean; selectable: boolean }[];
+  more: boolean;
+};
 
 export type MissionPreparation =
   | {
@@ -22,8 +35,12 @@ export type MissionPreparation =
       familiarId: string;
       rootId: string;
       revisionId: string;
-      envelopeId: 'r0-read.1';
+      envelopeId: 'r0-read.2';
       envelopeDigest: string;
+      /** The Claude Code version this Coven runs missions with. */
+      claudeNeeded: string;
+      /** The version Chat finds here. Coven looks for its own, so this only warns. */
+      claudeFound?: string;
     }
   | { status: 'unavailable'; reason: MissionUnavailableReason; detail: string };
 
@@ -72,6 +89,10 @@ export type MissionView = {
   principalId: string;
   statement: string;
   projectCwd: string;
+  /** The format the mission was sent in. Older missions say `r0-read.1`. */
+  envelopeId: string;
+  /** What Coven recorded the mission may read; absent when it named nothing. */
+  scopes?: MissionScope[];
   submittedAt: string;
   validUntil: string;
   attempts: number;
@@ -104,6 +125,8 @@ export type MissionSubmitInput = {
   revisionId: string;
   envelopeDigest: string;
   projectCwd: string;
+  /** The list the person reviewed. The host refuses it or sends it unchanged. */
+  scopes: MissionScope[];
   statement: string;
   prompt: string;
   timeoutMinutes: number;
@@ -111,6 +134,8 @@ export type MissionSubmitInput = {
 
 export interface Missions {
   prepare(familiarId: string): Promise<MissionPreparation>;
+  /** Lists one folder (`''` for the top) of a project the familiar is listed for. */
+  readable(familiarId: string, projectCwd: string, folder: string): Promise<ReadableFolder>;
   list(familiarId: string): Promise<MissionEntry[]>;
   submit(input: MissionSubmitInput): Promise<MissionAnswer>;
   get(missionId: string): Promise<MissionAnswer>;
@@ -159,6 +184,9 @@ const UNAVAILABLE_REASONS: readonly MissionUnavailableReason[] = [
   'update-coven',
   'coven-not-ready',
   'no-read-envelope',
+  'unsupported-computer',
+  'missing-key',
+  'key-unreadable',
   'familiar-unregistered',
   'familiar-inactive',
   'ledger-unreadable',
@@ -167,6 +195,9 @@ const MISSION_ID = /^mission-[0-9a-f]{32}$/;
 const ROOT_ID = /^familiar:[0-9a-f]{32}$/;
 const REVISION_ID = /^familiar-revision:[0-9a-f]{32}:\d{1,12}$/;
 const DIGEST = /^[0-9a-f]{64}$/;
+const ENVELOPE_ID = /^[A-Za-z0-9.-]{1,64}$/;
+const VERSION = /^\d[A-Za-z0-9.-]{0,31}$/;
+const SCOPE_LIMIT = 32;
 const UNAVAILABLE = 'Missions require the desktop app.';
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -186,6 +217,23 @@ function optional(value: unknown, check: (value: unknown) => boolean): boolean {
 }
 function missionId(value: unknown): value is string {
   return typeof value === 'string' && MISSION_ID.test(value);
+}
+function version(value: unknown): value is string {
+  return typeof value === 'string' && VERSION.test(value);
+}
+function scopes(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.length <= SCOPE_LIMIT &&
+    value.every(
+      (scope) =>
+        record(scope) &&
+        Object.keys(scope).length === 2 &&
+        text(scope.path, 4096) &&
+        typeof scope.recursive === 'boolean',
+    )
+  );
 }
 function usage(value: unknown): boolean {
   if (value === null) return true;
@@ -217,6 +265,9 @@ export function isMissionView(value: unknown): value is MissionView {
     text(value.principalId, 200) &&
     text(value.statement, 800) &&
     text(value.projectCwd, 4096) &&
+    typeof value.envelopeId === 'string' &&
+    ENVELOPE_ID.test(value.envelopeId) &&
+    optional(value.scopes, scopes) &&
     text(value.submittedAt, 40) &&
     text(value.validUntil, 40) &&
     count(value.attempts) &&
@@ -281,9 +332,28 @@ export function isMissionPreparation(value: unknown): value is MissionPreparatio
     ROOT_ID.test(value.rootId) &&
     typeof value.revisionId === 'string' &&
     REVISION_ID.test(value.revisionId) &&
-    value.envelopeId === 'r0-read.1' &&
+    value.envelopeId === 'r0-read.2' &&
     typeof value.envelopeDigest === 'string' &&
-    DIGEST.test(value.envelopeDigest)
+    DIGEST.test(value.envelopeDigest) &&
+    version(value.claudeNeeded) &&
+    optional(value.claudeFound, version)
+  );
+}
+
+export function isReadableFolder(value: unknown): value is ReadableFolder {
+  return (
+    record(value) &&
+    typeof value.path === 'string' &&
+    typeof value.more === 'boolean' &&
+    Array.isArray(value.entries) &&
+    value.entries.every(
+      (entry) =>
+        record(entry) &&
+        text(entry.name, 4096) &&
+        text(entry.path, 4096) &&
+        typeof entry.folder === 'boolean' &&
+        typeof entry.selectable === 'boolean',
+    )
   );
 }
 
@@ -330,6 +400,12 @@ export function createMissions(
   return {
     async prepare(familiarId) {
       return checked(await call('mission_prepare', { familiarId }), isMissionPreparation);
+    },
+    async readable(familiarId, projectCwd, folder) {
+      return checked(
+        await call('mission_readable', { familiarId, projectCwd, folder }),
+        isReadableFolder,
+      );
     },
     async list(familiarId) {
       return checked(await call('mission_list', { familiarId }), entries);
