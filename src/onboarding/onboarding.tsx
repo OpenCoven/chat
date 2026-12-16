@@ -29,6 +29,7 @@ type Phase =
 type Run = {
   step: SetupRunStep;
   id: string;
+  checking?: boolean;
   stage?: 'download' | 'install';
   received?: number;
   total?: number;
@@ -126,15 +127,17 @@ export function Onboarding({
               error instanceof Error ? error.message : 'This setup step did not finish. Try again.',
           });
           break;
-        } finally {
-          setRun(null);
         }
+        // Keep the controls busy while check publishes its report. The next
+        // step may start automatically, without another user action.
+        setRun({ step: current, id, checking: true });
         const report = await check();
         // Installing Coven continues straight on to its engine.
         if (current === 'install_coven' && report?.coven.ok && !report.engine.ok) {
           next = 'install_engine';
         }
       }
+      setRun(null);
       running.current = false;
     },
     [setup, check],
@@ -253,6 +256,9 @@ function RunControls({
 }) {
   const active = runner.run?.step === step ? runner.run : null;
   const failure = runner.failure?.step === step ? runner.failure.message : null;
+  if (runner.run?.checking) {
+    return active ? <output className="coven-onboarding-run-status">Checking setup…</output> : null;
+  }
   if (active) {
     const measured = active.stage === 'download' && active.total;
     return (

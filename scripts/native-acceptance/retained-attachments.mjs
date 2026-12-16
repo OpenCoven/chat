@@ -17,8 +17,8 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { App, familiarRow, Native, outline, sleep, until, walk } from './driver.mjs';
 import { startModelFixture } from './fixture.mjs';
-
 import { covenCli } from './installed-cli.mjs';
+import { waitForUpgradeSetup } from './upgrade-setup.mjs';
 
 const [phase, binary, directory, cli] = process.argv.slice(2);
 assert.ok(
@@ -123,25 +123,11 @@ async function open() {
   );
   app = new App(native, proc.pid);
   await app.activate();
-  // The candidate finds v0.1.3's Coven too old for run budgets, so its setup
-  // offers Update Coven and then the engine. Each step is pressed once.
-  const pressed = new Set();
-  await until(
-    'familiar rail or setup completion',
-    async () => {
-      for (const label of ['Update Coven', 'Update the engine', 'Continue to Chat']) {
-        if (pressed.has(label) || !(await app.all('button', label)).length) continue;
-        pressed.add(label);
-        setupSteps.push(label);
-        console.log('Setup offered ' + label);
-        await press('button', label);
-        return false;
-      }
-      return (
-        (await app.all('button', familiarRow(names[0]))).length ||
-        (await app.all('button', familiarRow(names[1]))).length
-      );
-    },
+  await waitForUpgradeSetup(
+    app,
+    names,
+    press,
+    setupSteps,
     phase === 'verify' ? 20 * 60000 : 150000,
   );
 }
