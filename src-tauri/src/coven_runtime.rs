@@ -2339,6 +2339,21 @@ fn check_run_support(program: &Path, cancel: &AtomicBool) -> Result<(), String> 
     })
 }
 
+// Serializing directly into a File makes each JSON fragment a separate
+// write. Keep the same flush-before-publication boundary for every event.
+fn write_transcript_line(file: &mut impl Write, event: &Value) -> std::io::Result<()> {
+    let mut line = serde_json::to_vec(event)?;
+    line.push(b'\n');
+    file.write_all(&line)?;
+    file.flush()
+}
+
+fn run_response(run_id: String, events: Vec<Value>) -> Value {
+    let mut result = json!({"runId": run_id});
+    result["events"] = Value::Array(events);
+    result
+}
+
 fn send_turn_with_history(
     data: &Path,
     input: SendInput,
@@ -2619,11 +2634,7 @@ fn send_turn_with_history(
             .chain(grant_notice_event)
             .chain(unbudgeted_event)
         {
-            serde_json::to_writer(&mut *file, &event)
-                .map_err(|_| "Cannot save Coven transcript.")?;
-            file.write_all(b"\n")
-                .map_err(|_| "Cannot save Coven transcript.")?;
-            file.flush().map_err(|_| "Cannot save Coven transcript.")?;
+            write_transcript_line(file, &event).map_err(|_| "Cannot save Coven transcript.")?;
             published.push(event);
         }
         if initialized {
@@ -2754,11 +2765,7 @@ fn send_turn_with_history(
         let actions = crate::chat_recovery::actions(&events, session);
         let mut summary = json!({"type":"system","subtype":"progress","source":"chat-recovery","session_id":session,
             "interruptionKind":if stopped {"stopped"}else{"provider"},"workProgress":progress,"recoverableTasks":actions});
-        serde_json::to_writer(&mut *file, &summary)
-            .map_err(|_| "Cannot save research progress.")?;
-        file.write_all(b"\n")
-            .and_then(|()| file.flush())
-            .map_err(|_| "Cannot save research progress.")?;
+        write_transcript_line(file, &summary).map_err(|_| "Cannot save research progress.")?;
         crate::chat_recovery::present_offers(std::slice::from_mut(&mut summary), || {
             live_recovery_available(budgeted.get())
         });
@@ -2794,15 +2801,14 @@ fn send_turn_with_history(
             let file = transcript
                 .as_mut()
                 .ok_or("Coven omitted its session identity.")?;
-            serde_json::to_writer(&mut *file, &event)
+            write_transcript_line(file, &event)
                 .map_err(|_| "Cannot save run-budget settlement.")?;
-            file.write_all(b"\n")
-                .and_then(|_| file.sync_all())
+            file.sync_all()
                 .map_err(|_| "Cannot persist run-budget settlement.")?;
             events.push(event.clone());
             on_event(event.clone())?;
             if event["settled"] == true && event["outcome"] == "turn_budget_exhausted" {
-                return Ok(json!({"runId": input.run_id, "events": events}));
+                return Ok(run_response(input.run_id, events));
             }
         }
     }
@@ -2827,7 +2833,7 @@ fn send_turn_with_history(
                     )?;
                 }
             }
-            return Ok(json!({"runId": input.run_id, "events": events}));
+            return Ok(run_response(input.run_id, events));
         }
         (Ok(_), None) => RunFailure {
             engine_error: None,
@@ -3080,10 +3086,7 @@ fn record_run_failure(
         notice["interruptionKind"] = json!("research");
         notice["workProgress"] = json!(progress);
     }
-    serde_json::to_writer(&mut *file, &notice).map_err(|_| "Cannot save Coven transcript.")?;
-    file.write_all(b"\n")
-        .map_err(|_| "Cannot save Coven transcript.")?;
-    file.flush().map_err(|_| "Cannot save Coven transcript.")?;
+    write_transcript_line(file, &notice).map_err(|_| "Cannot save Coven transcript.")?;
     let message = if failure.run_error.as_deref() == Some(TIMED_OUT) {
         run_failure_notice(Some(&run_limit_report()))
     } else {
@@ -4801,6 +4804,38 @@ esac
         let line = notice["message"]["content"][0]["text"].as_str().unwrap();
         assert!(line.starts_with(&message));
         assert!(line.ends_with(warning));
+    }
+
+    #[test]
+    fn transcript_events_are_written_as_complete_lines_before_publication() {
+        #[derive(Default)]
+        struct Sink {
+            writes: Vec<Vec<u8>>,
+            flushes: usize,
+        }
+        impl Write for Sink {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.writes.push(bytes.to_vec());
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                self.flushes += 1;
+                Ok(())
+            }
+        }
+        let mut sink = Sink::default();
+        let events = [
+            json!({"type":"text_delta","text":"first\nsecond 🌱"}),
+            json!({"type":"tool_start","input":{"items":[1,2]}}),
+        ];
+        for event in &events {
+            write_transcript_line(&mut sink, event).unwrap();
+        }
+        assert_eq!(sink.flushes, events.len());
+        assert_eq!(sink.writes.len(), events.len());
+        for (bytes, event) in sink.writes.iter().zip(events) {
+            assert_eq!(*bytes, format!("{event}\n").as_bytes());
+        }
     }
 
     #[test]
