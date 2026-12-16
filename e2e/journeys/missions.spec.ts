@@ -161,6 +161,7 @@ test('missions: update Coven, review, re-review after a change, confirm, read th
 
   await test.step('Remove forgets the finished mission', async () => {
     await inspector.getByRole('button', { name: 'Remove' }).click();
+    await inspector.getByRole('button', { name: 'Remove mission' }).click();
     await expect(inspector.getByText('Couldn’t run')).toHaveCount(0);
     expect(await requests()).toContainEqual({
       command: 'mission_remove',

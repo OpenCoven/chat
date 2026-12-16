@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { MissionAnswer, MissionPreparation, Missions, MissionView } from '../lib/missions';
 import { MissionPanel } from './mission-panel';
@@ -70,6 +70,9 @@ function client(overrides: Partial<Missions> = {}): Missions {
 }
 
 async function compose() {
+  // With missions listed, the form waits behind New mission.
+  const add = screen.queryByRole('button', { name: 'New mission' });
+  if (add) fireEvent.click(add);
   fireEvent.change(await screen.findByLabelText('Title'), {
     target: { value: 'Why does the build fail?' },
   });
@@ -122,11 +125,15 @@ describe('Missions tab', () => {
     });
     render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
     expect(await screen.findByText(/Missions need a newer version of Coven/)).toBeVisible();
+    expect(screen.getByRole('group', { name: 'Update Coven to use Missions' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy command' })).toBeNull();
     expect(screen.queryByLabelText('Title')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(
-      await screen.findByText(/run coven familiar-ledger register sage, then choose Try again/),
-    ).toBeVisible();
+    // The command is set as code and offered with its own Copy button.
+    const notice = await screen.findByRole('group', { name: 'Sage isn’t set up for missions' });
+    expect(notice).toHaveTextContent('Run this command in a terminal, then choose Try again.');
+    expect(within(notice).getByText('coven familiar-ledger register sage').tagName).toBe('CODE');
+    expect(within(notice).getByRole('button', { name: 'Copy command' })).toBeVisible();
     expect(api.prepare).toHaveBeenCalledTimes(2);
     expect(api.submit).not.toHaveBeenCalled();
   });
@@ -172,6 +179,11 @@ describe('Missions tab', () => {
     expect(review).toHaveTextContent(REVISION);
     expect(review).toHaveTextContent('/work/chat');
     expect(review).toHaveTextContent('On this computer, read-only. No paid cloud.');
+    // The title leads; the exact revision waits under Technical details.
+    expect(within(review).getByRole('heading', { name: 'Why does the build fail?' })).toBeVisible();
+    expect(within(review).getByText(`Revision ${REVISION}`)).not.toBeVisible();
+    fireEvent.click(within(review).getByRole('button', { name: 'Technical details' }));
+    expect(within(review).getByText(`Revision ${REVISION}`)).toBeVisible();
     expect(api.submit).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Send mission' }));
     expect(await screen.findByText('Couldn’t run')).toBeVisible();
@@ -181,7 +193,14 @@ describe('Missions tab', () => {
       ),
     ).toBeVisible();
     expect(screen.getByText('Owner')).toBeVisible();
-    expect(screen.getByText(`principal:coven-local-owner:${'c'.repeat(32)}`)).toBeVisible();
+    // The owner in words; its identifier waits under the card's Technical details.
+    expect(screen.getByText('This computer’s Coven')).toBeVisible();
+    const owner = `Owner principal:coven-local-owner:${'c'.repeat(32)}`;
+    expect(screen.getByText(owner)).not.toBeVisible();
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Technical details' }).at(-1) as HTMLElement,
+    );
+    expect(screen.getByText(owner)).toBeVisible();
     expect(screen.getByText('Coven reported no usage.')).toBeVisible();
     expect(api.submit).toHaveBeenCalledWith({
       familiarId: 'sage',
@@ -362,7 +381,7 @@ describe('Missions tab', () => {
       get: vi.fn().mockResolvedValue({ kind: 'view', mission }),
     });
     render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
-    expect(await screen.findByText('450 cache read tokens · 0 cache write tokens')).toBeVisible();
+    expect(await screen.findByText('450 tokens read from cache, 0 written')).toBeVisible();
     expect(api.submit).not.toHaveBeenCalled();
   });
 
@@ -477,6 +496,13 @@ describe('Missions tab', () => {
     expect(api.get).toHaveBeenCalledWith(ID);
     expect(api.watch).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    // It asks once; Keep leaves the mission where it was.
+    expect(api.remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    expect(screen.getByText('Couldn’t run')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(screen.getByRole('group', { name: 'Remove this mission?' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove mission' }));
     await waitFor(() => expect(screen.queryByText('Couldn’t run')).not.toBeInTheDocument());
     expect(api.remove).toHaveBeenCalledWith(ID);
   });
@@ -744,5 +770,127 @@ describe('Missions tab errors', () => {
     outside.focus();
     expect(await screen.findByLabelText('Title')).toBeVisible();
     expect(outside).toHaveFocus();
+  });
+
+  it('folds the form behind New mission once missions are listed, and restores it on Cancel', async () => {
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    const add = await screen.findByRole('button', { name: 'New mission' });
+    expect(screen.queryByLabelText('Title')).toBeNull();
+    fireEvent.click(add);
+    const title = await screen.findByLabelText('Title');
+    expect(title).toHaveFocus();
+    fireEvent.change(title, { target: { value: 'Draft' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('button', { name: 'New mission' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'New mission' }));
+    expect(await screen.findByLabelText('Title')).toHaveValue('');
+  });
+
+  it('says what is still missing before Review, and counts the title near its limit', async () => {
+    render(<MissionPanel familiar={familiar} name="Sage" missions={client()} />);
+    const title = await screen.findByLabelText('Title');
+    expect(screen.queryByText(/to review the mission/)).toBeNull();
+    fireEvent.change(title, { target: { value: 'x'.repeat(190) } });
+    expect(screen.getByText('Add what Sage should look into to review the mission.')).toBeVisible();
+    expect(screen.getByText('190 of 200')).toBeVisible();
+    fireEvent.change(title, { target: { value: 'x'.repeat(205) } });
+    expect(screen.getByText('5 over the 200 limit')).toBeVisible();
+    expect(title).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('button', { name: 'Review mission' })).toBeDisabled();
+  });
+
+  it('labels a mission Coven no longer has, and asks before forgetting it', async () => {
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+      get: vi.fn().mockResolvedValue({ kind: 'gone', missionId: ID }),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    expect(await screen.findByText('Not found')).toBeVisible();
+    expect(screen.getByText(/Coven no longer has this mission/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(api.remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove mission' }));
+    await waitFor(() => expect(api.remove).toHaveBeenCalledWith(ID));
+  });
+
+  it('explains a first mission in three steps, and only before there is one', async () => {
+    render(<MissionPanel familiar={familiar} name="Sage" missions={client()} />);
+    const steps = await screen.findByRole('list', { name: 'How a mission works' });
+    expect(within(steps).getAllByRole('listitem')).toHaveLength(3);
+    expect(steps).toHaveTextContent('Nothing is sent before Send mission.');
+    cleanup();
+    render(
+      <MissionPanel
+        familiar={familiar}
+        name="Sage"
+        missions={client({
+          list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+        })}
+      />,
+    );
+    expect(await screen.findByRole('button', { name: 'New mission' })).toBeVisible();
+    expect(screen.queryByRole('list', { name: 'How a mission works' })).toBeNull();
+  });
+
+  it('keeps the form while someone is in it, even when its text is cleared', async () => {
+    render(<MissionPanel familiar={familiar} name="Sage" missions={client()} />);
+    const title = await screen.findByLabelText('Title');
+    title.focus();
+    fireEvent.change(title, { target: { value: 'Wrong' } });
+    fireEvent.change(title, { target: { value: '' } });
+    expect(screen.getByLabelText('Title')).toHaveFocus();
+  });
+
+  it('offers New mission, not a first mission, while Coven answers about saved ones', async () => {
+    let answer!: (value: MissionAnswer) => void;
+    const get = vi.fn(
+      () =>
+        new Promise<MissionAnswer>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+      get,
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New mission' }));
+    expect(screen.queryByRole('list', { name: 'How a mission works' })).toBeNull();
+    const title = screen.getByLabelText('Title');
+    fireEvent.change(title, { target: { value: 'Wrong' } });
+    await act(async () => answer({ kind: 'view', mission: view() }));
+    fireEvent.change(title, { target: { value: '' } });
+    expect(screen.getByLabelText('Title')).toBe(title);
+  });
+
+  it('keeps keyboard focus through Remove, Keep and Remove mission', async () => {
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+    });
+    const { container } = render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    expect(screen.getByRole('button', { name: 'Keep' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    expect(screen.getByRole('button', { name: 'Remove' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    const confirm = screen.getByRole('button', { name: 'Remove mission' });
+    confirm.focus();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(container.querySelector('.coven-missions-intro')).toHaveFocus());
+  });
+
+  it('lets the keyboard reach long instructions in the review', async () => {
+    render(<MissionPanel familiar={familiar} name="Sage" missions={client()} />);
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Build' } });
+    fireEvent.change(screen.getByLabelText('What should Sage look into?'), {
+      target: { value: 'Read the log' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Review mission' }));
+    const text = screen.getByRole('group', { name: 'Instructions' });
+    expect(text).toHaveTextContent('Read the log');
+    expect(text).toHaveAttribute('tabindex', '0');
   });
 });

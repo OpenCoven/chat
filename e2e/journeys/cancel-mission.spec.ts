@@ -100,6 +100,9 @@ test('cancelling a mission: stop one, keep the other, and a cancel that comes to
     );
 
   async function send(statement: string, ask: string) {
+    // Once a mission is listed, the form folds behind New mission.
+    const add = inspector.getByRole('button', { name: 'New mission' });
+    if (await add.isVisible()) await add.click();
     await inspector.getByLabel('Title').fill(statement);
     await inspector.getByLabel('What should Local familiar look into?').fill(ask);
     await inspector.getByRole('button', { name: 'Review mission' }).click();
@@ -168,6 +171,7 @@ test('cancelling a mission: stop one, keep the other, and a cancel that comes to
 
   await test.step('Remove forgets the cancelled mission and leaves the finished one', async () => {
     await card(firstTitle).getByRole('button', { name: 'Remove' }).click();
+    await card(firstTitle).getByRole('button', { name: 'Remove mission' }).click();
     await expect(card(firstTitle)).toHaveCount(0);
     await expect(card(secondTitle)).toContainText('Finished');
     expect(await requests('mission_remove')).toEqual([
