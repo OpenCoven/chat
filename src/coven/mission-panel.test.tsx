@@ -17,8 +17,11 @@ const ready: MissionPreparation = {
   familiarId: 'sage',
   rootId: ROOT,
   revisionId: REVISION,
-  envelopeId: 'r0-read.1',
+  envelopeId: 'r0-read.2',
   envelopeDigest: DIGEST,
+  claudeNeeded: '2.1.305',
+  claudeFound: '2.1.305',
+  claudeInstall: 'claude install 2.1.305',
 };
 
 function view(overrides: Partial<MissionView> = {}): MissionView {
@@ -34,6 +37,8 @@ function view(overrides: Partial<MissionView> = {}): MissionView {
     principalId: `principal:coven-local-owner:${'c'.repeat(32)}`,
     statement: 'Why does the build fail?',
     projectCwd: '/work/chat',
+    envelopeId: 'r0-read.2',
+    scopes: [{ path: 'README.md', recursive: false }],
     submittedAt: '2026-10-18T12:00:00.000Z',
     validUntil: '2026-10-18T12:10:00.000Z',
     attempts: 0,
@@ -58,6 +63,22 @@ function queued(): MissionView {
 function client(overrides: Partial<Missions> = {}): Missions {
   return {
     prepare: vi.fn().mockResolvedValue(ready),
+    readable: vi.fn(async (_familiar: string, _project: string, folder: string) =>
+      folder === 'src'
+        ? {
+            path: 'src',
+            entries: [{ name: 'app', path: 'src/app', folder: true, selectable: true }],
+            more: false,
+          }
+        : {
+            path: '',
+            entries: [
+              { name: 'src', path: 'src', folder: true, selectable: false },
+              { name: 'README.md', path: 'README.md', folder: false, selectable: true },
+            ],
+            more: false,
+          },
+    ),
     list: vi.fn().mockResolvedValue([]),
     submit: vi.fn().mockResolvedValue({ kind: 'view', mission: view() }),
     get: vi.fn().mockResolvedValue({ kind: 'view', mission: view() }),
@@ -79,7 +100,26 @@ async function compose() {
   fireEvent.change(screen.getByLabelText('What should Sage look into?'), {
     target: { value: 'Read the last CI log.' },
   });
+  await choose();
   fireEvent.click(screen.getByRole('button', { name: 'Review mission' }));
+}
+
+/** Puts README.md on the list of what the mission may read. */
+async function choose() {
+  fireEvent.click(screen.getByRole('button', { name: 'Choose files and folders' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Add README.md' }));
+}
+
+/** A mission as Coven 0.5.3 leaves one whose run it can't account for. */
+function held(overrides: Partial<MissionView> = {}): MissionView {
+  return {
+    ...queued(),
+    revision: 4,
+    state: 'reconciling',
+    reason: 'ambiguous_execution',
+    attempts: 1,
+    ...overrides,
+  };
 }
 
 describe('Missions tab', () => {
@@ -178,7 +218,11 @@ describe('Missions tab', () => {
     expect(review).toHaveTextContent('Sage, version 4');
     expect(review).toHaveTextContent(REVISION);
     expect(review).toHaveTextContent('/work/chat');
-    expect(review).toHaveTextContent('On this computer, read-only. No paid cloud.');
+    expect(review).toHaveTextContent('README.md');
+    expect(review).toHaveTextContent(
+      'Anthropic, through Claude Code 2.1.305 on this computer. Anthropic bills your saved API key.',
+    );
+    expect(review).not.toHaveTextContent(/paid cloud/);
     // The title leads; the exact revision waits under Technical details.
     expect(within(review).getByRole('heading', { name: 'Why does the build fail?' })).toBeVisible();
     expect(within(review).getByText(`Revision ${REVISION}`)).not.toBeVisible();
@@ -189,7 +233,7 @@ describe('Missions tab', () => {
     expect(await screen.findByText('Couldn’t run')).toBeVisible();
     expect(
       screen.getByText(
-        'Nothing ran. This version of Coven records missions but can’t run them yet.',
+        'Nothing ran. Coven couldn’t start the mission, and didn’t say why. Check that your saved Anthropic API key is the right one, and reinstall Claude Code 2.1.305 if it came from somewhere else. Coven also won’t start one on a computer where an organization manages Claude Code.',
       ),
     ).toBeVisible();
     expect(screen.getByText('Owner')).toBeVisible();
@@ -208,6 +252,7 @@ describe('Missions tab', () => {
       revisionId: REVISION,
       envelopeDigest: DIGEST,
       projectCwd: '/work/chat',
+      scopes: [{ path: 'README.md', recursive: false }],
       statement: 'Why does the build fail?',
       prompt: 'Read the last CI log.',
       timeoutMinutes: 10,
@@ -283,6 +328,13 @@ describe('Missions tab', () => {
     expect(screen.getByText('Running')).toBeVisible();
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel mission' }));
+    // Cancelling can leave the project held, so it asks once and says so.
+    const confirm = screen.getByRole('group', { name: 'Cancel this mission?' });
+    expect(confirm).toHaveTextContent(
+      'If it has started, Coven may not be able to confirm that it stopped. Sage then can’t take another mission in this project until Coven settles this one.',
+    );
+    expect(api.cancel).not.toHaveBeenCalled();
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel mission' }));
     expect(
       await screen.findByText('The mission had already finished, so there was nothing to cancel.'),
     ).toBeVisible();
@@ -351,7 +403,9 @@ describe('Missions tab', () => {
       render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
       expect(
         await screen.findByText(
-          'Coven received the stop request. The mission may still be running.',
+          receipt.cancellation === 'pending'
+            ? 'Coven received the stop request. The mission may still be running.'
+            : /You asked Coven to stop this mission, but Coven can’t confirm that it did/,
         ),
       ).toBeVisible();
       expect(screen.queryByRole('button', { name: 'Cancel mission' })).not.toBeInTheDocument();
@@ -425,6 +479,7 @@ describe('Missions tab', () => {
     });
     render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
     expect(await screen.findByText('Private sibling')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel mission' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel mission' }));
     await compose();
     fireEvent.click(screen.getByRole('button', { name: 'Send mission' }));
@@ -517,8 +572,8 @@ describe('Missions tab', () => {
         delete checking.result;
         return checking;
       })(),
-      label: 'Checking what happened',
-      text: 'Coven is checking whether the mission finished. It will say once it knows.',
+      label: 'Outcome unknown',
+      text: 'Coven can’t confirm how this mission ended. It may have finished, or stopped partway. Sage can’t take another mission in this project until Coven settles this one.',
       removable: false,
     },
     {
@@ -536,7 +591,7 @@ describe('Missions tab', () => {
         },
       }),
       label: 'Not started',
-      text: 'Nothing ran. Coven couldn’t start the mission in time.',
+      text: 'Nothing ran. Coven couldn’t start the mission in time. Send it again.',
       removable: true,
     },
     {
@@ -794,7 +849,11 @@ describe('Missions tab errors', () => {
     const title = await screen.findByLabelText('Title');
     expect(screen.queryByText(/to review the mission/)).toBeNull();
     fireEvent.change(title, { target: { value: 'x'.repeat(190) } });
-    expect(screen.getByText('Add what Sage should look into to review the mission.')).toBeVisible();
+    expect(
+      screen.getByText(
+        'Add what Sage should look into and a file or folder to read to review the mission.',
+      ),
+    ).toBeVisible();
     expect(screen.getByText('190 of 200')).toBeVisible();
     fireEvent.change(title, { target: { value: 'x'.repeat(205) } });
     expect(screen.getByText('5 over the 200 limit')).toBeVisible();
@@ -888,9 +947,513 @@ describe('Missions tab errors', () => {
     fireEvent.change(screen.getByLabelText('What should Sage look into?'), {
       target: { value: 'Read the log' },
     });
+    await choose();
     fireEvent.click(screen.getByRole('button', { name: 'Review mission' }));
     const text = screen.getByRole('group', { name: 'Instructions' });
     expect(text).toHaveTextContent('Read the log');
     expect(text).toHaveAttribute('tabindex', '0');
+  });
+});
+
+describe('What a mission may read', () => {
+  it('asks for a file or folder before Review, and shows the exact list before sending', async () => {
+    const api = client();
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Build' } });
+    fireEvent.change(screen.getByLabelText('What should Sage look into?'), {
+      target: { value: 'Read the log' },
+    });
+    expect(screen.getByRole('button', { name: 'Review mission' })).toBeDisabled();
+    expect(screen.getByText('Add a file or folder to read to review the mission.')).toBeVisible();
+    await choose();
+    // A top-level folder can be opened but not added whole.
+    expect(screen.queryByRole('button', { name: 'Add src' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open src' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add src/app' }));
+    expect(api.readable).toHaveBeenLastCalledWith('sage', '/work/chat', 'src');
+    fireEvent.click(screen.getByRole('button', { name: 'Review mission' }));
+    const files = screen.getByRole('list', { name: 'Sage may read' });
+    expect(
+      within(files)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['README.md', 'src/app and everything in it']);
+    expect(api.submit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Send mission' }));
+    await waitFor(() =>
+      expect(api.submit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          scopes: [
+            { path: 'README.md', recursive: false },
+            { path: 'src/app', recursive: true },
+          ],
+        }),
+      ),
+    );
+  });
+
+  it('removes an item, and empties the list when the project changes', async () => {
+    render(<MissionPanel familiar={familiar} name="Sage" missions={client()} />);
+    await screen.findByLabelText('Title');
+    await choose();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove README.md' }));
+    expect(screen.queryByRole('button', { name: 'Remove README.md' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add README.md' }));
+    expect(screen.getByRole('button', { name: 'Remove README.md' })).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Project folder'), { target: { value: '/work/other' } });
+    expect(screen.queryByRole('button', { name: 'Remove README.md' })).toBeNull();
+  });
+
+  it('ignores a folder listing that arrives for the previous project', async () => {
+    let answer!: (value: Awaited<ReturnType<Missions['readable']>>) => void;
+    const readable = vi.fn(
+      () =>
+        new Promise<Awaited<ReturnType<Missions['readable']>>>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    render(<MissionPanel familiar={familiar} name="Sage" missions={client({ readable })} />);
+    await screen.findByLabelText('Title');
+    fireEvent.click(screen.getByRole('button', { name: 'Choose files and folders' }));
+    const late = answer;
+    fireEvent.change(screen.getByLabelText('Project folder'), { target: { value: '/work/other' } });
+    // Open again for the new project, so a late answer would have somewhere to show.
+    fireEvent.click(screen.getByRole('button', { name: 'Choose files and folders' }));
+    expect(readable).toHaveBeenLastCalledWith('sage', '/work/other', '');
+    await act(async () =>
+      late({
+        path: '',
+        entries: [{ name: 'old.md', path: 'old.md', folder: false, selectable: true }],
+        more: false,
+      }),
+    );
+    expect(screen.queryByRole('button', { name: 'Add old.md' })).toBeNull();
+  });
+
+  it('ignores a listing for a folder the person has left', async () => {
+    const answers: Array<(value: Awaited<ReturnType<Missions['readable']>>) => void> = [];
+    const readable = vi.fn(
+      () =>
+        new Promise<Awaited<ReturnType<Missions['readable']>>>((resolve) => {
+          answers.push(resolve);
+        }),
+    );
+    render(<MissionPanel familiar={familiar} name="Sage" missions={client({ readable })} />);
+    await screen.findByLabelText('Title');
+    fireEvent.click(screen.getByRole('button', { name: 'Choose files and folders' }));
+    const src = { name: 'src', path: 'src', folder: true, selectable: false };
+    await act(async () => answers[0]?.({ path: '', entries: [src], more: false }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open src' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the project folder' }));
+    const file = { name: 'old.md', path: 'src/old.md', folder: false, selectable: true };
+    await act(async () => answers[1]?.({ path: 'src', entries: [file], more: false }));
+    expect(screen.queryByRole('button', { name: 'Add src/old.md' })).toBeNull();
+  });
+
+  it('takes typed paths when Chat can’t list the project', async () => {
+    const message =
+      'Chat can list files only in the familiar’s own projects. Type each path instead.';
+    const api = client({ readable: vi.fn().mockRejectedValue(new Error(message)) });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    await screen.findByLabelText('Title');
+    fireEvent.click(screen.getByRole('button', { name: 'Choose files and folders' }));
+    expect(await screen.findByText(message)).toBeVisible();
+    const path = screen.getByLabelText('Path inside the project');
+    fireEvent.change(path, { target: { value: 'docs/guide.md' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add file' }));
+    expect(path).toHaveValue('');
+    fireEvent.change(path, { target: { value: 'src/app' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add folder' }));
+    const chosen = screen.getByRole('list', { name: 'Files and folders to read' });
+    expect(within(chosen).getAllByRole('listitem')).toHaveLength(2);
+    expect(chosen).toHaveTextContent('src/app and everything in it');
+  });
+
+  it('says what each earlier mission could read, in the format it was sent in', async () => {
+    const older = `mission-${'d'.repeat(32)}`;
+    const before = view({
+      missionId: older,
+      statement: 'Sent before the upgrade',
+      envelopeId: 'r0-read.1',
+    });
+    delete before.scopes;
+    const api = client({
+      list: vi.fn().mockResolvedValue([
+        { missionId: ID, phase: 'terminal' },
+        { missionId: older, phase: 'terminal' },
+      ]),
+      get: vi.fn(async (id: string) => ({
+        kind: 'view' as const,
+        mission: id === older ? before : view(),
+      })),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    const card = (await screen.findByText('Sent before the upgrade')).closest('li') as HTMLElement;
+    expect(card).toHaveTextContent('Sent in an older format, r0-read.1, with no list of files');
+    expect(card).toHaveTextContent(
+      'Nothing ran. The Coven you had then recorded missions but couldn’t run them.',
+    );
+    expect(card).toHaveTextContent('Format r0-read.1');
+    const newer = screen.getByText('Why does the build fail?').closest('li') as HTMLElement;
+    expect(newer).toHaveTextContent('README.md');
+    expect(newer).toHaveTextContent('Format r0-read.2');
+    expect(newer).not.toHaveTextContent('older format');
+  });
+});
+
+describe('Reading saved missions', () => {
+  // Each read starts Coven once, so a long list doesn't start it all at once.
+  it('asks about two at a time, not every one at once', async () => {
+    const ids = Array.from({ length: 12 }, (_, n) => `mission-${n.toString(16).padStart(32, '0')}`);
+    let busy = 0;
+    let most = 0;
+    const api = client({
+      list: vi.fn().mockResolvedValue(ids.map((missionId) => ({ missionId, phase: 'terminal' }))),
+      get: vi.fn(async (missionId: string) => {
+        busy += 1;
+        most = Math.max(most, busy);
+        await new Promise((done) => setTimeout(done, 1));
+        busy -= 1;
+        return { kind: 'view' as const, mission: view({ missionId, statement: missionId }) };
+      }),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    for (const id of ids) expect(await screen.findByText(id)).toBeVisible();
+    // Newest first, as the host lists them.
+    expect(screen.getAllByText(/^mission-/).map((title) => title.textContent)).toEqual(ids);
+    expect(most).toBeLessThanOrEqual(2);
+    expect(screen.queryByText('Chat couldn’t load earlier missions')).toBeNull();
+  });
+
+  it('shows the rest when one can’t be read', async () => {
+    const other = `mission-${'d'.repeat(32)}`;
+    const api = client({
+      list: vi.fn().mockResolvedValue([
+        { missionId: ID, phase: 'terminal' },
+        { missionId: other, phase: 'terminal' },
+      ]),
+      get: vi.fn(async (id: string) => {
+        if (id === ID) throw new Error('unreadable');
+        return { kind: 'view' as const, mission: view({ missionId: other, statement: 'Other' }) };
+      }),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    expect(await screen.findByText('Other')).toBeVisible();
+    expect(await screen.findByText('Chat couldn’t load earlier missions')).toBeVisible();
+  });
+});
+
+describe('What stops a mission, and what to do about it', () => {
+  const unavailable = (reason: string, detail = '') =>
+    client({ prepare: vi.fn().mockResolvedValue({ status: 'unavailable', reason, detail }) });
+
+  it.each([
+    {
+      reason: 'missing-key',
+      title: 'Save an Anthropic API key to use Missions',
+      text: 'A Claude subscription doesn’t cover them.',
+      command: 'pbpaste | coven automations api-key set',
+    },
+    {
+      reason: 'key-unreadable',
+      title: 'Coven couldn’t read your saved API key',
+      text: 'Save it again',
+      command: 'pbpaste | coven automations api-key set',
+    },
+    {
+      reason: 'familiar-inactive',
+      title: 'Sage’s current version was withdrawn',
+      text: 'Change Sage’s role or files, run this command in a terminal to record the new version, then choose Try again.',
+      command: 'coven familiar-ledger adopt sage',
+    },
+    {
+      reason: 'unsupported-computer',
+      title: 'Missions don’t run on this computer yet',
+      text: 'This version of Coven runs missions only on Macs with Apple silicon.',
+      command: undefined,
+    },
+  ])('explains $reason', async ({ reason, title, text, command }) => {
+    render(<MissionPanel familiar={familiar} name="Sage" missions={unavailable(reason)} />);
+    const notice = await screen.findByRole('group', { name: title });
+    expect(notice).toHaveTextContent(text);
+    if (command) expect(within(notice).getByText(command).tagName).toBe('CODE');
+    else expect(within(notice).queryByRole('button', { name: 'Copy command' })).toBeNull();
+    expect(screen.queryByLabelText('Title')).toBeNull();
+  });
+
+  it.each([
+    { claudeFound: '2.1.348', text: /Chat found 2\.1\.348/ },
+    { claudeFound: undefined, text: /Chat didn’t find Claude Code/ },
+  ])('warns about Claude Code $claudeFound without blocking', async ({ claudeFound, text }) => {
+    const { claudeFound: _, ...rest } = ready;
+    const other = claudeFound ? { ...rest, claudeFound } : rest;
+    const api = client({ prepare: vi.fn().mockResolvedValue(other) });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    const notice = await screen.findByRole('group', { name: 'Missions need Claude Code 2.1.305' });
+    expect(notice).toHaveTextContent(text);
+    expect(within(notice).getByText(/2\.1\.305$/, { selector: 'code' })).toBeVisible();
+    await compose();
+    expect(screen.getByRole('button', { name: 'Send mission' })).toBeEnabled();
+  });
+
+  it.each([
+    {
+      code: 'REVISION_CONFLICT',
+      text: 'Sage’s current version was withdrawn, so Coven won’t take a mission for Sage. The mission wasn’t started.',
+    },
+    {
+      code: 'CONCURRENCY_LIMIT',
+      text: 'Coven still holds an earlier mission for Sage in this project, so this one wasn’t started. Wait for that one to finish, or choose another project folder.',
+    },
+    {
+      code: 'AUTHORITY_REQUIRED',
+      text: 'Coven’s setup on this computer changed, so this mission wasn’t started. Choose Review mission to check it again.',
+    },
+  ])('says what $code means and keeps the mission to edit', async ({ code, text }) => {
+    const api = client({
+      submit: vi.fn().mockResolvedValue({ kind: 'refused', code, message: 'raw from Coven' }),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    await compose();
+    fireEvent.click(screen.getByRole('button', { name: 'Send mission' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    expect(await screen.findByLabelText('Title')).toHaveValue('Why does the build fail?');
+    expect(screen.getByRole('button', { name: 'Remove README.md' })).toBeVisible();
+  });
+
+  it('names the Claude Code mismatch when Coven couldn’t start a mission', async () => {
+    const api = client({
+      prepare: vi.fn().mockResolvedValue({ ...ready, claudeFound: '2.1.348' }),
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    expect(
+      await screen.findByText(
+        'Nothing ran. Coven couldn’t start the mission, and didn’t say why. It needs Claude Code 2.1.305, and Chat now finds 2.1.348.',
+      ),
+    ).toBeVisible();
+  });
+
+  it.each([
+    'authority_unavailable',
+    'runtime_unavailable',
+    'familiar_revision_stale',
+    'expired_before_dispatch',
+  ] as const)(
+    'claims neither a run nor nothing once Coven opened an attempt (%s)',
+    async (reason) => {
+      const api = client({
+        list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+        get: vi.fn().mockResolvedValue({ kind: 'view', mission: view({ reason, attempts: 1 }) }),
+      });
+      render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+      expect(await screen.findByText('Why does the build fail?')).toBeVisible();
+      expect(screen.queryByText(/Nothing ran/)).toBeNull();
+      expect(screen.queryByText(/had started/)).toBeNull();
+    },
+  );
+});
+
+describe('A mission whose outcome Coven can’t confirm', () => {
+  it('sends once, however often Send mission is pressed', async () => {
+    const submit = vi.fn(() => new Promise<MissionAnswer>(() => {}));
+    render(<MissionPanel familiar={familiar} name="Sage" missions={client({ submit })} />);
+    await compose();
+    const send = screen.getByRole('button', { name: 'Send mission' });
+    act(() => {
+      send.click();
+      send.click();
+    });
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a mission open through a restart, and never says it stopped or did nothing', async () => {
+    let push: (answer: MissionAnswer) => void = () => {};
+    const running = { ...queued(), state: 'running' as const, revision: 2, attempts: 1 };
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'committed' }]),
+      get: vi.fn().mockResolvedValue({ kind: 'view', mission: running }),
+      watch: vi.fn((_id: string, onAnswer: (answer: MissionAnswer) => void) => {
+        push = onAnswer;
+        return new Promise<void>(() => {});
+      }),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    expect(await screen.findByText('Running')).toBeVisible();
+    act(() => push({ kind: 'view', mission: held({ revision: 3 }) }));
+    expect(screen.getByText('Outcome unknown')).toBeVisible();
+    expect(screen.getByText(/It may have finished, or stopped partway\./)).toBeVisible();
+    expect(screen.queryByText(/Nothing ran|nothing changed|still running/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel mission' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
+  });
+
+  it('stops claiming a state it can’t check, then shows the one Coven gives', async () => {
+    let push: (answer: MissionAnswer) => void = () => {};
+    const raw =
+      "Chat couldn't read the mission from Coven. Error: no running Coven daemon was found";
+    const running = { ...queued(), state: 'running' as const, revision: 2, attempts: 1 };
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'committed' }]),
+      get: vi.fn().mockResolvedValue({ kind: 'view', mission: running }),
+      watch: vi.fn((_id: string, onAnswer: (answer: MissionAnswer) => void) => {
+        push = onAnswer;
+        return new Promise<void>(() => {});
+      }),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    expect(await screen.findByText('Running')).toBeVisible();
+    act(() => push({ kind: 'unreachable', missionId: ID, message: raw }));
+    expect(screen.queryByText('Running')).toBeNull();
+    expect(screen.getByText('Can’t check')).toBeVisible();
+    expect(
+      screen.getByText(
+        'Chat can’t check this mission with Coven right now. It was last seen as “Running”, which may be out of date. Chat will keep asking.',
+      ),
+    ).toBeVisible();
+    // The raw message waits under Technical details, and nothing offers to cancel.
+    expect(screen.getByText(raw)).not.toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Cancel mission' })).toBeNull();
+    act(() => push({ kind: 'view', mission: held({ revision: 3 }) }));
+    expect(screen.getByText('Outcome unknown')).toBeVisible();
+    expect(screen.queryByText('Can’t check')).toBeNull();
+  });
+
+  it('keeps asking about a saved mission Coven can’t be asked about yet', async () => {
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'committed' }]),
+      get: vi.fn().mockResolvedValue({ kind: 'unreachable', missionId: ID, message: 'down' }),
+      watch: vi.fn(() => new Promise<void>(() => {})),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    expect(
+      await screen.findByText(
+        'Chat can’t check this mission with Coven right now. Chat will keep asking.',
+      ),
+    ).toBeVisible();
+    expect(api.watch).toHaveBeenCalledWith(ID, expect.any(Function));
+    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+  });
+
+  it('keeps showing the mission when a cancel gets no answer', async () => {
+    const running = { ...queued(), state: 'running' as const, revision: 2, attempts: 1 };
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'committed' }]),
+      get: vi.fn().mockResolvedValue({ kind: 'view', mission: running }),
+      cancel: vi.fn().mockResolvedValue({ kind: 'checking', missionId: ID }),
+      watch: vi.fn(() => new Promise<void>(() => {})),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel mission' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel mission' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Coven didn’t confirm the cancel, so the mission may still be running. Chat will keep asking Coven to stop it.',
+    );
+    expect(screen.getByText(running.statement)).toBeVisible();
+    expect(screen.getByText('Running')).toBeVisible();
+    expect(screen.queryByText(/Checking whether Coven received/)).toBeNull();
+  });
+
+  it('never says a mission ran when Coven couldn’t start it', async () => {
+    // Coven opens the attempt before its last checks, so a refused launch can
+    // count one.
+    const refused = view({ attempts: 1, reason: 'authority_unavailable' });
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+      get: vi.fn().mockResolvedValue({ kind: 'view', mission: refused }),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    expect(await screen.findByText(/^Coven couldn’t start the mission/)).toBeVisible();
+    expect(screen.queryByText(/had started/)).toBeNull();
+  });
+
+  it('says a mission that expired on the way can be sent again', async () => {
+    const api = client({
+      submit: vi.fn().mockResolvedValue({
+        kind: 'refused',
+        code: 'VALIDATION_FAILED',
+        message: 'validUntil has already passed',
+      }),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    await compose();
+    fireEvent.click(screen.getByRole('button', { name: 'Send mission' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The mission expired before Coven took it, so it wasn’t started. Review it, then send it again.',
+    );
+  });
+
+  it('doesn’t claim Claude Code is missing when Chat couldn’t tell', async () => {
+    const { claudeFound: _, ...rest } = ready;
+    const api = client({ prepare: vi.fn().mockResolvedValue({ ...rest, claudeUnknown: true }) });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    expect(await screen.findByText(/Chat couldn’t tell which version is here/)).toBeVisible();
+    expect(screen.queryByText(/didn’t find Claude Code/)).toBeNull();
+  });
+
+  it('says a cancel that never reached Coven cancelled nothing', async () => {
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'committed' }]),
+      get: vi.fn().mockResolvedValue({ kind: 'view', mission: queued() }),
+      cancel: vi.fn().mockResolvedValue({ kind: 'not-sent', message: 'no daemon' }),
+      watch: vi.fn(() => new Promise<void>(() => {})),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel mission' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel mission' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Chat couldn’t reach Coven, so the mission wasn’t cancelled and may still be running. Check that Coven is running, then cancel again.',
+    );
+  });
+
+  it('shows a late view from a watch only while it is newer', async () => {
+    const done = view({
+      state: 'completed',
+      revision: 6,
+      attempts: 1,
+      cancellation: 'lost_to_completion',
+    });
+    delete done.reason;
+    if (done.result) done.result.outcome = 'completed';
+    let push: (answer: MissionAnswer) => void = () => {};
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'committed' }]),
+      get: vi.fn().mockResolvedValue({
+        kind: 'view',
+        mission: { ...queued(), state: 'running', revision: 2, attempts: 1 },
+      }),
+      cancel: vi.fn().mockResolvedValue({ kind: 'view', mission: done }),
+      watch: vi.fn((_id: string, onAnswer: (answer: MissionAnswer) => void) => {
+        push = onAnswer;
+        return new Promise<void>(() => {});
+      }),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel mission' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel mission' }));
+    expect(
+      await screen.findByText('The mission finished before the cancel reached it.'),
+    ).toBeVisible();
+    act(() => push({ kind: 'view', mission: held({ revision: 5 }) }));
+    expect(screen.getByText('Finished')).toBeVisible();
+    expect(screen.queryByText('Outcome unknown')).toBeNull();
+  });
+
+  it('says a withdrawn familiar’s mission may have kept going', async () => {
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'committed' }]),
+      get: vi.fn().mockResolvedValue({
+        kind: 'view',
+        mission: held({ reason: 'familiar_revision_revoked' }),
+      }),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    expect(
+      await screen.findByText(
+        /Sage’s current version was withdrawn while the mission ran\. Coven asked it to stop, but can’t confirm that it did\./,
+      ),
+    ).toBeVisible();
   });
 });
