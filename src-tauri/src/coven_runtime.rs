@@ -654,16 +654,6 @@ pub(crate) fn tool_search_path() -> Result<std::ffi::OsString, String> {
     std::env::join_paths(path).map_err(|_| "Invalid executable search path.".to_owned())
 }
 
-pub(crate) fn run_process(
-    args: &[String],
-    cwd: Option<&Path>,
-    cancel: &AtomicBool,
-    timeout: Duration,
-    on_event: Option<&mut dyn FnMut(Value) -> Result<(), String>>,
-) -> Result<Vec<u8>, String> {
-    run_process_input(args, cwd, cancel, timeout, on_event, None, None)
-}
-
 /// Coven sets `COVEN_PARENT=coven` when it hands a run to its engine, and the
 /// engine then keeps its state in Coven's managed home. A streamed
 /// `coven run coven-code` from an older Coven does not set it, so the engine
@@ -5391,17 +5381,9 @@ esac
     #[test]
     #[ignore = "requires an installed local Coven CLI; read-only integration probe"]
     fn installed_cli_read_contracts() {
-        let executable = resolve_cli().unwrap();
+        let (executable, version) = resolve_release().unwrap();
         assert!(executable.is_absolute());
-        let version = run_process(
-            &["--version".into()],
-            None,
-            &AtomicBool::new(false),
-            READ_TIMEOUT,
-            None,
-        )
-        .unwrap();
-        assert!(String::from_utf8_lossy(&version).contains("coven"));
+        assert!(cli_selection::qualified(&version));
         assert!(cli_json(&["engine", "status", "--json"]).unwrap()["installed"].is_boolean());
         assert!(cli_json(&["familiars", "--json"]).unwrap().is_array());
         let mut count = 0;
