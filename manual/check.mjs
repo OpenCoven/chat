@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { chromium, expect, webkit } from '@playwright/test';
 import { server } from './serve.mjs';
 
