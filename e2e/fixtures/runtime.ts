@@ -42,6 +42,8 @@ export type MissionScript = {
   get?: Record<string, unknown>[];
   cancel?: Record<string, unknown>[];
   list?: Record<string, unknown>[];
+  /** Folder listings by path (`''` is the project); the default holds README.md. */
+  readable?: Record<string, Record<string, unknown>>;
 };
 
 /**
@@ -753,6 +755,17 @@ export async function installRuntimeFixture(
               case 'mission_prepare':
                 record(command, args);
                 return nextAnswer('prepare', missionScript?.prepare);
+              case 'mission_readable':
+                record(command, args);
+                return (
+                  missionScript?.readable?.[String(args.folder)] ?? {
+                    path: args.folder,
+                    entries: [
+                      { name: 'README.md', path: 'README.md', folder: false, selectable: true },
+                    ],
+                    more: false,
+                  }
+                );
               case 'mission_list':
                 record(command, args);
                 return missionScript?.list ?? [];

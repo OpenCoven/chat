@@ -66,8 +66,11 @@ test('folds a long mission error into one card that wraps inside the panel and k
           familiarId: String(args?.familiarId ?? ''),
           rootId: `familiar:${'a'.repeat(32)}`,
           revisionId: `familiar-revision:${'a'.repeat(32)}:1`,
-          envelopeId: 'r0-read.1',
+          envelopeId: 'r0-read.2',
           envelopeDigest: 'b'.repeat(64),
+          claudeNeeded: '2.1.305',
+          claudeFound: '2.1.305',
+          claudeInstall: 'claude install 2.1.305',
         };
       }
       return invoke(command, args);

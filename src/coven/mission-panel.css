@@ -1,3 +1,8 @@
+/* One column no wider than the panel: a long title ends in an ellipsis there. */
+.coven-missions {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .coven-missions .fr-card {
   padding: 12px;
 }
@@ -274,4 +279,123 @@
   margin: 0;
   color: var(--text-secondary);
   font-size: 12px;
+}
+
+/* What a mission may read: the chosen list, then the project's files. */
+.coven-scopes {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.coven-scopes ul,
+.coven-missions-scope-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.coven-scopes li,
+.coven-scopes-where {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 28px;
+  font-size: 12px;
+}
+
+.coven-scopes-path {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.coven-scopes-chosen li {
+  padding-inline: 8px 2px;
+  border-radius: var(--radius-control);
+  background: var(--bg-hover);
+}
+
+.coven-scopes-chosen li + li {
+  margin-top: 4px;
+}
+
+.coven-scopes-browser {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-control);
+}
+
+.coven-scopes-browser p {
+  margin: 0;
+}
+
+.coven-scopes-entries {
+  max-height: 240px;
+  overflow: auto;
+}
+
+.coven-scopes-where {
+  color: var(--text-secondary);
+}
+
+.coven-scopes-icon-button,
+.coven-scopes-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.coven-scopes-icon-button {
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  color: var(--text-secondary);
+}
+
+.coven-scopes-open {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.coven-scopes-icon-button:hover,
+.coven-scopes-open:hover {
+  background: var(--bg-hover);
+}
+
+.coven-scopes-browser:focus-visible,
+.coven-scopes-icon-button:focus-visible,
+.coven-scopes-open:focus-visible {
+  outline: var(--ring-width) solid var(--ring-focus);
+  outline-offset: var(--ring-offset);
+}
+
+.coven-scopes-typed {
+  display: grid;
+  gap: 6px;
+}
+
+.coven-missions .fr-row:has(.coven-missions-scope-list, .coven-missions-wrap) {
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+
+.coven-missions .coven-missions-scope-list,
+.coven-missions .coven-missions-wrap {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: end;
 }

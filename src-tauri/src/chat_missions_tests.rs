@@ -9,6 +9,9 @@ impl Scratch {
     fn new() -> Self {
         let path = std::env::temp_dir().join(format!("chat-missions-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&path).unwrap();
+        // Chat sends a project only by its real path.
+        #[cfg(unix)]
+        let path = path.canonicalize().unwrap();
         Self(path)
     }
     fn path(&self) -> &Path {
@@ -76,6 +79,11 @@ impl Fake {
             input: input.map(<[u8]>::to_vec),
         };
         self.calls.borrow_mut().push(call.clone());
+        if let Some(payload) = input.and_then(|input| serde_json::from_slice::<Value>(input).ok()) {
+            if payload["scopes"].is_array() {
+                SUBMITTED.set(Some(payload));
+            }
+        }
         let step = self
             .steps
             .borrow_mut()
@@ -107,6 +115,12 @@ fn silent(code: i32, stderr: &str) -> Result<CliOutput, RunFailure> {
     })
 }
 
+thread_local! {
+    /// The last payload this test submitted: Coven's view repeats its project,
+    /// format and scopes.
+    static SUBMITTED: RefCell<Option<Value>> = const { RefCell::new(None) };
+}
+
 fn view(mission_id: &str, revision: u64, state: &str) -> Value {
     let terminal = TERMINAL_STATES.contains(&state);
     let mut view = json!({
@@ -117,12 +131,20 @@ fn view(mission_id: &str, revision: u64, state: &str) -> Value {
         "terminal": terminal,
         "principal": { "principalId": OWNER },
         "familiar": { "rootId": ROOT, "revisionId": REVISION },
-        "envelope": { "id": "r0-read.1", "descriptorDigest": { "algorithm": "sha256", "canonicalization": "jcs-rfc8785", "value": DIGEST } },
+        "envelope": { "id": ENVELOPE_ID, "descriptorDigest": { "algorithm": "sha256", "canonicalization": "jcs-rfc8785", "value": DIGEST } },
         "project": { "cwd": "/work/project" },
+        "scopes": [{ "kind": "filesystem", "root": "project", "path": "README.md", "access": "read", "recursive": false }],
         "task": { "statement": "Why does the build fail?" },
         "submittedAt": "2026-10-18T12:00:00.000Z",
         "validUntil": "2026-10-18T12:10:00.000Z",
         "attempts": [],
+    });
+    SUBMITTED.with_borrow(|submitted| {
+        if let Some(submitted) = submitted {
+            for field in ["envelope", "project", "scopes"] {
+                view[field] = submitted[field].clone();
+            }
+        }
     });
     if REASONED_STATES.contains(&state) {
         view["reason"] = json!("authority_unavailable");
@@ -181,12 +203,17 @@ fn step(f: impl Fn(&Call) -> Result<CliOutput, RunFailure> + 'static) -> Step {
 }
 
 fn input(project: &Path) -> SubmitInput {
+    fs::write(project.join("README.md"), "# Demo").unwrap();
     SubmitInput {
         familiar_id: "sage".into(),
         root_id: ROOT.into(),
         revision_id: REVISION.into(),
         envelope_digest: DIGEST.into(),
         project_cwd: project.display().to_string(),
+        scopes: vec![ReadScope {
+            path: "README.md".into(),
+            recursive: false,
+        }],
         statement: "Why does the build fail?".into(),
         prompt: "Read the last CI log and say why the build fails.".into(),
         timeout_minutes: 10,
@@ -282,7 +309,7 @@ fn the_runner_keeps_stdout_and_the_exit_status() {
 }
 
 fn envelopes() -> Value {
-    json!({ "envelopes": [{ "id": "r0-read.1", "descriptorDigest": { "algorithm": "sha256", "canonicalization": "jcs-rfc8785", "value": DIGEST } }] })
+    json!({ "envelopes": [{ "id": "r0-read.2", "descriptorDigest": { "algorithm": "sha256", "canonicalization": "jcs-rfc8785", "value": DIGEST } }] })
 }
 
 fn history(roots: Value) -> Value {
@@ -295,6 +322,16 @@ fn live_root(status: &str) -> Value {
             { "revisionId": "familiar-revision:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:2", "status": "superseded" },
             { "revisionId": REVISION, "status": status },
         ] })
+}
+
+/// `coven automations api-key status --json` with a key saved.
+fn key_saved() -> Step {
+    step(|_| printed(0, &json!({ "saved": true })))
+}
+
+/// Prepares on a computer missions run on, with another Claude Code installed.
+fn prepared(run: Run, familiar_id: &str) -> Result<MissionPreparation, String> {
+    prepare(run, true, &|| Claude::Found("2.1.348".into()), familiar_id)
 }
 
 /// `coven --version` printing `line`.
@@ -317,6 +354,7 @@ fn preparing_names_the_exact_revision_and_envelope() {
     let fake = Fake::new(vec![
         version(DEVELOPMENT),
         step(|_| printed(0, &envelopes())),
+        key_saved(),
         step(|_| {
             printed(
                 0,
@@ -330,13 +368,17 @@ fn preparing_names_the_exact_revision_and_envelope() {
     ]);
     let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
     assert_eq!(
-        prepare(&run, "sage").unwrap(),
+        prepared(&run, "sage").unwrap(),
         MissionPreparation::Ready {
             familiar_id: "sage".into(),
             root_id: ROOT.into(),
             revision_id: REVISION.into(),
-            envelope_id: "r0-read.1",
+            envelope_id: "r0-read.2",
             envelope_digest: DIGEST.into(),
+            claude_needed: "2.1.305",
+            claude_found: Some("2.1.348".into()),
+            claude_unknown: false,
+            claude_install: "claude install 2.1.305".into(),
         }
     );
     let calls: Vec<Vec<String>> = fake.calls().into_iter().map(|call| call.args).collect();
@@ -345,6 +387,7 @@ fn preparing_names_the_exact_revision_and_envelope() {
         [
             vec!["--version"],
             vec!["missions", "envelopes", "--json"],
+            vec!["automations", "api-key", "status", "--json"],
             vec!["familiar-ledger", "history", "sage", "--json"],
         ]
     );
@@ -361,7 +404,7 @@ fn an_older_coven_is_never_sent_a_mission_command() {
         let fake = Fake::new(vec![version(line)]);
         let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
         assert!(matches!(
-            prepare(&run, "sage").unwrap(),
+            prepared(&run, "sage").unwrap(),
             MissionPreparation::Unavailable {
                 reason: "update-coven",
                 ..
@@ -383,7 +426,7 @@ fn preparing_says_why_a_familiar_cannot_take_a_mission() {
     let reason = |steps: Vec<Step>| {
         let fake = Fake::new(steps);
         let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
-        match prepare(&run, "sage").unwrap() {
+        match prepared(&run, "sage").unwrap() {
             MissionPreparation::Unavailable { reason, .. } => reason,
             ready => panic!("expected unavailable, got {ready:?}"),
         }
@@ -434,6 +477,7 @@ fn preparing_says_why_a_familiar_cannot_take_a_mission() {
         reason(vec![
             version(DEVELOPMENT),
             step(|_| printed(0, &envelopes())),
+            key_saved(),
             step(|_| printed(0, &history(json!([])))),
         ]),
         "familiar-unregistered"
@@ -442,6 +486,7 @@ fn preparing_says_why_a_familiar_cannot_take_a_mission() {
         reason(vec![
             version(DEVELOPMENT),
             step(|_| printed(0, &envelopes())),
+            key_saved(),
             step(|_| printed(0, &history(json!([live_root("revoked")])))),
         ]),
         "familiar-inactive"
@@ -450,6 +495,7 @@ fn preparing_says_why_a_familiar_cannot_take_a_mission() {
         reason(vec![
             version(DEVELOPMENT),
             step(|_| printed(0, &envelopes())),
+            key_saved(),
             step(|_| silent(1, "Error: the ledger could not be read")),
         ]),
         "ledger-unreadable"
@@ -578,11 +624,12 @@ fn a_submit_sends_one_payload_and_settles_unavailable_under_m0() {
         payload,
         json!({
             "familiar": { "rootId": ROOT, "revisionId": REVISION },
-            "envelope": { "id": "r0-read.1", "descriptorDigest": { "algorithm": "sha256", "canonicalization": "jcs-rfc8785", "value": DIGEST } },
+            "envelope": { "id": "r0-read.2", "descriptorDigest": { "algorithm": "sha256", "canonicalization": "jcs-rfc8785", "value": DIGEST } },
             "project": { "cwd": canonical },
             "task": { "statement": "Why does the build fail?", "prompt": "Read the last CI log and say why the build fails." },
             "limits": { "timeoutMinutes": 10 },
             "validUntil": "2026-10-18T12:20:00.123Z",
+            "scopes": [{ "kind": "filesystem", "root": "project", "path": "README.md", "access": "read", "recursive": false }],
         })
     );
 }
@@ -765,6 +812,7 @@ fn record(missions: &Missions, key: &str, phase: Phase, payload: Option<Vec<u8>>
             valid_until: at(NOW + 600_000),
             created_at: at(NOW),
             payload,
+            reviewed: None,
             cancel_key: None,
         })
         .unwrap();
@@ -913,7 +961,7 @@ fn a_revocation_during_observation_ends_the_watch_with_the_revoked_view() {
     ]);
     let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
     let sent = RefCell::new(Vec::new());
-    watch(&missions, &run, &id, &AtomicBool::new(false), &|answer| {
+    watch(&missions, &run, &id, &Watch::default(), &|answer| {
         sent.borrow_mut().push(answer);
         Ok(())
     })
@@ -1000,7 +1048,7 @@ fn an_ambiguous_run_stays_open_until_coven_settles_it() {
     ]);
     let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
     let sent = RefCell::new(Vec::new());
-    watch(&missions, &run, &id, &AtomicBool::new(false), &|answer| {
+    watch(&missions, &run, &id, &Watch::default(), &|answer| {
         if let MissionAnswer::View { mission } = &answer {
             let phase = missions.record(&id).unwrap().phase;
             assert_eq!(
@@ -1060,7 +1108,7 @@ fn a_mission_that_expires_before_dispatch_settles_rejected() {
     ]);
     let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
     let last = RefCell::new(None);
-    watch(&missions, &run, &id, &AtomicBool::new(false), &|answer| {
+    watch(&missions, &run, &id, &Watch::default(), &|answer| {
         *last.borrow_mut() = Some(answer);
         Ok(())
     })
@@ -1278,7 +1326,7 @@ fn a_watch_sends_each_new_answer_once_and_stops_at_terminal() {
     let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
     let sent = RefCell::new(Vec::new());
     let started = Instant::now();
-    watch(&missions, &run, &id, &AtomicBool::new(false), &|answer| {
+    watch(&missions, &run, &id, &Watch::default(), &|answer| {
         sent.borrow_mut().push(answer);
         Ok(())
     })
@@ -1305,7 +1353,9 @@ fn a_watch_sends_each_new_answer_once_and_stops_at_terminal() {
     // A stopped watch reads nothing more.
     let fake = Fake::new(vec![]);
     let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
-    watch(&missions, &run, &id, &AtomicBool::new(true), &|_| Ok(())).unwrap();
+    let stopped = Watch::default();
+    stopped.stop.store(true, Ordering::SeqCst);
+    watch(&missions, &run, &id, &stopped, &|_| Ok(())).unwrap();
     assert!(fake.calls().is_empty());
 }
 
@@ -1322,6 +1372,7 @@ fn answers_reach_the_window_in_their_documented_shape() {
             "missionId": id, "familiarId": "sage", "revision": 2, "state": "unavailable", "terminal": true,
             "reason": "authority_unavailable", "rootId": ROOT, "revisionId": REVISION, "principalId": OWNER,
             "statement": "Why does the build fail?", "projectCwd": "/work/project",
+            "envelopeId": "r0-read.2", "scopes": [{ "path": "README.md", "recursive": false }],
             "submittedAt": "2026-10-18T12:00:00.000Z", "validUntil": "2026-10-18T12:10:00.000Z", "attempts": 0,
             "result": { "outcome": "unavailable", "settledAt": "2026-10-18T12:00:01.000Z", "observation": "unknown", "reports": 0, "usage": null },
         } })
@@ -1851,6 +1902,187 @@ fn concurrent_cancellation_keeps_one_durable_key_until_bound_settlement() {
     assert!(reopened.record(&id).unwrap().cancel_key.is_none());
 }
 
+/// What Coven says while the run it must stop is still starting. It keeps the
+/// request, and stops the run only when the same key asks again.
+fn cancel_pending(call: &Call) -> Result<CliOutput, RunFailure> {
+    rejected(
+        call,
+        "mission.cancel.v1",
+        json!({"code":"CANCEL_PENDING","message":"replay this cancellation once it has started","retryable":true}),
+    )
+}
+
+fn with_cancellation(id: &str, revision: u64, state: &str, outcome: &str) -> Value {
+    let mut view = view(id, revision, state);
+    view["cancellation"] = json!({ "cancellationId": "mc:1", "requestedAt": "2026-10-18T12:00:02.000Z", "outcome": outcome });
+    view
+}
+
+#[test]
+fn a_cancel_during_launch_is_asked_again_with_its_key_until_it_lands() {
+    let missions = Missions::default();
+    let id = record(
+        &missions,
+        "chat-mission:cancel-launch",
+        Phase::Committed,
+        None,
+    );
+    let pending = |call: &Call| {
+        printed(
+            0,
+            &with_cancellation(&call.mission_id(), 3, "cancelling", "pending"),
+        )
+    };
+    let fake = Fake::new(vec![
+        step(cancel_pending),
+        step(cancel_pending),
+        step(cancel_pending),
+        step(pending),
+        // The watch takes over from here.
+        step(pending),
+        step(cancel_pending),
+        step(cancel_pending),
+        step(cancel_pending),
+        step(pending),
+        step(pending),
+        step(|call| {
+            let view = with_cancellation(&call.mission_id(), 4, "cancelled", "cancelled");
+            applied(
+                call,
+                "mission.cancel.v1",
+                "committed",
+                json!({ "cancellation": view["cancellation"], "mission": view }),
+            )
+        }),
+    ]);
+    let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
+    let MissionAnswer::View { mission } = cancel(&missions, &run, &id, &no_pause).unwrap() else {
+        panic!("a pending cancel shows the mission");
+    };
+    assert_eq!(mission.state, "cancelling");
+    let key = missions.record(&id).unwrap().cancel_key.unwrap();
+    let states = RefCell::new(Vec::new());
+    watch(&missions, &run, &id, &Watch::default(), &|answer| {
+        let MissionAnswer::View { mission } = answer else {
+            panic!("unexpected {answer:?}");
+        };
+        states.borrow_mut().push(mission.state.clone());
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(*states.borrow(), ["cancelling", "cancelled"]);
+    let calls = fake.calls();
+    let cancels: Vec<_> = calls
+        .iter()
+        .filter(|call| call.args[1] == "cancel")
+        .collect();
+    assert_eq!(cancels.len(), 7);
+    assert!(cancels.iter().all(|call| call.key() == key));
+}
+
+#[test]
+fn a_watch_asks_again_for_a_cancel_whose_answer_was_lost() {
+    let missions = Missions::default();
+    let id = record(
+        &missions,
+        "chat-mission:cancel-lost",
+        Phase::Committed,
+        None,
+    );
+    let fake = Fake::new(vec![
+        step(unknown),
+        step(unknown),
+        step(unknown),
+        step(|call| printed(0, &view(&call.mission_id(), 2, "running"))),
+        step(|call| {
+            let view = with_cancellation(&call.mission_id(), 3, "cancelled", "cancelled");
+            applied(
+                call,
+                "mission.cancel.v1",
+                "committed",
+                json!({ "cancellation": view["cancellation"], "mission": view }),
+            )
+        }),
+    ]);
+    let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
+    assert!(matches!(
+        cancel(&missions, &run, &id, &no_pause).unwrap(),
+        MissionAnswer::Checking { .. }
+    ));
+    let last = RefCell::new(String::new());
+    watch(&missions, &run, &id, &Watch::default(), &|answer| {
+        if let MissionAnswer::View { mission } = answer {
+            *last.borrow_mut() = mission.state.clone();
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(*last.borrow(), "cancelled");
+}
+
+#[test]
+fn one_refused_read_is_not_an_answer_about_the_mission() {
+    let missions = Missions::default();
+    let id = record(
+        &missions,
+        "chat-mission:read-refused",
+        Phase::Committed,
+        None,
+    );
+    let fake = Fake::new(vec![
+        step(|call| {
+            printed(
+                1,
+                &json!({"missionId": call.mission_id(), "error": {"code":"INTERNAL","message":"database is locked"}}),
+            )
+        }),
+        step(|call| printed(0, &view(&call.mission_id(), 3, "completed"))),
+    ]);
+    let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
+    let kinds = RefCell::new(Vec::new());
+    watch(&missions, &run, &id, &Watch::default(), &|answer| {
+        kinds.borrow_mut().push(match answer {
+            MissionAnswer::Unreachable { message, .. } => {
+                assert!(message.contains("database is locked"), "{message}");
+                "unreachable"
+            }
+            MissionAnswer::View { .. } => "view",
+            other => panic!("unexpected {other:?}"),
+        });
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(*kinds.borrow(), ["unreachable", "view"]);
+}
+
+#[test]
+fn an_internal_error_never_settles_a_submit() {
+    // Coven can fail after it committed the mission, and answers INTERNAL.
+    let project = Scratch::new();
+    let missions = Missions::default();
+    let fake = Fake::new(vec![
+        step(|call| {
+            rejected(
+                call,
+                "mission.submit.v1",
+                json!({"code":"INTERNAL","message":"launch failed"}),
+            )
+        }),
+        step(|call| {
+            applied(
+                call,
+                "mission.submit.v1",
+                "replayed",
+                json!({"missionId": call.mission_id(), "mission": view(&call.mission_id(), 1, "queued")}),
+            )
+        }),
+    ]);
+    let (answer, id) = submitted(&missions, &fake, project.path());
+    assert!(matches!(answer, MissionAnswer::View { .. }), "{answer:?}");
+    assert_eq!(missions.record(&id).unwrap().phase, Phase::Committed);
+    assert_eq!(fake.calls()[0].key(), fake.calls()[1].key());
+}
+
 #[test]
 fn an_unbound_cancel_refusal_keeps_the_same_cancel_recovery_key() {
     let missions = Missions::default();
@@ -1892,10 +2124,16 @@ fn an_unbound_cancel_refusal_keeps_the_same_cancel_recovery_key() {
 /// Opt-in round trip against a running Coven daemon, through the real
 /// `coven` on `PATH`. Point `HOME` and `COVEN_HOME` at a scratch home with a
 /// registered familiar, name it in `COVEN_CHAT_MISSION_SMOKE_FAMILIAR`, and
-/// name a project directory in `COVEN_CHAT_MISSION_SMOKE_PROJECT`. Under M0
-/// the mission settles `unavailable`; nothing launches.
+/// name a project directory with a `README.md` in
+/// `COVEN_CHAT_MISSION_SMOKE_PROJECT`. Use a fresh project each time: Coven
+/// 0.5.3 keeps holding one whose mission was cancelled while it ran.
+///
+/// When the daemon finds the Claude Code build Coven runs missions with, the
+/// mission **really starts** and would use the saved key. Start the daemon
+/// with the network blocked and a made-up key, as
+/// docs/verification/2026-12-16-missions-scoped-read.md describes.
 #[test]
-#[ignore = "requires a running Coven daemon at or after coven#1368 in a scratch COVEN_HOME"]
+#[ignore = "requires a running Coven 0.5.3 daemon in a scratch COVEN_HOME"]
 fn installed_coven_missions_round_trip() {
     let familiar = std::env::var("COVEN_CHAT_MISSION_SMOKE_FAMILIAR").unwrap();
     let project = std::env::var("COVEN_CHAT_MISSION_SMOKE_PROJECT").unwrap();
@@ -1906,7 +2144,7 @@ fn installed_coven_missions_round_trip() {
         revision_id,
         envelope_digest,
         ..
-    } = prepare(&live, &familiar).unwrap()
+    } = prepare(&live, true, &installed_claude, &familiar).unwrap()
     else {
         panic!("the scratch familiar cannot take a mission");
     };
@@ -1917,6 +2155,10 @@ fn installed_coven_missions_round_trip() {
         revision_id: revision_id.clone(),
         envelope_digest: envelope_digest.clone(),
         project_cwd: project.clone(),
+        scopes: vec![ReadScope {
+            path: "README.md".into(),
+            recursive: false,
+        }],
         statement: "Why does the build fail?".into(),
         prompt: "Read README.md and say what it contains.".into(),
         timeout_minutes: 10,
@@ -1951,7 +2193,7 @@ fn installed_coven_missions_round_trip() {
     ));
     assert!(missions.list(&familiar).unwrap().is_empty());
 
-    // M-06: a valid submit commits, and settles unavailable under M0.
+    // M-06: a valid submit commits, with the project and list Chat sent.
     let answer = submit(&missions, &live, &base, SystemTime::now(), &no_pause).unwrap();
     eprintln!("submit: {answer:?}");
     let MissionAnswer::View { mission } = answer else {
@@ -1961,23 +2203,46 @@ fn installed_coven_missions_round_trip() {
         (mission.root_id.as_str(), mission.revision_id.as_str()),
         (root_id.as_str(), revision_id.as_str())
     );
+    assert_eq!(mission.envelope_id, ENVELOPE_ID);
+    assert_eq!(mission.scopes.as_ref(), Some(&base.scopes));
     let id = mission.mission_id.clone();
     let answer = read(&missions, &live, &id, SystemTime::now(), &no_pause).unwrap();
     eprintln!("get: {answer:?}");
     let MissionAnswer::View { mission } = answer else {
         panic!("expected Coven's view");
     };
-    assert_eq!(mission.state, "unavailable");
-    assert_eq!(mission.reason.as_deref(), Some("authority_unavailable"));
-    assert!(mission.terminal);
-    assert_eq!(mission.result.as_ref().unwrap().usage, None);
-    assert_eq!(missions.record(&id).unwrap().phase, Phase::Terminal);
-
-    // M-09: cancelling a settled mission answers with its view, twice.
-    for _ in 0..2 {
-        let answer = cancel(&missions, &live, &id, &no_pause).unwrap();
-        eprintln!("cancel: {answer:?}");
-        assert!(matches!(answer, MissionAnswer::Settled { ref mission } if mission.terminal));
+    if mission.state == "unavailable" {
+        // Coven could not start it.
+        assert_eq!(mission.reason.as_deref(), Some("authority_unavailable"));
+        assert!(mission.terminal);
+        assert_eq!(mission.result.as_ref().unwrap().usage, None);
+        assert_eq!(missions.record(&id).unwrap().phase, Phase::Terminal);
+        // M-09: cancelling a settled mission answers with its view, twice.
+        for _ in 0..2 {
+            let answer = cancel(&missions, &live, &id, &no_pause).unwrap();
+            eprintln!("cancel: {answer:?}");
+            assert!(matches!(answer, MissionAnswer::Settled { ref mission } if mission.terminal));
+        }
+    } else {
+        // It started. Coven 0.5.3 can't confirm how a cancelled run ended, so
+        // the mission stays open and a second one is refused.
+        assert_eq!(mission.state, "running");
+        assert_eq!(mission.attempts, 1);
+        for _ in 0..2 {
+            let answer = cancel(&missions, &live, &id, &no_pause).unwrap();
+            eprintln!("cancel: {answer:?}");
+            let MissionAnswer::View { mission } = answer else {
+                panic!("expected Coven's view");
+            };
+            assert_eq!(mission.state, "reconciling");
+            assert!(!mission.terminal);
+        }
+        let second = submit(&missions, &live, &base, SystemTime::now(), &no_pause).unwrap();
+        eprintln!("second: {second:?}");
+        assert!(
+            matches!(second, MissionAnswer::Refused { ref code, .. } if code == "CONCURRENCY_LIMIT")
+        );
+        assert!(forget(&missions, &live, &id, SystemTime::now(), &no_pause).is_err());
     }
 
     // Chat reads only missions it sent.
