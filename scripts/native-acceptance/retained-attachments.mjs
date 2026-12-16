@@ -29,7 +29,8 @@ assert.ok(
 // the managed engine 0.9.1, installed by version and digest (v0.1.3 setup.rs).
 const V013_ENGINE = ['0.9.1', 'f9e426e7fecc01696ff40a0cc2702cd4069b27daad53ff57fe49db49330e1b9f'];
 const baseline = process.env.ATTACHMENT_BASELINE ?? '0.1.3';
-assert.ok(['0.1.3', '0.1.9'].includes(baseline));
+assert.ok(['0.1.3', '0.1.9', '0.1.10'].includes(baseline));
+// v0.1.9 and v0.1.10 both set up this engine.
 const V019_ENGINE = ['0.9.4', 'ee57c47ef504def94aaefa156873d02adc7e98c8499d96f7d22bdd14ffba38af'];
 const work = resolve(directory),
   home = join(work, 'home'),
@@ -59,7 +60,7 @@ if (phase === 'seed') {
   mkdirSync(bin, { recursive: true });
   copyFileSync(resolve(cli), join(bin, 'coven'));
   chmodSync(join(bin, 'coven'), 0o755);
-  const [version, sha256] = baseline === '0.1.9' ? V019_ENGINE : V013_ENGINE;
+  const [version, sha256] = baseline === '0.1.3' ? V013_ENGINE : V019_ENGINE;
   execFileSync(
     join(bin, 'coven'),
     ['engine', 'install', '--version', version, '--sha256', sha256],
@@ -239,7 +240,7 @@ async function send(i) {
     savedInputs().some((record) => readFileSync(retainedPath(record), 'utf8') === contents[i]),
     'expected staged bytes',
   );
-  if (baseline === '0.1.9') return preview(i);
+  if (baseline !== '0.1.3') return preview(i);
   assert.equal(
     await app.count('button', 'Preview ' + filename),
     0,
@@ -305,7 +306,10 @@ try {
   } else {
     const facts = runtimeFacts();
     console.log('Upgraded runtime after ' + setupSteps.join(', ') + ': ' + JSON.stringify(facts));
-    assert.ok(setupSteps.includes('Update Coven'), 'The candidate did not offer Update Coven');
+    // v0.1.10 already runs the Coven and engine this candidate wants.
+    if (baseline === '0.1.10')
+      assert.deepEqual(setupSteps, [], 'The candidate asked to set up a current runtime');
+    else assert.ok(setupSteps.includes('Update Coven'), 'The candidate did not offer Update Coven');
     assert.deepEqual(facts.runBudget?.version, 1, 'The upgraded Coven declares no run budget');
     for (let i = 0; i < 2; i++) await sendAfterUpgrade(i);
     for (let launch = 0; launch < 2; launch++) {

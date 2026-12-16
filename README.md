@@ -194,7 +194,7 @@ seconds without a sign of life, the row says it's still waiting, or still runnin
 **Jump to latest** returns you to new output after you scroll back, and counts the messages that
 arrived while you were reading.
 
-Chat stops a message after 10 minutes. The failure report gives the time limit first, followed by any engine diagnostics, so you can ask for a smaller step and send again.
+Chat stops a message after 30 minutes, so a stuck run can't block your other familiars. The failure report gives the time limit first, followed by any engine diagnostics, so you can ask for a smaller step and send again.
 
 When a run ends, assistive technology announces how: the familiar's outcome and duration, or that
 a familiar replied or failed in another chat.
@@ -589,7 +589,7 @@ Missions need all of these:
 
 Coven also won't start a mission on a computer where an organization manages Claude Code's settings, or with a Claude Code 2.1.305 that isn't Anthropic's own build. It doesn't say which check failed, so Chat lists what to try.
 
-Published Chat v0.1.10 asks for the older format, so its tab says read-only missions are unavailable. Keep Coven 0.5.3: downgrading can make the local database unreadable.
+Chat v0.1.10 and v0.1.11 ask for the older format, so their tab says read-only missions are unavailable. Keep Coven 0.5.3: downgrading can make the local database unreadable.
 
 We haven't yet seen a mission finish with a report on Coven 0.5.3, because that takes a paid model run. [What was checked](docs/verification/2026-12-16-missions-scoped-read.md)
 

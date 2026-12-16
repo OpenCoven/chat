@@ -29,7 +29,7 @@ version of `AGENTS.md`, which is the source of truth.
 ## The one habit that keeps you alive when working through Chat
 
 When you work *through* the Chat UI, each message is one `coven run`, and Chat stops a run after
-10 minutes. Since v0.1.4, Coven Code chats resume the engine's saved session (tool results
+30 minutes. Since v0.1.4, Coven Code chats resume the engine's saved session (tool results
 included), so Chat no longer replays a truncated view of earlier turns. Still:
 
 - **Work in short turns.** Long, tool-heavy turns can stop mid-reply.

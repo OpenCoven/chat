@@ -4,7 +4,7 @@
 chats resume the engine's own saved session, tool results included, and `build_replay` and the
 `REPLAY_*` constants are gone from `coven_runtime.rs`. Only the one-time move of older chats in
 `src-tauri/src/chat_legacy_history.rs` still replays. The habits below still help, because Chat
-stops any one run after 10 minutes (`RUN_TIMEOUT`).
+stops any one run after 30 minutes (`RUN_TIMEOUT`).
 
 Long, tool-heavy turns in OpenCoven Chat can stop mid-reply. This note records why, so
 you don't have to re-diagnose it from scratch.
