@@ -297,7 +297,13 @@ describe('canonical familiar controller', () => {
 
   it('keeps unsent drafts out of browser storage', async () => {
     await ready(runtime());
-    draft('never persisted');
+    const writes = vi.spyOn(Storage.prototype, 'setItem');
+    try {
+      draft('never persisted');
+      expect(writes.mock.calls.filter(([key]) => key === STORAGE)).toHaveLength(0);
+    } finally {
+      writes.mockRestore();
+    }
     const stored = localStorage.getItem(STORAGE) ?? '';
     expect(stored).not.toContain('never persisted');
     expect(JSON.parse(stored)).toEqual({ familiarId: 'f', sessionId: 'one' });

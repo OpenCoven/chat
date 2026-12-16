@@ -203,9 +203,14 @@ export function ChatApp({
   const activeRun = useRef<{ id: string; cancelRequested: boolean } | null>(null);
 
   function navigate(next: Navigation) {
+    const previous = navigationRef.current;
     navigationRef.current = next;
     setNavigation(next);
-    if (!saved.writable) return;
+    if (
+      !saved.writable ||
+      (previous.familiarId === next.familiarId && previous.sessionId === next.sessionId)
+    )
+      return;
     try {
       writeNavigation(next);
     } catch (failure) {
