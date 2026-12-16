@@ -698,7 +698,16 @@ fn prepare_runtime_command(
     cwd: Option<&Path>,
     input_file: Option<File>,
 ) -> Result<Command, String> {
-    let mut command = runtime_command(&resolve_cli()?, args);
+    prepare_selected_command(&resolve_cli()?, args, cwd, input_file)
+}
+
+fn prepare_selected_command(
+    program: &Path,
+    args: &[String],
+    cwd: Option<&Path>,
+    input_file: Option<File>,
+) -> Result<Command, String> {
+    let mut command = runtime_command(program, args);
     command
         .args(args)
         .stdin(input_file.map_or_else(Stdio::null, Stdio::from))
@@ -981,8 +990,13 @@ pub(crate) fn cli_json(args: &[&str]) -> Result<Value, String> {
 }
 
 pub(crate) fn cli_json_with_cancel(args: &[&str], cancel: &AtomicBool) -> Result<Value, String> {
+    selected_json(&resolve_cli()?, args, cancel)
+}
+
+fn selected_json(program: &Path, args: &[&str], cancel: &AtomicBool) -> Result<Value, String> {
     let args: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
-    let bytes = run_process(&args, None, cancel, READ_TIMEOUT, None)?;
+    let command = prepare_selected_command(program, &args, None, None)?;
+    let bytes = execute_command_bounded(command, cancel, READ_TIMEOUT, None, OUTPUT_LIMIT, None)?;
     serde_json::from_slice(&bytes).map_err(|_| "Coven returned invalid JSON.".into())
 }
 
@@ -2311,6 +2325,26 @@ fn may_carry_history(input: &SendInput, harness: &str) -> bool {
     harness == "coven-code" && input.grant.is_none() && input.recovery_id.is_none()
 }
 
+// Qualify one CLI for the two independent, read-only capability queries.
+// Nothing is retained between turns. The eventual run still selects afresh.
+fn check_run_support(program: &Path, cancel: &AtomicBool) -> Result<(), String> {
+    thread::scope(|scope| {
+        let adapters = thread::Builder::new()
+            .spawn_scoped(scope, || {
+                selected_json(program, &["adapter", "list", "--json"], cancel)
+            })
+            .map_err(|_| "Could not start the Coven compatibility check.")?;
+        let engine = selected_json(program, &["engine", "status", "--json"], cancel);
+        let adapters = adapters
+            .join()
+            .map_err(|_| "Could not check Coven compatibility.")?;
+        if let (_, Some(problem)) = engine_readiness(&engine?)? {
+            return Err(problem.into());
+        }
+        run_budget::require_adapter(&adapters?)
+    })
+}
+
 fn send_turn_with_history(
     data: &Path,
     input: SendInput,
@@ -2392,16 +2426,7 @@ fn send_turn_with_history(
         );
     }
     if harness == "coven-code" {
-        // The engine can change independently after onboarding or between turns.
-        // Check again before staging attachments or launching a resumed session.
-        let engine = cli_json_with_cancel(&["engine", "status", "--json"], cancel)?;
-        if let (_, Some(problem)) = engine_readiness(&engine)? {
-            return Err(problem.into());
-        }
-        run_budget::require_adapter(&cli_json_with_cancel(
-            &["adapter", "list", "--json"],
-            cancel,
-        )?)?;
+        check_run_support(&resolve_cli()?, cancel)?;
     }
     let conversation = migration.as_ref().map_or_else(
         || turn_text(&input.prompt, !input.attachments.is_empty()),
@@ -4106,6 +4131,53 @@ mod tests {
             ["--", "--permission full; touch file"]
         );
         assert_eq!(args.iter().filter(|arg| *arg == "--permission").count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_support_rechecks_both_capabilities_and_preserves_refusals() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let cli = temp.path().join("coven");
+        fs::write(
+            &cli,
+            r#"#!/bin/sh
+case "$*" in
+  'engine status --json') cat "$0.engine" ;;
+  'adapter list --json') cat "$0.adapters" ;;
+  *) exit 1 ;;
+esac
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+        let engine = |version: &str| {
+            fs::write(cli.with_extension("engine"), json!({
+                "installed": true, "path": cli, "version": version, "source": "managed (~/.coven/engine)"
+            }).to_string()).unwrap();
+        };
+        engine("0.9.4");
+        fs::write(
+            cli.with_extension("adapters"),
+            r#"[{"id":"coven-code","run_budget":{"version":1,"flag":"--max-turns"}}]"#,
+        )
+        .unwrap();
+        let cancel = AtomicBool::new(false);
+        check_run_support(&cli, &cancel).unwrap();
+        fs::write(cli.with_extension("adapters"), "[]").unwrap();
+        assert_eq!(
+            check_run_support(&cli, &cancel).unwrap_err(),
+            run_budget::COVEN_OUTDATED
+        );
+        engine("0.9.3");
+        let old: Value =
+            serde_json::from_slice(&fs::read(cli.with_extension("engine")).unwrap()).unwrap();
+        assert_eq!(
+            check_run_support(&cli, &cancel).unwrap_err(),
+            engine_readiness(&old).unwrap().1.unwrap()
+        );
+        cancel.store(true, Ordering::SeqCst);
+        assert_eq!(check_run_support(&cli, &cancel).unwrap_err(), RUN_CANCELLED);
     }
 
     #[test]
