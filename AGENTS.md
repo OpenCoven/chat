@@ -196,7 +196,7 @@ Start here instead of grepping blind. `CLAUDE.md` has the directory-level map.
 ## Known transport failure mode
 
 If you are working *through* the Chat UI with a familiar, each message is one `coven run`, and Chat
-stops a run after 10 minutes (`RUN_TIMEOUT` in `src-tauri/src/coven_runtime.rs`). So:
+stops a run after 30 minutes (`RUN_TIMEOUT` in `src-tauri/src/coven_runtime.rs`). So:
 
 1. **Long, tool-heavy turns can stop mid-reply.** Keep turns short.
 2. **Persist findings to a file once, then read that file back** in one call next turn, rather
