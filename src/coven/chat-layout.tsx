@@ -1441,16 +1441,26 @@ export function ChatLayout(props: ChatLayoutProps) {
           Boolean(props.runStartedAt) && now - (props.runStartedAt ?? 0) >= LONG_WAIT_MS,
         )
       : '';
-  const headOf = (familiarId: string) =>
-    props.sessions.find((session) => session.familiarId === familiarId);
-  // The list's familiars in its order: most recent activity first; familiars
-  // without a dated thread keep the CLI's own order after them. The folded
-  // avatar rail shows them all: a search typed into the hidden list does not
-  // thin it.
-  const listed = props.familiars
-    .filter((item) => Boolean(headOf(item.id)?.archived) === Boolean(props.archivedFilter))
-    .sort((a, b) => activityTime(headOf(b.id)?.updatedAt) - activityTime(headOf(a.id)?.updatedAt));
-  const agents = listed.filter((item) => matchesFamiliar(item, query));
+  // Keep the first matching head, as for selection. Typing only changes the
+  // draft preview, never the roster's order or the timestamps used to sort it.
+  const { heads, listed } = useMemo(() => {
+    const heads = new Map<string, ChatLayoutProps['sessions'][number]>();
+    for (const head of props.sessions) {
+      if (head.familiarId !== undefined && !heads.has(head.familiarId)) {
+        heads.set(head.familiarId, head);
+      }
+    }
+    const listed = props.familiars
+      .filter((item) => Boolean(heads.get(item.id)?.archived) === Boolean(props.archivedFilter))
+      .map((item) => ({ item, time: activityTime(heads.get(item.id)?.updatedAt) }))
+      .sort((a, b) => b.time - a.time)
+      .map(({ item }) => item);
+    return { heads, listed };
+  }, [props.sessions, props.familiars, props.archivedFilter]);
+  const agents = useMemo(
+    () => listed.filter((item) => matchesFamiliar(item, query)),
+    [listed, query],
+  );
   const listRef = useRef<HTMLDivElement>(null);
   const rowIdPrefix = useId();
   // Cmd/Ctrl+[ and ] walk the list as it is shown: same filter, same order.
@@ -1723,7 +1733,7 @@ export function ChatLayout(props: ChatLayoutProps) {
             <div className="fr-conv-scroll">
               <div className="fr-conv-list" ref={listRef}>
                 {agents.map((item, index) => {
-                  const thread = headOf(item.id);
+                  const thread = heads.get(item.id);
                   const when = formatRelativeTime(thread?.updatedAt, now);
                   const live = props.busy && item.id === runFamiliarId;
                   const draft = props.drafts?.[item.id]?.trim() ?? '';
