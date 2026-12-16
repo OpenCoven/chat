@@ -24,7 +24,7 @@ import {
   readAttachments,
 } from './attachments';
 import { ChatLayout } from './chat-layout';
-import { projectEvents, type ResearchAction } from './events';
+import { createLiveFrames, type LiveFrame, projectEvents, type ResearchAction } from './events';
 import {
   DEFAULT_MAX_TURNS,
   isValidMaxTurns,
@@ -154,7 +154,7 @@ export function ChatApp({
   const [readError, setReadError] = useState('');
   const [reads, setReads] = useState(0);
   const [runOutputs, setRunOutputs] = useState<
-    Record<string, { events: CovenRunEvent[]; error: string; sessionId: string }>
+    Record<string, { events: CovenRunEvent[]; frame?: LiveFrame; error: string; sessionId: string }>
   >({});
   const [status, setStatus] = useState('Checking local Coven...');
   const [available, setAvailable] = useState(false);
@@ -467,7 +467,9 @@ export function ChatApp({
           Object.fromEntries(
             Object.entries(previous).map(([key, output]) => [
               key,
-              output.sessionId === result.session.id ? { ...output, events: [] } : output,
+              output.sessionId === result.session.id
+                ? { sessionId: output.sessionId, error: output.error, events: [] }
+                : output,
             ]),
           ),
         );
@@ -726,24 +728,33 @@ export function ChatApp({
     setError('');
     const previousOutput = runOutputs[key]?.events ?? [];
     let streamed: CovenRunEvent[] = [];
+    const nextFrame = createLiveFrames(events, previousOutput, streamed);
+    let acceptingEvents = true;
     let streamedSession = '';
     let successor = '';
     let flush: ReturnType<typeof setTimeout> | null = null;
     let completed = false;
     let providerInterrupted = false;
     let outcome: 'reply' | 'error' | 'unfinished' | '' = '';
-    function publish(nextEvents: CovenRunEvent[], runError = '', sessionId = streamedSession) {
+    function publish(nextEvents: CovenRunEvent[], runError = '', frame?: LiveFrame) {
       if (flush) {
         clearTimeout(flush);
         flush = null;
       }
       if (lifetime.current !== life || activeRun.current !== run) return;
+      const sessionId = streamedSession || current.sessionId;
+      const output = !nextEvents.length
+        ? previousOutput
+        : previousOutput.length
+          ? [...previousOutput, ...nextEvents]
+          : nextEvents;
       setRunOutputs((previous) => ({
         ...previous,
         [key]: {
-          events: [...previousOutput, ...nextEvents],
+          events: output,
+          ...(frame && { frame }),
           error: runError,
-          sessionId: sessionId || current.sessionId,
+          sessionId,
         },
       }));
     }
@@ -788,9 +799,8 @@ export function ChatApp({
     publish([]);
     try {
       const result = await turn.start(run.id, (event) => {
-        if (lifetime.current !== life || activeRun.current !== run) return;
-        // Append in place and publish a snapshot at most once per frame, so
-        // a long stream costs O(n) copying per frame rather than per event.
+        if (!acceptingEvents || lifetime.current !== life || activeRun.current !== run) return;
+        // Publish at most once per frame. The final IPC result supersedes the live buffer.
         streamed.push(event);
         if (
           ((event.type === 'system' && event.subtype === 'init') || event.type === 'result') &&
@@ -799,7 +809,7 @@ export function ChatApp({
           streamedSession = event.session_id;
         flush ??= setTimeout(() => {
           flush = null;
-          publish(streamed.slice());
+          publish([], '', nextFrame());
         }, STREAM_FLUSH_MS);
       });
       if (lifetime.current !== life) return;
@@ -808,8 +818,8 @@ export function ChatApp({
         streamed = result.events;
         streamedSession = projected.sessionId;
       }
-      publish(streamed.slice(), projected.error);
       if (projected.error) throw new Error(projected.error);
+      publish(streamed);
       completed = !run.cancelRequested && !projected.budget?.unfinished;
       if (
         completed &&
@@ -825,9 +835,10 @@ export function ChatApp({
       if (!run.cancelRequested) outcome = projected.budget?.unfinished ? 'unfinished' : 'reply';
     } catch (failure) {
       providerInterrupted = providerInterruptions(streamed).size > 0;
-      publish(streamed.slice(), providerInterrupted ? '' : errorText(failure));
+      publish(streamed, providerInterrupted ? '' : errorText(failure));
       if (!run.cancelRequested) outcome = 'error';
     } finally {
+      acceptingEvents = false;
       // The run is over here; the session reload below is not part of it.
       const finishedAt = Date.now();
       if (lifetime.current === life) {
@@ -1023,10 +1034,12 @@ export function ChatApp({
     }
     return byFamiliar;
   }, [familiars, navigation]);
-  const liveEvents = runOutputs[draftKey(navigation)]?.events;
+  const live = runOutputs[draftKey(navigation)];
   const projection = useMemo(
-    () => projectEvents(liveEvents ? [...events, ...liveEvents] : events),
-    [events, liveEvents],
+    () =>
+      live?.frame?.(events) ??
+      projectEvents(live?.events.length ? [...events, ...live.events] : events),
+    [events, live],
   );
   const messages = projection.messages;
   async function continueSavedWork(options: RunOptions, task?: ResearchAction) {

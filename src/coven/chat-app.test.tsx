@@ -1096,6 +1096,28 @@ describe('canonical familiar controller', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Cannot restore saved navigation');
   });
 
+  it('keeps the authoritative result when a delayed IPC event arrives during reconciliation', async () => {
+    const api = runtime();
+    await ready(api);
+    const listing = deferred<CovenSession[]>();
+    vi.mocked(api.listSessions).mockReturnValueOnce(listing.promise);
+    let deliver: ((event: CovenRunEvent) => void) | undefined;
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }, onEvent) => {
+      deliver = onEvent;
+      onEvent?.({ type: 'text_delta', text: 'provisional' });
+      return { runId, events: [{ type: 'text_delta', text: 'authoritative' }] };
+    });
+    draft('stream');
+    click('Send');
+    await screen.findByText('authoritative');
+    await act(async () => {
+      deliver?.({ type: 'text_delta', text: 'late' });
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    });
+    expect(screen.getByRole('log').textContent).toBe('authoritative');
+    await act(async () => listing.resolve([first, second]));
+  });
+
   it('coalesces streamed events arriving on separate ticks into bounded renders without dropping any', async () => {
     const api = runtime();
     const run = deferred<CovenRunResult>();
