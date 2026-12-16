@@ -11,16 +11,18 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir, release } from 'node:os';
+import { release } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { covenCli, historicalWindowsEnv } from '../native-acceptance/installed-cli.mjs';
 import { accessRow } from './access-row.mjs';
 import { ASKING_SOURCE, approvalRows, askingOffRow, askingRowsFor } from './approval.mjs';
 import { defaultBrowser, quitBrowsers } from './browser.mjs';
 import { App, Native, outline, PLATFORM, screenshot, sleep, until } from './driver.mjs';
 import { engineHomeRow } from './engine-home-row.mjs';
 import { startModelFixture } from './fixture.mjs';
+import { checkSetupHeadings } from './linux/setup-headings.mjs';
 import { modelRow } from './model-row.mjs';
 import { portraitBaseline, portraitRow, reduceMotion } from './portraits.mjs';
 import {
@@ -85,11 +87,6 @@ function tryRun(command, args) {
     return `unavailable (${String(error.stderr || error.message).split('\n')[0]})`;
   }
 }
-
-const covenCli = () =>
-  PLATFORM === 'windows'
-    ? join(process.env.LOCALAPPDATA ?? '', 'Programs', 'OpenCoven', 'Coven', 'coven.exe')
-    : join(homedir(), '.local', 'bin', 'coven');
 
 let shots = 0;
 const shot = (name) => {
@@ -174,9 +171,9 @@ rows.push(setup);
 let child;
 let reader;
 
-function spawnApp(logName, app = options.app) {
+function spawnApp(logName, app = options.app, launchEnv = env) {
   const started = spawn(app, [], {
-    env,
+    env: launchEnv,
     detached: PLATFORM !== 'windows',
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -234,6 +231,13 @@ async function setUp(app) {
   setup.note('first screen', phase);
   if (phase === 'chat')
     throw new Error('The profile already had Coven set up; it is not a fresh profile.');
+  if (PLATFORM === 'linux') {
+    // Check the roles delivered over AT-SPI before installation changes the step names.
+    const headings = await app.all('heading');
+    const observed = headings.map(({ raw }) => ({ name: raw.name, level: raw.level }));
+    writeFileSync(join(out, 'setup-headings.json'), JSON.stringify(observed, null, 2));
+    checkSetupHeadings(observed);
+  }
   await app.click(await app.one('button', 'Install Coven'));
   await until(
     'Install Coven, then its engine',
@@ -334,22 +338,25 @@ async function drive() {
     }
   }
   if (stage === 'after') {
-    // A published profile can need a newer engine before Chat will open its saved replies.
-    const update = await until(
-      'the retained chat or its engine update',
+    const requested = new Set();
+    await until(
+      'the retained chat after runtime updates',
       async () => {
-        const [button] = await app.all('button', 'Update the engine');
-        if (button?.enabled) return { button };
-        return (await app.all('textbox', /^Message /)).length ? { button: null } : null;
+        for (const label of ['Update Coven', 'Update the engine']) {
+          if (requested.has(label)) continue;
+          const [button] = await app.all('button', label);
+          if (!button?.enabled) continue;
+          requested.add(label);
+          await app.click(button);
+          setup.note(label, 'Requested through the retained profile setup window');
+          return false;
+        }
+        return (await app.all('textbox', /^Message /)).length > 0;
       },
-      90_000,
+      20 * 60_000,
     );
-    if (update.button) {
-      await app.click(update.button);
-      setup.note('Update the engine', 'Requested through the retained profile setup window');
-      await app.one('textbox', /^Message /, { timeout: 20 * 60_000 });
-    }
   } else await setUp(app);
+  lane.cli = covenCli();
   shot('chat-open');
   if (portraits) {
     facts.covenVersion = execFileSync(covenCli(), ['--version'], { encoding: 'utf8' }).trim();
@@ -481,8 +488,9 @@ async function drive() {
     rows.push(blocked);
   } else if (PLATFORM === 'windows' && options['upgrade-from'] && options['upgrade-to']) {
     // Row 578 starts v0.0.8 from its own folder, which differs once the product name changed.
-    const launch = async (logName, app = options.app) => {
-      const started = spawnApp(logName, app);
+    const launch = async (logName, app = options.app, { historical = false } = {}) => {
+      const launchEnv = historical ? historicalWindowsEnv(env, covenCli()) : env;
+      const started = spawnApp(logName, app, launchEnv);
       const shown = await attach(started, screen);
       await shown.activate();
       await shown.setFrame(FRAMES.wide).catch(() => undefined);

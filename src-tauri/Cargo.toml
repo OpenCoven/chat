@@ -1,6 +1,6 @@
 [package]
 name = "opencoven-chat"
-version = "0.1.8"
+version = "0.1.11"
 description = "OpenCoven Chat desktop scaffold"
 edition = "2021"
 rust-version = "1.95.0"
@@ -35,6 +35,7 @@ async-trait = "=0.1.89"
 aws-lc-rs = { version = "=1.18.1", features = ["prebuilt-nasm"] }
 base64 = "=0.22.1"
 coven-client = { git = "https://github.com/OpenCoven/coven.git", rev = "721437b84026c042e431b0882dcd14fdb29ac07d" }
+coven-threads-core = { git = "https://github.com/OpenCoven/coven-threads", rev = "9484d5b65e1fbac695c293858e10635521fe819f", version = "=0.3.0" }
 fs2 = "=0.4.3"
 getrandom = "=0.4.3"
 httparse = "=1.10.1"

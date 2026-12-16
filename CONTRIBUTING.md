@@ -50,9 +50,56 @@ The command builds a separately identified desktop app, verifies the published C
 
 Each invocation prints its directory under `.artifacts/installer-pin/`. Inspect `result.json` for versions, process paths, outcome and request count, `last-tree.txt` for the window state, and `app.log` and `requests.jsonl` for host and fixture evidence. A capability rejection before dispatch leaves the model request count at zero. The script exits non-zero for that rejection as well as for a failure, so read `outcome` in `result.json` to tell them apart: `completed` is a pass, `run-budget capability rejected` means the CLI refused the run budget before dispatch (expected for a Chat revision that sends one, such as #654, against a CLI that can't apply it), and `incomplete` is any other failure. The window's own files stay in the disposable home too: the script starts the app with `CFFIXED_USER_HOME` set to that home, so the WebView writes `Library/WebKit/opencoven-chat` and `Library/Caches/opencoven-chat` inside it rather than under your `~/Library`. A plain scratch `HOME`, as in `app:dev`, doesn't redirect those. To compare an older Chat revision, run the same script by absolute path from that revision’s clean checkout after installing its dependencies.
 
+### Exercise the no-launch Missions contract
+
+This check reproduces the published v0.1.9 behavior. Run it on macOS with `jq` from a clean, isolated checkout of the v0.1.9 tag using its pinned tools. Leave the version guard intact. The test expects Coven 0.5.2 and the `r0-read.1` envelope, which records work and settles it as unavailable. It needs a familiar with an active ledger revision. Creating a roster entry alone leaves the ledger empty. Use a short temporary path for the daemon socket.
+
+On current main the installer reader returns 0.5.3, so the guard stops before downloading anything. To check compatibility in a disposable profile with its own running daemon, run `coven missions envelopes --json | jq -r '.envelopes[].id'` using that profile's CLI. Version 0.5.3 reports `r0-read.2`. Chat expects `r0-read.1` and refuses submission without it. Follow the compatibility work in [#155](https://github.com/OpenCoven/chat/issues/155). Do not substitute a different envelope or run an older CLI against an upgraded store.
+
+```bash
+(
+  set -euo pipefail
+  test_bin=$(cargo test --locked --manifest-path src-tauri/Cargo.toml --lib --no-run --message-format=json |
+    jq -ers '[.[] | select(.reason == "compiler-artifact" and .profile.test and .executable) | .executable] | select(length == 1) | .[0]')
+  pin=$(node --input-type=module <<'JS'
+import { readFileSync } from 'node:fs';
+import { pinFor, pinSource } from './scripts/native-acceptance/installer-pin-source.mjs';
+console.log(JSON.stringify(pinFor(readFileSync(pinSource, 'utf8'), process.arch)));
+JS
+  )
+  asset=$(jq -er 'select(.version == "0.5.2") | .asset' <<<"$pin")
+  digest=$(jq -er '.sha256' <<<"$pin")
+  TMPDIR=/tmp node scripts/coven-scratch-homes.mjs -- bash -s -- "$test_bin" "$asset" "$digest" <<'SH'
+set -euo pipefail
+cd "$HOME"
+mkdir -p .local/bin Atlas
+echo 'Example project' > Atlas/README.md
+curl -fsSL --retry 3 -o cli.tar.gz "https://github.com/OpenCoven/coven/releases/download/v0.5.2/$2"
+printf '%s  cli.tar.gz\n' "$3" | shasum -a 256 -c -
+tar -xzf cli.tar.gz -C .local/bin
+isolated() {
+  env -i HOME="$HOME" COVEN_HOME="$COVEN_HOME" COVEN_CODE_HOME="$COVEN_CODE_HOME" \
+    USER=scratch TMPDIR=/tmp PATH="$HOME/.local/bin:/usr/bin:/bin" "$@"
+}
+isolated coven daemon start
+trap 'isolated coven daemon stop' EXIT
+isolated coven missions envelopes --json | jq -e '.envelopes | any(.id == "r0-read.1")'
+isolated coven familiars create --json -- Finch
+isolated coven familiar-ledger register finch
+isolated env COVEN_CHAT_MISSION_SMOKE_FAMILIAR=finch COVEN_CHAT_MISSION_SMOKE_PROJECT="$HOME/Atlas" \
+  "$1" installed_coven_missions_round_trip --ignored --nocapture --test-threads=1 | tee test.log
+grep -F 'test result: ok. 1 passed' test.log
+SH
+)
+```
+
+Require one test to run. Look for `CAPABILITY_UNSUPPORTED` for the incorrect digest, `REVISION_CONFLICT` for the stale revision, then a committed mission read back as `unavailable` and two settled cancellations. The trap stops only the scratch daemon. No model should run. A passing receipt leaves live execution, principal and project binding, in-flight cancellation, restart and real result delivery open under [#155](https://github.com/OpenCoven/chat/issues/155).
+
 ### Verify retained attachments on packaged Linux
 
-To run the complete Debian install and upgrade on a fresh Ubuntu runner, dispatch **Native acceptance** on the candidate branch with `attachment_upgrade_run` set to the CI run ID that produced its `linux-bundle` artifact. The workflow checks the source revision and records both installed package versions, the candidate digest and the UI observations. You can also run `bash scripts/native-acceptance/linux/attachment-upgrade.sh "$bundle_directory" "$new_output_directory"` on a disposable Ubuntu machine.
+To run the complete Debian install and upgrade on a fresh Ubuntu runner, dispatch **Native acceptance** on the candidate branch with `attachment_upgrade_run` set to the CI run ID that produced its `linux-bundle` artifact. Separate jobs upgrade from v0.1.3, v0.1.9 and v0.1.10. The workflow checks the source revision and records both installed package versions, the candidate digest and the UI observations. For a published upgrade, dispatch on the published tag with the same CI run ID and set `release` to that tag. Each job then verifies the published deb against GitHub’s asset digest and SHA256SUMS before installation. You can also run `bash scripts/native-acceptance/linux/attachment-upgrade.sh "$bundle_directory" "$new_output_directory"` on a disposable Ubuntu machine.
+
+For the v0.1.9 baseline, set `ATTACHMENT_BASELINE=0.1.9` when running the shell script. It seeds Coven 0.5.2 and engine 0.9.4, opens both saved previews before the upgrade and checks that the original CLI remains unchanged. For v0.1.10, set `ATTACHMENT_BASELINE=0.1.10`. It seeds Coven 0.5.3 and engine 0.9.4, and the upgrade must open without offering any setup step. Use a fresh machine for each baseline.
 
 Run the two phases on a disposable Linux desktop with X11, AT-SPI, xdotool, and the repository’s Node version. Use an installed v0.1.3 binary for the first phase and upgrade the package before the second. Supply the absolute path to a Coven 0.4.10 CLI. The first phase copies it into the private home and installs engine 0.9.1 by version and digest, as v0.1.3's setup does, so the second phase meets v0.1.3's runtime and must choose **Update Coven** and **Update the engine** before every chat sends again. Each phase uses a private Chat home under the same test directory and an HTTP model fixture on loopback.
 

@@ -184,13 +184,26 @@ function deferred() {
   });
   return { promise, resolve, reject };
 }
-type Request = { action: string; offset?: number; query?: string };
-async function showRecall(handler?: (request: Request) => unknown) {
+type Request = {
+  action: string;
+  offset?: number;
+  query?: string;
+  kind?: string;
+  body?: string;
+  state?: string;
+};
+async function showRecall(
+  handler?: (request: Request) => unknown,
+  onDraft = vi.fn(),
+  draft = 'Unsent',
+  now?: string,
+) {
   vi.useFakeTimers();
+  if (now) vi.setSystemTime(new Date(now));
   const onOpen = vi.fn();
   call.mockImplementation(async (_, { request }) => {
     if (request.action === 'step') return { more: false, partial: true };
-    if (request.action === 'groups') return { topics: [], projects: [] };
+    if (request.action === 'groups') return handler?.(request) ?? { topics: [], projects: [] };
     return handler?.(request) ?? { hits: [hit], more: false };
   });
   await act(async () => {
@@ -200,8 +213,8 @@ async function showRecall(handler?: (request: Request) => unknown) {
         head="current"
         archived={false}
         onOpen={onOpen}
-        onDraft={vi.fn()}
-        draft="Unsent"
+        onDraft={onDraft}
+        draft={draft}
       />,
     );
   });
@@ -223,6 +236,7 @@ it('keeps results when reselecting a view or the same date range', async () => {
   await showRecall();
   fireEvent.click(button('Timeline'));
   expect(button(/Original decision/)).toBeVisible();
+  fireEvent.click(button('Filters'));
   fireEvent.click(button('Last week'));
   await settle();
   fireEvent.click(button('Last week'));
@@ -233,7 +247,7 @@ it('keeps results when reselecting a view or the same date range', async () => {
 
 it('does not search inverted dates or oversized UTF-8 queries and clears filters in one search', async () => {
   await showRecall();
-  fireEvent.click(button('Filter by date'));
+  fireEvent.click(button('Filters'));
   change(screen.getByLabelText('From'), '2026-03-11');
   change(screen.getByLabelText('Through'), '2026-03-10');
   await settle();
@@ -245,7 +259,7 @@ it('does not search inverted dates or oversized UTF-8 queries and clears filters
   await settle();
   expect(screen.getByRole('alert')).toHaveTextContent('512');
   expect(requests('search')).toHaveLength(1);
-  fireEvent.click(button('Clear filters'));
+  fireEvent.click(button('Clear all'));
   await settle();
   expect(requests('search')).toHaveLength(2);
   expect(requests('search').at(-1)).toMatchObject({ query: '', after: '', before: '', offset: 0 });
@@ -273,20 +287,141 @@ it.each(['resolved', 'rejected'])(
   },
 );
 
-it('shows the next page once and moves focus to its first result', async () => {
+it('loads more below the results and moves focus to the first one it added', async () => {
   await showRecall((q) => ({
-    hits: [{ ...hit, excerpt: q.offset ? 'Second page' : 'First page' }],
+    hits: [{ ...hit, first: q.offset ?? 0, excerpt: q.offset ? 'Second batch' : 'First batch' }],
     more: !q.offset,
   }));
-  fireEvent.click(button('Next results'));
-  expect(screen.queryByText('First page')).toBeNull();
+  expect(screen.getByRole('status')).toHaveTextContent('1 result · more below');
+  const more = button('Load more');
+  more.focus();
+  fireEvent.click(more);
+  fireEvent.click(more);
+  // The first batch stays while the next one loads.
+  expect(button(/First batch/)).toBeInTheDocument();
   await settle();
-  expect(button(/Second page/)).toHaveFocus();
-  expect(screen.getByRole('status')).toHaveTextContent('Page 2');
-  fireEvent.click(button('Previous'));
+  expect(button(/First batch/)).toBeInTheDocument();
+  expect(button(/Second batch/)).toHaveFocus();
+  expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+  expect(screen.getByRole('status')).toHaveTextContent('2 results');
+  // The host counts 20 rows per batch, however many it returned.
+  expect(requests('search').map((q) => q.offset)).toEqual([0, 20]);
+});
+
+const rowsOf = (count: number) =>
+  Array.from({ length: count }, (_, i) => ({ ...hit, first: i, excerpt: `Row ${i}.` }));
+const batchOf = <T,>(rows: T[], offset = 0) => ({
+  hits: rows.slice(offset, offset + 20),
+  more: rows.length > offset + 20,
+});
+const shownRows = () =>
+  [...document.querySelectorAll('.recall-hit')].map(
+    (n) => /Row \d+\./.exec(n.textContent ?? '')?.[0],
+  );
+
+const loadMore = () => document.querySelector('.recall-more') as HTMLElement;
+
+it('tries a failed Load more again', async () => {
+  const rows = rowsOf(30);
+  let fail = true;
+  await showRecall((q) => {
+    if (q.action !== 'search') return undefined;
+    if (q.offset && fail) throw Error('busy');
+    return batchOf(rows, q.offset);
+  });
+  fireEvent.click(loadMore());
   await settle();
-  expect(button(/First page/)).toHaveFocus();
-  expect(requests('search').map((q) => q.offset)).toEqual([0, 20, 0]);
+  expect(screen.getByRole('alert')).toHaveTextContent('busy');
+  expect(shownRows()).toHaveLength(20);
+  fail = false;
+  fireEvent.click(loadMore());
+  await settle();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(shownRows()).toHaveLength(30);
+  expect(requests('search').map((q) => q.offset)).toEqual([0, 20, 20]);
+});
+
+it('settles a note pinned on an earlier batch after Load more', async () => {
+  const rows: (typeof hit & { memory?: unknown })[] = rowsOf(30);
+  await showRecall((q) => {
+    if (q.action === 'remember') {
+      const { kind, body, state } = q;
+      rows[0] = {
+        ...hit,
+        first: 0,
+        excerpt: 'Row 0.',
+        memory: { kind, body, state, subject: '', expires: '', changed: '2026-12-15 10:00:00' },
+      };
+      return true;
+    }
+    return q.action === 'search' ? batchOf(rows, q.offset) : undefined;
+  });
+  fireEvent.click(loadMore());
+  await settle();
+  // Queries stay inside the first result: role lookups across 30 are slow.
+  const first = within(document.querySelector('article') as HTMLElement);
+  fireEvent.click(first.getByRole('button', { name: 'Memory and context' }));
+  fireEvent.click(first.getByRole('button', { name: 'Pin memory' }));
+  await settle();
+  await settle();
+  expect(screen.queryByText(/Checking the latest results/)).toBeNull();
+  expect(shownRows()).toHaveLength(30);
+});
+
+it('shows each result once when the host skips changed messages', async () => {
+  const rows = rowsOf(30);
+  await showRecall((q) => {
+    if (q.action !== 'search') return undefined;
+    const page = batchOf(rows, q.offset);
+    return { ...page, stale: !q.offset, hits: page.hits.filter((h) => ![3, 5].includes(h.first)) };
+  });
+  fireEvent.click(loadMore());
+  await settle();
+  expect(shownRows()).toHaveLength(28);
+  expect(new Set(shownRows()).size).toBe(28);
+});
+
+it('loads past a first batch the host skipped entirely', async () => {
+  const rows = rowsOf(30);
+  await showRecall((q) =>
+    q.action === 'search'
+      ? { ...batchOf(rows, q.offset), stale: true, ...(q.offset ? {} : { hits: [] }) }
+      : undefined,
+  );
+  expect(screen.queryByText('No matches')).toBeNull();
+  fireEvent.click(loadMore());
+  await settle();
+  expect(shownRows()).toHaveLength(10);
+});
+
+it('moves focus to Filters when choosing a topic takes its button away', async () => {
+  await showRecall((q) =>
+    q.action === 'groups'
+      ? { topics: [{ name: 'release', count: 3, day: '2026-12-01' }], projects: [] }
+      : undefined,
+  );
+  fireEvent.click(button('Topics'));
+  await settle();
+  button(/^release/).focus();
+  fireEvent.click(button(/^release/));
+  await settle();
+  expect(button('Filters, 1 on')).toHaveFocus();
+});
+
+it('keeps the last results, dimmed, until the next search lands', async () => {
+  const next = deferred();
+  await showRecall((q) => (q.query ? next.promise : undefined));
+  change(screen.getByRole('searchbox'), 'later');
+  await settle();
+  const region = button(/Original decision/).closest('.recall');
+  expect(region).toHaveAttribute('data-pending');
+  expect(screen.getByRole('status')).toHaveTextContent('Searching…');
+  await act(async () => next.resolve({ hits: [], more: false }));
+  expect(region).not.toHaveAttribute('data-pending');
+  expect(screen.queryByText('Original decision')).toBeNull();
+  expect(screen.getByText('No matches')).toBeInTheDocument();
+  // The card isn't live, so the status says it for a screen reader.
+  expect(screen.getByRole('status')).toHaveTextContent('No results for “later”');
 });
 
 it('prevents double submissions and keeps edits on a failed memory save', async () => {
@@ -336,8 +471,8 @@ it('keeps failed write feedback after switching to the Memory view', async () =>
   write.reject(Error('Write failed'));
   await settle();
   expect(screen.getByRole('alert')).toHaveTextContent('Write failed');
-  expect(screen.getByText('Some earlier exchanges are unavailable.')).toBeVisible();
-  expect(screen.getByRole('status')).toHaveTextContent('Page 1');
+  expect(screen.getByText('Some earlier chats can’t be searched.')).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('1 result');
 });
 
 it.each([false, true])('drops a retracted correction when refresh fails = %s', async (fail) => {
@@ -442,4 +577,405 @@ it('preserves an adjacent edit and a new edit while a retraction refresh is pend
   await settle();
   expect(screen.getByDisplayValue('Keep me')).toBeInTheDocument();
   expect(screen.getByDisplayValue('New edit')).toBeInTheDocument();
+});
+
+it('stops offering an obsolete quote after a confirmed correction and failed refresh', async () => {
+  const memory = {
+    kind: 'Fact',
+    body: 'Obsolete address',
+    subject: 'Atlas',
+    state: 'corrected',
+    changed: '2026-12-12 12:30:01',
+    expires: '',
+  };
+  let written = false;
+  await showRecall((q) => {
+    if (q.action === 'remember') {
+      written = true;
+      return true;
+    }
+    if (written) throw Error('Refresh failed');
+    return { hits: [{ ...hit, memory }], more: false };
+  });
+  fireEvent.click(button('Memory and context'));
+  change(screen.getByLabelText('Note for this familiar'), 'Corrected address');
+  fireEvent.click(button('Save correction'));
+  await settle();
+  await settle();
+  expect(written).toBe(true);
+  expect(screen.getByRole('alert')).toHaveTextContent('Refresh failed');
+  expect(screen.queryAllByText(/Obsolete address/)).toHaveLength(0);
+});
+
+it('waits for the host to resolve subject replacement and keeps new edits', async () => {
+  const refresh = deferred();
+  const memory = {
+    kind: 'Decision',
+    body: 'Replace this plan',
+    subject: 'Atlas',
+    state: 'pinned',
+    changed: '2026-12-01 12:31:00',
+    expires: '',
+  };
+  const prior = { ...hit, first: 2, last: 2, excerpt: 'Earlier exchange', memory };
+  const neighbor = { ...hit, first: 3, last: 3, excerpt: 'Unrelated' };
+  let pending = false;
+  await showRecall((q) => {
+    if (q.action === 'remember') {
+      pending = true;
+      return true;
+    }
+    return pending ? refresh.promise : { hits: [hit, prior, neighbor], more: false };
+  });
+  const [target, old, other] = screen.getAllByRole('article');
+  if (!target || !old || !other) throw Error('Missing exchanges');
+  for (const row of [target, old, other])
+    fireEvent.click(within(row).getByText('Memory and context'));
+  const edit = (row: HTMLElement, value: string) =>
+    change(within(row).getByLabelText('Note for this familiar'), value);
+  edit(other, 'Keep this edit');
+  edit(target, 'Current plan');
+  change(within(target).getByLabelText(/Subject/), ' atlas ');
+  fireEvent.click(within(target).getByText('Pin memory'));
+  await settle();
+  await settle();
+  for (const row of [target, old]) expect(within(row).queryByText('Add quote to draft')).toBeNull();
+  expect(within(other).getByText('Add quote to draft')).toBeEnabled();
+  edit(target, 'Next edit');
+  const changed = '2026-12-12 12:32:00';
+  refresh.resolve({
+    hits: [
+      { ...hit, memory: { ...memory, changed, subject: 'atlas', body: 'Current plan' } },
+      { ...prior, memory: { ...memory, changed, state: 'superseded' } },
+      neighbor,
+    ],
+    more: false,
+  });
+  await settle();
+  expect(screen.getByDisplayValue('Next edit')).toBeInTheDocument();
+  expect(screen.getByDisplayValue('Keep this edit')).toBeInTheDocument();
+  expect(within(target).getByText(/Historical reference/)).toHaveTextContent('Current plan');
+  expect(within(old).getByText(/Historical reference/)).toHaveTextContent(prior.excerpt);
+});
+
+it('keeps a refused correction editable and quotes only the saved note', async () => {
+  const memory = {
+    kind: 'Fact',
+    body: 'Saved address',
+    subject: 'Atlas',
+    state: 'corrected',
+    changed: '2026-12-12 12:30:01',
+    expires: '',
+  };
+  await showRecall((q) => {
+    if (q.action === 'remember') throw Error('Write refused');
+    return { hits: [{ ...hit, memory }], more: false };
+  });
+  fireEvent.click(button('Memory and context'));
+  change(screen.getByLabelText('Note for this familiar'), 'Unsaved address');
+  fireEvent.click(button('Save correction'));
+  await settle();
+  expect(screen.getByRole('alert')).toHaveTextContent('Write refused');
+  expect(screen.getByLabelText('Note for this familiar')).toHaveValue('Unsaved address');
+  expect(screen.getByText(/Historical reference/)).toHaveTextContent('Saved address');
+});
+
+it('retries a failed refresh without another write or discarding an edit and honors expiry', async () => {
+  const memory = {
+    kind: 'Decision',
+    body: 'Past plan',
+    subject: '',
+    state: 'expired',
+    changed: '2026-12-12 12:30:01',
+    expires: '2001-01-01',
+  };
+  let writes = 0;
+  let fail = true;
+  await showRecall((q) => {
+    if (q.action === 'remember') {
+      writes++;
+      return true;
+    }
+    if (!writes) return { hits: [hit], more: false };
+    if (fail) throw Error('No current results');
+    return { hits: [{ ...hit, memory }], more: false };
+  });
+  fireEvent.click(button('Memory and context'));
+  change(screen.getByLabelText('Note for this familiar'), memory.body);
+  change(screen.getByLabelText(/Keep through/), memory.expires);
+  fireEvent.click(button('Pin memory'));
+  await settle();
+  await settle();
+  expect(screen.getByRole('alert')).toHaveTextContent('No current results');
+  expect(screen.queryByText(/Historical reference/)).toBeNull();
+  expect(button('Save correction')).toBeDisabled();
+  change(screen.getByLabelText('Note for this familiar'), 'Unsubmitted plan');
+  fail = false;
+  fireEvent.click(button('Retry Recall'));
+  await settle();
+  await settle();
+  expect(writes).toBe(1);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByLabelText('Note for this familiar')).toHaveValue('Unsubmitted plan');
+  expect(screen.getByText(/Historical reference/)).toHaveTextContent(hit.excerpt);
+  expect(button('Save correction')).toBeEnabled();
+});
+
+const datedNote = {
+  kind: 'Fact',
+  body: 'Temporary plan',
+  subject: '',
+  changed: '',
+  state: 'corrected',
+  expires: '2030-01-02',
+};
+const beforeMidnight = '2030-01-02T23:59:59Z';
+
+it.each(['pinned', 'corrected'])(
+  'expires a retained %s note at UTC midnight without discarding edits',
+  async (state) => {
+    const onDraft = vi.fn();
+    await showRecall(
+      () => ({ hits: [{ ...hit, memory: { ...datedNote, state } }], more: false }),
+      onDraft,
+      'Unsent',
+      beforeMidnight,
+    );
+    fireEvent.click(button('Memory and context'));
+    change(screen.getByLabelText('Note for this familiar'), 'Still editing');
+    expect(screen.getByText(/Historical reference/)).toHaveTextContent('Temporary plan');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
+    expect(screen.getByText(/· expired/)).toBeInTheDocument();
+    expect(screen.getByText(/Historical reference/)).toHaveTextContent(hit.excerpt);
+    expect(screen.getByLabelText('Note for this familiar')).toHaveValue('Still editing');
+    expect(onDraft).not.toHaveBeenCalled();
+    fireEvent.click(button('Add quote to draft'));
+    expect(onDraft).toHaveBeenCalledWith('Unsent\n\n' + quoteRecall(hit));
+  },
+);
+
+it.each([true, false])(
+  'rechecks the preview after suspended timers before toggling a quote (included %s)',
+  async (included) => {
+    const onDraft = vi.fn();
+    const row = { ...hit, memory: datedNote };
+    const draft = included
+      ? 'Unsent\n\n' + quoteRecall({ ...hit, memory: { ...datedNote, expires: '' } })
+      : 'Unsent';
+    await showRecall(() => ({ hits: [row], more: false }), onDraft, draft, beforeMidnight);
+    fireEvent.click(button('Memory and context'));
+    const action = button(included ? 'Remove quote from draft' : 'Add quote to draft');
+    vi.setSystemTime(new Date('2030-01-03T00:05:00Z'));
+    fireEvent.click(action);
+    expect(onDraft).not.toHaveBeenCalled();
+    expect(screen.getByText(/Historical reference/)).toHaveTextContent(hit.excerpt);
+    fireEvent.click(button('Add quote to draft'));
+    expect(onDraft).toHaveBeenCalledWith(draft + '\n\n' + quoteRecall(hit));
+  },
+);
+
+it('honors host decisions and keeps undated notes available', () => {
+  for (const state of ['expired', 'superseded', 'dismissed', 'retracted']) {
+    expect(quoteRecall({ ...hit, memory: { ...datedNote, state, expires: '' } })).toEqual(
+      quoteRecall(hit),
+    );
+  }
+  expect(quoteRecall({ ...hit, memory: { ...datedNote, expires: '' } })).toContain(datedNote.body);
+});
+
+it.each([
+  { type: 'text_delta', text: '' },
+  { type: 'tool_end', tool_id: 'lookup', result: 'Other content' },
+  { type: 'tool_result', tool_use_id: 'lookup', content: 'Other content' },
+])('opens a later passage joined across $type in its rendered row', async (gap) => {
+  const events = [
+    { type: 'text_delta', text: 'Atlas', session_id: 'previous' },
+    { type: 'text_delta', text: 'Project ', session_id: 'old' },
+    { ...gap, session_id: 'old' },
+    { type: 'text_delta', text: 'Atlas', session_id: 'old' },
+  ];
+  const open = await showRecall((q) =>
+    q.action === 'window'
+      ? { first: 3, events }
+      : { hits: [{ ...hit, first: 3, last: 3, role: 'assistant', excerpt: 'Atlas' }] },
+  );
+  fireEvent.click(button(/Atlas/));
+  await settle();
+  expect(open).toHaveBeenCalledWith(
+    expect.objectContaining({
+      first: '1',
+      messages: [
+        { id: '0', role: 'assistant', text: 'Atlas' },
+        { id: '1', role: 'assistant', text: 'Project Atlas' },
+      ],
+    }),
+  );
+  expect(requests('window')).toEqual([expect.objectContaining({ first: 3 })]);
+});
+
+it('does not substitute adjacent prose for a tool or a hidden delta', async () => {
+  const events = [
+    { type: 'text_delta', text: 'Atlas' },
+    { type: 'tool_start', tool_name: 'Read', tool_id: 'tool' },
+    { type: 'text_delta', text: '```coven-permission-request\n{}\n```' },
+    { type: 'text_delta', text: '', session_id: 'other' },
+  ];
+  for (const first of [1, 2, 3]) {
+    const open = await showRecall((q) =>
+      q.action === 'window'
+        ? { first, events }
+        : { hits: [{ ...hit, first, last: first, role: 'assistant' }] },
+    );
+    fireEvent.click(button(/Original decision/));
+    await settle();
+    expect(open).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('cannot be displayed');
+    cleanup();
+  }
+});
+
+it('opens the first prose for blank searches regardless of later punctuation', () => {
+  const rows = [
+    { id: '1', role: 'assistant', text: 'First paragraph' },
+    { id: '1-2', role: 'assistant', text: 'Second paragraph.' },
+  ];
+  expect(sourceRow(rows, 1, '')?.id).toBe('1');
+  expect(sourceRow(rows, 1, '  ')?.id).toBe('1');
+  expect(sourceRow(rows, 1, 'second')?.id).toBe('1-2');
+});
+
+it('keeps filters behind one button, shows each as a removable chip, and closes on Escape', async () => {
+  await showRecall(undefined, undefined, undefined, '2026-03-20T12:00:00Z');
+  const filters = button('Filters');
+  expect(filters).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByLabelText('From')).toBeNull();
+
+  fireEvent.click(filters);
+  expect(filters).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(button('Decisions only'));
+  change(screen.getByLabelText('From'), '2026-03-01');
+  await settle();
+  expect(requests('search').at(-1)).toMatchObject({ kind: 'Decision', after: '2026-03-01' });
+  expect(button('Filters, 2 on')).toBeInTheDocument();
+
+  fireEvent.keyDown(screen.getByLabelText('From'), { key: 'Escape' });
+  expect(screen.queryByLabelText('From')).toBeNull();
+  expect(button('Filters, 2 on')).toHaveFocus();
+
+  fireEvent.click(button('Remove filter: Decisions'));
+  await settle();
+  expect(requests('search').at(-1)).toMatchObject({ kind: '', after: '2026-03-01' });
+  expect(button('Filters, 1 on')).toHaveFocus();
+  expect(button('Remove filter: From Mar 1')).toBeInTheDocument();
+});
+
+it('says what to change when nothing matches, and offers Clear all once something is set', async () => {
+  await showRecall((q) => (q.action === 'search' ? { hits: [], more: false } : undefined));
+  expect(screen.getByText('No matches')).toBeInTheDocument();
+  expect(screen.getByText(/End a word with \* to match its beginning\./)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Clear all' })).toBeNull();
+  change(screen.getByRole('searchbox'), 'nothing');
+  await settle();
+  fireEvent.click(
+    within(screen.getByText('No matches').parentElement as HTMLElement).getByRole('button', {
+      name: 'Clear all',
+    }),
+  );
+  await settle();
+  expect(screen.getByRole('searchbox')).toHaveValue('');
+  expect(screen.getByRole('searchbox')).toHaveFocus();
+});
+
+it('names the familiar’s history and describes the prefix search', async () => {
+  await showRecall();
+  const search = screen.getByRole('searchbox', { name: 'Search this familiar’s history' });
+  expect(search).toHaveAccessibleDescription(/End a word with \* to match its beginning/);
+});
+
+it('points a stale page to Rebuild index in plain words', async () => {
+  await showRecall((q) =>
+    q.action === 'search' ? { hits: [hit], more: false, stale: true } : undefined,
+  );
+  expect(screen.getByRole('group', { name: 'Some messages changed' })).toHaveTextContent(
+    'choose Rebuild index',
+  );
+});
+
+it('merges a topic into another by choosing it, not by typing its name', async () => {
+  vi.useFakeTimers();
+  call.mockImplementation(async (_, { request }) => {
+    if (request.action === 'step') return { more: false, partial: false };
+    if (request.action === 'groups')
+      return {
+        topics: [
+          { name: 'release', count: 3, day: '2026-12-01' },
+          { name: 'releases', count: 1, day: '2026-11-01' },
+        ],
+        projects: [],
+      };
+    if (request.action === 'refine') return true;
+    return { hits: [hit], more: false };
+  });
+  await act(async () => {
+    render(
+      <Recall
+        familiar="f"
+        head="current"
+        archived={false}
+        onOpen={vi.fn()}
+        onDraft={vi.fn()}
+        draft=""
+      />,
+    );
+  });
+  await settle();
+  fireEvent.click(button('Topics'));
+  await settle();
+  fireEvent.click(button(/^releases/));
+  await settle();
+  fireEvent.click(button('Edit releases'));
+  // Choosing only picks the topic; nothing merges until Merge is pressed.
+  expect(button('Merge')).toBeDisabled();
+  change(screen.getByLabelText('Merge into'), 'release');
+  expect(requests('refine')).toHaveLength(0);
+  fireEvent.click(button('Merge'));
+  await settle();
+  expect(requests('refine').at(-1)).toMatchObject({
+    kind: 'topic',
+    query: 'releases',
+    body: 'release',
+  });
+  // The view follows the merge to the group it joined.
+  expect(button('Remove filter: release')).toBeInTheDocument();
+});
+
+it('moves between results with the arrow keys, Home and End', async () => {
+  await showRecall(() => ({
+    hits: ['One', 'Two', 'Three'].map((excerpt, first) => ({ ...hit, first, excerpt })),
+    more: false,
+  }));
+  const one = button(/One/);
+  one.focus();
+  fireEvent.keyDown(one, { key: 'ArrowDown' });
+  expect(button(/Two/)).toHaveFocus();
+  fireEvent.keyDown(button(/Two/), { key: 'End' });
+  expect(button(/Three/)).toHaveFocus();
+  fireEvent.keyDown(button(/Three/), { key: 'ArrowDown' });
+  expect(button(/Three/)).toHaveFocus();
+  fireEvent.keyDown(button(/Three/), { key: 'Home' });
+  expect(one).toHaveFocus();
+  // The keys belong to the results only: in the search field they do nothing here.
+  const search = screen.getByRole('searchbox');
+  search.focus();
+  fireEvent.keyDown(search, { key: 'ArrowDown' });
+  expect(search).toHaveFocus();
+});
+
+it('announces one summary per search, naming the words', async () => {
+  await showRecall();
+  change(screen.getByRole('searchbox'), 'decision');
+  await settle();
+  expect(screen.getByRole('status')).toHaveTextContent('1 result for “decision”');
 });

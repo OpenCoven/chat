@@ -1427,6 +1427,32 @@ fn records_survive_a_restart_without_any_task_body() {
 }
 
 #[test]
+fn malformed_timestamp_leaves_recovery_keys_intact_and_allows_retry() {
+    let data = Scratch::new();
+    let missions = Missions::default();
+    missions.open(data.path()).unwrap();
+    let key = new_key("chat-mission");
+    let id = record(&missions, &key, Phase::Committed, None);
+    let file = data.path().join(STORE_FOLDER).join(STORE_FILE);
+    let original = fs::read(&file).unwrap();
+
+    for field in ["createdAt", "validUntil"] {
+        let mut damaged: Value = serde_json::from_slice(&original).unwrap();
+        // Still 24 bytes, but the last byte is inside a UTF-8 character.
+        damaged["missions"][0][field] = json!("2026-12-12T00:00:00.00é");
+        let bytes = serde_json::to_vec(&damaged).unwrap();
+        fs::write(&file, &bytes).unwrap();
+        let reopened = Missions::default();
+        assert_eq!(reopened.open(data.path()).unwrap_err(), UNREADABLE);
+        assert_eq!(fs::read(&file).unwrap(), bytes);
+
+        fs::write(&file, &original).unwrap();
+        reopened.open(data.path()).unwrap();
+        assert_eq!(reopened.record(&id).unwrap().key, key);
+    }
+}
+
+#[test]
 fn an_unreadable_record_file_is_left_alone_and_nothing_is_sent() {
     let data = Scratch::new();
     let folder = data.path().join("coven-missions");

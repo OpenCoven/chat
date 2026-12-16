@@ -1,6 +1,6 @@
 # Roadmap
 
-> **Status (2026-12-12).** Each issue’s latest owner update takes precedence over this roadmap. Refresh the release section when the candidate or its publication status changes.
+> **Status (2026-12-14).** Each issue’s latest owner update takes precedence over this roadmap. Refresh the release section when the candidate or its publication status changes.
 
 Use this plan to distinguish published features, work on main and remaining acceptance checks. See the [September conformance log](archive/2026-09-conformance-log.md) for the earlier consolidation work.
 
@@ -10,20 +10,25 @@ Run budgets shipped in v0.1.4 and v0.1.5. Published-runtime verification complet
 
 Published Chat v0.1.5 reopened the original attachment on macOS, Windows and Ubuntu, completing [#700](https://github.com/OpenCoven/chat/issues/700). [Cave acceptance record](https://github.com/OpenCoven/coven-cave/issues/4781#issuecomment-7289900541)
 
+## v0.1.11 candidate
+
+[Release preparation](https://github.com/OpenCoven/chat/issues/964) covers the Recall and Missions redesign (#944), the 30-minute message limit (#968), typing in long chat lists (#893), damaged mission dates (#894) and Linux setup headings (#962). Verify the upgrade from v0.1.10 and the published AppImage's headings before marking the release verified.
+
 ## Shipped
+
+GitHub published [v0.1.10](https://github.com/OpenCoven/chat/releases/tag/v0.1.10) on December 14. Chat selects compatible Coven 0.5.3 installations, uses Fedora’s system Wayland client and preserves restored transcripts. [Release verification](verification/2026-12-14-release-v0.1.10.md)
+
+GitHub published [v0.1.9](https://github.com/OpenCoven/chat/releases/tag/v0.1.9) on December 13. It restores active and archived chats when the session list exceeds 16 MiB. The release also includes Recall, legacy history recovery for marked chats and the Screen tab. Updating does not require deleting history. [Release checks](https://github.com/OpenCoven/chat/actions/runs/49138569509) · [Installed checks](https://github.com/OpenCoven/chat/actions/runs/49140554009)
 
 GitHub published **v0.1.8** as a prerelease on December 11. It fixes a duplicate VoiceOver inspector button on macOS. The release includes both macOS DMGs, Windows MSI and setup installers, Linux AppImage and Debian packages, updater artifacts and checksums. [Downloads](https://github.com/OpenCoven/chat/releases/tag/v0.1.8) · [Verification record](verification/2026-12-11-release-v0.1.8.md)
 
 **v0.1.7** introduced the inset shell and layered familiar rail. [Release notes](release-notes/v0.1.7.md)
 
-## Preparing v0.1.9
+## Follow-up checks
 
-[Draft #872](https://github.com/OpenCoven/chat/pull/872) belongs to chat-ffa28f. The [signed rehearsal and operator sequence](https://github.com/OpenCoven/chat/issues/866#issuecomment-7661410976) used main at `504fec88`. Later changes include [Recall search](https://github.com/OpenCoven/chat/pull/898) and [draft preservation](https://github.com/OpenCoven/chat/pull/900). Rerun the package, Recall and CLI checks on the refreshed draft. Val owns the preparation merge and publication.
+Follow [AppImage setup heading accessibility](https://github.com/OpenCoven/chat/issues/962) and [Missions support](https://github.com/OpenCoven/chat/issues/155). Keep Coven 0.5.3 installed. A database it has opened may no longer work with 0.5.2.
 
-1. Refresh the release branch against verified main and check every intervening change. Include the [large session list fix](https://github.com/OpenCoven/chat/pull/819), [legacy conversation recovery](https://github.com/OpenCoven/chat/pull/875) and [Recall](https://github.com/OpenCoven/chat/pull/876). Check the four version declarations and update the notes. The [Recall repin](https://github.com/OpenCoven/chat/pull/879) covers the functional merge before the version bump.
-2. Keep the current Coven 0.5.2 installer pin pending Val’s decision on [#871](https://github.com/OpenCoven/chat/pull/871). The [CLI rehearsal](https://github.com/OpenCoven/chat/pull/871#issuecomment-7652721181) documents the rollback limitation, dependency review and Missions compatibility gap. Chat can resume legacy conversations for users who installed 0.5.3 separately.
-3. Verify [Screen on a real Mac](https://github.com/OpenCoven/chat/issues/818#issuecomment-7651240978), review outstanding accessibility checks and run full CI on the refreshed draft. [Recall measurements](https://github.com/OpenCoven/chat/pull/876#issuecomment-7655443514) cover synthetic local history. Allow time for initial indexing on large histories.
-4. Follow [Releasing](releasing.md). The version change needs its own separate authority update after the preparation merge reaches main. Verify that revision before tagging, then check the published installers and updater feed.
+[Legacy retry handling](https://github.com/OpenCoven/chat/pull/909) landed after v0.1.9. Verify [Screen on two physical Macs](https://github.com/OpenCoven/chat/issues/818#issuecomment-7651240978) and the outstanding accessibility checks separately. Follow [damaged mission timestamps](https://github.com/OpenCoven/chat/issues/894) and [long-list typing](https://github.com/OpenCoven/chat/issues/893) in their own issues.
 
 The [desktop sweep](https://github.com/OpenCoven/chat/issues/793) also delivered local calendar dates, first-reply status, clearer Missions guidance, restored-chat selection, setup scrolling and a single Settings control in the compact familiar list. Earlier verification covered [cancellation, engine setup and restart](https://github.com/OpenCoven/chat/issues/824#issuecomment-7631056826) and [Linux native acceptance](https://github.com/OpenCoven/chat/issues/838#issuecomment-7631132312).
 

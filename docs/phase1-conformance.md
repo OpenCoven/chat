@@ -3146,6 +3146,24 @@ The v0.1.6 release preparation landed in [PR #768](https://github.com/OpenCoven/
 
 [PR #864](https://github.com/OpenCoven/chat/pull/864) landed in merge commit `8c6c8227cce0e0d9474c2611ab504613866934be`, tree `ba17627b62145d4f350255318a6d55e207e29e8b`. All 25 governed files match the v0.1.8 authority. Three of the ten production entries changed. `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` record recovery dependencies, and `src-tauri/src/lib.rs` declares the recovery module. The Chat, SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This update records source identity only.
 
+## v0.1.11 package-version authority
+
+[PR #970](https://github.com/OpenCoven/chat/pull/970) merged at `6b8ed31e989d61ec036b04ea43f1370573ac7c60`, tree `5fa64514f8398c6da4d5d45bdbc37ca456b92c73`. All 25 governed files match the v0.1.10 authority. Two of the ten production entries changed. The Chat package version in `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` is now 0.1.11. The SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This entry records source identity only.
+
+## v0.1.10 package-version authority
+
+[PR #945](https://github.com/OpenCoven/chat/pull/945) merged at `45824ba03cbbdeaf9c848bedbcfb85c16141e3f6`, tree `1f5a2904f28572436213bcd2a8ff62e342f4abe8`. All governed harness files match the CLI discovery and AppImage authority. Only two production entries changed. The Chat package version in `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` is now 0.1.10. The SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This entry records source identity only.
+
+## CLI discovery and AppImage authority
+
+[PR #938](https://github.com/OpenCoven/chat/pull/938) landed at `f54ad25f6a41c2a7b5a4a379e9b6d0561527ffa2` with one parent. The next first-parent merge, [PR #940](https://github.com/OpenCoven/chat/pull/940) at `4b96c1abddd2f27a43ee47153aee18bfb766257d`, tree `c497df7eb823603c2fb2eb9988c29ec7b7de1322`, retained all three changed files byte for byte. It supplies the merge required by the authority check.
+
+Relative to the v0.1.9 authority, `.github/workflows/ci.yml` checks that the AppImage uses the host Wayland client. The production Cargo manifest and lock include the pinned Coven Threads dependency used for the local audit schema check. The other 24 governed files and eight production deltas are unchanged. This refresh leaves the runtime policy and release artifacts unchanged.
+
+## v0.1.9 package-version authority
+
+[PR #872](https://github.com/OpenCoven/chat/pull/872) merged at `f86a795023dbfd465707e86b9c4a068beb40c555`, tree `8d32e0f841c9c0a26fa38d38aea8351fdb30d322`. All 25 governed files match the Recall authority. Two of the ten production entries changed. The Chat package version in Cargo.toml and Cargo.lock is now 0.1.9. The rusqlite features and the Chat, SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This entry records source identity only.
+
 ## Recall authority
 
 [PR #876](https://github.com/OpenCoven/chat/pull/876) landed in merge commit `0a859de4ffa47d23ffca5edba86f78e0ec646667`, tree `1d3165d62118410757b79ab2738e3c677222dab2`. All 25 governed files match the interrupted research recovery authority. Two of the ten production entries changed. `src-tauri/Cargo.toml` enables checked unsigned conversions through rusqlite’s `fallible_uint` feature, and `src-tauri/src/lib.rs` registers the native Recall command. The SQLite version and the SDK, Cave, Coven, tool, release and evidence pins are unchanged.

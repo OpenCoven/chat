@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { chromium, expect, webkit } from '@playwright/test';
 import { server } from './serve.mjs';
 
@@ -19,6 +20,29 @@ try {
   const short = await text('/llms.txt');
   const search = await json('/search.json');
   const guide = await json('/requirements.json');
+  // Pin the published contract independently of any in-flight package bump.
+  const [release] = JSON.parse(readFileSync('manual/releases.json', 'utf8'));
+  const install = await text('/install.md');
+  const downloads = release.assets.filter((name) => /\.(?:dmg|deb|AppImage|msi|exe)$/.test(name));
+  assert.equal(downloads.length, 6);
+  for (const file of downloads) assert(install.includes('/download/' + release.tag + '/' + file));
+  assert(install.includes('#962'));
+  assert(pages.find((p) => p.id === 'mission').status.startsWith(release.tag));
+  const runtime = guide.requirements.find(
+    (row) => row.title === 'Engine compatibility and migration',
+  );
+  const missions = guide.requirements.find((row) => row.title === 'Missions and handoffs');
+  assert(runtime.behavior.includes(release.tag));
+  assert(missions.behavior.includes(release.tag));
+  for (const route of ['mission', 'missions', 'architecture', 'requirements']) {
+    const body = await text('/' + route + '.md');
+    assert(body.includes('r0-read.2'), route);
+    assert(!body.includes('Submission is available'), route);
+    assert(
+      search.some((row) => row.url.startsWith('/' + route + '/') && row.body.includes('r0-read.2')),
+      route,
+    );
+  }
   assert.equal(guide.revision, pages.find((p) => p.id === 'requirements').revision);
   assert(short.includes('/requirements.json'));
   const markdown = await text('/requirements.md');
@@ -128,6 +152,10 @@ try {
             });
             assert.deepEqual(failures, [], page.url());
           };
+          await page.goto('/mission/');
+          await check();
+          await expect(page.locator('article')).toContainText('r0-read.2');
+          await shot('mission');
           await page.goto('/');
           await check();
           await shot('start');
@@ -147,6 +175,11 @@ try {
             await expect(page.locator('[data-panel]:visible h2')).toHaveText(platform);
           }
           await shot('install');
+          for (const file of downloads)
+            await expect(
+              page.locator('article a[href$="/download/' + release.tag + '/' + file + '"]'),
+            ).toHaveCount(1);
+
           if (engine === chromium) {
             const sample = page.locator('.sample:visible').first();
             await sample.locator('button').click();

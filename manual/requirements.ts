@@ -2,7 +2,7 @@ const org = 'https://github.com/OpenCoven/';
 const chat = org + 'chat/';
 const coven = org + 'coven/';
 const upstream = coven + 'blob/e82c076c78338dc34246ff0a41a6abec70cc7088/docs/';
-const jobs = chat + 'actions/runs/49030289651/job/';
+const jobs = chat + 'actions/runs/49128017320/job/';
 
 // Keep run evidence tied to its original revisions even when the manual advances.
 export const requirements = [
@@ -26,25 +26,26 @@ export const requirements = [
     status: 'Migration awaits a decision',
     owner: 'Coven and Chat',
     behavior:
-      'Chat setup installs Coven 0.5.2 and requires Coven Code 0.9.4 or newer. Existing installations can differ. Coven Code remains supported alongside Codex and Claude Code. The proposed CLI update and the choice of a replacement engine are separate decisions.',
+      'Chat v0.1.10 selects Coven 0.5.3 and requires Coven Code 0.9.4 or newer. Existing installations can differ. Coven Code remains supported alongside Codex and Claude Code. Changing the default engine requires an owner decision.',
     verify:
       'Read coven --version and the capabilities reported during setup. Check that both adapter and engine support run-budget v1. Before changing defaults, obtain the runtime decision and test session resumption, permissions and rollback on desktop and paired mobile.',
     sources: {
       'Setup contract': 'README.md',
-      'Installer proposal': chat + 'pull/871',
+      'Published runtime': 'docs/verification/2026-12-14-release-v0.1.10.md',
       'Migration plan': 'docs/engine-migration.md',
       'Runtime decision': coven + 'issues/1994',
     },
   },
   {
     title: 'Missions and handoffs',
-    status: 'Request recording only',
+    status: 'Read-only missions unavailable in v0.1.10',
     owner: 'Chat and Coven',
     behavior:
-      'Chat can submit a mission request. Coven 0.5.2 records it without executing it. A recorded request gives no proof that a worker ran. Handoff behavior still needs owner decisions.',
+      'Chat v0.1.10 expects r0-read.1. Coven 0.5.3 offers r0-read.2, so Chat cannot submit a read-only mission. Keep existing records. A receipt alone cannot confirm execution. Handoffs still need owner decisions.',
     verify:
-      'Compare the saved mission with the CLI record before retrying an uncertain submission. Require upstream identity and restart evidence before treating a recovered request as bound to the intended context.',
+      'Check the installed CLI version and the availability notice. For older submissions, compare the saved mission with the CLI record before retrying. Require upstream identity and restart evidence before treating a recovered request as bound to the intended context.',
     sources: {
+      'Format compatibility': chat + 'issues/967',
       'Mission recovery': chat + 'issues/155',
       'Upstream contract': coven + 'issues/1608',
       Handoffs: chat + 'issues/782',
@@ -66,7 +67,7 @@ export const requirements = [
   },
   {
     title: 'Phase 0 contract canary',
-    status: 'Passed on Chat 504fec88',
+    status: 'Passed on Chat fd31c14d',
     owner: 'Chat, SDK and Cave',
     behavior:
       'The canary checks packed SDK artifacts and the Client v1 fixture against pinned sources. SDK cd10a3fa and Cave ecdcdcf8 were the reviewed inputs. This check does not connect the desktop to a live Cave instance.',
@@ -74,21 +75,21 @@ export const requirements = [
       'Use the exact SDK and Cave checkouts in the canary lock. Run the contract canary command in the delivery guide. If a digest differs, inspect the packed files and fixture provenance before proposing any lock change.',
     sources: {
       'Canary lock': 'contract-canary.lock.json',
-      'Passing canary job': jobs + '150820725358',
+      'Passing canary job': jobs + '151124261919',
     },
   },
   {
     title: 'Phase 1 packaged conformance',
-    status: 'macOS passed on Chat 504fec88',
+    status: 'macOS passed on Chat fd31c14d',
     owner: 'Chat, SDK, Cave and Coven',
     behavior:
-      'The macOS job exercised the frozen Chat consumer dabcdd47 with harness 0a859de4 and pinned upstream components. The protected three-platform run passed on November 9, 2026 at f34022ac. Since then the CI workflow and native files have changed. That older run cannot qualify today’s desktop installer.',
+      'The macOS job exercised the frozen Chat consumer dabcdd47 with harness f86a7950 and pinned upstream components. The protected three-platform run passed on November 9, 2026 at f34022ac. Since then the CI workflow and native files have changed. That older run cannot qualify today’s desktop installer.',
     verify:
       'Compare the independent Phase 1 lock to the job revisions. Use its frozen consumer dependency lock. Follow the platform guide for the launcher and require separate protected evidence for Windows, Linux, macOS and the aggregate result.',
     sources: {
       'Phase 1 lock': 'phase1-conformance.lock.json',
       'Platform guide': 'docs/phase1-conformance.md',
-      'Passing macOS job': jobs + '150822509961',
+      'Passing macOS job': jobs + '151125716645',
       'Historical matrix': chat + 'actions/runs/42558538262',
     },
   },

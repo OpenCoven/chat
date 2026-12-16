@@ -848,7 +848,12 @@ describe('Phase 1 specification guards', () => {
       ...expected,
     ]);
     const setup = readText('src-tauri/src/setup.rs');
-    expect(setup).toMatch(/pub\(crate\)\s+async\s+fn\s+setup_check\(\)/);
+    // A boolean selects the local version report. No caller-provided paths or commands.
+    expect(setup).toMatch(
+      /pub\(crate\)\s+async\s+fn\s+setup_check\(diagnostics_only: Option<bool>\)/,
+    );
+    expect(setup).toContain('if diagnostics_only == Some(true)');
+    expect(setup).toContain('blocking(|| Ok(crate::coven_runtime::cli_selection::diagnostics()))');
     expect(setup).toMatch(
       /"install_coven" => Ok\(Self::InstallCoven\),\s*"install_engine" => Ok\(Self::InstallEngine\),\s*"sign_in_claude" => Ok\(Self::SignInClaude\),\s*"sign_in_chatgpt" => Ok\(Self::SignInChatgpt\),\s*_ => Err/,
     );

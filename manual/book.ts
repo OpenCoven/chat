@@ -4,11 +4,11 @@ import { lessons } from './lessons.js';
 import { flows, problems, tasks } from './reference.js';
 import { requirementsGuide } from './requirements.js';
 export const read = (file: string) => readFileSync(file, 'utf8');
-export const rev = '504fec884bc3159feed8cc36158c35c416be88cd';
+export const rev = '914f24ca398505fbc354d22e41b6546d2693b380';
 export const repo = 'https://github.com/OpenCoven/chat';
 export const source = (file: string) => repo + '/blob/' + rev + '/' + file;
 export const requirements = requirementsGuide(source);
-export const reviewed = '2026-12-12';
+export const reviewed = '2026-12-16';
 export const releases: { date: string; tag: string; assets: string[]; preview: boolean }[] =
   JSON.parse(read('manual/releases.json'));
 export const latest = releases[0].tag;
@@ -83,7 +83,7 @@ export const installs = platforms.map((platform, i) => {
   const instructions = [
     'Use About This Mac to distinguish an Apple chip from Intel. Both disk images are signed and notarized.',
     'Choose setup for your account or MSI for all users. Check the Authenticode signature and timestamp in file properties. Both packages target x64.',
-    'Use x64 with glibc 2.39 or newer and ALSA (libasound2t64 on Ubuntu 24.04). Ubuntu 22.04 and Debian 12 are too old for setup. Linux packages are unsigned.',
+    'Use x64 with glibc 2.39 or newer and ALSA (libasound2t64 on Ubuntu 24.04). Ubuntu 22.04 and Debian 12 are too old for setup. Linux packages are unsigned. On Ubuntu, choose the Debian package for screen reader heading navigation. The published v0.1.10 AppImage exposes setup headings as document frames. [Track the fix in #962](https://github.com/OpenCoven/chat/issues/962).',
   ][i];
   return (
     '## ' +
@@ -148,7 +148,7 @@ ${installs.join('\n\n')}
 
 ## Open Chat
 
-Launch Coven Chat. [Complete setup](/setup/) if prompted. If the familiar list opens immediately, check [access](/trust/) before [sending a first message](/first/).
+Launch Coven Chat. This release selects Coven 0.5.3 and installs Coven Code 0.9.4. If prompted, finish active work and update apps that share the same database. Keep your history and database files together. Downgrading Coven can make the database unreadable. [Complete setup](/setup/) if prompted. If the familiar list opens immediately, check [access](/trust/) before [sending a first message](/first/).
 
 ## Updates and removal
 
@@ -255,7 +255,7 @@ for (const [id, title, next, files] of features)
     id,
     title,
     (id === 'missions'
-      ? '> **Coven 0.5.2** · Submission is available. Execution is unavailable. [Practice the review](/mission/).\n\n'
+      ? '> **Chat v0.1.10** · Read-only missions are unavailable. Coven 0.5.3 requires r0-read.2. [Check mission availability](/mission/).\n\n'
       : '') +
       guide(title, next) +
       '\n\n## More help\n\n[Check keyboard controls](/keys/) · [Find a fix](/troubleshoot/) · [Compare releases](/roadmap/)',
@@ -264,11 +264,11 @@ for (const [id, title, next, files] of features)
 add(
   'recall',
   'Recall and memory',
-  `> **On main** · [#876](${repo}/pull/876) is newer than ${latest}. For a released build use Cmd/Ctrl+F to search the open conversation.
+  `> **Recall is available in ${latest}.** Use Cmd/Ctrl+F to search just the open conversation. The reviewed main build adds grouped results and a Filters button. Date filters compare UTC days.
 
 ## Find the original
 
-1. Select a familiar and open the inspector’s Recall tab. Use Search this conversation to find a distinctive term. Recall matches the first 12 words. Keep the entire query within 512 UTF-8 bytes. If a long query fails, shorten it before retrying.
+1. Select a familiar and open the inspector’s Recall tab. Search for a distinctive term in that familiar’s history. Recall matches the first 12 words. Keep the entire query within 512 UTF-8 bytes. If a long query fails, shorten it before retrying.
 2. In Timeline narrow the dates with Last week or Last month. In Topics or Projects select a group. Review the sample before renaming or hiding a group.
 3. Open a hit and read the surrounding messages. Latest returns to the current turn. Add quote to draft inserts editable text. Review it before sending because that shares it with the runtime.
 
@@ -334,9 +334,18 @@ ${fix}
         : id === 'phone'
           ? 'docs/iphone-companion.md'
           : 'README.md',
-    ['first', 'familiar', 'environment', 'project', 'files', 'resume', 'stop', 'access'].includes(
-      id,
-    )
+    [
+      'first',
+      'familiar',
+      'environment',
+      'project',
+      'files',
+      'resume',
+      'stop',
+      'access',
+      'mission',
+      'history',
+    ].includes(id)
       ? shipped
       : id === 'phone'
         ? 'Separate TestFlight build'
@@ -401,7 +410,7 @@ add(
 
 ## Missions and Screen
 
-[MissionPanel](${source('src/coven/mission-panel.tsx')}) reviews the chosen project, familiar revision and deadline before [the host](${source('src-tauri/src/chat_missions.rs')}) submits to Coven. Reconcile uncertain receipts with the same request identity. The CLI owns execution. Version 0.5.2 records the request without running it.
+[MissionPanel](${source('src/coven/mission-panel.tsx')}) reports the capability checked by [the host](${source('src-tauri/src/chat_missions.rs')}). Chat v0.1.10 expects r0-read.1. Coven 0.5.3 offers r0-read.2, so submission is unavailable. [#967](${repo}/issues/967) tracks compatibility. A saved receipt alone cannot establish execution.
 
 [ScreenViewer](${source('src/coven/screen-viewer.tsx')}) uses the [native relay](${source('src-tauri/src/screen_relay.rs')}) for direct VNC and supports a separate web socket path. Address validation does not authenticate a remote host. Review [transport risks](/screen/) before connecting.`,
   'src/main.tsx src-tauri/src/lib.rs src/coven/events.ts',
@@ -658,9 +667,13 @@ add(
   'What is next?',
   `Chat keeps one ongoing local conversation per familiar across restarts and devices. The work ahead includes session continuity, accessibility, reliable updates and runtime compatibility. Start with [open issues](${repo}/issues) and check the newest owner comment before volunteering.
 
-## Implemented on main
+## Published and in review
 
-Since ${latest}, [Recall](${repo}/pull/876), [desktop research recovery](${repo}/pull/864), [legacy recovery](${repo}/pull/875), [Screen guards](${repo}/pull/862), [drawer focus](${repo}/pull/854) and [timeout diagnostics](${repo}/pull/861) have merged. [Draft restoration tests](${repo}/pull/878), [compact tables](${repo}/pull/881) and [quote checks](${repo}/pull/884) also landed. The draft release is not a published installer.
+[Chat v0.1.10](/install/) selects Coven 0.5.3, uses the system Wayland client on Fedora and restores archived conversations. The reviewed main revision includes the Recall and Missions redesign and a 30-minute message limit. The published limit is ten minutes. Follow [release preparation](${repo}/issues/964) and [Missions compatibility](${repo}/issues/967) separately.
+
+## Loading a long chat history
+
+If you saw “Coven output exceeded the local safety limit” when Chat tried to list conversations, [install ${latest}](/install/). Chat now streams the list. You can keep your saved history. [Recall](/recall/) may need time to build its first search index.
 
 ## Status key
 

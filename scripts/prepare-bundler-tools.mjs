@@ -16,6 +16,13 @@ export const TOOLS = {
     size: 31552,
     sha256: 'f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f',
   },
+  gtk: {
+    name: 'linuxdeploy-plugin-gtk.sh',
+    repository: 'tauri-apps/linuxdeploy-plugin-gtk',
+    ref: 'dda522bce37387f1b853d9095713bfaa924c8423',
+    size: 14622,
+    sha256: '7804c9eef13e59bf2783aad9882ef9db8f3f3f9e8d631874b1d348d550a3693f',
+  },
   linuxdeploy: {
     name: 'linuxdeploy-x86_64.AppImage',
     repository: 'tauri-apps/binary-releases',
@@ -35,7 +42,8 @@ export const TOOLS = {
 
 export async function downloadVerifiedTool(tool, token, fetcher = fetch) {
   if (!token) throw new Error('A read-only GitHub token is required to prepare bundler tools.');
-  let url = new URL(`https://api.github.com/repos/${tool.repository}/releases/assets/${tool.id}`);
+  const route = tool.ref ? `contents/${tool.name}?ref=${tool.ref}` : `releases/assets/${tool.id}`;
+  let url = new URL(`https://api.github.com/repos/${tool.repository}/${route}`);
   for (let redirects = 0; redirects < 5; redirects++) {
     if (
       url.protocol !== 'https:' ||
@@ -47,7 +55,9 @@ export async function downloadVerifiedTool(tool, token, fetcher = fetch) {
     ) {
       throw new Error(`Unexpected download host for ${tool.name}.`);
     }
-    const headers = { Accept: 'application/octet-stream' };
+    const headers = {
+      Accept: tool.ref ? 'application/vnd.github.raw+json' : 'application/octet-stream',
+    };
     // Never forward the token to the release-asset storage host.
     if (url.hostname === 'api.github.com') headers.Authorization = `Bearer ${token}`;
     const response = await fetcher(url, {
@@ -85,13 +95,18 @@ export async function downloadVerifiedTool(tool, token, fetcher = fetch) {
 export async function prepareBundlerTools({ platform, cacheDir, token, fetcher = fetch }) {
   if (!['linux', 'win32'].includes(platform)) throw new Error('Unsupported CI bundler platform.');
   await mkdir(cacheDir, { recursive: true });
-  const tools = platform === 'linux' ? [TOOLS.apprun, TOOLS.linuxdeploy] : [TOOLS.wix];
+  const tools = platform === 'linux' ? [TOOLS.apprun, TOOLS.linuxdeploy, TOOLS.gtk] : [TOOLS.wix];
   for (const tool of tools) {
     const data = await downloadVerifiedTool(tool, token, fetcher);
     const staging = await mkdtemp(join(cacheDir, '.verified-tool-'));
     try {
       const archive = join(staging, tool.name);
-      await writeFile(archive, data);
+      if (tool === TOOLS.gtk) {
+        const hook = await readFile(new URL('./ci/appimage-system-wayland.sh', import.meta.url));
+        await writeFile(archive, Buffer.concat([data, Buffer.from('\n'), hook]));
+      } else {
+        await writeFile(archive, data);
+      }
       if (platform === 'win32') {
         const extracted = join(staging, 'WixTools314');
         execFileSync(
