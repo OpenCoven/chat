@@ -5,6 +5,8 @@ import { createLiveFrames, projectEvents } from './events';
 
 const history = [{ type: 'user', message: { content: 'Saved question' } }];
 const delta = (text: string) => ({ type: 'text_delta', session_id: 'run', text });
+const recovery = { type: 'system', source: 'chat-recovery', session_id: 'run' };
+const recoveryId = 'a'.repeat(64);
 const stream = [
   { type: 'system', subtype: 'init', session_id: 'run', model: 'model' },
   { type: 'user', message: { content: 'New question' }, attachments: [{ name: 'a.txt', size: 1 }] },
@@ -19,6 +21,26 @@ const stream = [
   delta('Answer'),
   { ...delta('different session'), session_id: 'other' },
   delta('Back'),
+  {
+    type: 'result',
+    session_id: 'run',
+    harness_session_id: 'engine',
+    run_budget_version: 1,
+    num_turns: 10,
+    is_error: true,
+    outcome: 'turn_budget_exhausted',
+    turn_budget: { max_turns: 10, consumed: 10, source: 'explicit' },
+    continuation: { session_id: 'engine', resumable: true },
+  },
+  {
+    ...recovery,
+    subtype: 'progress',
+    interruptionKind: 'research',
+    recoverableTasks: [{ id: recoveryId, name: 'Reading order' }],
+  },
+  { ...recovery, subtype: 'admitted', recoveryId },
+  delta('Continuing'),
+  { ...recovery, subtype: 'outcome', recoveryId, state: 'stopped' },
   { type: 'result', session_id: 'run', is_error: true, error: 'Failed' },
   ...interruption,
 ];
