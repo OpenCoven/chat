@@ -12,7 +12,10 @@ import { ChatApp } from './chat-app';
 import type { ChatLayoutProps } from './chat-layout';
 import { DEFAULT_PREFERENCES, type RunOptions, runOptions } from './preferences';
 
-const counters = vi.hoisted(() => ({ layoutRenders: 0 }));
+const counters = vi.hoisted(() => ({
+  layoutRenders: 0,
+  roster: [] as ChatLayoutProps['familiars'],
+}));
 /** What the mock layout hands `onSend`, as the real one hands the reader's Settings. */
 const choice: { value: RunOptions } = { value: runOptions(DEFAULT_PREFERENCES) };
 
@@ -20,6 +23,7 @@ const choice: { value: RunOptions } = { value: runOptions(DEFAULT_PREFERENCES) }
 vi.mock('./chat-layout', () => ({
   ChatLayout: (props: ChatLayoutProps) => {
     counters.layoutRenders += 1;
+    counters.roster = props.familiars;
     return <MockLayout {...props} />;
   },
 }));
@@ -293,6 +297,16 @@ describe('canonical familiar controller', () => {
       expect(api.readSession).toHaveBeenCalledWith('one');
       expect(screen.getByTestId('head')).toHaveTextContent('one');
     });
+  });
+
+  it('preserves the roster reference across draft edits', async () => {
+    await ready(runtime());
+    const initial = counters.roster;
+    expect(initial).toHaveLength(2);
+    draft('one');
+    expect(counters.roster).toBe(initial);
+    draft('two');
+    expect(counters.roster).toBe(initial);
   });
 
   it('keeps unsent drafts out of browser storage', async () => {

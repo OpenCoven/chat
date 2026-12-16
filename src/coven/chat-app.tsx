@@ -1026,6 +1026,22 @@ export function ChatApp({
     }
   }
 
+  const roster = useMemo(
+    () =>
+      familiars.map((item) => ({
+        id: item.id,
+        name: item.displayName || item.name,
+        role: item.role,
+        description: item.description,
+        workspace: item.workspace,
+        projectAccess: item.projectAccess,
+        projectAccessUnavailable: item.projectAccessUnavailable,
+        avatarUrl:
+          'avatarUrl' in item && typeof item.avatarUrl === 'string' ? item.avatarUrl : undefined,
+      })),
+    [familiars],
+  );
+
   // Rows remind the reader of unsent text; keys are per familiar (see draftKey).
   const drafts = useMemo(() => {
     const byFamiliar: Record<string, string> = {};
@@ -1121,17 +1137,7 @@ export function ChatApp({
         };
         setAttachments(attachmentRef.current);
       }}
-      familiars={familiars.map((item) => ({
-        id: item.id,
-        name: item.displayName || item.name,
-        role: item.role,
-        description: item.description,
-        workspace: item.workspace,
-        projectAccess: item.projectAccess,
-        projectAccessUnavailable: item.projectAccessUnavailable,
-        avatarUrl:
-          'avatarUrl' in item && typeof item.avatarUrl === 'string' ? item.avatarUrl : undefined,
-      }))}
+      familiars={roster}
       sessions={sessions}
       screen={screen}
       onWindowTitle={onWindowTitle}
@@ -1230,7 +1236,7 @@ export function ChatApp({
         const key = draftKey(latest);
         draftVersions.current[key] = (draftVersions.current[key] ?? 0) + 1;
         setRetryKey('');
-        navigate({ ...latest, drafts: { ...latest.drafts, [draftKey(latest)]: value } });
+        navigate({ ...latest, drafts: { ...latest.drafts, [key]: value } });
       }}
       onEditDraft={(chat, edit) => {
         const latest = navigationRef.current;
