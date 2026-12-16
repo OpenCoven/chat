@@ -26,6 +26,8 @@ GitHub published **v0.1.8** as a prerelease on December 11. It fixes a duplicate
 
 Hear a screen reader move through the [published AppImage's setup headings](https://github.com/OpenCoven/chat/issues/962). Follow [Missions support](https://github.com/OpenCoven/chat/issues/155). Keep Coven 0.5.3 installed. A database it has opened may no longer work with 0.5.2.
 
+[Missions on Coven 0.5.3](https://github.com/OpenCoven/chat/issues/967) send `r0-read.2` with the files and folders you choose. Sending, running, cancelling, restarting and each refusal were checked against the published daemon with the network blocked. A finished report needs a paid model run that Val approves. Coven can't yet settle a mission that ended any other way, so it keeps that familiar's place in the project: [Coven #1313](https://github.com/OpenCoven/coven/issues/1313#issuecomment-7765700985). [What was checked](verification/2026-12-16-missions-scoped-read.md)
+
 [Legacy retry handling](https://github.com/OpenCoven/chat/pull/909) landed after v0.1.9. Verify [Screen on two physical Macs](https://github.com/OpenCoven/chat/issues/818#issuecomment-7651240978) and the outstanding accessibility checks separately.
 
 The [desktop sweep](https://github.com/OpenCoven/chat/issues/793) also delivered local calendar dates, first-reply status, clearer Missions guidance, restored-chat selection, setup scrolling and a single Settings control in the compact familiar list. Earlier verification covered [cancellation, engine setup and restart](https://github.com/OpenCoven/chat/issues/824#issuecomment-7631056826) and [Linux native acceptance](https://github.com/OpenCoven/chat/issues/838#issuecomment-7631132312).

@@ -279,4 +279,4 @@ SH
 )
 ```
 
-Expect four individual passes and a successful wrapper exit. With Coven 0.5.2 the CLI’s default engine is 0.9.3. The last test installs that default and then checks Chat’s update to 0.9.4. Compare the active version with the installer requirement even when the CLI still reports its own pin. This covers fresh setup and local reads. It does not exercise a populated upgrade, provider sign-in, a change of CLI version or a rollback.
+Expect four individual passes and a successful wrapper exit. With Coven 0.5.3 the CLI’s default engine is 0.9.3. The last test installs that default and then checks Chat’s update to 0.9.4. Compare the active version with the installer requirement even when the CLI still reports its own pin. This covers fresh setup and local reads. It does not exercise a populated upgrade, provider sign-in, a change of CLI version or a rollback.

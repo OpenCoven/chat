@@ -54,6 +54,7 @@ row in [release-notes/README.md](release-notes/README.md) links its record.
 
 | Page | Date | What it records |
 | --- | --- | --- |
+| [Missions on Coven 0.5.3](verification/2026-12-16-missions-scoped-read.md) | 2026-12-16 | The published mission contract, the app driven against it, and the paid check that is still open |
 | [Recall and runtime](verification/2026-12-12-recall-runtime.md) | 2026-12-12 | Draft preservation, CLI compatibility and remaining release checks |
 | [v0.1.11](verification/2026-12-16-release-v0.1.11.md) | 2026-12-16 | Recall and Missions, the 30-minute message limit, signed installers and Debian upgrades |
 | [v0.1.10](verification/2026-12-14-release-v0.1.10.md) | 2026-12-14 | CLI selection, Fedora startup, signed installers and updater verification |
