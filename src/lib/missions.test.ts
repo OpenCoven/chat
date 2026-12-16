@@ -90,6 +90,7 @@ describe('mission answers from the host', () => {
       { kind: 'never-sent', missionId: ID },
       { kind: 'gone', missionId: ID },
       { kind: 'mismatch', missionId: ID },
+      { kind: 'unreachable', missionId: ID, message: 'no daemon' },
     ])
       expect(isMissionAnswer(answer)).toBe(true);
     for (const answer of [

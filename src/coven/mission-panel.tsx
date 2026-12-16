@@ -26,6 +26,8 @@ import './mission-panel.css';
 const TIME_LIMITS = [5, 10, 15, 30, 60] as const;
 const STATEMENT_LIMIT = 200;
 const PROMPT_LIMIT = 32 * 1024;
+/** The host takes four calls at a time and refuses the rest as busy. */
+const READS_AT_ONCE = 2;
 
 const STATE_LABEL: Record<MissionState, string> = {
   queued: 'Waiting to start',
@@ -57,12 +59,14 @@ const STATE_TONE: Record<MissionState, PillTone> = {
 };
 
 /** What a card without Coven's view of the mission is waiting on, in a word or two. */
+const UNCHECKED_PILL: [string, PillTone] = ['Can’t check', 'warning'];
 const KIND_PILL: Record<string, [string, PillTone]> = {
   checking: ['Checking', 'active'],
   'never-sent': ['Not sent', 'neutral'],
   gone: ['Not found', 'warning'],
   unverified: ['Owner unverified', 'warning'],
   mismatch: ['Other Coven setup', 'warning'],
+  unreachable: UNCHECKED_PILL,
 };
 
 const LOCAL_OWNER = 'principal:coven-local-owner:';
@@ -175,8 +179,9 @@ function unavailableNotice(
     }
     case 'familiar-inactive':
       return {
-        title: `${name}’s current version isn’t active`,
-        body: `${name}’s current version isn’t active in Coven, so Coven won’t take a mission for ${name}.`,
+        title: `${name}’s current version was withdrawn`,
+        body: `Coven won’t take a mission for a withdrawn version. Change ${name}’s role or files, run this command in a terminal to record the new version, then choose Try again.`,
+        command: `coven familiar-ledger adopt ${familiar.id}`,
       };
     case 'ledger-unreadable':
       return {
@@ -254,7 +259,12 @@ function message(reason: unknown): string {
 }
 
 /** The latest answer Chat holds for one mission, and whether to keep watching. */
-type Tracked = { missionId: string; answer: MissionAnswer };
+type Tracked = {
+  missionId: string;
+  answer: MissionAnswer;
+  /** Why Chat can't check it now. Until it can, `answer` may be out of date. */
+  unchecked?: string;
+};
 
 function viewOf(answer: MissionAnswer): MissionView | undefined {
   return answer.kind === 'view' || answer.kind === 'settled' ? answer.mission : undefined;
@@ -262,7 +272,11 @@ function viewOf(answer: MissionAnswer): MissionView | undefined {
 
 function watching(answer: MissionAnswer): boolean {
   const view = viewOf(answer);
-  return answer.kind === 'checking' || (view !== undefined && !view.terminal);
+  return (
+    answer.kind === 'checking' ||
+    answer.kind === 'unreachable' ||
+    (view !== undefined && !view.terminal)
+  );
 }
 
 /** Keeps the newer of two answers: views only move forward. */
@@ -367,7 +381,11 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
         const at = list.findIndex((item) => item.missionId === missionId);
         if (at < 0) return [{ missionId, answer }, ...list];
         const next = [...list];
-        next[at] = { missionId, answer: newer(list[at]?.answer, answer) };
+        const shown = list[at]?.answer;
+        next[at] =
+          answer.kind === 'unreachable' && shown
+            ? { missionId, answer: shown, unchecked: answer.message }
+            : { missionId, answer: newer(shown, answer) };
         return next;
       });
     },
@@ -432,23 +450,33 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
     const generation = ownerGeneration.current;
     void missions
       .list(familiarId)
-      .then((list) => {
+      .then(async (list) => {
         if (alive) setSaved(list.length);
-        return Promise.all(
-          list.map(async (entry) => {
-            if (!alive || generation !== ownerGeneration.current) return;
-            pendingReads.current.add(entry.missionId);
+        const waiting = [...list];
+        // All of them, so an owner change also covers the ones not read yet.
+        if (alive) for (const entry of list) pendingReads.current.add(entry.missionId);
+        const failed: unknown[] = [];
+        // One mission that can't be read doesn't hide the others.
+        const reader = async () => {
+          for (;;) {
+            const entry = waiting.shift();
+            if (!entry || !alive || generation !== ownerGeneration.current) return;
             let answer: MissionAnswer;
             try {
               answer = await missions.get(entry.missionId);
+            } catch (reason) {
+              failed.push(reason);
+              continue;
             } finally {
               if (alive) pendingReads.current.delete(entry.missionId);
             }
             if (!alive || generation !== ownerGeneration.current) return;
             record(entry.missionId, answer);
             if (watching(answer)) follow(entry.missionId);
-          }),
-        );
+          }
+        };
+        await Promise.all(Array.from({ length: READS_AT_ONCE }, reader));
+        if (failed.length) throw failed[0];
       })
       .then(() => {
         if (alive && generation === ownerGeneration.current) setListError('');
@@ -566,7 +594,9 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
           setNotice(`Coven refused: ${answer.message || answer.code}`);
           return;
         case 'not-sent':
-          setNotice(`Chat couldn’t reach Coven, so nothing changed. ${answer.message}`.trim());
+          setNotice(
+            'Chat couldn’t reach Coven, so the mission wasn’t cancelled and may still be running. Check that Coven is running, then cancel again.',
+          );
           return;
         case 'mismatch':
           record(missionId, answer);
@@ -865,10 +895,11 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
       ) : null}
       {tracked.length ? (
         <ul className="coven-missions-list" aria-label="Missions">
-          {tracked.map(({ missionId, answer }) => (
+          {tracked.map(({ missionId, answer, unchecked }) => (
             <MissionCard
               key={missionId}
               answer={answer}
+              unchecked={unchecked}
               name={name}
               ready={ready}
               onCancel={() => void act(missionId, 'cancel')}
@@ -1015,6 +1046,7 @@ function TechnicalDetails({ detail }: { detail: string[] }) {
 
 function MissionCard({
   answer,
+  unchecked,
   name,
   ready,
   onCancel,
@@ -1023,6 +1055,7 @@ function MissionCard({
   onRemove,
 }: {
   answer: MissionAnswer;
+  unchecked: string | undefined;
   name: string;
   /** What Coven needs to start a mission, to explain one it couldn't. */
   ready: Ready | undefined;
@@ -1067,15 +1100,17 @@ function MissionCard({
   if (!view) {
     const [pill, tone] = KIND_PILL[answer.kind] ?? ['Mission', 'neutral'];
     const text =
-      answer.kind === 'checking'
-        ? 'Checking whether Coven received this mission. Chat will keep asking.'
-        : answer.kind === 'never-sent'
-          ? 'This mission never reached Coven, so nothing ran.'
-          : answer.kind === 'gone'
-            ? 'Coven no longer has this mission. It may belong to a different Coven setup.'
-            : answer.kind === 'unverified'
-              ? 'Chat kept this mission, but its original owner could not be verified after restart.'
-              : 'Restore the original Coven setup to view this mission.';
+      answer.kind === 'unreachable'
+        ? 'Chat can’t check this mission with Coven right now. Chat will keep asking.'
+        : answer.kind === 'checking'
+          ? 'Checking whether Coven received this mission. Chat will keep asking.'
+          : answer.kind === 'never-sent'
+            ? 'This mission never reached Coven, so nothing ran.'
+            : answer.kind === 'gone'
+              ? 'Coven no longer has this mission. It may belong to a different Coven setup.'
+              : answer.kind === 'unverified'
+                ? 'Chat kept this mission, but its original owner could not be verified after restart.'
+                : 'Restore the original Coven setup to view this mission.';
     return (
       <li className="coven-mission fr-card fr-card--lift" data-kind={answer.kind}>
         <div className="coven-mission-head">
@@ -1084,11 +1119,12 @@ function MissionCard({
           </StatusPill>
         </div>
         <p className="coven-mission-reason">{text}</p>
+        {answer.kind === 'unreachable' ? <TechnicalDetails detail={[answer.message]} /> : null}
         {answer.kind === 'gone' ? (
           removeAction
         ) : (
           <div className="coven-missions-actions">
-            {answer.kind === 'checking' || answer.kind === 'mismatch' ? (
+            {watching(answer) || answer.kind === 'mismatch' ? (
               <FamButton size="sm" onClick={onCheck}>
                 Check again
               </FamButton>
@@ -1102,6 +1138,11 @@ function MissionCard({
       </li>
     );
   }
+  // A finished mission can't change, so only an open one can be out of date.
+  const stale = !view.terminal && unchecked !== undefined;
+  const [pill, tone]: [string, PillTone] = stale
+    ? UNCHECKED_PILL
+    : [STATE_LABEL[view.state], STATE_TONE[view.state]];
   const stopUnconfirmed =
     !view.terminal &&
     (view.cancellation === 'pending' || view.cancellation === 'recovery_required');
@@ -1144,11 +1185,16 @@ function MissionCard({
     <li className="coven-mission fr-card fr-card--lift" data-state={view.state}>
       <div className="coven-mission-head">
         <span className="coven-mission-title">{view.statement}</span>
-        <StatusPill tone={STATE_TONE[view.state]} className="coven-mission-state">
-          {STATE_LABEL[view.state]}
+        <StatusPill tone={tone} className="coven-mission-state">
+          {pill}
         </StatusPill>
       </div>
-      {stopUnconfirmed ? (
+      {stale ? (
+        <output className="coven-mission-reason">
+          Chat can’t check this mission with Coven right now. It was last seen as “
+          {STATE_LABEL[view.state]}”, which may be out of date. Chat will keep asking.
+        </output>
+      ) : stopUnconfirmed ? (
         <output className="coven-mission-reason">
           {view.cancellation === 'pending'
             ? 'Coven received the stop request. The mission may still be running.'
@@ -1224,9 +1270,10 @@ function MissionCard({
           `Mission ${view.missionId}`,
           `Owner ${view.principalId}`,
           `Format ${view.envelopeId}`,
+          ...(stale ? [unchecked] : []),
         ]}
       />
-      {stopUnconfirmed || held ? (
+      {stale || stopUnconfirmed || held ? (
         <div className="coven-missions-actions">
           <FamButton size="sm" onClick={onCheck}>
             Check again

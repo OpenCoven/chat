@@ -804,3 +804,52 @@ fn a_watch_marks_the_mission_held_and_keeps_following() {
     );
     assert_eq!(missions.record(&id).unwrap().phase, Phase::Committed);
 }
+
+#[test]
+fn a_watch_outlives_a_daemon_restart_and_shows_what_became_of_the_run() {
+    // Found in the real app: the watch ended on the first failed read, so the
+    // card said "Running" long after Coven knew better.
+    let missions = Missions::default();
+    let id = kept(&missions, "chat-mission:watch-restart", "restart.before");
+    let coven = Replay::new(&[
+        "restart.before",
+        "restart.daemon-down.get",
+        "restart.daemon-down.get",
+        "restart.after",
+    ]);
+    let run = |args: &[&str], input: Option<&[u8]>| coven.run(args, input);
+    let open = Watch::default();
+    let seen = RefCell::new(Vec::new());
+    watch(&missions, &run, &id, &open, &|answer| {
+        seen.borrow_mut().push(match &answer {
+            MissionAnswer::View { mission } => mission.state.clone(),
+            MissionAnswer::Unreachable {
+                mission_id,
+                message,
+            } => {
+                assert_eq!(mission_id, &id);
+                assert!(message.contains("no running Coven daemon"), "{message}");
+                "unreachable".into()
+            }
+            other => panic!("unexpected {other:?}"),
+        });
+        if seen.borrow().len() == 3 {
+            open.stop.store(true, Ordering::SeqCst);
+        }
+        Ok(())
+    })
+    .unwrap();
+    // Said once, however many reads fail.
+    assert_eq!(*seen.borrow(), ["running", "unreachable", "reconciling"]);
+    assert!(coven.done());
+    assert_eq!(missions.record(&id).unwrap().phase, Phase::Committed);
+}
+
+#[test]
+fn a_watch_of_a_mission_chat_forgot_ends() {
+    let missions = Missions::default();
+    let coven = Replay::new(&[]);
+    let run = |args: &[&str], input: Option<&[u8]>| coven.run(args, input);
+    let id = mission_id_for("chat-mission:forgotten");
+    assert!(watch(&missions, &run, &id, &Watch::default(), &|_| Ok(())).is_err());
+}

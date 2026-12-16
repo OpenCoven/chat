@@ -442,6 +442,9 @@ pub(crate) enum MissionAnswer {
     /// The answer was about a different mission, familiar or owner, and was
     /// dropped.
     Mismatch { mission_id: String },
+    /// Chat could not ask Coven about the mission just now, so nothing new is
+    /// known about it. A watch keeps asking.
+    Unreachable { mission_id: String, message: String },
 }
 
 /// Whether a familiar can take a mission, and what the window must show the
@@ -1908,16 +1911,7 @@ pub(crate) async fn mission_get(
     mission_id: String,
 ) -> Result<MissionAnswer, String> {
     let missions = opened(&app, &state)?;
-    blocking(move || {
-        read(
-            &missions,
-            &live,
-            &mission_id,
-            SystemTime::now(),
-            &pause_between_sends,
-        )
-    })
-    .await
+    blocking(move || read_now(&missions, &live, &mission_id, &pause_between_sends)).await
 }
 
 #[tauri::command]
@@ -1999,6 +1993,23 @@ fn next_read(held: bool, unchanged: u32) -> Duration {
     (WATCH_INTERVAL * 2u32.pow((unchanged / 5).min(5))).min(HELD_INTERVAL)
 }
 
+/// [`read`], with a Coven that couldn't be asked as an answer of its own. Only
+/// a mission Chat doesn't hold is an error.
+fn read_now(
+    missions: &Missions,
+    run: Run,
+    mission_id: &str,
+    pause: &dyn Fn(usize),
+) -> Result<MissionAnswer, String> {
+    read(missions, run, mission_id, SystemTime::now(), pause).or_else(|message| {
+        missions.record(mission_id)?;
+        Ok(MissionAnswer::Unreachable {
+            mission_id: mission_id.to_owned(),
+            message,
+        })
+    })
+}
+
 /// The watch loop: one read per interval, each answer sent once when it
 /// differs from the last one sent.
 fn watch(
@@ -2014,13 +2025,17 @@ fn watch(
         if open.stop.load(Ordering::SeqCst) {
             return Ok(());
         }
-        let answer = read(missions, run, mission_id, SystemTime::now(), &|_| {})?;
-        let held =
-            matches!(&answer, MissionAnswer::View { mission } if mission.state == "reconciling");
+        let answer = read_now(missions, run, mission_id, &|_| {})?;
+        // Neither one uses up a place: Coven may never answer differently.
+        let held = match &answer {
+            MissionAnswer::View { mission } => mission.state == "reconciling",
+            MissionAnswer::Unreachable { .. } => true,
+            _ => false,
+        };
         open.held.store(held, Ordering::SeqCst);
         let done = match &answer {
             MissionAnswer::View { mission } => mission.terminal,
-            MissionAnswer::Checking { .. } => false,
+            MissionAnswer::Checking { .. } | MissionAnswer::Unreachable { .. } => false,
             _ => true,
         };
         // Views only move forward; an older revision is a late answer.

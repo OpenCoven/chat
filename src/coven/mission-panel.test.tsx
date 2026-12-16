@@ -1077,6 +1077,47 @@ describe('What a mission may read', () => {
   });
 });
 
+describe('Reading saved missions', () => {
+  // The host takes four calls at a time and refuses the rest as busy. Reading
+  // every saved mission at once failed with three of them, in the real app.
+  it('asks about a few at a time, so the host never turns one away', async () => {
+    const ids = Array.from({ length: 12 }, (_, n) => `mission-${n.toString(16).padStart(32, '0')}`);
+    let busy = 0;
+    let most = 0;
+    const api = client({
+      list: vi.fn().mockResolvedValue(ids.map((missionId) => ({ missionId, phase: 'terminal' }))),
+      get: vi.fn(async (missionId: string) => {
+        busy += 1;
+        most = Math.max(most, busy);
+        await new Promise((done) => setTimeout(done, 1));
+        busy -= 1;
+        return { kind: 'view' as const, mission: view({ missionId, statement: missionId }) };
+      }),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    for (const id of ids) expect(await screen.findByText(id)).toBeVisible();
+    expect(most).toBeLessThanOrEqual(2);
+    expect(screen.queryByText('Chat couldn’t load earlier missions')).toBeNull();
+  });
+
+  it('shows the rest when one can’t be read', async () => {
+    const other = `mission-${'d'.repeat(32)}`;
+    const api = client({
+      list: vi.fn().mockResolvedValue([
+        { missionId: ID, phase: 'terminal' },
+        { missionId: other, phase: 'terminal' },
+      ]),
+      get: vi.fn(async (id: string) => {
+        if (id === ID) throw new Error('unreadable');
+        return { kind: 'view' as const, mission: view({ missionId: other, statement: 'Other' }) };
+      }),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    expect(await screen.findByText('Other')).toBeVisible();
+    expect(await screen.findByText('Chat couldn’t load earlier missions')).toBeVisible();
+  });
+});
+
 describe('What stops a mission, and what to do about it', () => {
   const unavailable = (reason: string, detail = '') =>
     client({ prepare: vi.fn().mockResolvedValue({ status: 'unavailable', reason, detail }) });
@@ -1093,6 +1134,12 @@ describe('What stops a mission, and what to do about it', () => {
       title: 'Coven couldn’t read your saved API key',
       text: 'Save it again',
       command: 'pbpaste | coven automations api-key set',
+    },
+    {
+      reason: 'familiar-inactive',
+      title: 'Sage’s current version was withdrawn',
+      text: 'Change Sage’s role or files, run this command in a terminal to record the new version, then choose Try again.',
+      command: 'coven familiar-ledger adopt sage',
     },
     {
       reason: 'unsupported-computer',
@@ -1213,6 +1260,68 @@ describe('A mission whose outcome Coven can’t confirm', () => {
     expect(screen.queryByRole('button', { name: 'Cancel mission' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
     await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
+  });
+
+  it('stops claiming a state it can’t check, then shows the one Coven gives', async () => {
+    let push: (answer: MissionAnswer) => void = () => {};
+    const raw =
+      "Chat couldn't read the mission from Coven. Error: no running Coven daemon was found";
+    const running = { ...queued(), state: 'running' as const, revision: 2, attempts: 1 };
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'committed' }]),
+      get: vi.fn().mockResolvedValue({ kind: 'view', mission: running }),
+      watch: vi.fn((_id: string, onAnswer: (answer: MissionAnswer) => void) => {
+        push = onAnswer;
+        return new Promise<void>(() => {});
+      }),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    expect(await screen.findByText('Running')).toBeVisible();
+    act(() => push({ kind: 'unreachable', missionId: ID, message: raw }));
+    expect(screen.queryByText('Running')).toBeNull();
+    expect(screen.getByText('Can’t check')).toBeVisible();
+    expect(
+      screen.getByText(
+        'Chat can’t check this mission with Coven right now. It was last seen as “Running”, which may be out of date. Chat will keep asking.',
+      ),
+    ).toBeVisible();
+    // The raw message waits under Technical details, and nothing offers to cancel.
+    expect(screen.getByText(raw)).not.toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Cancel mission' })).toBeNull();
+    act(() => push({ kind: 'view', mission: held({ revision: 3 }) }));
+    expect(screen.getByText('Outcome unknown')).toBeVisible();
+    expect(screen.queryByText('Can’t check')).toBeNull();
+  });
+
+  it('keeps asking about a saved mission Coven can’t be asked about yet', async () => {
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'committed' }]),
+      get: vi.fn().mockResolvedValue({ kind: 'unreachable', missionId: ID, message: 'down' }),
+      watch: vi.fn(() => new Promise<void>(() => {})),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    expect(
+      await screen.findByText(
+        'Chat can’t check this mission with Coven right now. Chat will keep asking.',
+      ),
+    ).toBeVisible();
+    expect(api.watch).toHaveBeenCalledWith(ID, expect.any(Function));
+    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+  });
+
+  it('says a cancel that never reached Coven cancelled nothing', async () => {
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'committed' }]),
+      get: vi.fn().mockResolvedValue({ kind: 'view', mission: queued() }),
+      cancel: vi.fn().mockResolvedValue({ kind: 'not-sent', message: 'no daemon' }),
+      watch: vi.fn(() => new Promise<void>(() => {})),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel mission' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel mission' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Chat couldn’t reach Coven, so the mission wasn’t cancelled and may still be running. Check that Coven is running, then cancel again.',
+    );
   });
 
   it('shows a late view from a watch only while it is newer', async () => {

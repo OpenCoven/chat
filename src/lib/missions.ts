@@ -117,7 +117,9 @@ export type MissionAnswer =
   | { kind: 'gone'; missionId: string }
   | { kind: 'settled'; mission: MissionView }
   | { kind: 'unverified'; missionId: string }
-  | { kind: 'mismatch'; missionId: string };
+  | { kind: 'mismatch'; missionId: string }
+  /** Chat couldn't ask Coven just now; a watch keeps asking. */
+  | { kind: 'unreachable'; missionId: string; message: string };
 
 export type MissionEntry = { missionId: string; phase: 'sending' | 'committed' | 'terminal' };
 
@@ -305,6 +307,12 @@ export function isMissionAnswer(value: unknown): value is MissionAnswer {
           value.currentRevisionId,
           (revision) => typeof revision === 'string' && REVISION_ID.test(revision),
         )
+      );
+    case 'unreachable':
+      return (
+        missionId(value.missionId) &&
+        typeof value.message === 'string' &&
+        value.message.length <= 4096
       );
     case 'not-sent':
       return typeof value.message === 'string' && value.message.length <= 2048;

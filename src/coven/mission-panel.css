@@ -1,3 +1,8 @@
+/* One column no wider than the panel: a long title ends in an ellipsis there. */
+.coven-missions {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .coven-missions .fr-card {
   padding: 12px;
 }
