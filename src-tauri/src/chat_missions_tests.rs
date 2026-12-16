@@ -9,6 +9,9 @@ impl Scratch {
     fn new() -> Self {
         let path = std::env::temp_dir().join(format!("chat-missions-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&path).unwrap();
+        // Chat sends a project only by its real path.
+        #[cfg(unix)]
+        let path = path.canonicalize().unwrap();
         Self(path)
     }
     fn path(&self) -> &Path {
@@ -328,7 +331,7 @@ fn key_saved() -> Step {
 
 /// Prepares on a computer missions run on, with another Claude Code installed.
 fn prepared(run: Run, familiar_id: &str) -> Result<MissionPreparation, String> {
-    prepare(run, true, &|| Some("2.1.348".into()), familiar_id)
+    prepare(run, true, &|| Claude::Found("2.1.348".into()), familiar_id)
 }
 
 /// `coven --version` printing `line`.
@@ -374,6 +377,7 @@ fn preparing_names_the_exact_revision_and_envelope() {
             envelope_digest: DIGEST.into(),
             claude_needed: "2.1.305",
             claude_found: Some("2.1.348".into()),
+            claude_unknown: false,
             claude_install: "claude install 2.1.305".into(),
         }
     );
@@ -1896,6 +1900,187 @@ fn concurrent_cancellation_keeps_one_durable_key_until_bound_settlement() {
     ));
     assert_eq!(fake.calls()[0].key(), key);
     assert!(reopened.record(&id).unwrap().cancel_key.is_none());
+}
+
+/// What Coven says while the run it must stop is still starting. It keeps the
+/// request, and stops the run only when the same key asks again.
+fn cancel_pending(call: &Call) -> Result<CliOutput, RunFailure> {
+    rejected(
+        call,
+        "mission.cancel.v1",
+        json!({"code":"CANCEL_PENDING","message":"replay this cancellation once it has started","retryable":true}),
+    )
+}
+
+fn with_cancellation(id: &str, revision: u64, state: &str, outcome: &str) -> Value {
+    let mut view = view(id, revision, state);
+    view["cancellation"] = json!({ "cancellationId": "mc:1", "requestedAt": "2026-10-18T12:00:02.000Z", "outcome": outcome });
+    view
+}
+
+#[test]
+fn a_cancel_during_launch_is_asked_again_with_its_key_until_it_lands() {
+    let missions = Missions::default();
+    let id = record(
+        &missions,
+        "chat-mission:cancel-launch",
+        Phase::Committed,
+        None,
+    );
+    let pending = |call: &Call| {
+        printed(
+            0,
+            &with_cancellation(&call.mission_id(), 3, "cancelling", "pending"),
+        )
+    };
+    let fake = Fake::new(vec![
+        step(cancel_pending),
+        step(cancel_pending),
+        step(cancel_pending),
+        step(pending),
+        // The watch takes over from here.
+        step(pending),
+        step(cancel_pending),
+        step(cancel_pending),
+        step(cancel_pending),
+        step(pending),
+        step(pending),
+        step(|call| {
+            let view = with_cancellation(&call.mission_id(), 4, "cancelled", "cancelled");
+            applied(
+                call,
+                "mission.cancel.v1",
+                "committed",
+                json!({ "cancellation": view["cancellation"], "mission": view }),
+            )
+        }),
+    ]);
+    let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
+    let MissionAnswer::View { mission } = cancel(&missions, &run, &id, &no_pause).unwrap() else {
+        panic!("a pending cancel shows the mission");
+    };
+    assert_eq!(mission.state, "cancelling");
+    let key = missions.record(&id).unwrap().cancel_key.unwrap();
+    let states = RefCell::new(Vec::new());
+    watch(&missions, &run, &id, &Watch::default(), &|answer| {
+        let MissionAnswer::View { mission } = answer else {
+            panic!("unexpected {answer:?}");
+        };
+        states.borrow_mut().push(mission.state.clone());
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(*states.borrow(), ["cancelling", "cancelled"]);
+    let calls = fake.calls();
+    let cancels: Vec<_> = calls
+        .iter()
+        .filter(|call| call.args[1] == "cancel")
+        .collect();
+    assert_eq!(cancels.len(), 7);
+    assert!(cancels.iter().all(|call| call.key() == key));
+}
+
+#[test]
+fn a_watch_asks_again_for_a_cancel_whose_answer_was_lost() {
+    let missions = Missions::default();
+    let id = record(
+        &missions,
+        "chat-mission:cancel-lost",
+        Phase::Committed,
+        None,
+    );
+    let fake = Fake::new(vec![
+        step(unknown),
+        step(unknown),
+        step(unknown),
+        step(|call| printed(0, &view(&call.mission_id(), 2, "running"))),
+        step(|call| {
+            let view = with_cancellation(&call.mission_id(), 3, "cancelled", "cancelled");
+            applied(
+                call,
+                "mission.cancel.v1",
+                "committed",
+                json!({ "cancellation": view["cancellation"], "mission": view }),
+            )
+        }),
+    ]);
+    let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
+    assert!(matches!(
+        cancel(&missions, &run, &id, &no_pause).unwrap(),
+        MissionAnswer::Checking { .. }
+    ));
+    let last = RefCell::new(String::new());
+    watch(&missions, &run, &id, &Watch::default(), &|answer| {
+        if let MissionAnswer::View { mission } = answer {
+            *last.borrow_mut() = mission.state.clone();
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(*last.borrow(), "cancelled");
+}
+
+#[test]
+fn one_refused_read_is_not_an_answer_about_the_mission() {
+    let missions = Missions::default();
+    let id = record(
+        &missions,
+        "chat-mission:read-refused",
+        Phase::Committed,
+        None,
+    );
+    let fake = Fake::new(vec![
+        step(|call| {
+            printed(
+                1,
+                &json!({"missionId": call.mission_id(), "error": {"code":"INTERNAL","message":"database is locked"}}),
+            )
+        }),
+        step(|call| printed(0, &view(&call.mission_id(), 3, "completed"))),
+    ]);
+    let run = |args: &[&str], input: Option<&[u8]>| fake.run(args, input);
+    let kinds = RefCell::new(Vec::new());
+    watch(&missions, &run, &id, &Watch::default(), &|answer| {
+        kinds.borrow_mut().push(match answer {
+            MissionAnswer::Unreachable { message, .. } => {
+                assert!(message.contains("database is locked"), "{message}");
+                "unreachable"
+            }
+            MissionAnswer::View { .. } => "view",
+            other => panic!("unexpected {other:?}"),
+        });
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(*kinds.borrow(), ["unreachable", "view"]);
+}
+
+#[test]
+fn an_internal_error_never_settles_a_submit() {
+    // Coven can fail after it committed the mission, and answers INTERNAL.
+    let project = Scratch::new();
+    let missions = Missions::default();
+    let fake = Fake::new(vec![
+        step(|call| {
+            rejected(
+                call,
+                "mission.submit.v1",
+                json!({"code":"INTERNAL","message":"launch failed"}),
+            )
+        }),
+        step(|call| {
+            applied(
+                call,
+                "mission.submit.v1",
+                "replayed",
+                json!({"missionId": call.mission_id(), "mission": view(&call.mission_id(), 1, "queued")}),
+            )
+        }),
+    ]);
+    let (answer, id) = submitted(&missions, &fake, project.path());
+    assert!(matches!(answer, MissionAnswer::View { .. }), "{answer:?}");
+    assert_eq!(missions.record(&id).unwrap().phase, Phase::Committed);
+    assert_eq!(fake.calls()[0].key(), fake.calls()[1].key());
 }
 
 #[test]

@@ -226,15 +226,60 @@ fn a_withdrawn_familiar_leaves_its_mission_open_until_coven_settles_it() {
 
 #[test]
 fn the_published_coven_can_take_a_mission() {
-    let coven = Replay::new(&["version", "envelopes", "key.saved", "revoke.history"]);
-    let run = |args: &[&str], input: Option<&[u8]>| coven.run(args, input);
-    let MissionPreparation::Unavailable { reason, .. } =
-        prepare(&run, true, &|| None, "moss").unwrap()
-    else {
-        panic!("a withdrawn familiar can't take a mission");
+    // The recorded history, as it was before the familiar was withdrawn.
+    let recorded_history = recorded("revoke.history")["stdout"].clone();
+    let familiar = recorded_history["roots"][0]["familiarId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let prepared = |active: bool, claude: &dyn Fn() -> Claude| {
+        let coven = Replay::new(&["version", "envelopes", "key.saved"]);
+        let mut history = recorded_history.clone();
+        if active {
+            let revisions = history["roots"][0]["revisions"].as_array_mut().unwrap();
+            let head = revisions.last_mut().unwrap();
+            head["status"] = json!("active");
+        }
+        let run = |args: &[&str], input: Option<&[u8]>| {
+            if args[0] != "familiar-ledger" {
+                return coven.run(args, input);
+            }
+            Ok(CliOutput {
+                code: Some(0),
+                stdout: history.to_string().into_bytes(),
+                stderr: String::new(),
+            })
+        };
+        prepare(&run, true, claude, &familiar).unwrap()
     };
-    // Chat got past the envelope and the key, and stopped at the familiar.
-    assert_eq!(reason, "familiar-inactive");
+    assert!(matches!(
+        prepared(false, &|| Claude::Missing),
+        MissionPreparation::Unavailable {
+            reason: "familiar-inactive",
+            ..
+        }
+    ));
+    for (claude, found, unknown) in [
+        (Claude::Found("2.1.305".into()), Some("2.1.305"), false),
+        (Claude::Missing, None, false),
+        // A slow or odd answer isn't proof that Claude Code is missing.
+        (Claude::Unknown, None, true),
+    ] {
+        let MissionPreparation::Ready {
+            envelope_digest,
+            claude_found,
+            claude_unknown,
+            ..
+        } = prepared(true, &|| claude.clone())
+        else {
+            panic!("an active familiar can take a mission");
+        };
+        assert_eq!(
+            json!(envelope_digest),
+            recorded("submit.valid")["stdin"]["envelope"]["descriptorDigest"]["value"]
+        );
+        assert_eq!((claude_found.as_deref(), claude_unknown), (found, unknown));
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -326,19 +371,19 @@ fn chat_sends_the_payload_the_published_coven_committed() {
 #[test]
 fn every_scope_coven_refuses_is_refused_before_anything_is_sent() {
     let project = Project::new();
-    for case in [
-        "empty",
-        "dot",
-        "dot-recursive",
-        "top-recursive",
-        "parent",
-        "absolute",
-        "glob",
-        "backslash",
-        "colon",
-        "dot-prefix",
-        "trailing-slash",
-        "33",
+    for (case, why) in [
+        ("empty", "at least one"),
+        ("dot", "Use a path inside the project"),
+        ("dot-recursive", "Use a path inside the project"),
+        ("top-recursive", "top-level folder"),
+        ("parent", "Use a path inside the project"),
+        ("absolute", "Use a path inside the project"),
+        ("glob", "Use a path inside the project"),
+        ("backslash", "Use a path inside the project"),
+        ("colon", "Use a path inside the project"),
+        ("dot-prefix", "Use a path inside the project"),
+        ("trailing-slash", "Use a path inside the project"),
+        ("33", "at most 32"),
     ] {
         let sent = recorded(&format!("scope.{case}"));
         assert_eq!(
@@ -359,17 +404,16 @@ fn every_scope_coven_refuses_is_refused_before_anything_is_sent() {
         let missions = Missions::default();
         let coven = Replay::new(&[]);
         let run = |args: &[&str], input: Option<&[u8]>| coven.run(args, input);
-        assert!(
-            submit(
-                &missions,
-                &run,
-                &mission(&project.0, scopes),
-                at(NOW),
-                &no_pause
-            )
-            .is_err(),
-            "{case}"
-        );
+        let refused = submit(
+            &missions,
+            &run,
+            &mission(&project.0, scopes),
+            at(NOW),
+            &no_pause,
+        )
+        .unwrap_err();
+        // The rule refuses it, not the file being absent from this project.
+        assert!(refused.contains(why), "{case}: {refused}");
         assert!(coven.calls().is_empty(), "{case}");
         assert!(missions.list("wren").unwrap().is_empty(), "{case}");
     }
@@ -413,6 +457,97 @@ fn chat_refuses_what_coven_would_take_but_could_not_serve() {
             .len(),
         2
     );
+}
+
+#[test]
+fn a_long_folder_is_cut_and_says_so() {
+    let project = Project::new();
+    let folder = project.0.join("docs/many");
+    fs::create_dir(&folder).unwrap();
+    for n in 0..500 {
+        fs::write(folder.join(format!("{n:04}.md")), "x").unwrap();
+    }
+    let listed = json!(scopes::list(&project.0, "docs/many").unwrap());
+    assert_eq!(listed["entries"].as_array().unwrap().len(), 500);
+    assert_eq!(listed["more"], false);
+    fs::write(folder.join("0500.md"), "x").unwrap();
+    let listed = json!(scopes::list(&project.0, "docs/many").unwrap());
+    assert_eq!(listed["entries"].as_array().unwrap().len(), 500);
+    assert_eq!(listed["more"], true);
+}
+
+#[cfg(unix)]
+#[test]
+fn names_coven_cannot_take_are_neither_listed_nor_sent() {
+    let project = Project::new();
+    for name in ["nul.md", "COM1", "line\nbreak.md", "a:b.md", "dot."] {
+        fs::write(project.0.join("docs").join(name), "x").unwrap();
+        assert!(project
+            .check(&[(&format!("docs/{name}"), false)])
+            .unwrap_err()
+            .contains("Use a path inside the project"));
+    }
+    let listed = json!(scopes::list(&project.0, "docs").unwrap());
+    let names: Vec<_> = listed["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(names, ["guide.md"]);
+}
+
+#[test]
+fn a_file_coven_would_not_open_is_refused_by_name() {
+    let project = Project::new();
+    let big = project.0.join("docs/big.md");
+    fs::write(&big, vec![b'x'; 1024 * 1024]).unwrap();
+    assert!(project.check(&[("docs/big.md", false)]).is_ok());
+    fs::write(&big, vec![b'x'; 1024 * 1024 + 1]).unwrap();
+    assert!(project
+        .check(&[("docs/big.md", false)])
+        .unwrap_err()
+        .contains("larger than 1 MB"));
+    #[cfg(unix)]
+    {
+        fs::hard_link(project.0.join("README.md"), project.0.join("docs/twin.md")).unwrap();
+        assert!(project
+            .check(&[("docs/twin.md", false)])
+            .unwrap_err()
+            .contains("more than one name"));
+    }
+}
+
+#[test]
+fn a_request_coven_would_find_too_large_is_refused_in_plain_words() {
+    // Within the prompt's own limit, but each quote takes two bytes to send.
+    let project = Project::new();
+    let mut input = mission(&project.0, vec![scope("README.md", false)]);
+    input.prompt = "\"".repeat(32 * 1024);
+    let refused = submit_payload(&input, at(NOW)).unwrap_err();
+    assert!(refused.contains("Shorten"), "{refused}");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_reviewed_project_is_the_one_sent() {
+    // Review shows the folder as typed, so a link is turned down by name
+    // rather than sent as a folder the person never saw.
+    let project = Project::new();
+    let link = std::env::temp_dir()
+        .canonicalize()
+        .unwrap()
+        .join(format!("chat-link-{}", uuid::Uuid::new_v4()));
+    std::os::unix::fs::symlink(&project.0, &link).unwrap();
+    let refused = submit_payload(&mission(&link, vec![scope("README.md", false)]), at(NOW));
+    let declared = json!([{ "path": link }]);
+    let real = project.0.to_str().unwrap();
+    let listed = readable(&declared, real, "");
+    fs::remove_file(&link).unwrap();
+    let refused = refused.unwrap_err();
+    assert!(refused.contains(real), "{refused}");
+    // The folder it names can still be listed: it is the declared project.
+    assert!(listed.is_ok(), "{listed:?}");
 }
 
 #[cfg(unix)]
@@ -515,6 +650,10 @@ fn a_home_folder_or_covens_own_folder_is_never_a_project() {
     assert!(refused(&project.0), "a folder that holds it");
     assert!(refused(&project.0.join("docs")), "Coven's folder");
     assert!(!refused(&home.join("app")), "a project in the home folder");
+    // Coven's reader opens nothing in these, so the mission could only fail.
+    let keys = home.join(".claude/projects");
+    fs::create_dir_all(&keys).unwrap();
+    assert!(refused(&keys), "a folder that holds credentials");
 }
 
 // ---------------------------------------------------------------------------
@@ -691,7 +830,7 @@ fn a_changed_or_withdrawn_familiar_is_refused_with_nothing_recorded() {
 fn unavailable(cases: &[&'static str], here: bool) -> (&'static str, String) {
     let coven = Replay::new(cases);
     let run = |args: &[&str], input: Option<&[u8]>| coven.run(args, input);
-    match prepare(&run, here, &|| None, "wren").unwrap() {
+    match prepare(&run, here, &|| Claude::Missing, "wren").unwrap() {
         MissionPreparation::Unavailable { reason, detail } => (reason, detail),
         ready => panic!("expected unavailable, got {ready:?}"),
     }
@@ -852,4 +991,26 @@ fn a_watch_of_a_mission_chat_forgot_ends() {
     let run = |args: &[&str], input: Option<&[u8]>| coven.run(args, input);
     let id = mission_id_for("chat-mission:forgotten");
     assert!(watch(&missions, &run, &id, &Watch::default(), &|_| Ok(())).is_err());
+}
+
+#[test]
+fn a_mission_already_seen_held_never_waits_for_a_place() {
+    // Opening the tab reads each saved mission, then follows it.
+    let missions = Missions::default();
+    let id = kept(&missions, "chat-mission:held-place", "restart.after");
+    let coven = Replay::new(&["restart.after"]);
+    let run = |args: &[&str], input: Option<&[u8]>| coven.run(args, input);
+    let view = view_in(read(&missions, &run, &id, at(NOW), &no_pause).unwrap());
+    assert_eq!(view.state, "reconciling");
+    let _running: Vec<_> = (0..WATCH_LIMIT)
+        .map(|index| {
+            missions
+                .start_watch(&format!("mission-{index:032x}"))
+                .unwrap()
+        })
+        .collect();
+    assert!(missions
+        .start_watch(&format!("mission-{:032x}", 10))
+        .is_err());
+    assert!(missions.start_watch(&id).is_ok());
 }

@@ -41,6 +41,8 @@ export type MissionPreparation =
       claudeNeeded: string;
       /** The version Chat finds here. Coven looks for its own, so this only warns. */
       claudeFound?: string;
+      /** Chat couldn't tell which version is here, or whether one is. */
+      claudeUnknown?: boolean;
       /** The command that installs the needed version, for the person to run. */
       claudeInstall: string;
     }
@@ -347,6 +349,7 @@ export function isMissionPreparation(value: unknown): value is MissionPreparatio
     DIGEST.test(value.envelopeDigest) &&
     version(value.claudeNeeded) &&
     optional(value.claudeFound, version) &&
+    optional(value.claudeUnknown, (unknown) => typeof unknown === 'boolean') &&
     text(value.claudeInstall, 200)
   );
 }

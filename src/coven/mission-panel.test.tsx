@@ -233,7 +233,7 @@ describe('Missions tab', () => {
     expect(await screen.findByText('Couldn’t run')).toBeVisible();
     expect(
       screen.getByText(
-        'Nothing ran. Coven couldn’t start the mission, and didn’t say why. Check that Coven finds Claude Code 2.1.305 and that your saved Anthropic API key is the right one, then send it again.',
+        'Nothing ran. Coven couldn’t start the mission, and didn’t say why. Check that your saved Anthropic API key is the right one, and reinstall Claude Code 2.1.305 if it came from somewhere else. Coven also won’t start one on a computer where an organization manages Claude Code.',
       ),
     ).toBeVisible();
     expect(screen.getByText('Owner')).toBeVisible();
@@ -1015,15 +1015,39 @@ describe('What a mission may read', () => {
     render(<MissionPanel familiar={familiar} name="Sage" missions={client({ readable })} />);
     await screen.findByLabelText('Title');
     fireEvent.click(screen.getByRole('button', { name: 'Choose files and folders' }));
+    const late = answer;
     fireEvent.change(screen.getByLabelText('Project folder'), { target: { value: '/work/other' } });
+    // Open again for the new project, so a late answer would have somewhere to show.
+    fireEvent.click(screen.getByRole('button', { name: 'Choose files and folders' }));
+    expect(readable).toHaveBeenLastCalledWith('sage', '/work/other', '');
     await act(async () =>
-      answer({
+      late({
         path: '',
         entries: [{ name: 'old.md', path: 'old.md', folder: false, selectable: true }],
         more: false,
       }),
     );
     expect(screen.queryByRole('button', { name: 'Add old.md' })).toBeNull();
+  });
+
+  it('ignores a listing for a folder the person has left', async () => {
+    const answers: Array<(value: Awaited<ReturnType<Missions['readable']>>) => void> = [];
+    const readable = vi.fn(
+      () =>
+        new Promise<Awaited<ReturnType<Missions['readable']>>>((resolve) => {
+          answers.push(resolve);
+        }),
+    );
+    render(<MissionPanel familiar={familiar} name="Sage" missions={client({ readable })} />);
+    await screen.findByLabelText('Title');
+    fireEvent.click(screen.getByRole('button', { name: 'Choose files and folders' }));
+    const src = { name: 'src', path: 'src', folder: true, selectable: false };
+    await act(async () => answers[0]?.({ path: '', entries: [src], more: false }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open src' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the project folder' }));
+    const file = { name: 'old.md', path: 'src/old.md', folder: false, selectable: true };
+    await act(async () => answers[1]?.({ path: 'src', entries: [file], more: false }));
+    expect(screen.queryByRole('button', { name: 'Add src/old.md' })).toBeNull();
   });
 
   it('takes typed paths when Chat can’t list the project', async () => {
@@ -1078,9 +1102,8 @@ describe('What a mission may read', () => {
 });
 
 describe('Reading saved missions', () => {
-  // The host takes four calls at a time and refuses the rest as busy. Reading
-  // every saved mission at once failed with three of them, in the real app.
-  it('asks about a few at a time, so the host never turns one away', async () => {
+  // Each read starts Coven once, so a long list doesn't start it all at once.
+  it('asks about two at a time, not every one at once', async () => {
     const ids = Array.from({ length: 12 }, (_, n) => `mission-${n.toString(16).padStart(32, '0')}`);
     let busy = 0;
     let most = 0;
@@ -1096,6 +1119,8 @@ describe('Reading saved missions', () => {
     });
     render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
     for (const id of ids) expect(await screen.findByText(id)).toBeVisible();
+    // Newest first, as the host lists them.
+    expect(screen.getAllByText(/^mission-/).map((title) => title.textContent)).toEqual(ids);
     expect(most).toBeLessThanOrEqual(2);
     expect(screen.queryByText('Chat couldn’t load earlier missions')).toBeNull();
   });
@@ -1204,7 +1229,7 @@ describe('What stops a mission, and what to do about it', () => {
     render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
     expect(
       await screen.findByText(
-        'Nothing ran. Coven couldn’t start the mission. It needs Claude Code 2.1.305, and Chat found 2.1.348.',
+        'Nothing ran. Coven couldn’t start the mission, and didn’t say why. It needs Claude Code 2.1.305, and Chat now finds 2.1.348.',
       ),
     ).toBeVisible();
   });
@@ -1214,16 +1239,19 @@ describe('What stops a mission, and what to do about it', () => {
     'runtime_unavailable',
     'familiar_revision_stale',
     'expired_before_dispatch',
-  ] as const)('never says nothing ran once a run started (%s)', async (reason) => {
-    const api = client({
-      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
-      get: vi.fn().mockResolvedValue({ kind: 'view', mission: view({ reason, attempts: 1 }) }),
-    });
-    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
-    expect(await screen.findByText('Why does the build fail?')).toBeVisible();
-    expect(screen.queryByText(/Nothing ran/)).toBeNull();
-    expect(screen.getByText(/It had started, so part of it may have run\./)).toBeVisible();
-  });
+  ] as const)(
+    'claims neither a run nor nothing once Coven opened an attempt (%s)',
+    async (reason) => {
+      const api = client({
+        list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+        get: vi.fn().mockResolvedValue({ kind: 'view', mission: view({ reason, attempts: 1 }) }),
+      });
+      render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+      expect(await screen.findByText('Why does the build fail?')).toBeVisible();
+      expect(screen.queryByText(/Nothing ran/)).toBeNull();
+      expect(screen.queryByText(/had started/)).toBeNull();
+    },
+  );
 });
 
 describe('A mission whose outcome Coven can’t confirm', () => {
@@ -1307,6 +1335,62 @@ describe('A mission whose outcome Coven can’t confirm', () => {
     ).toBeVisible();
     expect(api.watch).toHaveBeenCalledWith(ID, expect.any(Function));
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+  });
+
+  it('keeps showing the mission when a cancel gets no answer', async () => {
+    const running = { ...queued(), state: 'running' as const, revision: 2, attempts: 1 };
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'committed' }]),
+      get: vi.fn().mockResolvedValue({ kind: 'view', mission: running }),
+      cancel: vi.fn().mockResolvedValue({ kind: 'checking', missionId: ID }),
+      watch: vi.fn(() => new Promise<void>(() => {})),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel mission' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel mission' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Coven didn’t confirm the cancel, so the mission may still be running. Chat will keep asking Coven to stop it.',
+    );
+    expect(screen.getByText(running.statement)).toBeVisible();
+    expect(screen.getByText('Running')).toBeVisible();
+    expect(screen.queryByText(/Checking whether Coven received/)).toBeNull();
+  });
+
+  it('never says a mission ran when Coven couldn’t start it', async () => {
+    // Coven opens the attempt before its last checks, so a refused launch can
+    // count one.
+    const refused = view({ attempts: 1, reason: 'authority_unavailable' });
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+      get: vi.fn().mockResolvedValue({ kind: 'view', mission: refused }),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    expect(await screen.findByText(/^Coven couldn’t start the mission/)).toBeVisible();
+    expect(screen.queryByText(/had started/)).toBeNull();
+  });
+
+  it('says a mission that expired on the way can be sent again', async () => {
+    const api = client({
+      submit: vi.fn().mockResolvedValue({
+        kind: 'refused',
+        code: 'VALIDATION_FAILED',
+        message: 'validUntil has already passed',
+      }),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    await compose();
+    fireEvent.click(screen.getByRole('button', { name: 'Send mission' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The mission expired before Coven took it, so it wasn’t started. Review it, then send it again.',
+    );
+  });
+
+  it('doesn’t claim Claude Code is missing when Chat couldn’t tell', async () => {
+    const { claudeFound: _, ...rest } = ready;
+    const api = client({ prepare: vi.fn().mockResolvedValue({ ...rest, claudeUnknown: true }) });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    expect(await screen.findByText(/Chat couldn’t tell which version is here/)).toBeVisible();
+    expect(screen.queryByText(/didn’t find Claude Code/)).toBeNull();
   });
 
   it('says a cancel that never reached Coven cancelled nothing', async () => {

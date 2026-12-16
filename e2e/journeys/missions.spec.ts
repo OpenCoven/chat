@@ -221,7 +221,7 @@ test('missions: update Coven, save a key, choose files, review, re-review after 
     await expect(inspector.getByText('Couldn’t run')).toBeVisible();
     await expect(
       inspector.getByText(
-        'Nothing ran. Coven couldn’t start the mission, and didn’t say why. Check that Coven finds Claude Code 2.1.305 and that your saved Anthropic API key is the right one, then send it again.',
+        'Nothing ran. Coven couldn’t start the mission, and didn’t say why. Check that your saved Anthropic API key is the right one, and reinstall Claude Code 2.1.305 if it came from somewhere else. Coven also won’t start one on a computer where an organization manages Claude Code.',
       ),
     ).toBeVisible();
     expect(await requests()).toContainEqual({

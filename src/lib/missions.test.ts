@@ -117,6 +117,8 @@ describe('mission answers from the host', () => {
     expect(isMissionPreparation(ready)).toBe(true);
     expect(isMissionPreparation({ ...ready, claudeFound: undefined })).toBe(true);
     expect(isMissionPreparation({ ...ready, claudeNeeded: undefined })).toBe(false);
+    expect(isMissionPreparation({ ...ready, claudeUnknown: true })).toBe(true);
+    expect(isMissionPreparation({ ...ready, claudeUnknown: 'yes' })).toBe(false);
     expect(isMissionPreparation({ ...ready, claudeInstall: undefined })).toBe(false);
     expect(isMissionPreparation({ ...ready, claudeFound: 'rm -rf' })).toBe(false);
     // A window never falls back to the older format.

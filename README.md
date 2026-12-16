@@ -587,6 +587,8 @@ Missions need all of these:
 - **Claude Code 2.1.305.** Coven can't start a mission with any other version. When Chat finds another one, or none, it shows the command to run. That changes the version for everything on the computer that uses Claude Code.
 - **Your own Anthropic API key**, saved with `pbpaste | coven automations api-key set`. Anthropic bills it, and a Claude subscription doesn't cover missions. What the familiar reads goes to Anthropic.
 
+Coven also won't start a mission on a computer where an organization manages Claude Code's settings, or with a Claude Code 2.1.305 that isn't Anthropic's own build. It doesn't say which check failed, so Chat lists what to try.
+
 Published Chat v0.1.10 asks for the older format, so its tab says read-only missions are unavailable. Keep Coven 0.5.3: downgrading can make the local database unreadable.
 
 We haven't yet seen a mission finish with a report on Coven 0.5.3, because that takes a paid model run. [What was checked](docs/verification/2026-12-16-missions-scoped-read.md)
@@ -602,14 +604,17 @@ Before your first mission, the tab lists these steps in short form above the for
    read, up to 32. Coven doesn't accept a whole project or a top-level folder with everything in
    it, so open the folder and add what's inside. Chat leaves out links, `.git` and `.env` files.
    For a project that isn't one of the familiar's own, type each path instead. Changing the
-   project empties the list.
+   project empties the list. Coven won't read a file over 1 MB or one that is a hard link, and
+   Chat says so before sending. If the project's path goes through a link, Chat asks for the real
+   path.
 3. **Review mission** shows exactly what will be sent: the title and instructions first, then the
    familiar and the version Coven has on record for it, the project, each file and folder it may
    read, where that goes, and the time limit. The exact revision is under **Technical details**. Nothing is sent until you choose
    **Send mission**.
 4. The mission then shows Coven's state for it, such as *Waiting to start*, *Running*,
    *Finished* or *Couldn't run*, with the reason in plain words. **Cancel mission** asks Coven to
-   stop one that hasn't finished, after you confirm.
+   stop one that hasn't finished, after you confirm. If Coven doesn't confirm the stop, Chat
+   keeps asking and says so.
 
 *Outcome unknown* means Coven can't confirm how a mission ended. With Coven 0.5.3 that follows a
 cancel, a time limit, a failed run or a Coven restart while the mission was running. Coven then

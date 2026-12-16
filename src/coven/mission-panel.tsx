@@ -26,7 +26,7 @@ import './mission-panel.css';
 const TIME_LIMITS = [5, 10, 15, 30, 60] as const;
 const STATEMENT_LIMIT = 200;
 const PROMPT_LIMIT = 32 * 1024;
-/** The host takes four calls at a time and refuses the rest as busy. */
+/** Each read starts Coven once, so a long list is read a little at a time. */
 const READS_AT_ONCE = 2;
 
 const STATE_LABEL: Record<MissionState, string> = {
@@ -83,27 +83,30 @@ const OLDER_FORMAT = 'r0-read.1';
 
 /** Why a mission never started, or stopped, and what to do about it. */
 function reasonText(view: MissionView, name: string, ready: Ready | undefined): string {
-  // Only a mission with no attempt is known to have done nothing.
-  const outcome =
-    view.attempts === 0 ? 'Nothing ran.' : 'It had started, so part of it may have run.';
+  // Only a mission with no attempt is known to have done nothing. Coven opens
+  // the attempt before its last checks, so one it refused to start can count
+  // one too: then Chat claims neither.
+  const nothing = view.attempts === 0 ? 'Nothing ran. ' : '';
   switch (view.reason as MissionReason) {
-    case 'authority_unavailable':
+    case 'authority_unavailable': {
       if (view.envelopeId === OLDER_FORMAT)
-        return `${outcome} The Coven you had then recorded missions but couldn’t run them.`;
+        return `${nothing}The Coven you had then recorded missions but couldn’t run them.`;
+      const unexplained = `${nothing}Coven couldn’t start the mission, and didn’t say why.`;
       if (ready?.claudeFound && ready.claudeFound !== ready.claudeNeeded)
-        return `${outcome} Coven couldn’t start the mission. It needs Claude Code ${ready.claudeNeeded}, and Chat found ${ready.claudeFound}.`;
-      return `${outcome} Coven couldn’t start the mission, and didn’t say why. Check that Coven finds Claude Code${ready ? ` ${ready.claudeNeeded}` : ''} and that your saved Anthropic API key is the right one, then send it again.`;
+        return `${unexplained} It needs Claude Code ${ready.claudeNeeded}, and Chat now finds ${ready.claudeFound}.`;
+      return `${unexplained} Check that your saved Anthropic API key is the right one, and reinstall Claude Code${ready ? ` ${ready.claudeNeeded}` : ''} if it came from somewhere else. Coven also won’t start one on a computer where an organization manages Claude Code.`;
+    }
     case 'runtime_unavailable':
-      return `${outcome} The tool this mission needs isn’t available in Coven.`;
+      return `${nothing}The tool this mission needs isn’t available in Coven.`;
     case 'envelope_unsupported':
-      return `${outcome} Coven no longer runs missions this way.`;
+      return `${nothing}Coven no longer runs missions this way.`;
     case 'expired_before_dispatch':
-      return `${outcome} Coven couldn’t start the mission in time. Send it again.`;
+      return `${nothing}Coven couldn’t start the mission in time. Send it again.`;
     case 'familiar_revision_stale':
-      return `${outcome} ${name} changed before the mission started. Send it again to use the current version.`;
+      return `${nothing}${name} changed before the mission started. Send it again to use the current version.`;
     case 'familiar_revision_revoked':
       return view.terminal
-        ? `${outcome} ${name}’s current version was withdrawn, so Coven stopped the mission.`
+        ? `${nothing || 'It had started, so part of it may have run. '}${name}’s current version was withdrawn, so Coven stopped the mission.`
         : `${name}’s current version was withdrawn while the mission ran. Coven asked it to stop, but can’t confirm that it did.`;
     case 'grant_revoked':
       return 'Your permission for this mission was withdrawn, so Coven stopped it.';
@@ -206,7 +209,11 @@ function refusalText(answer: Extract<MissionAnswer, { kind: 'refused' }>, name: 
     case 'AUTHORITY_REQUIRED':
       return 'Coven’s setup on this computer changed, so this mission wasn’t started. Choose Review mission to check it again.';
     case 'NOT_FOUND':
-      return `Coven doesn’t recognize ${name} or this project any more. The mission wasn’t started. Choose Try again to reload.`;
+      return `Coven doesn’t recognize ${name} or this project any more. The mission wasn’t started. Check both, then review it again.`;
+    case 'VALIDATION_FAILED':
+      if (answer.message.includes('validUntil'))
+        return 'The mission expired before Coven took it, so it wasn’t started. Review it, then send it again.';
+      return `Coven didn’t accept the mission, so it wasn’t started. Coven said: ${answer.message || answer.code}`;
     default:
       return `Coven didn’t accept the mission: ${answer.message || answer.code}. It wasn’t started.`;
   }
@@ -358,6 +365,8 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
   // All cards in this panel depend on the same selected Coven store.
   const ownerGeneration = useRef(0);
   const pendingReads = useRef(new Set<string>());
+  // The saved missions in the host's order. One sent since isn't in it.
+  const order = useRef<string[]>([]);
   const record = useCallback(
     (missionId: string, answer: MissionAnswer) => {
       if (answer.kind === 'mismatch') {
@@ -379,7 +388,14 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
       if (view && view.familiarId !== current.current) return;
       setTracked((list) => {
         const at = list.findIndex((item) => item.missionId === missionId);
-        if (at < 0) return [{ missionId, answer }, ...list];
+        if (at < 0) {
+          // Newest first: a mission just sent leads, and the saved ones keep
+          // the host's order whichever is read first.
+          const place = (id: string) => order.current.indexOf(id);
+          return [{ missionId, answer }, ...list].sort(
+            (a, b) => place(a.missionId) - place(b.missionId),
+          );
+        }
         const next = [...list];
         const shown = list[at]?.answer;
         next[at] =
@@ -451,7 +467,10 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
     void missions
       .list(familiarId)
       .then(async (list) => {
-        if (alive) setSaved(list.length);
+        if (alive) {
+          setSaved(list.length);
+          order.current = list.map((entry) => entry.missionId);
+        }
         const waiting = [...list];
         // All of them, so an owner change also covers the ones not read yet.
         if (alive) for (const entry of list) pendingReads.current.add(entry.missionId);
@@ -591,7 +610,24 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
       if (current.current !== familiarId || generation !== ownerGeneration.current) return;
       switch (answer.kind) {
         case 'refused':
-          setNotice(`Coven refused: ${answer.message || answer.code}`);
+          setNotice(
+            operation === 'cancel'
+              ? `Coven didn’t accept the cancel, so the mission may still be running. Coven said: ${answer.message || answer.code}`
+              : `Coven couldn’t check this mission. Coven said: ${answer.message || answer.code}`,
+          );
+          return;
+        case 'checking':
+          // The mission is known; only the cancel is unanswered. The watch
+          // asks again with the same key.
+          if (operation === 'cancel') {
+            setNotice(
+              'Coven didn’t confirm the cancel, so the mission may still be running. Chat will keep asking Coven to stop it.',
+            );
+            follow(missionId);
+            return;
+          }
+          record(missionId, answer);
+          follow(missionId);
           return;
         case 'not-sent':
           setNotice(
@@ -921,6 +957,21 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
 function ClaudeNotice({ ready, onRetry }: { ready: Ready; onRetry: () => void }) {
   const { claudeNeeded: needed, claudeFound: found, claudeInstall: command } = ready;
   if (found === needed) return null;
+  if (ready.claudeUnknown)
+    return (
+      <InspectorNotice
+        tone="warning"
+        title={`Missions need Claude Code ${needed}`}
+        action={
+          <FamButton size="sm" onClick={onRetry}>
+            Try again
+          </FamButton>
+        }
+      >
+        Chat couldn’t tell which version is here, because Claude Code didn’t answer. Choose Try
+        again. If that keeps happening, run claude --version in a terminal to see what it says.
+      </InspectorNotice>
+    );
   return (
     <InspectorNotice
       tone="warning"

@@ -15,7 +15,7 @@
 //! task body.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -34,8 +34,8 @@ use sha2::{Digest, Sha256};
 use tauri::{ipc::Channel, AppHandle, Manager, State};
 
 use super::{
-    blocking, child_env, home, pipe_reader, resolve_cli, stderr_text, tool_search_path,
-    validate_id, OwnedChild, PipeData, ERROR_LIMIT,
+    child_env, home, pipe_reader, resolve_cli, stderr_text, tool_search_path, validate_id,
+    OwnedChild, PipeData, ERROR_LIMIT,
 };
 
 #[path = "chat_mission_scopes.rs"]
@@ -58,6 +58,10 @@ const PATH_LIMIT: usize = 4096;
 const VALIDITY: Duration = Duration::from_secs(10 * 60);
 /// Sends of one command whose answer never arrived, all with the same key.
 const SENDS: usize = 3;
+/// The largest request Coven takes, as sent.
+const REQUEST_LIMIT: usize = 65_536;
+/// How often one watch asks again for a cancel Coven hasn't acted on.
+const CANCEL_RESENDS: usize = 30;
 const WATCH_INTERVAL: Duration = Duration::from_secs(1);
 /// The longest wait between reads of a mission Coven holds open. Coven 0.5.3
 /// may never settle one, so Chat asks less often the longer nothing changes.
@@ -468,6 +472,9 @@ pub(crate) enum MissionPreparation {
         /// its own copy, so a difference is a warning and never a refusal.
         #[serde(skip_serializing_if = "Option::is_none")]
         claude_found: Option<String>,
+        /// Chat couldn't tell which version is here, or whether one is.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        claude_unknown: bool,
         /// The command that installs the needed version, for the person to run.
         /// Chat never runs it.
         claude_install: String,
@@ -542,6 +549,8 @@ pub(crate) struct Missions {
     watches: Mutex<HashMap<String, Arc<Watch>>>,
     // A weak entry lives only until the next cancel after this dispatch ends.
     cancelling: Mutex<HashMap<String, std::sync::Weak<()>>>,
+    /// Missions last seen `reconciling`, which Coven may hold for good.
+    held: Mutex<HashSet<String>>,
     store: Mutex<Store>,
 }
 
@@ -614,17 +623,24 @@ impl Missions {
     /// Opens a watch of `mission_id`, replacing an earlier one.
     fn start_watch(&self, mission_id: &str) -> Result<Arc<Watch>, String> {
         let open = Arc::new(Watch::default());
+        let held = self
+            .held
+            .lock()
+            .map_err(|_| STATE_UNAVAILABLE)?
+            .contains(mission_id);
+        open.held.store(held, Ordering::SeqCst);
         let mut watches = self.watches.lock().map_err(|_| STATE_UNAVAILABLE)?;
         if let Some(previous) = watches.get(mission_id) {
             previous.stop.store(true, Ordering::SeqCst);
-        } else if watches
-            .values()
-            .filter(|watch| !watch.held.load(Ordering::SeqCst))
-            .count()
-            >= WATCH_LIMIT
+        } else if !held
+            && watches
+                .values()
+                .filter(|watch| !watch.held.load(Ordering::SeqCst))
+                .count()
+                >= WATCH_LIMIT
         {
             return Err(
-                "Chat is already following four missions. Close one, then try again.".into(),
+                "Chat follows four running missions at a time, so one here won't update by itself. Once another finishes, open this tab again.".into(),
             );
         }
         watches.insert(mission_id.to_owned(), open.clone());
@@ -668,6 +684,14 @@ impl Missions {
     /// disclosing a view. Same-owner late replies are filtered by the watch
     /// and panel, and must never roll back the recovery record.
     fn observed(&self, view: &MissionView) -> Result<bool, String> {
+        {
+            let mut held = self.held.lock().map_err(|_| STATE_UNAVAILABLE)?;
+            if view.state == "reconciling" {
+                held.insert(view.mission_id.clone());
+            } else {
+                held.remove(&view.mission_id);
+            }
+        }
         {
             let mut records = self.records.lock().map_err(|_| STATE_UNAVAILABLE)?;
             let Some(record) = records.get_mut(&view.mission_id) else {
@@ -1206,18 +1230,35 @@ fn claude_version(output: &[u8]) -> Option<String> {
     .then(|| version.to_owned())
 }
 
+/// What Chat learned about the Claude Code on this computer.
+#[derive(Debug, Clone, PartialEq)]
+enum Claude {
+    Found(String),
+    /// There is no `claude` to start.
+    Missing,
+    /// It didn't answer in time, or its answer named no version.
+    Unknown,
+}
+
 /// The Claude Code version on the path Chat starts Coven with.
-fn installed_claude() -> Option<String> {
-    let search = tool_search_path().ok()?;
+fn installed_claude() -> Claude {
+    let (Ok(search), Ok(home)) = (tool_search_path(), home()) else {
+        return Claude::Unknown;
+    };
     let mut command = child_env::command("claude");
     command
         .arg("--version")
         .env("NO_COLOR", "1")
         .env("DISABLE_AUTOUPDATER", "1")
         .env("PATH", &search)
-        .current_dir(home().ok()?);
-    let output = execute(command, None, &AtomicBool::new(false), CLAUDE_TIMEOUT).ok()?;
-    (output.code == Some(0)).then(|| claude_version(&output.stdout))?
+        .current_dir(home);
+    match execute(command, None, &AtomicBool::new(false), CLAUDE_TIMEOUT) {
+        Ok(output) if output.code == Some(0) => {
+            claude_version(&output.stdout).map_or(Claude::Unknown, Claude::Found)
+        }
+        Err(RunFailure::NotStarted(_)) => Claude::Missing,
+        Ok(_) | Err(RunFailure::Interrupted(_)) => Claude::Unknown,
+    }
 }
 
 /// How to install the Claude Code version Coven runs missions with. Either way
@@ -1234,7 +1275,7 @@ fn claude_install(installed: bool) -> String {
 fn prepare(
     run: Run,
     runs_here: bool,
-    claude: &dyn Fn() -> Option<String>,
+    claude: &dyn Fn() -> Claude,
     familiar_id: &str,
 ) -> Result<MissionPreparation, String> {
     validate_id(familiar_id)?;
@@ -1357,7 +1398,12 @@ fn prepare(
     if head.and_then(|head| head["status"].as_str()) != Some("active") {
         return unavailable("familiar-inactive", String::new());
     }
-    let claude_found = claude();
+    let claude = claude();
+    let claude_unknown = claude == Claude::Unknown;
+    let claude_found = match claude {
+        Claude::Found(version) => Some(version),
+        Claude::Missing | Claude::Unknown => None,
+    };
     Ok(MissionPreparation::Ready {
         familiar_id: familiar_id.to_owned(),
         root_id: root.to_owned(),
@@ -1367,6 +1413,7 @@ fn prepare(
         claude_needed: CLAUDE_VERSION,
         claude_install: claude_install(claude_found.is_some()),
         claude_found,
+        claude_unknown,
     })
 }
 
@@ -1424,6 +1471,14 @@ fn submit_payload(
         .ok()
         .filter(|cwd| cwd.is_dir())
         .ok_or("Choose a project folder that exists.")?;
+    // Review showed the folder as it was typed. Through a link, Coven would
+    // read a folder the person never saw named.
+    if cfg!(unix) && cwd != path {
+        return Err(format!(
+            "This project folder's real path is “{}”. Choose that path, then review the mission again.",
+            cwd.display()
+        ));
+    }
     own_folder(&cwd, home().ok(), coven_home())?;
     let scopes = scopes::payload(&cwd, &input.scopes)?;
     let cwd = cwd
@@ -1447,6 +1502,9 @@ fn submit_payload(
         "scopes": scopes,
     });
     let bytes = serde_json::to_vec(&payload).map_err(|_| "Chat could not encode the mission.")?;
+    if bytes.len() > REQUEST_LIMIT {
+        return Err("The instructions and the list of files are too long to send together. Shorten the instructions, then review the mission again.".into());
+    }
     let reviewed = Reviewed {
         project_cwd: cwd.to_owned(),
         scopes: input.scopes.clone(),
@@ -1461,13 +1519,32 @@ fn coven_home() -> Option<PathBuf> {
     }
 }
 
+/// What Coven's reader never opens in the home folder
+/// (`scoped_read/mod.rs`, `OWNER_PROTECTED`).
+const PROTECTED: &[&str] = &[
+    ".aws",
+    ".claude",
+    ".codex",
+    ".config/claude",
+    ".config/gh",
+    ".docker",
+    ".gemini",
+    ".gnupg",
+    ".ssh",
+];
+
 /// Refuses a project Coven would record and then not start, or refuse: the
-/// home folder or one that holds it, and Coven's own folder. `cwd` is
-/// canonical.
+/// home folder or one that holds it, Coven's own folder, and those that hold
+/// credentials. `cwd` is canonical.
 fn own_folder(cwd: &Path, home: Option<PathBuf>, coven: Option<PathBuf>) -> Result<(), String> {
-    let holds_home = home
-        .and_then(|home| home.canonicalize().ok())
-        .is_some_and(|home| home.starts_with(cwd));
+    let home = home.and_then(|home| home.canonicalize().ok());
+    let protected = home.as_ref().is_some_and(|home| {
+        PROTECTED
+            .iter()
+            .filter_map(|entry| home.join(entry).canonicalize().ok())
+            .any(|entry| cwd.starts_with(entry))
+    });
+    let holds_home = home.is_some_and(|home| home.starts_with(cwd));
     if holds_home || cwd.parent().is_none() {
         return Err(
             "Choose the project's own folder. A mission can't use your home folder or one that contains it.".into(),
@@ -1478,6 +1555,9 @@ fn own_folder(cwd: &Path, home: Option<PathBuf>, coven: Option<PathBuf>) -> Resu
         .is_some_and(|coven| cwd.starts_with(coven));
     if in_coven {
         return Err("Coven keeps its own files in this folder. Choose another project.".into());
+    }
+    if protected {
+        return Err("This folder usually holds keys or sign-ins, and Coven won't let a mission read it. Choose another project.".into());
     }
     Ok(())
 }
@@ -1557,6 +1637,9 @@ fn send_submit(
                     _ => MissionAnswer::Mismatch { mission_id },
                 });
             }
+            // Coven can fail after it committed the mission. Only the same
+            // key can tell.
+            Reply::Refused(error) if error["code"] == "INTERNAL" => {}
             Reply::Refused(_) if !first || send > 0 => {
                 // A refusal for a retry cannot settle the earlier attempt.
                 return Ok(MissionAnswer::Mismatch { mission_id });
@@ -1651,7 +1734,18 @@ fn read(
                 .filter(|refused| refused.pointer("/error/code").is_some_and(Value::is_string))
                 .ok_or("Coven returned an invalid mission refusal.")?;
             if refused["error"]["code"] != "NOT_FOUND" {
-                return Ok(refusal(&refused["error"]));
+                // Coven couldn't answer this time, which says nothing about
+                // the mission.
+                return Err(format!(
+                    "Chat couldn't read the mission from Coven. {}",
+                    refused["error"]["message"]
+                        .as_str()
+                        .or(refused["error"]["code"].as_str())
+                        .unwrap_or_default()
+                        .chars()
+                        .take(2048)
+                        .collect::<String>()
+                ));
             }
             // NOT_FOUND is shared by an absent mission and a different store.
             // Expiry cannot prove which store answered, or justify losing its key.
@@ -1743,6 +1837,15 @@ fn cancel(
                     },
                 });
             }
+            // The run is still starting, or Coven couldn't finish the stop.
+            // It keeps the request, and acts on it only when asked again with
+            // this key.
+            Reply::Refused(error) if error["code"] == "CANCEL_PENDING" => {
+                if send + 1 == SENDS {
+                    return read(missions, run, mission_id, SystemTime::now(), pause);
+                }
+            }
+            Reply::Refused(error) if error["code"] == "INTERNAL" => {}
             Reply::Refused(error) => {
                 if error["code"] == "NOT_FOUND" {
                     return Ok(MissionAnswer::Mismatch {
@@ -1794,6 +1897,26 @@ fn pause_between_sends(send: usize) {
     thread::sleep(Duration::from_millis(500 * send as u64));
 }
 
+/// Runs `work` on a worker thread, after at most three others. Opening the tab
+/// asks about every saved mission at once, and switching familiars leaves the
+/// last one's reads running, so these wait their turn rather than fail as
+/// busy, and never take a place a chat needs.
+async fn queued<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    static PLACES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+    let place = PLACES
+        .acquire()
+        .await
+        .map_err(|_| "Chat's mission worker stopped. Restart Chat, then try again.")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _place = place;
+        work()
+    })
+    .await
+    .map_err(|_| "Chat's mission worker failed. Try again.".to_string())?
+}
+
 fn live(args: &[&str], input: Option<&[u8]>) -> Result<CliOutput, RunFailure> {
     coven(args, input, &AtomicBool::new(false))
 }
@@ -1810,7 +1933,7 @@ fn opened(app: &AppHandle, state: &State<'_, MissionState>) -> Result<Arc<Missio
 
 #[tauri::command]
 pub(crate) async fn mission_prepare(familiar_id: String) -> Result<MissionPreparation, String> {
-    blocking(move || prepare(&live, RUNS_MISSIONS_HERE, &installed_claude, &familiar_id)).await
+    queued(move || prepare(&live, RUNS_MISSIONS_HERE, &installed_claude, &familiar_id)).await
 }
 
 /// Lists the names in one folder of a project the familiar is listed for, so
@@ -1823,7 +1946,7 @@ pub(crate) async fn mission_readable(
     folder: String,
 ) -> Result<ReadableFolder, String> {
     validate_id(&familiar_id)?;
-    blocking(move || {
+    queued(move || {
         let declared =
             super::familiar_projects::ProjectAccess::load()?.for_familiar(&familiar_id)?;
         readable(&declared, &project_cwd, &folder)
@@ -1835,7 +1958,15 @@ fn readable(declared: &Value, project_cwd: &str, folder: &str) -> Result<Readabl
     let listed = declared.as_array().is_some_and(|projects| {
         projects
             .iter()
-            .any(|project| project["path"].as_str() == Some(project_cwd))
+            .filter_map(|project| project["path"].as_str())
+            // Or the real path of one declared through a link, which is the
+            // path Chat asks for then.
+            .any(|path| {
+                path == project_cwd
+                    || Path::new(path)
+                        .canonicalize()
+                        .is_ok_and(|real| real == Path::new(project_cwd))
+            })
     });
     if !listed {
         return Err(
@@ -1873,7 +2004,7 @@ pub(crate) async fn mission_remove(
         return Err("Invalid mission id.".into());
     }
     let missions = opened(&app, &state)?;
-    blocking(move || {
+    queued(move || {
         forget(
             &missions,
             &live,
@@ -1892,7 +2023,7 @@ pub(crate) async fn mission_submit(
     input: SubmitInput,
 ) -> Result<MissionAnswer, String> {
     let missions = opened(&app, &state)?;
-    blocking(move || {
+    queued(move || {
         submit(
             &missions,
             &live,
@@ -1911,7 +2042,7 @@ pub(crate) async fn mission_get(
     mission_id: String,
 ) -> Result<MissionAnswer, String> {
     let missions = opened(&app, &state)?;
-    blocking(move || read_now(&missions, &live, &mission_id, &pause_between_sends)).await
+    queued(move || read_now(&missions, &live, &mission_id, &pause_between_sends)).await
 }
 
 #[tauri::command]
@@ -1921,7 +2052,7 @@ pub(crate) async fn mission_cancel(
     mission_id: String,
 ) -> Result<MissionAnswer, String> {
     let missions = opened(&app, &state)?;
-    blocking(move || cancel(&missions, &live, &mission_id, &pause_between_sends)).await
+    queued(move || cancel(&missions, &live, &mission_id, &pause_between_sends)).await
 }
 
 /// Follows one mission: sends each answer on `on_event` as it changes, until
@@ -2010,6 +2141,19 @@ fn read_now(
     })
 }
 
+/// Whether `answer` shows a mission still open to a cancel the person asked for.
+fn wants_cancel(missions: &Missions, answer: &MissionAnswer) -> bool {
+    let MissionAnswer::View { mission } = answer else {
+        return false;
+    };
+    !mission.terminal
+        && matches!(mission.state.as_str(), "queued" | "running" | "cancelling")
+        && matches!(mission.cancellation.as_deref(), None | Some("pending"))
+        && missions
+            .record(&mission.mission_id)
+            .is_ok_and(|record| record.cancel_key.is_some())
+}
+
 /// The watch loop: one read per interval, each answer sent once when it
 /// differs from the last one sent.
 fn watch(
@@ -2021,11 +2165,22 @@ fn watch(
 ) -> Result<(), String> {
     let mut last: Option<MissionAnswer> = None;
     let mut unchanged = 0;
+    let mut resends = 0;
     loop {
         if open.stop.load(Ordering::SeqCst) {
             return Ok(());
         }
-        let answer = read_now(missions, run, mission_id, &|_| {})?;
+        let mut answer = read_now(missions, run, mission_id, &|_| {})?;
+        // The person asked for a stop that Coven hasn't acted on. The same key
+        // can only repeat that one cancel.
+        if resends < CANCEL_RESENDS && wants_cancel(missions, &answer) {
+            resends += 1;
+            if let Ok(latest @ (MissionAnswer::View { .. } | MissionAnswer::Settled { .. })) =
+                cancel(missions, run, mission_id, &|_| {})
+            {
+                answer = latest;
+            }
+        }
         // Neither one uses up a place: Coven may never answer differently.
         let held = match &answer {
             MissionAnswer::View { mission } => mission.state == "reconciling",

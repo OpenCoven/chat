@@ -13,7 +13,7 @@ The recordings are in [`coven-0.5.3-missions.json`](../../src-tauri/src/fixtures
 | Scopes | Refused: an empty list, the whole project, a top-level folder with everything in it, `..`, absolute paths, globs, write access and more than 32. Accepted: a missing path and a `.env` file, so Chat checks for both itself. |
 | Other refusals | `REVISION_CONFLICT` for a changed familiar, `VALIDATION_FAILED` for an expired request or a project inside Coven's folder, `CONCURRENCY_LIMIT` for a second mission for the same familiar and project. |
 | The same request again | `replayed`, with one mission. The same key with other scopes is refused. |
-| Starting | Needs Claude Code 2.1.305 for Apple silicon and a saved key. Any other version, or no key, settles `unavailable` with `authority_unavailable`, which doesn't say which was missing. |
+| Starting | Needs Claude Code 2.1.305 for Apple silicon and a saved key. Any other version, or no key, settles `unavailable` with `authority_unavailable`, which doesn't say which was missing. Coven's source also refuses a computer with managed Claude Code settings and a 2.1.305 that isn't the pinned build; neither was recorded. |
 | Cancel, time limit, failed run, or a daemon restart while running | `reconciling`, and it stays there. Coven keeps the familiar's place in that project. |
 | Store upgraded from 0.5.2 | The `r0-read.1` mission still reads, with its original format. |
 
@@ -34,6 +34,8 @@ Both gaps, the unspecific `authority_unavailable` and the place nothing frees, a
 | No key, unreadable key, another Claude Code, withdrawn familiar | Each had its own notice and command. |
 | Familiar changed after review | Refused, nothing recorded, and Chat asked for another review. |
 
+![Six states of the Missions tab: the review, the cancel confirmation, typed paths, Can't check while Coven is stopped, Outcome unknown after it returns, and a withdrawn familiar](2026-12-16-missions-scoped-read.png)
+
 Driving the app found four bugs that the tests had missed. Each now has a test, except the last, which is a layout fix checked in the app:
 
 - A failed read ended the watch, so a card said *Running* for good after Coven restarted.
@@ -42,6 +44,8 @@ Driving the app found four bugs that the tests had missed. Each now has a test, 
 - A long title pushed the cards wider than the inspector.
 
 `app:dev` with a scratch `HOME` still lets WebKit write its own files to `~/Library/WebKit/opencoven-chat` and `~/Library/Caches/opencoven-chat`. None of the mission text typed in these checks was in them.
+
+An independent review then found more, each fixed with a test. The main ones: a cancel sent while the run was starting was dropped, because Coven answers `CANCEL_PENDING` and acts only when the same key asks again; a cancel with no answer replaced the mission's card; and a launch Coven refused was described as one that may have run. `CANCEL_PENDING` is in Coven's source and tests, and wasn't seen live.
 
 ## Not observed
 

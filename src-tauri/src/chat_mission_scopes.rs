@@ -4,8 +4,9 @@
 //! familiar may read, and serves exactly those. Chat sends the list the person
 //! reviewed, unchanged: it refuses an item Coven could not take, and never
 //! trims, widens or replaces one. The rules here are the ones Coven 0.5.3
-//! applies (`scoped_read/scope.rs`), plus three of Chat's own: each item
-//! exists, is no link, and is not a file that usually holds secrets.
+//! applies (`scoped_read/scope.rs`), plus Chat's own: each item
+//! exists, is no link, is a file Coven's reader opens, and is not one that
+//! usually holds secrets.
 
 use std::{
     fs,
@@ -18,6 +19,8 @@ use serde_json::{json, Value};
 pub(super) const SCOPE_LIMIT: usize = 32;
 const PATH_BYTES: usize = 4096;
 const DEPTH_LIMIT: usize = 32;
+/// The largest file Coven's reader opens.
+const FILE_BYTES: u64 = 1024 * 1024;
 /// Entries one folder listing returns. A longer folder says it was cut.
 const LISTING_LIMIT: usize = 500;
 /// Entries read from one folder before Chat stops, whatever they are.
@@ -136,6 +139,23 @@ fn resolve(project: &Path, text: &str) -> Result<(PathBuf, fs::Metadata, usize),
     Ok((path, found, names.len()))
 }
 
+/// Refuses a file Coven's reader would not open, so a mission isn't sent only
+/// to learn that.
+fn openable(text: &str, found: &fs::Metadata) -> Result<(), String> {
+    if found.len() > FILE_BYTES {
+        return Err(format!(
+            "“{text}” is larger than 1 MB, and Coven won't read it. Remove it from the list."
+        ));
+    }
+    #[cfg(unix)]
+    if std::os::unix::fs::MetadataExt::nlink(found) > 1 {
+        return Err(format!(
+            "“{text}” is stored under more than one name (a hard link), and Coven won't read it. Remove it from the list, or choose a copy."
+        ));
+    }
+    Ok(())
+}
+
 /// The reviewed list in Coven's form, or why Coven could not take it.
 /// `project` is the canonical project folder.
 pub(super) fn payload(project: &Path, scopes: &[ReadScope]) -> Result<Vec<Value>, String> {
@@ -159,7 +179,10 @@ pub(super) fn payload(project: &Path, scopes: &[ReadScope]) -> Result<Vec<Value>
                     scope.path
                 )),
                 (true, true) => Ok(scope.payload()),
-                (false, false) if found.is_file() => Ok(scope.payload()),
+                (false, false) if found.is_file() => {
+                    openable(&scope.path, &found)?;
+                    Ok(scope.payload())
+                }
                 // The item changed kind since the person chose it.
                 _ => Err(format!(
                     "“{}” changed since you chose it. Remove it, then choose it again.",
