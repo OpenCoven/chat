@@ -18,6 +18,23 @@ export function formatRelativeTime(value: string | undefined, now: number = Date
   return calendarDay(time, now) ?? String(new Date(time).getFullYear());
 }
 
+// A keystroke can redraw every dated row. Reuse the two formats within that
+// synchronous batch, then release them so a system time zone change takes
+// effect on the next render. Never cache conversation dates or text.
+let formats: { day: Intl.DateTimeFormat; timestamp: Intl.DateTimeFormat } | undefined;
+function localFormats() {
+  if (!formats) {
+    formats = {
+      day: new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }),
+      timestamp: new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
+    };
+    queueMicrotask(() => {
+      formats = undefined;
+    });
+  }
+  return formats;
+}
+
 /**
  * "Sep 1" for a time earlier this year, or nothing for an earlier year. Local
  * time, like `formatAbsoluteTime`, so the list, the header and the inspector
@@ -26,7 +43,7 @@ export function formatRelativeTime(value: string | undefined, now: number = Date
 function calendarDay(time: number, now: number): string | undefined {
   const date = new Date(time);
   if (date.getFullYear() !== new Date(now).getFullYear()) return undefined;
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return localFormats().day.format(date);
 }
 
 /** The full timestamp for a tooltip, or nothing when the value is not a date. */
@@ -34,7 +51,7 @@ export function formatAbsoluteTime(value: string | undefined): string {
   if (!value) return '';
   const time = Date.parse(value);
   if (Number.isNaN(time)) return '';
-  return new Date(time).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+  return localFormats().timestamp.format(time);
 }
 
 /** Milliseconds since the epoch for sorting, or `-Infinity` when unknown. */
