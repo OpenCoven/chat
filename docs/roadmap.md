@@ -12,7 +12,7 @@ Published Chat v0.1.5 reopened the original attachment on macOS, Windows and Ubu
 
 ## v0.1.11 candidate
 
-[Release preparation](https://github.com/OpenCoven/chat/issues/964) covers the Recall and Missions redesign (#944), typing in long chat lists (#893), damaged mission dates (#894) and Linux setup headings (#962). Verify the upgrade from v0.1.10 and the published AppImage's headings before marking the release verified.
+[Release preparation](https://github.com/OpenCoven/chat/issues/964) covers the Recall and Missions redesign (#944), the 30-minute message limit (#968), typing in long chat lists (#893), damaged mission dates (#894) and Linux setup headings (#962). Verify the upgrade from v0.1.10 and the published AppImage's headings before marking the release verified.
 
 ## Shipped
 
