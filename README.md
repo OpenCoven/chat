@@ -194,7 +194,7 @@ seconds without a sign of life, the row says it's still waiting, or still runnin
 **Jump to latest** returns you to new output after you scroll back, and counts the messages that
 arrived while you were reading.
 
-Chat stops a message after 10 minutes. The failure report gives the time limit first, followed by any engine diagnostics, so you can ask for a smaller step and send again.
+Chat stops a message after 30 minutes, so a stuck run can't block your other familiars. The failure report gives the time limit first, followed by any engine diagnostics, so you can ask for a smaller step and send again.
 
 When a run ends, assistive technology announces how: the familiar's outcome and duration, or that
 a familiar replied or failed in another chat.
