@@ -321,6 +321,11 @@ describe('Coven runtime', () => {
     });
 
     expect(invoke).toHaveBeenCalledWith('coven_runtime_read', { id: 'session-1' });
+    await runtime.readSession('session-1', 1, 'prior');
+    expect(invoke).toHaveBeenLastCalledWith('coven_runtime_read', {
+      id: 'session-1',
+      parent: 'prior',
+    });
     // Reading further back passes the depth; the usual read keeps its old shape.
     await runtime.readSession('session-1', 3).catch(() => undefined);
     expect(invoke).toHaveBeenLastCalledWith('coven_runtime_read', { id: 'session-1', depth: 3 });

@@ -1453,6 +1453,7 @@ pub(crate) async fn coven_runtime_read(
     state: State<'_, CovenRuntimeState>,
     id: String,
     depth: Option<u32>,
+    parent: Option<String>,
 ) -> Result<Value, String> {
     let catalog = state.recall.clone();
     let budget = Budget::at_depth(depth.unwrap_or(1))?;
@@ -1464,26 +1465,29 @@ pub(crate) async fn coven_runtime_read(
         let _storage = crate::chat_lifecycle::STORAGE_LOCK
             .lock()
             .map_err(|_| "Chat's archive and delete records are unavailable.")?;
-        read_with_lookup(&data, &id, budget, |parent| {
-            match catalog.lock().ok().and_then(|c| c.metadata(parent)) {
+        let selected = current_session(&data, &id)?;
+        let history = contents_with_lookup(&data, &selected, budget, |id| {
+            match catalog.lock().ok().and_then(|c| c.metadata(id)) {
                 Some(value) => Ok(value),
-                None => get_session(parent),
+                None => get_session(id),
             }
-        })
+        })?;
+        if let Some(parent) = parent {
+            catalog
+                .lock()
+                .map_err(|_| "Refresh local data to reopen this chat.")?
+                .append_successor(&data, &selected, &parent)?;
+        }
+        Ok(history)
     })
     .await
 }
 
 fn read_session(data: &Path, id: &str, budget: Budget) -> Result<Value, String> {
-    read_with_lookup(data, id, budget, get_session)
+    read_session_contents(data, &current_session(data, id)?, budget)
 }
 
-fn read_with_lookup(
-    data: &Path,
-    id: &str,
-    budget: Budget,
-    resolve: impl FnMut(&str) -> Result<Value, String>,
-) -> Result<Value, String> {
+fn current_session(data: &Path, id: &str) -> Result<Value, String> {
     crate::chat_lifecycle::require_visible(data, id)?;
     crate::chat_origin::require_chat_origin(data, id)?;
     let familiar = crate::chat_canonical::require_current(data, id)?;
@@ -1491,7 +1495,7 @@ fn read_with_lookup(
     if selected.get("familiar_id").and_then(Value::as_str) != Some(familiar.as_str()) {
         return Err("This chat is no longer recorded as belonging to the familiar you selected. Choose Refresh local data in the details panel, then open the familiar again.".into());
     }
-    contents_with_lookup(data, &selected, budget, resolve)
+    Ok(selected)
 }
 
 fn read_session_contents(data: &Path, selected: &Value, budget: Budget) -> Result<Value, String> {

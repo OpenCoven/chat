@@ -111,7 +111,7 @@ export interface CovenRuntime {
   listFamiliars(): Promise<CovenFamiliar[]>;
   listSessions(): Promise<CovenSessionHead[]>;
   /** Depth 2-4 re-reads the chat with that many times the usual history budget. */
-  readSession(id: string, depth?: number): Promise<CovenSessionRead>;
+  readSession(id: string, depth?: number, parent?: string): Promise<CovenSessionRead>;
   send(input: CovenSendInput, onEvent?: (event: CovenRunEvent) => void): Promise<CovenRunResult>;
   readAttachment(familiarId: string, source: string, index: number): Promise<string>;
   cancel(runId: string): Promise<void>;
@@ -295,9 +295,13 @@ export function createCovenRuntime(
           new Set(v.map((item) => item.familiarId)).size === v.length,
       );
     },
-    async readSession(id, depth = 1) {
+    async readSession(id, depth = 1, parent) {
       return checked(
-        await call('coven_runtime_read', depth > 1 ? { id, depth } : { id }),
+        await call('coven_runtime_read', {
+          id,
+          ...(depth > 1 ? { depth } : {}),
+          ...(parent ? { parent } : {}),
+        }),
         (v): v is CovenSessionRead =>
           record(v) && session(v.session) && v.session.id === id && events(v.events),
       );

@@ -352,6 +352,54 @@ describe('canonical familiar controller', () => {
     });
   });
 
+  it('reads only the confirmed successor and immediately resumes it', async () => {
+    const api = runtime();
+    const next = { ...first, id: 'one-next' };
+    await ready(api);
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: next.id,
+      events: [{ type: 'system', subtype: 'init', session_id: next.id }],
+    }));
+    vi.mocked(api.readSession).mockResolvedValueOnce({
+      session: next,
+      events: [
+        { type: 'assistant', message: { content: [{ type: 'text', text: 'Saved reply' }] } },
+      ],
+    });
+    draft('first turn');
+    click('Send');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
+    expect(api.listSessions).toHaveBeenCalledTimes(1);
+    expect(api.readSession).toHaveBeenCalledTimes(2);
+    expect(api.readSession).toHaveBeenLastCalledWith(next.id, 1, first.id);
+    expect(screen.getByText('Saved reply')).toBeVisible();
+    draft('next turn');
+    click('Send');
+    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.send).mock.calls[1]?.[0].sessionId).toBe(next.id);
+  });
+
+  it('reconciles the ledger when a candidate successor belongs to another familiar', async () => {
+    const api = runtime();
+    await ready(api);
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: 'candidate',
+      events: [{ type: 'system', subtype: 'init', session_id: 'candidate' }],
+    }));
+    vi.mocked(api.readSession).mockResolvedValueOnce({
+      session: { ...second, id: 'candidate' },
+      events: [{ type: 'text_delta', text: 'Other conversation' }],
+    });
+    vi.mocked(api.listSessions).mockResolvedValueOnce([{ ...first, id: 'actual' }, second]);
+    draft('turn');
+    click('Send');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent('actual'));
+    expect(api.listSessions).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Other conversation')).toBeNull();
+  });
+
   it('continues the durable sibling head and preserves a newer familiar draft', async () => {
     const api = runtime();
     const run = deferred<CovenRunResult>();

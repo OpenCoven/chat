@@ -200,6 +200,7 @@ export function ChatApp({
   const lifetime = useRef(0);
   const readId = useRef(0);
   const readingSession = useRef('');
+  const settledSession = useRef('');
   const activeRun = useRef<{ id: string; cancelRequested: boolean } | null>(null);
 
   function navigate(next: Navigation) {
@@ -424,6 +425,19 @@ export function ChatApp({
   // biome-ignore lint/correctness/useExhaustiveDependencies: `reads` explicitly asks for the history again.
   useEffect(() => {
     const request = ++readId.current;
+    // A verified successor already brought its saved history with it.
+    const settled = settledSession.current;
+    settledSession.current = '';
+    if (
+      settled &&
+      settled === navigation.sessionId &&
+      depth === 1 &&
+      available &&
+      !chatUnavailable
+    ) {
+      readingSession.current = settled;
+      return;
+    }
     // A read for the phone's sake keeps the screen and the composer as they are,
     // as one during a phone run does: the person may be typing here.
     const quiet = Boolean(phoneRunRef.current) || quietRead.current;
@@ -713,6 +727,7 @@ export function ChatApp({
     const previousOutput = runOutputs[key]?.events ?? [];
     let streamed: CovenRunEvent[] = [];
     let streamedSession = '';
+    let successor = '';
     let flush: ReturnType<typeof setTimeout> | null = null;
     let completed = false;
     let providerInterrupted = false;
@@ -731,6 +746,44 @@ export function ChatApp({
           sessionId: sessionId || current.sessionId,
         },
       }));
+    }
+    async function settleSuccessor() {
+      if (!successor || run.cancelRequested || phoneRunRef.current) return false;
+      const request = readId.current;
+      // The stream identifies a candidate only. The host checks the current
+      // head and its captured parent under the same lock as a history read.
+      const saved = await runtime.readSession(successor, 1, current.sessionId).catch(() => null);
+      if (
+        !saved ||
+        saved.session.id !== successor ||
+        saved.session.familiarId !== current.familiarId ||
+        saved.session.archived ||
+        saved.session.status !== 'completed' ||
+        request !== readId.current ||
+        lifetime.current !== life ||
+        run.cancelRequested ||
+        phoneRunRef.current
+      )
+        return false;
+      const latest = navigationRef.current;
+      if (latest.familiarId === current.familiarId) {
+        if (latest.sessionId !== current.sessionId) return false;
+        settledSession.current = successor;
+        setEvents(saved.events);
+        setPartial(Boolean(saved.hasMore));
+        setReadError('');
+        setLoading(false);
+        navigate({ ...latest, sessionId: successor });
+      }
+      setSessions((previous) =>
+        previous.map((head) => (head.id === current.sessionId ? saved.session : head)),
+      );
+      setRunOutputs((previous) => {
+        const next = { ...previous };
+        delete next[key];
+        return next;
+      });
+      return true;
     }
     publish([]);
     try {
@@ -758,6 +811,17 @@ export function ChatApp({
       publish(streamed.slice(), projected.error);
       if (projected.error) throw new Error(projected.error);
       completed = !run.cancelRequested && !projected.budget?.unfinished;
+      if (
+        completed &&
+        result.runId === run.id &&
+        result.sessionId === projected.sessionId &&
+        result.sessionId &&
+        result.sessionId !== current.sessionId &&
+        current.sessionId &&
+        !turn.keepsDraft
+      ) {
+        successor = result.sessionId;
+      }
       if (!run.cancelRequested) outcome = projected.budget?.unfinished ? 'unfinished' : 'reply';
     } catch (failure) {
       providerInterrupted = providerInterruptions(streamed).size > 0;
@@ -779,8 +843,8 @@ export function ChatApp({
         }
         try {
           // Initialization persists the canonical sibling even if the run fails or is cancelled.
-          const nextSessions = await runtime.listSessions();
-          if (lifetime.current === life) {
+          const nextSessions = (await settleSuccessor()) ? null : await runtime.listSessions();
+          if (nextSessions && lifetime.current === life) {
             setSessions(nextSessions);
             navigate(
               selectCanonical(navigationRef.current, familiars, nextSessions, archivedRef.current),
