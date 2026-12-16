@@ -25,6 +25,15 @@
   font-size: 12px;
 }
 
+.coven-missions-input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.coven-missions-hint {
+  color: var(--text-secondary);
+}
+
 .coven-missions-prompt {
   resize: vertical;
   min-height: 72px;
@@ -43,11 +52,27 @@
   margin-top: 6px;
 }
 
-.coven-missions-review,
-.coven-missions-gate {
+.coven-missions-review {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* A command to run sits on its own row, with its Copy button beside it. */
+.coven-missions-command {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 6px 6px 6px 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  background: var(--bg-hover);
+}
+.coven-missions-command code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .coven-missions-review .fr-row {
@@ -64,17 +89,6 @@
 
 .coven-missions-review .coven-row-value--path {
   direction: ltr;
-}
-
-.coven-missions-review .fr-row.coven-missions-instructions {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
-}
-
-.coven-missions-instructions p {
-  margin: 0;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 
 .coven-missions-status,
@@ -107,7 +121,7 @@
 
 .coven-mission-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
@@ -121,16 +135,9 @@
   white-space: nowrap;
 }
 
+/* The state is a StatusPill; its tone comes from the state (STATE_TONE). */
 .coven-mission-state {
   flex: none;
-  color: var(--text-secondary);
-  font-size: 11px;
-}
-
-.coven-mission[data-state="unavailable"] .coven-mission-state,
-.coven-mission[data-state="failed"] .coven-mission-state,
-.coven-mission[data-state="revoked"] .coven-mission-state {
-  color: var(--color-warning);
 }
 
 .coven-mission-reason {
@@ -141,7 +148,25 @@
 
 /* The intro takes focus only when the error card goes away under it. */
 .coven-missions-intro {
+  padding: 14px 16px;
   outline: none;
+}
+
+.coven-missions-intro p {
+  margin: 0;
+}
+
+.coven-missions-steps {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0 0;
+  padding-inline-start: 18px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.coven-missions-steps li::marker {
+  color: var(--text-muted);
 }
 
 .coven-missions-intro:focus-visible {
@@ -150,73 +175,9 @@
 }
 
 /*
- * The one error card: a plain heading and what to do, Try again under them,
- * and the raw messages folded away below a hairline.
+ * The one error card is an InspectorNotice (src/design/inspector.tsx); only
+ * its raw messages, folded away under Technical details, are styled here.
  */
-.coven-missions-error {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
-  column-gap: 10px;
-  row-gap: 10px;
-  min-width: 0;
-  padding: 12px 12px 6px 14px;
-  border-color: color-mix(in oklch, var(--color-danger) 35%, var(--border-hairline));
-}
-
-.coven-missions-error-icon {
-  display: inline-flex;
-  margin-top: 1px;
-  color: var(--color-danger);
-}
-
-.coven-missions-error-copy {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-}
-
-.coven-missions-error-title {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: -0.01em;
-}
-
-.coven-missions-error-body {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.coven-missions-error-actions {
-  grid-column: 2;
-  display: flex;
-}
-
-.coven-missions-error-actions .fr-btn[aria-disabled="true"] {
-  opacity: 0.6;
-  cursor: progress;
-}
-
-.coven-missions-error-details {
-  grid-column: 1 / -1;
-  min-width: 0;
-  margin: 0 -6px 0 -8px;
-  padding-top: 4px;
-  border-top: 1px solid var(--border-hairline);
-}
-
-.coven-missions-error-details .fr-disclosure-trigger {
-  color: var(--text-secondary);
-  font-size: 11px;
-}
-
-.coven-missions-error-details .fr-disclosure-panel {
-  padding: 2px 6px 8px 8px;
-}
 
 /*
  * Long paths and stack traces wrap at any character and never push the panel
@@ -265,4 +226,52 @@
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: end;
+}
+
+/* Review: the mission itself first, then where and how it runs. */
+.coven-missions-review-title {
+  margin: 2px 0 0;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.coven-missions-review-prompt {
+  max-height: 180px;
+  margin: 0 0 4px;
+  padding: 8px 10px;
+  overflow: auto;
+  border-left: 2px solid var(--border-strong);
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.coven-missions-review-prompt:focus-visible {
+  outline: 2px solid var(--accent-presence);
+  outline-offset: 2px;
+}
+
+/* Remove asks once, in place, before Chat forgets the mission. */
+.coven-mission-confirm {
+  display: grid;
+  gap: 6px;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.coven-mission-confirm strong {
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.coven-mission-confirm p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
 }

@@ -6,7 +6,7 @@ const url = 'http://127.0.0.1:4187';
 export default defineConfig({
   outputDir: '../../test-results/design-review',
   testDir: '.',
-  testMatch: 'capture.review.ts',
+  testMatch: '*.review.ts',
   fullyParallel: true,
   reporter: 'list',
   workers: 4,

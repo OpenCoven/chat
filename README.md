@@ -417,9 +417,9 @@ description is the draft, or else the last message.
 The thread header captions the familiar's name with when their chat last moved (hover for the full
 timestamp). An empty thread shows the familiar's purpose under its heading.
 
-Open **Recall** in the details panel to search this familiar’s saved exchanges. Search by whole words or use a trailing asterisk for a prefix such as `arch*`. Browse Topics, Projects, Timeline or Memory and combine the filters with a date range. Recall searches the first 12 words of a query up to 512 UTF-8 bytes. **Clear filters** resets the search and date range within the current view. Selecting a result opens its original turn. **Latest** returns to the current conversation. You can keep reading an earlier exchange as a reply arrives.
+Open **Recall** in the details panel to search this familiar’s saved chats. Search by whole words or use a trailing asterisk for a prefix such as `arch*`. Switch between Timeline, Topics, Projects and Memory. **Filters** holds the date range, *Decisions only* and the memory type. Each filter that's on shows as a chip under the search: remove one with its ×, or choose **Clear all** to reset the search and every filter in the current view. Escape closes the filters. In the results, Up and Down move between results, Home and End jump to the first and last, and Enter opens one. After each search a screen reader hears one summary, such as “3 results for release” or “No results for release”. While a new search runs, the last results stay in place, dimmed, until the new ones arrive. **Load more** adds the next results below and moves focus to the first one it added. Dates appear in your own time zone, and the words you searched for are highlighted in each result. The date filters compare UTC days, so a chat early or late in your day can count as the day before or after. In Topics or Projects, choose a group to filter by it. **Edit** under the group renames it, merges it into another one you pick, or hides it, and **Local history** lists those changes so you can undo them. Recall searches the first 12 words of a query up to 512 UTF-8 bytes. Selecting a result opens its original turn. **Latest** returns to the current conversation. You can keep reading an earlier exchange as a reply arrives.
 
-Expand **Memory and context** to review a quote before adding it to your draft. Edit or remove the text before sending. **Remove quote from draft** matches the whole quoted block, including its date. If you edit the block, remove your version directly in the composer. Pin a note, correct it or retract it without changing the original exchange. A suggested memory needs your review. Repository mentions grant no access. See [Recall and recovery](docs/recall.md).
+Expand **Memory and context** to review a quote before adding it to your draft. Edit or remove the text before sending. **Remove quote from draft** matches the whole quoted block, including its date. If you edit the block, remove your version directly in the composer. Pin a note, correct it or retract it without changing the original exchange. A pinned memory shows under its result with its type and when it changed; a note or subject near its limit shows how much room is left. A suggested memory needs your review. Repository mentions grant no access. See [Recall and recovery](docs/recall.md).
 
 The inspector's Overview shows:
 
@@ -583,12 +583,16 @@ The inspector's **Missions** tab is for read-only work in a familiar's project. 
 - The published Chat v0.1.9 installer offers Coven 0.5.2. It can record a mission, but the mission ends as *Couldn't run* with “Nothing ran”.
 - Chat v0.1.10 selects Coven 0.5.3. It offers a different read-only mission format. Chat can't send a mission with that format yet, so the tab reports that read-only missions are unavailable. Keep your current installation and data in place. Downgrading can make the local database unreadable.
 
-When the installed Coven offers a format Chat supports, follow these steps.
+When the installed Coven offers a format Chat supports, follow these steps. Before your first mission, the tab lists them in short form above the form.
 
 1. Give the mission a title, say what to look into, and choose a project folder and a time
-   limit. The folder list offers the familiar's declared projects.
-2. **Review mission** shows exactly what will be sent: the familiar and the version Coven has on
-   record for it, the project, how it runs, and the time limit. Nothing is sent until you choose
+   limit. The folder list offers the familiar's declared projects. The title and the
+   instructions show how much room is left near their limits, and the form says what is still
+   missing before you can review. Once missions are listed, the form waits behind **New
+   mission**; **Cancel** clears it.
+2. **Review mission** shows exactly what will be sent: the title and instructions first, then the
+   familiar and the version Coven has on record for it, the project, how it runs, and the time
+   limit. The exact revision is under **Technical details**. Nothing is sent until you choose
    **Send mission**.
 3. The mission then shows Coven's state for it, such as *Waiting to start*, *Running*,
    *Finished* or *Couldn't run*, with the reason in plain words. **Cancel mission** stops one
@@ -603,11 +607,13 @@ refuses it, and Chat asks you to review it again.
 
 When the familiar can't take a mission, the tab says why and offers **Try again**. That happens
 when Coven is too old to have missions, isn't running, or doesn't know the familiar yet. For the
-last case, the tab shows the `coven familiar-ledger register` command to run. When Chat can't
+last case, the tab shows the `coven familiar-ledger register` command to run, with **Copy
+command** beside it. Each case is one notice: a heading that names it, what to do, and **Try
+again**. When Chat can't
 check the familiar or load its earlier missions at all, the tab shows one error card with **Try
 again**. The raw errors stay folded under **Technical details**, with a copy control.
 
-Chat keeps each mission's recovery keys in a private folder. After restart, the card identifies the owner Coven reported. If Chat closed before receiving the first answer, it may have no verified owner. It keeps that record and says why it cannot show the mission. If Coven cannot find a previously acknowledged mission, restore the original Coven setup and choose **Check again**. **Remove** forgets a finished mission. The window never receives recovery keys, and no mission text reaches browser storage. See `SECURITY.md` and `docs/mission-storage-design.md`.
+Chat keeps each mission's recovery keys in a private folder. After restart, the card identifies the owner Coven reported: *This computer's Coven* for a local owner, with the exact identifier under **Technical details**. Each card's state is a labelled pill, and usage reads like *450 tokens read from cache, 0 written*. If Chat closed before receiving the first answer, it may have no verified owner. It keeps that record and says why it cannot show the mission. If Coven cannot find a previously acknowledged mission, restore the original Coven setup and choose **Check again**. **Remove** forgets a finished mission after one confirmation in the card (**Keep** leaves it). A card Coven can't describe yet says why with a short label: *Checking*, *Not sent*, *Not found*, *Owner unverified* or *Other Coven setup*. The window never receives recovery keys, and no mission text reaches browser storage. See `SECURITY.md` and `docs/mission-storage-design.md`.
 
 ## Remote screen (VNC)
 
