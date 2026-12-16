@@ -58,7 +58,9 @@ pub(crate) const RUN_ACTIVE: &str =
 pub(crate) const RUN_CANCELLED: &str = "Coven run cancelled.";
 const TIMED_OUT: &str = "Coven operation timed out.";
 pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(20);
-const RUN_TIMEOUT: Duration = Duration::from_secs(600);
+/// How long one message may run. Chat runs one message at a time across every
+/// familiar, so a run that hangs unattended has to end; Stop ends it sooner.
+const RUN_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(25);
 const HISTORY_SESSION_LIMIT: usize = 64;
 pub(crate) const PERMISSION_LOG_LIMIT: usize = 200;
@@ -4653,7 +4655,7 @@ mod tests {
             engine_error: None,
             run_error: Some(TIMED_OUT.into()),
         };
-        let limit = "Chat stopped it at the 10-minute limit for one message. Ask for a smaller step and send again.";
+        let limit = "Chat stopped it at the 30-minute limit for one message. Ask for a smaller step and send again.";
         assert_eq!(run_failure_report(&stopped, "").as_deref(), Some(limit));
         // A warning the engine happened to print isn't why the run ended.
         let logged = "2026-12-12T08:00:00.000000Z  WARN coven_code::fetch: retrying request";
