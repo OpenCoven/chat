@@ -300,7 +300,7 @@ export function createCovenRuntime(
         await call('coven_runtime_read', {
           id,
           ...(depth > 1 ? { depth } : {}),
-          ...(parent ? { parent } : {}),
+          ...(parent !== undefined ? { parent } : {}),
         }),
         (v): v is CovenSessionRead =>
           record(v) && session(v.session) && v.session.id === id && events(v.events),

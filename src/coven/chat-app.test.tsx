@@ -352,6 +352,26 @@ describe('canonical familiar controller', () => {
     });
   });
 
+  it('adopts the first confirmed head without scanning the ledger again', async () => {
+    const api = runtime();
+    vi.mocked(api.listSessions).mockResolvedValue([second]);
+    await ready(api);
+    expect(screen.getByTestId('head')).toBeEmptyDOMElement();
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: first.id,
+      events: [{ type: 'system', subtype: 'init', session_id: first.id }],
+    }));
+    draft('first message');
+    click('Send');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent('one'));
+    expect(api.listSessions).toHaveBeenCalledTimes(1);
+    expect(api.readSession).toHaveBeenCalledExactlyOnceWith('one', 1, '');
+    click('Other familiar');
+    click('First familiar');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent('one'));
+  });
+
   it('reads only the confirmed successor and immediately resumes it', async () => {
     const api = runtime();
     const next = { ...first, id: 'one-next' };

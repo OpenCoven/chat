@@ -787,7 +787,9 @@ export function ChatApp({
         navigate({ ...latest, sessionId: successor });
       }
       setSessions((previous) =>
-        previous.map((head) => (head.id === current.sessionId ? saved.session : head)),
+        current.sessionId
+          ? previous.map((head) => (head.id === current.sessionId ? saved.session : head))
+          : [saved.session, ...previous],
       );
       setRunOutputs((previous) => {
         const next = { ...previous };
@@ -827,7 +829,6 @@ export function ChatApp({
         result.sessionId === projected.sessionId &&
         result.sessionId &&
         result.sessionId !== current.sessionId &&
-        current.sessionId &&
         !turn.keepsDraft
       ) {
         successor = result.sessionId;
