@@ -309,8 +309,7 @@ try {
     // v0.1.10 already runs the Coven and engine this candidate wants.
     if (baseline === '0.1.10')
       assert.deepEqual(setupSteps, [], 'The candidate asked to set up a current runtime');
-    else
-      assert.ok(setupSteps.includes('Update Coven'), 'The candidate did not offer Update Coven');
+    else assert.ok(setupSteps.includes('Update Coven'), 'The candidate did not offer Update Coven');
     assert.deepEqual(facts.runBudget?.version, 1, 'The upgraded Coven declares no run budget');
     for (let i = 0; i < 2; i++) await sendAfterUpgrade(i);
     for (let launch = 0; launch < 2; launch++) {
