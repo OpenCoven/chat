@@ -7,7 +7,31 @@ const api = (path) =>
   JSON.parse(
     execFileSync('gh', ['api', 'repos/' + path], { encoding: 'utf8', maxBuffer: 16000000 }),
   );
-const releases = api('OpenCoven/chat/releases?per_page=100');
+const releases = JSON.parse(
+  execFileSync(
+    'gh',
+    ['api', '--paginate', '--slurp', 'repos/OpenCoven/chat/releases?per_page=100'],
+    {
+      encoding: 'utf8',
+      maxBuffer: 16000000,
+    },
+  ),
+).flat();
+const published = releases.find((r) => !r.draft && r.tag_name.startsWith('v'));
+const [snapshot] = JSON.parse(readFileSync('manual/releases.json', 'utf8'));
+if (!published || snapshot.tag !== published.tag_name)
+  throw Error('Refresh manual/releases.json and check the latest published installation guide.');
+const manifest = api('OpenCoven/chat/contents/runtime-compatibility.json?ref=' + snapshot.tag);
+const pins = JSON.parse(Buffer.from(manifest.content, 'base64').toString('utf8'));
+const { requirements } = JSON.parse(readFileSync('manual/dist/requirements.json', 'utf8'));
+const runtime = requirements.find((row) => row.title === 'Engine compatibility and migration');
+const missions = requirements.find((row) => row.title === 'Missions and handoffs');
+if (
+  !runtime.behavior.includes('Coven ' + pins.recommended) ||
+  !runtime.behavior.includes('Coven Code ' + pins.engine.chatMinimum) ||
+  !missions.behavior.includes('Coven ' + pins.recommended)
+)
+  throw Error('Review setup and Missions against the published runtime manifest.');
 const snapshots = new Map();
 let errors = 0;
 for (const link of links) {

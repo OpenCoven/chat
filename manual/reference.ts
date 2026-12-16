@@ -51,7 +51,7 @@ export const flows: [string, string, string, string, string][] = [
   [
     'Failure recovery',
     'Stop or timeout > Child termination > Terminal report > Draft reconciliation',
-    'The host enforces a 600-second ceiling. Cancel targets the active run ID. Preserve the failure reason, diagnostics and any files for retry. Restore text only when newer input would survive. Confirm actual side effects before retrying. Checkpoint recovery requires explicit provider and runtime support.',
+    'The host allows ten minutes per message in v0.1.10 and 30 minutes on the reviewed main revision. Cancel targets the active run ID. Preserve the failure reason, diagnostics and any files for retry. Restore text only when newer input would survive. Confirm actual side effects before retrying. Checkpoint recovery requires explicit provider and runtime support.',
     'src-tauri/src/coven_runtime.rs src-tauri/src/chat_recovery.rs src/coven/chat-app.tsx',
     'errors',
   ],
@@ -174,7 +174,7 @@ export const problems = [
   ],
   [
     'No response or interrupted run',
-    'Waiting tool, model limit or ten-minute deadline',
+    'Waiting tool, model limit or message deadline',
     'Inspect Activity and the diagnostic report. Stop if safe, check effects, then [recover the turn](/failure/).',
     'Confirm a terminal outcome. Record time, harness and last tool without arguments.',
   ],
@@ -193,7 +193,7 @@ export const problems = [
   [
     'Recall has no matches',
     'Older build, wrong familiar, filters or stale index',
-    'Check for a main build, clear filters, reopen Recall and use Rebuild index if stale.',
+    'Check the selected familiar, clear filters, reopen Recall and use Rebuild index if stale.',
     'A known term opens its source. Record whether original transcripts are readable.',
   ],
   [
