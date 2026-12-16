@@ -1,5 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
@@ -59,10 +68,39 @@ describe('worktree audit', () => {
   test('calls a landed, clean, idle worktree removable', () => {
     expect(classifyWorktree(landedAndIdle)).toEqual({
       verdict: 'removable',
-      reasons: ['landed (head is in origin/main)', 'clean and idle'],
+      reasons: [
+        'landed (head is in origin/main)',
+        'clean and idle; verify ownership and consumers',
+      ],
     });
     expect(classifyWorktree({ ...landedAndIdle, merged: false, prState: 'closed' }).verdict).toBe(
-      'removable',
+      'keep',
+    );
+  });
+
+  test('requires live checks and keeps active or protected branches regardless of ancestry', () => {
+    for (const change of [
+      { prState: 'unknown' as const },
+      { retained: null },
+      { artifacts: true },
+      { artifacts: null },
+      { merged: null },
+      { idleDays: null },
+      { protected: null },
+      { dependents: null },
+    ]) {
+      expect(classifyWorktree({ ...landedAndIdle, ...change }).verdict).toBe('check');
+    }
+    for (const change of [
+      { prState: 'open' as const },
+      { protected: true },
+      { dependents: [12] },
+      { missing: true, locked: true },
+    ]) {
+      expect(classifyWorktree({ ...landedAndIdle, ...change }).verdict).toBe('keep');
+    }
+    expect(classifyWorktree({ ...landedAndIdle, idleDays: 2 }, { idleDays: 0 }).verdict).toBe(
+      'check',
     );
   });
 
@@ -169,3 +207,153 @@ describe('retirement inventory', () => {
     }
   }, 30000);
 });
+
+test.skipIf(process.platform === 'win32')(
+  'audits real Git state with controlled POSIX process and REST commands',
+  () => {
+    const root = mkdtempSync(join(tmpdir(), 'chat-audit-live-'));
+    const script = join(process.cwd(), 'scripts/agent-worktrees.mjs');
+    const env = {
+      ...process.env,
+      GIT_AUTHOR_DATE: '2020-01-01T00:00:00Z',
+      GIT_COMMITTER_DATE: '2020-01-01T00:00:00Z',
+    };
+    const git = (...args: string[]) =>
+      execFileSync(
+        'git',
+        ['-c', 'user.name=Audit', '-c', 'user.email=audit@example.org', ...args],
+        { cwd: root, env, encoding: 'utf8' },
+      ).trim();
+    const bin = join(root, 'bin');
+    const shim = (name: string, code: string) =>
+      writeFileSync(join(bin, name), `#!/bin/sh\n${code}\n`, { mode: 0o755 });
+    try {
+      git('init', '-q', '-b', 'main');
+      git('remote', 'add', 'origin', 'https://github.com/example/chat.git');
+      mkdirSync(join(root, 'docs'));
+      writeFileSync(join(root, 'docs/project-coordination.md'), 'fixture');
+      writeFileSync(join(root, '.gitignore'), '.artifacts/\n');
+      git('add', '.');
+      git('commit', '--no-gpg-sign', '-qm', 'base');
+      git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+      git('branch', 'stack');
+      const dir = join(git('rev-parse', '--show-toplevel'), 'linked task');
+      git('worktree', 'add', '-qb', 'topic', dir);
+      mkdirSync(bin);
+      shim('git', '[ "$1" != "$FAIL" ] || exit 128\nPATH="$ORIGINAL_PATH" exec git "$@"');
+      shim(
+        'lsof',
+        `[ "$FAIL" != lsof ] || exit 1
+echo n/tmp
+case "$*" in
+  *"-d cwd"*) exit 0;;
+esac
+if [ -n "$OPEN_FILE" ]; then
+  echo f3
+  echo "n$OPEN_FILE"
+fi`,
+      );
+      shim(
+        'gh',
+        `[ "$FAIL" != gh ] || exit 1
+ case "$*" in
+ *branches*) echo "$BRANCHES";;
+ *state=open*) echo "$OPEN";;
+ *state=closed*) echo "$CLOSED";;
+ *) exit 1;;
+ esac`,
+      );
+      const index = join(git('-C', dir, 'rev-parse', '--absolute-git-dir'), 'index');
+      const run = (options: Record<string, string> = {}, ...args: string[]) => {
+        utimesSync(index, 1577836800, 1577836800);
+        const before = statSync(index).mtimeMs;
+        const result = JSON.parse(
+          execFileSync(process.execPath, [script, '--inventory', '--json', ...args], {
+            cwd: root,
+            encoding: 'utf8',
+            env: {
+              ...env,
+              PATH: `${bin}:${process.env.PATH}`,
+              ORIGINAL_PATH: process.env.PATH,
+              OPEN: '[[]]',
+              CLOSED: '[[]]',
+              BRANCHES: '[[]]',
+              FAIL: '',
+              ...options,
+            },
+          }),
+        );
+        expect(statSync(index).mtimeMs).toBe(before);
+        return { ...result.worktrees[1], reviews: result.branchReviews };
+      };
+      expect(run().verdict).toBe('removable');
+      expect(run({ OPEN_FILE: join(dir, 'docs/project-coordination.md') })).toMatchObject({
+        facts: { inUse: true },
+        verdict: 'keep',
+      });
+      for (const [FAIL, field] of [
+        ['rev-list', 'unpushed'],
+        ['lsof', 'inUse'],
+        ['merge-base', 'merged'],
+        ['log', 'idleDays'],
+        ['show', 'retained'],
+      ] as const) {
+        const row = run({ FAIL });
+        expect(row.facts[field], FAIL).toBeNull();
+        expect(row.verdict, FAIL).not.toBe('removable');
+      }
+      expect(run({ FAIL: 'gh' }).verdict).toBe('check');
+      expect(run({}, '--offline').verdict).toBe('check');
+      expect(run({ BRANCHES: '[[{"name":"topic","protected":true}]]' }).verdict).toBe('keep');
+      const pr = (head: string, base: string) => ({
+        number: 42,
+        head: { ref: head },
+        base: { ref: base },
+      });
+      const active = run({ OPEN: JSON.stringify([[], [pr('topic', 'stack')]]) });
+      expect(active.verdict).toBe('keep');
+      expect(active.reviews[0].dependents).toEqual([42]);
+      expect(run({ OPEN: JSON.stringify([[pr('other', 'topic')]]) }).verdict).toBe('keep');
+      git('worktree', 'lock', dir);
+      expect(run().verdict).toBe('keep');
+      git('worktree', 'unlock', dir);
+      mkdirSync(join(dir, '.artifacts'));
+      writeFileSync(join(dir, '.artifacts', 'receipt'), 'retain');
+      expect(run().verdict).toBe('check');
+      writeFileSync(join(dir, 'change'), 'dirty');
+      expect(run().verdict).toBe('keep');
+      expect(run({ FAIL: 'status' })).toMatchObject({ verdict: 'check', facts: { dirty: null } });
+      git('-C', dir, 'add', 'change');
+      git('-C', dir, 'commit', '--no-gpg-sign', '-qm', 'topic');
+      expect(run().facts.unpushed).toBe(1);
+      const sha = git('-C', dir, 'rev-parse', 'HEAD');
+      git('update-ref', 'refs/remotes/origin/topic', sha);
+      const closed = {
+        ...pr('topic', 'main'),
+        state: 'closed',
+        head: { ref: 'topic', sha },
+        merged_at: null,
+      };
+      const row = run({ CLOSED: JSON.stringify([[closed]]) });
+      expect(row.facts.prState).toBe('closed');
+      expect(row.reasons.join()).not.toContain('landed');
+      const merged = { ...closed, merged_at: '2020-01-02T00:00:00Z' };
+      expect(run({ CLOSED: JSON.stringify([[merged]]) }).facts.prState).toBe('merged');
+      expect(
+        run({ CLOSED: JSON.stringify([[{ ...merged, head: { ref: 'topic', sha: 'old' } }]]) })
+          .verdict,
+      ).toBe('keep');
+      rmSync(dir, { recursive: true });
+      const missing = JSON.parse(
+        execFileSync(process.execPath, [script, '--offline', '--json'], {
+          cwd: root,
+          encoding: 'utf8',
+        }),
+      );
+      expect(missing[1].verdict).toBe('prunable');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+  30000,
+);

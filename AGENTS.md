@@ -158,11 +158,13 @@ removes nothing and doesn't even refresh other worktrees' index files. Its verdi
 
 | Verdict | Meaning |
 | --- | --- |
-| `removable` | Work landed (merged, or PR closed), clean, nothing unpushed, unlocked, no process inside, idle 3+ days |
-| `check` | Landed, but recently active or named in `docs/project-coordination.md`. Ask before touching it |
-| `keep` | Uncommitted or unpushed work, locked, in use, or not landed |
+| `removable` | Merged, clean, nothing unpushed, unlocked, no process inside, idle 3+ days, live checks clear |
+| `check` | Merged with recent activity, retained evidence, a coordination reference or incomplete inspections |
+| `keep` | Uncommitted or unpushed work, locked, in use, protected, an open PR head or base, or delivery unverified |
 | `prunable` | The directory is gone. `git worktree prune` tidies the record |
 | `primary` | The primary checkout. Never remove it |
+
+A closed PR alone does not establish delivery. The audit checks direct ancestry and exact PR tips merged into main. Missing inspection data appears as `null` or `unknown`. Offline results always need live review. The process check covers working directories and open files visible to `lsof`, including running executables. Nonempty `.artifacts` directories require evidence review. Check other ignored paths, current claims, recent activity and consumers yourself. The index and commit dates only estimate inactivity. Smaller `--idle-days` values cannot shorten the three-day hold.
 
 Remove a worktree yourself (`git worktree remove <path>`) only if your progress file shows you
 created it and it is `removable`. Leave everyone else's alone, even a `removable` one. If you're
@@ -172,7 +174,7 @@ There's no need to report `check` or `keep` rows unless someone asks.
 
 ### Record what remains at handoff
 
-Run `node scripts/agent-worktrees.mjs --offline --inventory` after refreshing origin. This adds direct children of the primary `.worktrees` directory with an unregistered Git marker, including standalone clones, and local branches reachable from the observed origin/main without a checkout. It skips symlinks, does not search other directories and cannot infer squash merges. If the base is unavailable the branch comparison is skipped. Add `--json` for an object with `worktrees`, `base`, `unregistered` and `mergedBranches`. Without `--inventory`, JSON remains an array.
+Run `node scripts/agent-worktrees.mjs --offline --inventory` after refreshing origin. This adds direct children of the primary `.worktrees` directory with an unregistered Git marker, including standalone clones, and local branches reachable from the observed origin/main without a checkout. It skips symlinks, does not search other directories and cannot infer squash merges. If the base is unavailable the branch comparison is skipped. Add `--json` for an object with `worktrees`, `base`, `unregistered` and `mergedBranches`, plus `branchReviews` for open heads, dependent PR numbers and protection. Without `--inventory`, JSON remains an array.
 
 Treat matches as review prompts. Check live claims, PR heads and bases, running processes, shared dependencies and evidence before following the removal rules above. In your release comment, record your checkout and branch disposition, where durable evidence lives, and who still needs any retained path and when it can be retired. Include the exact head in your private progress record.
 
