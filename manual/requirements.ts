@@ -26,25 +26,26 @@ export const requirements = [
     status: 'Migration awaits a decision',
     owner: 'Coven and Chat',
     behavior:
-      'Chat setup installs Coven 0.5.2 and requires Coven Code 0.9.4 or newer. Existing installations can differ. Coven Code remains supported alongside Codex and Claude Code. The proposed CLI update and the choice of a replacement engine are separate decisions.',
+      'Chat v0.1.10 selects Coven 0.5.3 and requires Coven Code 0.9.4 or newer. Existing installations can differ. Coven Code remains supported alongside Codex and Claude Code. Changing the default engine requires an owner decision.',
     verify:
       'Read coven --version and the capabilities reported during setup. Check that both adapter and engine support run-budget v1. Before changing defaults, obtain the runtime decision and test session resumption, permissions and rollback on desktop and paired mobile.',
     sources: {
       'Setup contract': 'README.md',
-      'Installer proposal': chat + 'pull/871',
+      'Published runtime': 'docs/verification/2026-12-14-release-v0.1.10.md',
       'Migration plan': 'docs/engine-migration.md',
       'Runtime decision': coven + 'issues/1994',
     },
   },
   {
     title: 'Missions and handoffs',
-    status: 'Request recording only',
+    status: 'Read-only missions unavailable in v0.1.10',
     owner: 'Chat and Coven',
     behavior:
-      'Chat can submit a mission request. Coven 0.5.2 records it without executing it. A recorded request gives no proof that a worker ran. Handoff behavior still needs owner decisions.',
+      'Chat v0.1.10 expects r0-read.1. Coven 0.5.3 offers r0-read.2, so Chat cannot submit a read-only mission. Keep existing records. A receipt alone cannot confirm execution. Handoffs still need owner decisions.',
     verify:
-      'Compare the saved mission with the CLI record before retrying an uncertain submission. Require upstream identity and restart evidence before treating a recovered request as bound to the intended context.',
+      'Check the installed CLI version and the availability notice. For older submissions, compare the saved mission with the CLI record before retrying. Require upstream identity and restart evidence before treating a recovered request as bound to the intended context.',
     sources: {
+      'Format compatibility': chat + 'issues/967',
       'Mission recovery': chat + 'issues/155',
       'Upstream contract': coven + 'issues/1608',
       Handoffs: chat + 'issues/782',
