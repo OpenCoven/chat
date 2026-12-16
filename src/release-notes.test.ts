@@ -41,7 +41,7 @@ function repo(files: Record<string, string>) {
 
 describe('release notes', () => {
   test('requires the Windows signing notice before tagging v0.1.9 and later', () => {
-    for (const tag of ['v0.1.9', 'v0.1.10']) {
+    for (const tag of ['v0.1.9', 'v0.1.10', 'v0.1.11']) {
       const index = `[${tag}](${tag}.md)`;
       const body = ready(tag, null);
       expect(checkNotes(tag, body, { previous: null, index })).toContain(

@@ -10,6 +10,10 @@ Run budgets shipped in v0.1.4 and v0.1.5. Published-runtime verification complet
 
 Published Chat v0.1.5 reopened the original attachment on macOS, Windows and Ubuntu, completing [#700](https://github.com/OpenCoven/chat/issues/700). [Cave acceptance record](https://github.com/OpenCoven/coven-cave/issues/4781#issuecomment-7289900541)
 
+## v0.1.11 candidate
+
+[Release preparation](https://github.com/OpenCoven/chat/issues/964) covers the Recall and Missions redesign (#944), typing in long chat lists (#893), damaged mission dates (#894) and Linux setup headings (#962). Verify the upgrade from v0.1.10 and the published AppImage's headings before marking the release verified.
+
 ## Shipped
 
 GitHub published [v0.1.10](https://github.com/OpenCoven/chat/releases/tag/v0.1.10) on December 14. Chat selects compatible Coven 0.5.3 installations, uses Fedora’s system Wayland client and preserves restored transcripts. [Release verification](verification/2026-12-14-release-v0.1.10.md)
