@@ -453,6 +453,12 @@
           "markdownDescription": "Enables the mission_prepare command without any pre-configured scope."
         },
         {
+          "description": "Enables the mission_readable command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-mission-readable",
+          "markdownDescription": "Enables the mission_readable command without any pre-configured scope."
+        },
+        {
           "description": "Enables the mission_remove command without any pre-configured scope.",
           "type": "string",
           "const": "allow-mission-remove",
@@ -793,6 +799,12 @@
           "type": "string",
           "const": "deny-mission-prepare",
           "markdownDescription": "Denies the mission_prepare command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the mission_readable command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-mission-readable",
+          "markdownDescription": "Denies the mission_readable command without any pre-configured scope."
         },
         {
           "description": "Denies the mission_remove command without any pre-configured scope.",

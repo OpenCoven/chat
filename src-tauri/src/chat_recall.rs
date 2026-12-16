@@ -45,6 +45,41 @@ impl Catalog {
     pub(super) fn metadata(&self, id: &str) -> Option<Value> {
         self.rows.get(id).map(|record| json!(record))
     }
+    // Called with the storage lock after a fresh current_session read. Only a
+    // new root or direct continuation can extend the Recall generation.
+    pub(super) fn append_successor(
+        &mut self,
+        data: &Path,
+        selected: &Value,
+        parent: &str,
+    ) -> Result<()> {
+        let next = Record::deserialize(selected).map_err(|_| STALE)?;
+        if selected["status"] != "completed" || self.rows.contains_key(&next.id) {
+            return Err(STALE.into());
+        }
+        chat_lifecycle::require_active(data, &next.id)?;
+        let input = chat_origin::captured_input(data, &next.id)?.ok_or(STALE)?;
+        if parent.is_empty() {
+            if next.group() != next.id || input.get("parent_session_id") != Some(&Value::Null) {
+                return Err(STALE.into());
+            }
+        } else {
+            let previous = self.rows.get(parent).ok_or(STALE)?;
+            if previous.familiar_id != next.familiar_id
+                || previous.project_root != next.project_root
+                || previous.harness != next.harness
+                || previous.group() != next.group()
+                || input["parent_session_id"] != parent
+            {
+                return Err(STALE.into());
+            }
+            chat_lifecycle::require_active(data, parent)?;
+            chat_origin::require_chat_origin(data, parent)?;
+        }
+        self.rows.insert(next.id.clone(), next);
+        Ok(())
+    }
+
     pub(super) fn refresh(&mut self, listing: &Value) {
         let mut rows = HashMap::new();
         let mut ambiguous = std::collections::HashSet::new();
@@ -921,6 +956,52 @@ mod tests {
             fs::write(f.root.join("chat-lifecycle-v1.json"), r#"{"3":"deleted"}"#).unwrap();
             assert!(Library::load(&f.root, &f.catalog, &f.q).is_err());
         }
+    }
+
+    #[test]
+    fn only_an_original_turn_can_be_added_without_a_parent() {
+        let mut f = Fixture::new(2);
+        let session = |id: &str| {
+            let mut entry = f.catalog.metadata(id).unwrap();
+            entry["status"] = json!("completed");
+            entry
+        };
+        let first = session("1");
+        let second = session("2");
+        f.catalog.refresh(&json!({"sessions":[]}));
+        assert!(f.catalog.append_successor(&f.root, &second, "").is_err());
+        let mut unrelated = first.clone();
+        unrelated["conversation_id"] = json!("another");
+        assert!(f.catalog.append_successor(&f.root, &unrelated, "").is_err());
+        f.catalog.append_successor(&f.root, &first, "").unwrap();
+        f.catalog.append_successor(&f.root, &second, "1").unwrap();
+        f.sync();
+    }
+
+    #[test]
+    fn only_a_verified_successor_extends_recall() {
+        let mut f = Fixture::new(3);
+        let generation = f.catalog.generation.clone();
+        let mut head = f.catalog.metadata("3").unwrap();
+        head["status"] = json!("completed");
+        f.catalog.rows.remove("3");
+        assert!(f.catalog.append_successor(&f.root, &head, "1").is_err());
+        for field in [
+            "familiar_id",
+            "project_root",
+            "harness",
+            "conversation_id",
+            "status",
+        ] {
+            let mut changed = head.clone();
+            changed[field] = json!("other");
+            assert!(f.catalog.append_successor(&f.root, &changed, "2").is_err());
+        }
+        assert!(f.catalog.metadata("3").is_none());
+        f.catalog.append_successor(&f.root, &head, "2").unwrap();
+        assert_eq!(f.catalog.generation, generation);
+        assert!(f.catalog.append_successor(&f.root, &head, "2").is_err());
+        f.sync();
     }
 
     #[test]

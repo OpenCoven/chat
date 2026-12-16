@@ -49,6 +49,7 @@ export const ALLOWED_PERMISSIONS = [
   'allow-coven-runtime-permission-log',
   'allow-coven-runtime-handoffs',
   'allow-mission-prepare',
+  'allow-mission-readable',
   'allow-mission-list',
   'allow-mission-remove',
   'allow-mission-submit',

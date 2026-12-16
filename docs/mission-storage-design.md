@@ -2,7 +2,7 @@
 
 Val approved this private recovery format on 2026-10-19. Commits `914765fe`, `d5a385ee` and `1fa0bd6f` implemented it. Chat persists mission records only as this document describes.
 
-As of 2026-12-12, Chat's installer pins Coven 0.5.2. That release records a mission and settles it as unavailable before dispatch. Mission commands require a version newer than 0.4.10. Chat requests `r0-read.1` in `src-tauri/src/chat_missions.rs`. The [installed Coven 0.5.3 check](https://github.com/OpenCoven/chat/issues/155#issuecomment-7650583757) found only `r0-read.2`, so preparation stopped before dispatch. Storage approval does not authorize a different envelope.
+As of 2026-12-16, Chat pins Coven 0.5.3 and sends `r0-read.2` with an explicit list of readable files and folders ([#967](https://github.com/OpenCoven/chat/issues/967), [what was checked](verification/2026-12-16-missions-scoped-read.md)). The record's format didn't change. Chat reads the list and the format name from Coven's view. Until it quits, it also holds the project and list in memory, to check each view against what was reviewed. After a restart it has no copy to check against, so it shows what Coven returns for the recorded mission, familiar revision and owner.
 
 Follow [Chat #155](https://github.com/OpenCoven/chat/issues/155) for local inference and installed verification, and [Coven #1313](https://github.com/OpenCoven/coven/issues/1313) for the mission contract. The [M0 integration checkpoint](mission-m0-integration-checkpoint.md) records earlier prerequisites.
 

@@ -530,6 +530,10 @@ pub(crate) mod audit_preflight;
 pub(crate) mod cli_selection;
 
 pub(crate) fn resolve_cli() -> Result<PathBuf, String> {
+    resolve_release().map(|(path, _)| path)
+}
+
+fn resolve_release() -> Result<(PathBuf, String), String> {
     cli_selection::daemon_preflight()?;
     cli_selection::select(cli_search_list())
 }
@@ -671,16 +675,6 @@ pub(crate) fn tool_search_path() -> Result<std::ffi::OsString, String> {
     std::env::join_paths(path).map_err(|_| "Invalid executable search path.".to_owned())
 }
 
-pub(crate) fn run_process(
-    args: &[String],
-    cwd: Option<&Path>,
-    cancel: &AtomicBool,
-    timeout: Duration,
-    on_event: Option<&mut dyn FnMut(Value) -> Result<(), String>>,
-) -> Result<Vec<u8>, String> {
-    run_process_input(args, cwd, cancel, timeout, on_event, None, None)
-}
-
 /// Coven sets `COVEN_PARENT=coven` when it hands a run to its engine, and the
 /// engine then keeps its state in Coven's managed home. A streamed
 /// `coven run coven-code` from an older Coven does not set it, so the engine
@@ -719,7 +713,16 @@ fn prepare_runtime_command(
     cwd: Option<&Path>,
     input_file: Option<File>,
 ) -> Result<Command, String> {
-    let mut command = runtime_command(&resolve_cli()?, args);
+    prepare_selected_command(&resolve_cli()?, args, cwd, input_file)
+}
+
+fn prepare_selected_command(
+    program: &Path,
+    args: &[String],
+    cwd: Option<&Path>,
+    input_file: Option<File>,
+) -> Result<Command, String> {
+    let mut command = runtime_command(program, args);
     command
         .args(args)
         .stdin(input_file.map_or_else(Stdio::null, Stdio::from))
@@ -814,8 +817,8 @@ fn execute_command_output(
     let mut errors = Vec::new();
     let mut pending = Vec::new();
     let mut ended = 0;
-    let mut status = None;
-    while ended < 2 || status.is_none() {
+    let mut status;
+    loop {
         if cancel.load(Ordering::SeqCst) {
             return Err(RUN_CANCELLED.into());
         }
@@ -827,6 +830,11 @@ fn execute_command_output(
             .try_wait()
             .map_err(|_| "Could not inspect Coven process.")?;
         child.1 = status.is_some();
+        // Both readers can finish between polls. Once the child has also
+        // exited there is no more output to wait for on the closed channel.
+        if ended == 2 && child.1 {
+            break;
+        }
         match receiver.recv_timeout(Duration::from_millis(20)) {
             Ok(PipeData::End) => ended += 1,
             Ok(PipeData::Error) => return Err("Could not read Coven process output.".into()),
@@ -1002,8 +1010,13 @@ pub(crate) fn cli_json(args: &[&str]) -> Result<Value, String> {
 }
 
 pub(crate) fn cli_json_with_cancel(args: &[&str], cancel: &AtomicBool) -> Result<Value, String> {
+    selected_json(&resolve_cli()?, args, cancel)
+}
+
+fn selected_json(program: &Path, args: &[&str], cancel: &AtomicBool) -> Result<Value, String> {
     let args: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
-    let bytes = run_process(&args, None, cancel, READ_TIMEOUT, None)?;
+    let command = prepare_selected_command(program, &args, None, None)?;
+    let bytes = execute_command_bounded(command, cancel, READ_TIMEOUT, None, OUTPUT_LIMIT, None)?;
     serde_json::from_slice(&bytes).map_err(|_| "Coven returned invalid JSON.".into())
 }
 
@@ -1202,38 +1215,33 @@ fn engine_readiness(status: &Value) -> Result<(bool, Option<&'static str>), Stri
 pub(crate) async fn coven_runtime_status() -> Result<Value, String> {
     blocking(|| {
         // A missing CLI is the first setup step, not a failure to read Coven.
-        if let Err(error) = resolve_cli() {
-            return Ok(json!({"available": false, "setup": "install-cli", "error": error}));
-        }
-        let result = run_process(
-            &["--version".into()],
-            None,
-            &AtomicBool::new(false),
-            READ_TIMEOUT,
-            None,
-        );
-        Ok(match result {
-            Ok(version) => {
-                let engine = cli_json(&["engine", "status", "--json"])?;
-                let (installed, engine_error) = engine_readiness(&engine)?;
-                // The pinned SDK exposes health only. Its real daemon discovery
-                // remains informative; chat uses CLI contracts, never Cave.
-                let sdk_health = if NativeCovenHealth::default().health().is_ok() {
-                    "ok"
-                } else {
-                    "unavailable"
-                };
-                without_nulls(json!({
-                    "available": installed && engine_error.is_none(),
-                    "version": String::from_utf8_lossy(&version).trim(),
-                    "sdkHealth": sdk_health,
-                    "transport": "cli",
-                    "error": engine_error,
-                    "setup": if !installed { Some("install-engine") } else { None },
-                }))
+        let (program, version) = match resolve_release() {
+            Ok(release) => release,
+            Err(error) => {
+                return Ok(json!({"available": false, "setup": "install-cli", "error": error}))
             }
-            Err(error) => json!({"available": false, "error": error}),
-        })
+        };
+        let engine = selected_json(
+            &program,
+            &["engine", "status", "--json"],
+            &AtomicBool::new(false),
+        )?;
+        let (installed, engine_error) = engine_readiness(&engine)?;
+        // The pinned SDK exposes health only. Its real daemon discovery
+        // remains informative; chat uses CLI contracts, never Cave.
+        let sdk_health = if NativeCovenHealth::default().health().is_ok() {
+            "ok"
+        } else {
+            "unavailable"
+        };
+        Ok(without_nulls(json!({
+            "available": installed && engine_error.is_none(),
+            "version": version,
+            "sdkHealth": sdk_health,
+            "transport": "cli",
+            "error": engine_error,
+            "setup": if !installed { Some("install-engine") } else { None },
+        })))
     })
     .await
 }
@@ -1489,6 +1497,7 @@ pub(crate) async fn coven_runtime_read(
     state: State<'_, CovenRuntimeState>,
     id: String,
     depth: Option<u32>,
+    parent: Option<String>,
 ) -> Result<Value, String> {
     let catalog = state.recall.clone();
     let budget = Budget::at_depth(depth.unwrap_or(1))?;
@@ -1500,26 +1509,29 @@ pub(crate) async fn coven_runtime_read(
         let _storage = crate::chat_lifecycle::STORAGE_LOCK
             .lock()
             .map_err(|_| "Chat's archive and delete records are unavailable.")?;
-        read_with_lookup(&data, &id, budget, |parent| {
-            match catalog.lock().ok().and_then(|c| c.metadata(parent)) {
+        let selected = current_session(&data, &id)?;
+        let history = contents_with_lookup(&data, &selected, budget, |id| {
+            match catalog.lock().ok().and_then(|c| c.metadata(id)) {
                 Some(value) => Ok(value),
-                None => get_session(parent),
+                None => get_session(id),
             }
-        })
+        })?;
+        if let Some(parent) = parent {
+            catalog
+                .lock()
+                .map_err(|_| "Refresh local data to reopen this chat.")?
+                .append_successor(&data, &selected, &parent)?;
+        }
+        Ok(history)
     })
     .await
 }
 
 fn read_session(data: &Path, id: &str, budget: Budget) -> Result<Value, String> {
-    read_with_lookup(data, id, budget, get_session)
+    read_session_contents(data, &current_session(data, id)?, budget)
 }
 
-fn read_with_lookup(
-    data: &Path,
-    id: &str,
-    budget: Budget,
-    resolve: impl FnMut(&str) -> Result<Value, String>,
-) -> Result<Value, String> {
+fn current_session(data: &Path, id: &str) -> Result<Value, String> {
     crate::chat_lifecycle::require_visible(data, id)?;
     crate::chat_origin::require_chat_origin(data, id)?;
     let familiar = crate::chat_canonical::require_current(data, id)?;
@@ -1527,7 +1539,7 @@ fn read_with_lookup(
     if selected.get("familiar_id").and_then(Value::as_str) != Some(familiar.as_str()) {
         return Err("This chat is no longer recorded as belonging to the familiar you selected. Choose Refresh local data in the details panel, then open the familiar again.".into());
     }
-    contents_with_lookup(data, &selected, budget, resolve)
+    Ok(selected)
 }
 
 fn read_session_contents(data: &Path, selected: &Value, budget: Budget) -> Result<Value, String> {
@@ -2403,6 +2415,41 @@ fn may_carry_history(input: &SendInput, harness: &str) -> bool {
     harness == "coven-code" && input.grant.is_none() && input.recovery_id.is_none()
 }
 
+// Qualify one CLI for the two independent, read-only capability queries.
+// Nothing is retained between turns. The eventual run still selects afresh.
+fn check_run_support(program: &Path, cancel: &AtomicBool) -> Result<(), String> {
+    thread::scope(|scope| {
+        let adapters = thread::Builder::new()
+            .spawn_scoped(scope, || {
+                selected_json(program, &["adapter", "list", "--json"], cancel)
+            })
+            .map_err(|_| "Could not start the Coven compatibility check.")?;
+        let engine = selected_json(program, &["engine", "status", "--json"], cancel);
+        let adapters = adapters
+            .join()
+            .map_err(|_| "Could not check Coven compatibility.")?;
+        if let (_, Some(problem)) = engine_readiness(&engine?)? {
+            return Err(problem.into());
+        }
+        run_budget::require_adapter(&adapters?)
+    })
+}
+
+// Serializing directly into a File makes each JSON fragment a separate
+// write. Keep the same flush-before-publication boundary for every event.
+fn write_transcript_line(file: &mut impl Write, event: &Value) -> std::io::Result<()> {
+    let mut line = serde_json::to_vec(event)?;
+    line.push(b'\n');
+    file.write_all(&line)?;
+    file.flush()
+}
+
+fn run_response(run_id: String, events: Vec<Value>) -> Value {
+    let mut result = json!({"runId": run_id});
+    result["events"] = Value::Array(events);
+    result
+}
+
 fn send_turn_with_history(
     data: &Path,
     input: SendInput,
@@ -2494,16 +2541,7 @@ fn send_turn_with_history(
         );
     }
     if harness == "coven-code" {
-        // The engine can change independently after onboarding or between turns.
-        // Check again before staging attachments or launching a resumed session.
-        let engine = cli_json_with_cancel(&["engine", "status", "--json"], cancel)?;
-        if let (_, Some(problem)) = engine_readiness(&engine)? {
-            return Err(problem.into());
-        }
-        run_budget::require_adapter(&cli_json_with_cancel(
-            &["adapter", "list", "--json"],
-            cancel,
-        )?)?;
+        check_run_support(&resolve_cli()?, cancel)?;
     }
     let handoff = match &input.handoff {
         Some(handoff) => Some(handoff_sender(
@@ -2743,11 +2781,7 @@ fn send_turn_with_history(
             .chain(grant_notice_event)
             .chain(unbudgeted_event)
         {
-            serde_json::to_writer(&mut *file, &event)
-                .map_err(|_| "Cannot save Coven transcript.")?;
-            file.write_all(b"\n")
-                .map_err(|_| "Cannot save Coven transcript.")?;
-            file.flush().map_err(|_| "Cannot save Coven transcript.")?;
+            write_transcript_line(file, &event).map_err(|_| "Cannot save Coven transcript.")?;
             published.push(event);
         }
         if initialized {
@@ -2878,11 +2912,7 @@ fn send_turn_with_history(
         let actions = crate::chat_recovery::actions(&events, session);
         let mut summary = json!({"type":"system","subtype":"progress","source":"chat-recovery","session_id":session,
             "interruptionKind":if stopped {"stopped"}else{"provider"},"workProgress":progress,"recoverableTasks":actions});
-        serde_json::to_writer(&mut *file, &summary)
-            .map_err(|_| "Cannot save research progress.")?;
-        file.write_all(b"\n")
-            .and_then(|()| file.flush())
-            .map_err(|_| "Cannot save research progress.")?;
+        write_transcript_line(file, &summary).map_err(|_| "Cannot save research progress.")?;
         crate::chat_recovery::present_offers(std::slice::from_mut(&mut summary), || {
             live_recovery_available(budgeted.get())
         });
@@ -2918,15 +2948,14 @@ fn send_turn_with_history(
             let file = transcript
                 .as_mut()
                 .ok_or("Coven omitted its session identity.")?;
-            serde_json::to_writer(&mut *file, &event)
+            write_transcript_line(file, &event)
                 .map_err(|_| "Cannot save run-budget settlement.")?;
-            file.write_all(b"\n")
-                .and_then(|_| file.sync_all())
+            file.sync_all()
                 .map_err(|_| "Cannot persist run-budget settlement.")?;
             events.push(event.clone());
             on_event(event.clone())?;
             if event["settled"] == true && event["outcome"] == "turn_budget_exhausted" {
-                return Ok(json!({"runId": input.run_id, "events": events}));
+                return Ok(run_response(input.run_id, events));
             }
         }
     }
@@ -2951,7 +2980,7 @@ fn send_turn_with_history(
                     )?;
                 }
             }
-            return Ok(json!({"runId": input.run_id, "events": events}));
+            return Ok(run_response(input.run_id, events));
         }
         (Ok(_), None) => RunFailure {
             engine_error: None,
@@ -3204,10 +3233,7 @@ fn record_run_failure(
         notice["interruptionKind"] = json!("research");
         notice["workProgress"] = json!(progress);
     }
-    serde_json::to_writer(&mut *file, &notice).map_err(|_| "Cannot save Coven transcript.")?;
-    file.write_all(b"\n")
-        .map_err(|_| "Cannot save Coven transcript.")?;
-    file.flush().map_err(|_| "Cannot save Coven transcript.")?;
+    write_transcript_line(file, &notice).map_err(|_| "Cannot save Coven transcript.")?;
     let message = if failure.run_error.as_deref() == Some(TIMED_OUT) {
         run_failure_notice(Some(&run_limit_report()))
     } else {
@@ -4255,6 +4281,53 @@ mod tests {
         assert_eq!(args.iter().filter(|arg| *arg == "--permission").count(), 1);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn run_support_rechecks_both_capabilities_and_preserves_refusals() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let cli = temp.path().join("coven");
+        fs::write(
+            &cli,
+            r#"#!/bin/sh
+case "$*" in
+  'engine status --json') cat "$0.engine" ;;
+  'adapter list --json') cat "$0.adapters" ;;
+  *) exit 1 ;;
+esac
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+        let engine = |version: &str| {
+            fs::write(cli.with_extension("engine"), json!({
+                "installed": true, "path": cli, "version": version, "source": "managed (~/.coven/engine)"
+            }).to_string()).unwrap();
+        };
+        engine("0.9.4");
+        fs::write(
+            cli.with_extension("adapters"),
+            r#"[{"id":"coven-code","run_budget":{"version":1,"flag":"--max-turns"}}]"#,
+        )
+        .unwrap();
+        let cancel = AtomicBool::new(false);
+        check_run_support(&cli, &cancel).unwrap();
+        fs::write(cli.with_extension("adapters"), "[]").unwrap();
+        assert_eq!(
+            check_run_support(&cli, &cancel).unwrap_err(),
+            run_budget::COVEN_OUTDATED
+        );
+        engine("0.9.3");
+        let old: Value =
+            serde_json::from_slice(&fs::read(cli.with_extension("engine")).unwrap()).unwrap();
+        assert_eq!(
+            check_run_support(&cli, &cancel).unwrap_err(),
+            engine_readiness(&old).unwrap().1.unwrap()
+        );
+        cancel.store(true, Ordering::SeqCst);
+        assert_eq!(check_run_support(&cli, &cancel).unwrap_err(), RUN_CANCELLED);
+    }
+
     #[test]
     fn an_engine_older_than_chat_needs_is_not_available_to_the_chat() {
         let here = std::env::current_exe().unwrap();
@@ -4977,6 +5050,38 @@ mod tests {
     }
 
     #[test]
+    fn transcript_events_are_written_as_complete_lines_before_publication() {
+        #[derive(Default)]
+        struct Sink {
+            writes: Vec<Vec<u8>>,
+            flushes: usize,
+        }
+        impl Write for Sink {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.writes.push(bytes.to_vec());
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                self.flushes += 1;
+                Ok(())
+            }
+        }
+        let mut sink = Sink::default();
+        let events = [
+            json!({"type":"text_delta","text":"first\nsecond 🌱"}),
+            json!({"type":"tool_start","input":{"items":[1,2]}}),
+        ];
+        for event in &events {
+            write_transcript_line(&mut sink, event).unwrap();
+        }
+        assert_eq!(sink.flushes, events.len());
+        assert_eq!(sink.writes.len(), events.len());
+        for (bytes, event) in sink.writes.iter().zip(events) {
+            assert_eq!(*bytes, format!("{event}\n").as_bytes());
+        }
+    }
+
+    #[test]
     fn record_run_failure_keeps_each_report_on_the_transcript() {
         let data = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         fs::create_dir_all(&data).unwrap();
@@ -5558,17 +5663,9 @@ mod tests {
     #[test]
     #[ignore = "requires an installed local Coven CLI; read-only integration probe"]
     fn installed_cli_read_contracts() {
-        let executable = resolve_cli().unwrap();
+        let (executable, version) = resolve_release().unwrap();
         assert!(executable.is_absolute());
-        let version = run_process(
-            &["--version".into()],
-            None,
-            &AtomicBool::new(false),
-            READ_TIMEOUT,
-            None,
-        )
-        .unwrap();
-        assert!(String::from_utf8_lossy(&version).contains("coven"));
+        assert!(cli_selection::qualified(&version));
         assert!(cli_json(&["engine", "status", "--json"]).unwrap()["installed"].is_boolean());
         assert!(cli_json(&["familiars", "--json"]).unwrap().is_array());
         let mut count = 0;

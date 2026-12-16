@@ -24,6 +24,7 @@ import {
   UNBUDGETED_TEXT,
 } from './chat-layout';
 import type { ChatMessage } from './events';
+import * as recency from './relative-time';
 import type { RfbClass } from './screen-viewer';
 
 /** Opens Settings from the thread header and moves to a section. */
@@ -1130,6 +1131,34 @@ describe('inspector metadata rows', () => {
 
 describe('sidebar recency', () => {
   const now = Date.parse('2026-09-20T12:00:00Z');
+
+  it('keeps the first head and reuses the order while typing', () => {
+    const props = {
+      ...layoutProps(),
+      connected: true,
+      familiars: [
+        { id: 'a', name: 'Alder' },
+        { id: 'b', name: 'Birch' },
+      ],
+      sessions: [
+        { id: 'old', familiarId: 'a', title: 'a', updatedAt: '2026-09-01' },
+        { id: 'other', familiarId: 'a', title: 'other', updatedAt: '2026-09-20' },
+        { id: 'new', familiarId: 'b', title: 'b', updatedAt: '2026-09-10' },
+      ],
+    };
+    const activity = vi.spyOn(recency, 'activityTime');
+    try {
+      const view = render(<ChatLayout {...props} />);
+      expect(view.container.querySelector('.coven-agent-row')).toHaveTextContent('Birch');
+      activity.mockClear();
+      view.rerender(<ChatLayout {...props} draft="typing" />);
+      expect(activity).not.toHaveBeenCalled();
+      view.rerender(<ChatLayout {...props} sessions={props.sessions.slice(1)} />);
+      expect(view.container.querySelector('.coven-agent-row')).toHaveTextContent('Alder');
+    } finally {
+      activity.mockRestore();
+    }
+  });
 
   it('orders familiars by latest activity, captions each with its age, and keeps undated ones last', () => {
     vi.useFakeTimers({ now });

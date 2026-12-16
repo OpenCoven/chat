@@ -257,8 +257,11 @@ const ready = {
   familiarId: 'fixture-familiar',
   rootId: ROOT,
   revisionId: revision(4),
-  envelopeId: 'r0-read.1',
+  envelopeId: 'r0-read.2',
   envelopeDigest: '3'.repeat(64),
+  claudeNeeded: '2.1.305',
+  claudeFound: '2.1.305',
+  claudeInstall: 'claude install 2.1.305',
 };
 
 function view(state: string, extra: Record<string, unknown> = {}) {
@@ -283,6 +286,11 @@ function view(state: string, extra: Record<string, unknown> = {}) {
       principalId: `principal:coven-local-owner:${'c'.repeat(32)}`,
       statement: 'Why does the build fail?',
       projectCwd: '/fixture/familiars/0/workspace',
+      envelopeId: 'r0-read.2',
+      scopes: [
+        { path: 'README.md', recursive: false },
+        { path: 'src/app', recursive: true },
+      ],
       submittedAt: '2026-12-13T12:00:00.000Z',
       validUntil: '2026-12-13T12:10:00.000Z',
       attempts: terminal ? 1 : 0,
@@ -327,6 +335,7 @@ const MISSION_STATES: [string, MissionScript][] = [
       list: [{ missionId: MISSION, phase: 'terminal' }],
       get: [
         view('unavailable', {
+          attempts: 0,
           reason: 'authority_unavailable',
           result: {
             outcome: 'unavailable',
@@ -339,6 +348,43 @@ const MISSION_STATES: [string, MissionScript][] = [
       ],
     },
   ],
+  [
+    '12-held',
+    {
+      prepare: [ready],
+      list: [{ missionId: MISSION, phase: 'committed' }],
+      get: [
+        view('reconciling', {
+          attempts: 1,
+          reason: 'ambiguous_execution',
+          cancellation: 'recovery_required',
+        }),
+      ],
+    },
+  ],
+  [
+    '13-older-format',
+    {
+      prepare: [ready],
+      list: [{ missionId: MISSION, phase: 'terminal' }],
+      get: [
+        view('unavailable', {
+          attempts: 0,
+          envelopeId: 'r0-read.1',
+          scopes: undefined,
+          reason: 'authority_unavailable',
+          result: {
+            outcome: 'unavailable',
+            settledAt: '2026-12-13T12:00:01.000Z',
+            observation: 'unknown',
+            reports: 0,
+            usage: null,
+          },
+        }),
+      ],
+    },
+  ],
+  ['14-other-claude', { prepare: [{ ...ready, claudeFound: '2.1.348' }] }],
   [
     '07-failed',
     {
@@ -377,6 +423,10 @@ for (const scheme of SCHEMES) {
           await inspector
             .getByLabel('What should Local familiar look into?')
             .fill('Read the last CI log and say which step broke.');
+          await inspector.getByRole('button', { name: 'Choose files and folders' }).click();
+          await inspector.getByRole('button', { name: 'Add README.md' }).click();
+          await shot(page, name('02d-form-choosing'));
+          await inspector.getByRole('button', { name: 'Done choosing' }).click();
           await shot(page, name('02b-form-filled'));
           await inspector.getByRole('button', { name: 'Review mission' }).click();
           await shot(page, name('03-review'));
@@ -402,6 +452,14 @@ for (const scheme of SCHEMES) {
         [
           '10-familiar-unregistered',
           { prepare: [{ status: 'unavailable', reason: 'familiar-unregistered', detail: '' }] },
+        ],
+        [
+          '15-missing-key',
+          { prepare: [{ status: 'unavailable', reason: 'missing-key', detail: '' }] },
+        ],
+        [
+          '16-unsupported-computer',
+          { prepare: [{ status: 'unavailable', reason: 'unsupported-computer', detail: '' }] },
         ],
         ['11-error-card', { prepare: [] }],
       ];

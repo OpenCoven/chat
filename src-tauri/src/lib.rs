@@ -299,6 +299,7 @@ fn builder() -> tauri::Builder<tauri::Wry> {
             coven_runtime::coven_runtime_permission_log,
             coven_runtime::coven_runtime_handoffs,
             coven_runtime::missions::mission_prepare,
+            coven_runtime::missions::mission_readable,
             coven_runtime::missions::mission_list,
             coven_runtime::missions::mission_remove,
             coven_runtime::missions::mission_submit,

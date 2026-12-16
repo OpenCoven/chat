@@ -12,7 +12,10 @@ import { ChatApp } from './chat-app';
 import type { ChatLayoutProps } from './chat-layout';
 import { DEFAULT_PREFERENCES, type RunOptions, runOptions } from './preferences';
 
-const counters = vi.hoisted(() => ({ layoutRenders: 0 }));
+const counters = vi.hoisted(() => ({
+  layoutRenders: 0,
+  roster: [] as ChatLayoutProps['familiars'],
+}));
 /** What the mock layout hands `onSend`, as the real one hands the reader's Settings. */
 const choice: { value: RunOptions } = { value: runOptions(DEFAULT_PREFERENCES) };
 
@@ -20,6 +23,7 @@ const choice: { value: RunOptions } = { value: runOptions(DEFAULT_PREFERENCES) }
 vi.mock('./chat-layout', () => ({
   ChatLayout: (props: ChatLayoutProps) => {
     counters.layoutRenders += 1;
+    counters.roster = props.familiars;
     return <MockLayout {...props} />;
   },
 }));
@@ -300,9 +304,25 @@ describe('canonical familiar controller', () => {
     });
   });
 
+  it('preserves the roster reference across draft edits', async () => {
+    await ready(runtime());
+    const initial = counters.roster;
+    expect(initial).toHaveLength(2);
+    draft('one');
+    expect(counters.roster).toBe(initial);
+    draft('two');
+    expect(counters.roster).toBe(initial);
+  });
+
   it('keeps unsent drafts out of browser storage', async () => {
     await ready(runtime());
-    draft('never persisted');
+    const writes = vi.spyOn(Storage.prototype, 'setItem');
+    try {
+      draft('never persisted');
+      expect(writes.mock.calls.filter(([key]) => key === STORAGE)).toHaveLength(0);
+    } finally {
+      writes.mockRestore();
+    }
     const stored = localStorage.getItem(STORAGE) ?? '';
     expect(stored).not.toContain('never persisted');
     expect(JSON.parse(stored)).toEqual({ familiarId: 'f', sessionId: 'one' });
@@ -349,6 +369,74 @@ describe('canonical familiar controller', () => {
     expect(JSON.parse(screen.getByTestId('drafts').textContent ?? '{}')).toEqual({
       f: 'ask first',
     });
+  });
+
+  it('adopts the first confirmed head without scanning the ledger again', async () => {
+    const api = runtime();
+    vi.mocked(api.listSessions).mockResolvedValue([second]);
+    await ready(api);
+    expect(screen.getByTestId('head')).toBeEmptyDOMElement();
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: first.id,
+      events: [{ type: 'system', subtype: 'init', session_id: first.id }],
+    }));
+    draft('first message');
+    click('Send');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent('one'));
+    expect(api.listSessions).toHaveBeenCalledTimes(1);
+    expect(api.readSession).toHaveBeenCalledExactlyOnceWith('one', 1, '');
+    click('Other familiar');
+    click('First familiar');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent('one'));
+  });
+
+  it('reads only the confirmed successor and immediately resumes it', async () => {
+    const api = runtime();
+    const next = { ...first, id: 'one-next' };
+    await ready(api);
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: next.id,
+      events: [{ type: 'system', subtype: 'init', session_id: next.id }],
+    }));
+    vi.mocked(api.readSession).mockResolvedValueOnce({
+      session: next,
+      events: [
+        { type: 'assistant', message: { content: [{ type: 'text', text: 'Saved reply' }] } },
+      ],
+    });
+    draft('first turn');
+    click('Send');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
+    expect(api.listSessions).toHaveBeenCalledTimes(1);
+    expect(api.readSession).toHaveBeenCalledTimes(2);
+    expect(api.readSession).toHaveBeenLastCalledWith(next.id, 1, first.id);
+    expect(screen.getByText('Saved reply')).toBeVisible();
+    draft('next turn');
+    click('Send');
+    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.send).mock.calls[1]?.[0].sessionId).toBe(next.id);
+  });
+
+  it('reconciles the ledger when a candidate successor belongs to another familiar', async () => {
+    const api = runtime();
+    await ready(api);
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: 'candidate',
+      events: [{ type: 'system', subtype: 'init', session_id: 'candidate' }],
+    }));
+    vi.mocked(api.readSession).mockResolvedValueOnce({
+      session: { ...second, id: 'candidate' },
+      events: [{ type: 'text_delta', text: 'Other conversation' }],
+    });
+    vi.mocked(api.listSessions).mockResolvedValueOnce([{ ...first, id: 'actual' }, second]);
+    draft('turn');
+    click('Send');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent('actual'));
+    expect(api.listSessions).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Other conversation')).toBeNull();
   });
 
   it('continues the durable sibling head and preserves a newer familiar draft', async () => {
@@ -1045,6 +1133,28 @@ describe('canonical familiar controller', () => {
     draft('memory draft');
     expect(localStorage.getItem(STORAGE)).toBe('{broken');
     expect(screen.getByRole('alert')).toHaveTextContent('Cannot restore saved navigation');
+  });
+
+  it('keeps the authoritative result when a delayed IPC event arrives during reconciliation', async () => {
+    const api = runtime();
+    await ready(api);
+    const listing = deferred<CovenSession[]>();
+    vi.mocked(api.listSessions).mockReturnValueOnce(listing.promise);
+    let deliver: ((event: CovenRunEvent) => void) | undefined;
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }, onEvent) => {
+      deliver = onEvent;
+      onEvent?.({ type: 'text_delta', text: 'provisional' });
+      return { runId, events: [{ type: 'text_delta', text: 'authoritative' }] };
+    });
+    draft('stream');
+    click('Send');
+    await screen.findByText('authoritative');
+    await act(async () => {
+      deliver?.({ type: 'text_delta', text: 'late' });
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    });
+    expect(screen.getByRole('log').textContent).toBe('authoritative');
+    await act(async () => listing.resolve([first, second]));
   });
 
   it('coalesces streamed events arriving on separate ticks into bounded renders without dropping any', async () => {

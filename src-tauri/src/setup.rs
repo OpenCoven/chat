@@ -24,7 +24,7 @@ use tauri::ipc::Channel;
 
 use crate::coven_runtime::{
     blocking, child_env, cli_json, cli_json_with_cancel, execute_command_lines, home, resolve_cli,
-    run_process, tool_search_path, READ_TIMEOUT, RUN_CANCELLED,
+    tool_search_path, RUN_CANCELLED,
 };
 
 /// Sign-in probes start other programs (`claude`, the engine). A probe that
@@ -452,8 +452,8 @@ fn check() -> Result<Value, String> {
             "familiar": { "ok": false, "count": 0 },
         }));
     }
-    let selected = match discover() {
-        Discovery::Ready(path) => path,
+    let (selected, release) = match discover() {
+        Discovery::Ready(path, release) => (path, release),
         other => {
             let mut coven = json!({"ok": false, "required": crate::coven_install::COVEN_VERSION});
             if let Discovery::Unverified(path, version) = other {
@@ -480,16 +480,8 @@ fn check() -> Result<Value, String> {
             "familiar": { "ok": false, "count": 0 },
         }));
     }
-    let version = run_process(
-        &["--version".into()],
-        None,
-        &AtomicBool::new(false),
-        READ_TIMEOUT,
-        None,
-    )
-    .map(|bytes| shown_version(&String::from_utf8_lossy(&bytes)))
-    .ok()
-    .filter(|version| !version.is_empty() && version.len() <= 256);
+    let version =
+        Some(shown_version(&release)).filter(|version| !version.is_empty() && version.len() <= 256);
     let installed_engine = engine_status();
     let engine_path = installed_engine.path.as_deref();
     // Ask the engine directly, as `coven run` starts it, so the answer reflects

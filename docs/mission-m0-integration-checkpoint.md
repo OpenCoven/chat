@@ -1,5 +1,10 @@
 # M0 mission integration: producer and release prerequisites
 
+> **Superseded (2026-12-16):** Coven 0.5.3 shipped `r0-read.2` and launches missions that carry
+> read scopes, and [#967](https://github.com/OpenCoven/chat/issues/967) moves Chat to it. See
+> [what was checked](verification/2026-12-16-missions-scoped-read.md). Nothing below is certified;
+> that is [Coven #1608](https://github.com/OpenCoven/coven/issues/1608).
+
 > **Status (2026-11-28):** A dated checkpoint from 2026-10-22, not current state. Since then
 > Coven v0.5.0 (2026-11-10) and v0.5.1 (2026-11-28) were published, and #476 (the updater)
 > merged on 2026-11-14. #704 moves Chat's installer to Coven 0.5.1 (`COVEN_VERSION` in

@@ -56,7 +56,10 @@ OpenCoven Chat does not persist authenticated conversation bodies in IndexedDB, 
   mission's id, the familiar it was sent to and that familiar's revision, and the
   Coven owner that accepted it. It keeps no title, prompt, project path or
   result; Chat reads those from Coven. On macOS and Linux only your user account
-  can read it. Removing a finished mission removes its record.
+  can read it. Removing a finished mission removes its record. The files and
+  folders a mission may read are not in that record either. To let you choose
+  them, Chat lists names, never contents, and only inside the familiar's own
+  projects. It leaves out links, `.git` and `.env` files.
 
 Familiar chats run with the desktop user's filesystem and command permissions. Chat uses the same policy for messages sent from the window and from a paired iPhone. Pairing links allow their holders to read conversations and start these runs. **Forget paired phones** rotates the credentials used by all paired phones.
 

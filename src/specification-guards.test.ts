@@ -81,6 +81,7 @@ const covenRuntimeCommands = [
 // keys stay native. See src-tauri/src/chat_missions.rs.
 const missionCommands = [
   'mission_prepare',
+  'mission_readable',
   'mission_list',
   'mission_remove',
   'mission_submit',
