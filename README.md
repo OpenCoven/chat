@@ -14,11 +14,11 @@ happen. You don't need Cave, a Cave pairing, or a separate demo build.
 
 ### Availability
 
-Download the installers and checksums for the [v0.1.10 prerelease](https://github.com/OpenCoven/chat/releases/tag/v0.1.10). From v0.1.3 or later, save your work and choose **Settings › About › Check for updates**, then **Restart to update**.
+Download the installers and checksums for the [v0.1.11 prerelease](https://github.com/OpenCoven/chat/releases/tag/v0.1.11). From v0.1.3 or later, save your work and choose **Settings › About › Check for updates**, then **Restart to update**.
 
 If you saw “unsupported ward_audit schema fingerprint”, keep your database, familiars and conversations in place. Choose **Update Coven** if prompted. Chat can install its own compatible CLI without replacing your terminal copy. If the error persists, finish any active work, update other apps sharing the same database and choose **Check again**. Share the version report without local paths or messages. Avoid downgrading or deleting any database files.
 
-On Fedora, use the new AppImage directly if the old window could not open. On Ubuntu, use the Debian package if you depend on screen-reader heading navigation during setup. [AppImage accessibility issue](https://github.com/OpenCoven/chat/issues/962)
+On Fedora, use the new AppImage directly if the old window could not open.
 
 | Platform | Package | Before installing |
 | --- | --- | --- |
