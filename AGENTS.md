@@ -164,7 +164,7 @@ removes nothing and doesn't even refresh other worktrees' index files. Its verdi
 | `prunable` | The directory is gone. `git worktree prune` tidies the record |
 | `primary` | The primary checkout. Never remove it |
 
-A closed PR alone does not establish delivery. The audit checks direct ancestry and exact PR tips merged into main. Missing inspection data appears as `null` or `unknown`. Offline results always need live review. Nonempty `.artifacts` directories require evidence review. Check other ignored paths, current claims, recent activity and consumers yourself. The index and commit dates only estimate inactivity. Smaller `--idle-days` values cannot shorten the three-day hold.
+A closed PR alone does not establish delivery. The audit checks direct ancestry and exact PR tips merged into main. Missing inspection data appears as `null` or `unknown`. Offline results always need live review. The process check covers working directories and open files visible to `lsof`, including running executables. Nonempty `.artifacts` directories require evidence review. Check other ignored paths, current claims, recent activity and consumers yourself. The index and commit dates only estimate inactivity. Smaller `--idle-days` values cannot shorten the three-day hold.
 
 Remove a worktree yourself (`git worktree remove <path>`) only if your progress file shows you
 created it and it is `removable`. Leave everyone else's alone, even a `removable` one. If you're

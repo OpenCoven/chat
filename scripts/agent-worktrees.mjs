@@ -46,7 +46,7 @@ export function parseWorktreeList(porcelain) {
   return worktrees;
 }
 
-/** Parses `lsof -a -d cwd -F n` output into the set of working directories. */
+/** Parses lsof name fields, including working directories and open files. */
 export function parseCwdList(lsofOutput) {
   return lsofOutput
     .split('\n')
@@ -79,7 +79,7 @@ export function classifyWorktree(facts, { idleDays = 3 } = {}) {
   if (facts.protected) reasons.push('protected branch');
   if (facts.dependents?.length) reasons.push(`base of PR #${facts.dependents.join(', #')}`);
   if (facts.prState === 'open') reasons.push('PR open');
-  if (facts.inUse) reasons.push('a running process has its working directory here');
+  if (facts.inUse) reasons.push('a process has a working directory or file open here');
   if (facts.locked) reasons.push('locked');
   if (facts.dirty > 0) reasons.push(`${facts.dirty} uncommitted path(s)`);
   if (facts.unpushed > 0) reasons.push(`${facts.unpushed} commit(s) on no remote`);
@@ -184,16 +184,17 @@ function prStateFor(repo, branch, head, open) {
   return exact.merged_at ? 'merged' : 'closed';
 }
 
-function runningCwds() {
+function processPaths() {
   try {
-    const cwds = parseCwdList(
-      execFileSync('lsof', ['-a', '-d', 'cwd', '-F', 'n'], {
+    // An installed rehearsal may still be running from here with its cwd elsewhere.
+    const paths = parseCwdList(
+      execFileSync('lsof', ['-nP', '-F', 'n'], {
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'ignore'],
         maxBuffer: 16 * 1024 * 1024,
       }),
-    );
-    return cwds.length ? cwds : null;
+    ).filter((path) => path.startsWith('/'));
+    return paths.length ? [...new Set(paths)] : null;
   } catch {
     return null;
   }
@@ -268,7 +269,7 @@ function audit({ root = process.cwd(), offline = false, idleDays = 3 } = {}) {
     'show',
     'refs/remotes/origin/main:docs/project-coordination.md',
   ]);
-  const cwds = runningCwds();
+  const paths = processPaths();
   const live = liveBranches(offline ? '' : repo);
   const now = Date.now();
   const rows = parseWorktreeList(git(root, ['worktree', 'list', '--porcelain', '-z'])).map(
@@ -280,7 +281,8 @@ function audit({ root = process.cwd(), offline = false, idleDays = 3 } = {}) {
         missing,
         locked: worktree.locked,
         inUse:
-          cwds?.some((cwd) => cwd === worktree.path || cwd.startsWith(`${worktree.path}/`)) ?? null,
+          paths?.some((path) => path === worktree.path || path.startsWith(`${worktree.path}/`)) ??
+          null,
         dirty: null,
         unpushed: null,
         merged: null,

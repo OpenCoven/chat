@@ -241,7 +241,18 @@ test.skipIf(process.platform === 'win32')(
       git('worktree', 'add', '-qb', 'topic', dir);
       mkdirSync(bin);
       shim('git', '[ "$1" != "$FAIL" ] || exit 128\nPATH="$ORIGINAL_PATH" exec git "$@"');
-      shim('lsof', '[ "$FAIL" != lsof ] || exit 1\necho n/tmp');
+      shim(
+        'lsof',
+        `[ "$FAIL" != lsof ] || exit 1
+echo n/tmp
+case "$*" in
+  *"-d cwd"*) exit 0;;
+esac
+if [ -n "$OPEN_FILE" ]; then
+  echo f3
+  echo "n$OPEN_FILE"
+fi`,
+      );
       shim(
         'gh',
         `[ "$FAIL" != gh ] || exit 1
@@ -276,6 +287,10 @@ test.skipIf(process.platform === 'win32')(
         return { ...result.worktrees[1], reviews: result.branchReviews };
       };
       expect(run().verdict).toBe('removable');
+      expect(run({ OPEN_FILE: join(dir, 'docs/project-coordination.md') })).toMatchObject({
+        facts: { inUse: true },
+        verdict: 'keep',
+      });
       for (const [FAIL, field] of [
         ['rev-list', 'unpushed'],
         ['lsof', 'inUse'],
