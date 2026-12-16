@@ -218,6 +218,7 @@ function appliedBudget(event: CovenRunEvent, sessionId: string): RunBudgetEviden
 export function projectEvents(
   events: readonly CovenRunEvent[],
   onDelta?: (eventIndex: number, rowId: string) => void,
+  onTail?: (row: ChatMessage, session: unknown) => void,
 ): {
   sessionId: string;
   error: string;
@@ -559,6 +560,13 @@ export function projectEvents(
         ...(attachments.length ? { attachments } : {}),
       });
   }
+  if (
+    deltaMessage &&
+    messages.at(-1) === deltaMessage &&
+    !(typeof deltaSession === 'string' && interruptions.has(deltaSession))
+  ) {
+    onTail?.(deltaMessage, deltaSession);
+  }
   return {
     sessionId,
     error,
@@ -571,5 +579,58 @@ export function projectEvents(
       if (!text) return [];
       return [text === message.text ? message : { ...message, text }];
     }),
+  };
+}
+
+// A frame is a read-only view of the append-only IPC buffer at a fixed length.
+// A different history (for example, after returning to this chat) must use
+// that history's row IDs. The terminal result always goes through projectEvents.
+export type LiveFrame = (history: readonly CovenRunEvent[]) => ReturnType<typeof projectEvents>;
+
+export function createLiveFrames(
+  history: readonly CovenRunEvent[],
+  prior: readonly CovenRunEvent[],
+  input: readonly CovenRunEvent[],
+): () => LiveFrame {
+  let consumed = 0;
+  let tail: { row: ChatMessage; session: unknown } | undefined;
+  let projected: ReturnType<typeof projectEvents> | undefined;
+
+  return () => {
+    const end = input.length;
+    // Tools, recovery and provider errors can change earlier rows. Only extend
+    // an uninterrupted run of text from the same session.
+    let suffix = '';
+    while (tail && consumed < end) {
+      const event = input[consumed];
+      if (
+        event?.type !== 'text_delta' ||
+        event.session_id !== tail.session ||
+        typeof event.text !== 'string'
+      )
+        break;
+      suffix += event.text;
+      consumed++;
+    }
+    if (projected && tail && consumed === end) {
+      const messages = projected.messages.slice();
+      if (messages.at(-1)?.id === tail.row.id) messages.pop();
+      // Keep the raw tail private so a split permission fence stays hidden.
+      tail = { ...tail, row: { ...tail.row, text: tail.row.text + suffix } };
+      const text = stripPermissionRequests(tail.row.text);
+      if (text) messages.push({ ...tail.row, text });
+      projected = { ...projected, messages };
+    } else {
+      tail = undefined;
+      projected = projectEvents([...history, ...prior, ...input], undefined, (row, session) => {
+        tail = { row, session };
+      });
+      consumed = end;
+    }
+    const snapshot = projected;
+    return (current) =>
+      current === history
+        ? snapshot
+        : projectEvents([...current, ...prior, ...input.slice(0, end)]);
   };
 }

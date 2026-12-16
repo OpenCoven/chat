@@ -24,7 +24,7 @@ import {
   readAttachments,
 } from './attachments';
 import { ChatLayout } from './chat-layout';
-import { projectEvents, type ResearchAction } from './events';
+import { createLiveFrames, type LiveFrame, projectEvents, type ResearchAction } from './events';
 import {
   DEFAULT_MAX_TURNS,
   isValidMaxTurns,
@@ -154,7 +154,7 @@ export function ChatApp({
   const [readError, setReadError] = useState('');
   const [reads, setReads] = useState(0);
   const [runOutputs, setRunOutputs] = useState<
-    Record<string, { events: CovenRunEvent[]; error: string; sessionId: string }>
+    Record<string, { events: CovenRunEvent[]; frame?: LiveFrame; error: string; sessionId: string }>
   >({});
   const [status, setStatus] = useState('Checking local Coven...');
   const [available, setAvailable] = useState(false);
@@ -200,12 +200,18 @@ export function ChatApp({
   const lifetime = useRef(0);
   const readId = useRef(0);
   const readingSession = useRef('');
+  const settledSession = useRef('');
   const activeRun = useRef<{ id: string; cancelRequested: boolean } | null>(null);
 
   function navigate(next: Navigation) {
+    const previous = navigationRef.current;
     navigationRef.current = next;
     setNavigation(next);
-    if (!saved.writable) return;
+    if (
+      !saved.writable ||
+      (previous.familiarId === next.familiarId && previous.sessionId === next.sessionId)
+    )
+      return;
     try {
       writeNavigation(next);
     } catch (failure) {
@@ -419,6 +425,19 @@ export function ChatApp({
   // biome-ignore lint/correctness/useExhaustiveDependencies: `reads` explicitly asks for the history again.
   useEffect(() => {
     const request = ++readId.current;
+    // A verified successor already brought its saved history with it.
+    const settled = settledSession.current;
+    settledSession.current = '';
+    if (
+      settled &&
+      settled === navigation.sessionId &&
+      depth === 1 &&
+      available &&
+      !chatUnavailable
+    ) {
+      readingSession.current = settled;
+      return;
+    }
     // A read for the phone's sake keeps the screen and the composer as they are,
     // as one during a phone run does: the person may be typing here.
     const quiet = Boolean(phoneRunRef.current) || quietRead.current;
@@ -448,7 +467,9 @@ export function ChatApp({
           Object.fromEntries(
             Object.entries(previous).map(([key, output]) => [
               key,
-              output.sessionId === result.session.id ? { ...output, events: [] } : output,
+              output.sessionId === result.session.id
+                ? { sessionId: output.sessionId, error: output.error, events: [] }
+                : output,
             ]),
           ),
         );
@@ -707,32 +728,81 @@ export function ChatApp({
     setError('');
     const previousOutput = runOutputs[key]?.events ?? [];
     let streamed: CovenRunEvent[] = [];
+    const nextFrame = createLiveFrames(events, previousOutput, streamed);
+    let acceptingEvents = true;
     let streamedSession = '';
+    let successor = '';
     let flush: ReturnType<typeof setTimeout> | null = null;
     let completed = false;
     let providerInterrupted = false;
     let outcome: 'reply' | 'error' | 'unfinished' | '' = '';
-    function publish(nextEvents: CovenRunEvent[], runError = '', sessionId = streamedSession) {
+    function publish(nextEvents: CovenRunEvent[], runError = '', frame?: LiveFrame) {
       if (flush) {
         clearTimeout(flush);
         flush = null;
       }
       if (lifetime.current !== life || activeRun.current !== run) return;
+      const sessionId = streamedSession || current.sessionId;
+      const output = !nextEvents.length
+        ? previousOutput
+        : previousOutput.length
+          ? [...previousOutput, ...nextEvents]
+          : nextEvents;
       setRunOutputs((previous) => ({
         ...previous,
         [key]: {
-          events: [...previousOutput, ...nextEvents],
+          events: output,
+          ...(frame && { frame }),
           error: runError,
-          sessionId: sessionId || current.sessionId,
+          sessionId,
         },
       }));
+    }
+    async function settleSuccessor() {
+      if (!successor || run.cancelRequested || phoneRunRef.current) return false;
+      const request = readId.current;
+      // The stream identifies a candidate only. The host checks the current
+      // head and its captured parent under the same lock as a history read.
+      const saved = await runtime.readSession(successor, 1, current.sessionId).catch(() => null);
+      if (
+        !saved ||
+        saved.session.id !== successor ||
+        saved.session.familiarId !== current.familiarId ||
+        saved.session.archived ||
+        saved.session.status !== 'completed' ||
+        request !== readId.current ||
+        lifetime.current !== life ||
+        run.cancelRequested ||
+        phoneRunRef.current
+      )
+        return false;
+      const latest = navigationRef.current;
+      if (latest.familiarId === current.familiarId) {
+        if (latest.sessionId !== current.sessionId) return false;
+        settledSession.current = successor;
+        setEvents(saved.events);
+        setPartial(Boolean(saved.hasMore));
+        setReadError('');
+        setLoading(false);
+        navigate({ ...latest, sessionId: successor });
+      }
+      setSessions((previous) =>
+        current.sessionId
+          ? previous.map((head) => (head.id === current.sessionId ? saved.session : head))
+          : [saved.session, ...previous],
+      );
+      setRunOutputs((previous) => {
+        const next = { ...previous };
+        delete next[key];
+        return next;
+      });
+      return true;
     }
     publish([]);
     try {
       const result = await turn.start(run.id, (event) => {
-        if (lifetime.current !== life || activeRun.current !== run) return;
-        // Append in place and publish a snapshot at most once per frame, so
-        // a long stream costs O(n) copying per frame rather than per event.
+        if (!acceptingEvents || lifetime.current !== life || activeRun.current !== run) return;
+        // Publish at most once per frame. The final IPC result supersedes the live buffer.
         streamed.push(event);
         if (
           ((event.type === 'system' && event.subtype === 'init') || event.type === 'result') &&
@@ -741,7 +811,7 @@ export function ChatApp({
           streamedSession = event.session_id;
         flush ??= setTimeout(() => {
           flush = null;
-          publish(streamed.slice());
+          publish([], '', nextFrame());
         }, STREAM_FLUSH_MS);
       });
       if (lifetime.current !== life) return;
@@ -750,15 +820,26 @@ export function ChatApp({
         streamed = result.events;
         streamedSession = projected.sessionId;
       }
-      publish(streamed.slice(), projected.error);
       if (projected.error) throw new Error(projected.error);
+      publish(streamed);
       completed = !run.cancelRequested && !projected.budget?.unfinished;
+      if (
+        completed &&
+        result.runId === run.id &&
+        result.sessionId === projected.sessionId &&
+        result.sessionId &&
+        result.sessionId !== current.sessionId &&
+        !turn.keepsDraft
+      ) {
+        successor = result.sessionId;
+      }
       if (!run.cancelRequested) outcome = projected.budget?.unfinished ? 'unfinished' : 'reply';
     } catch (failure) {
       providerInterrupted = providerInterruptions(streamed).size > 0;
-      publish(streamed.slice(), providerInterrupted ? '' : errorText(failure));
+      publish(streamed, providerInterrupted ? '' : errorText(failure));
       if (!run.cancelRequested) outcome = 'error';
     } finally {
+      acceptingEvents = false;
       // The run is over here; the session reload below is not part of it.
       const finishedAt = Date.now();
       if (lifetime.current === life) {
@@ -774,8 +855,8 @@ export function ChatApp({
         }
         try {
           // Initialization persists the canonical sibling even if the run fails or is cancelled.
-          const nextSessions = await runtime.listSessions();
-          if (lifetime.current === life) {
+          const nextSessions = (await settleSuccessor()) ? null : await runtime.listSessions();
+          if (nextSessions && lifetime.current === life) {
             setSessions(nextSessions);
             navigate(
               selectCanonical(navigationRef.current, familiars, nextSessions, archivedRef.current),
@@ -945,6 +1026,22 @@ export function ChatApp({
     }
   }
 
+  const roster = useMemo(
+    () =>
+      familiars.map((item) => ({
+        id: item.id,
+        name: item.displayName || item.name,
+        role: item.role,
+        description: item.description,
+        workspace: item.workspace,
+        projectAccess: item.projectAccess,
+        projectAccessUnavailable: item.projectAccessUnavailable,
+        avatarUrl:
+          'avatarUrl' in item && typeof item.avatarUrl === 'string' ? item.avatarUrl : undefined,
+      })),
+    [familiars],
+  );
+
   // Rows remind the reader of unsent text; keys are per familiar (see draftKey).
   const drafts = useMemo(() => {
     const byFamiliar: Record<string, string> = {};
@@ -954,10 +1051,12 @@ export function ChatApp({
     }
     return byFamiliar;
   }, [familiars, navigation]);
-  const liveEvents = runOutputs[draftKey(navigation)]?.events;
+  const live = runOutputs[draftKey(navigation)];
   const projection = useMemo(
-    () => projectEvents(liveEvents ? [...events, ...liveEvents] : events),
-    [events, liveEvents],
+    () =>
+      live?.frame?.(events) ??
+      projectEvents(live?.events.length ? [...events, ...live.events] : events),
+    [events, live],
   );
   const messages = projection.messages;
   async function continueSavedWork(options: RunOptions, task?: ResearchAction) {
@@ -1038,17 +1137,7 @@ export function ChatApp({
         };
         setAttachments(attachmentRef.current);
       }}
-      familiars={familiars.map((item) => ({
-        id: item.id,
-        name: item.displayName || item.name,
-        role: item.role,
-        description: item.description,
-        workspace: item.workspace,
-        projectAccess: item.projectAccess,
-        projectAccessUnavailable: item.projectAccessUnavailable,
-        avatarUrl:
-          'avatarUrl' in item && typeof item.avatarUrl === 'string' ? item.avatarUrl : undefined,
-      }))}
+      familiars={roster}
       sessions={sessions}
       screen={screen}
       onWindowTitle={onWindowTitle}
@@ -1147,7 +1236,7 @@ export function ChatApp({
         const key = draftKey(latest);
         draftVersions.current[key] = (draftVersions.current[key] ?? 0) + 1;
         setRetryKey('');
-        navigate({ ...latest, drafts: { ...latest.drafts, [draftKey(latest)]: value } });
+        navigate({ ...latest, drafts: { ...latest.drafts, [key]: value } });
       }}
       onEditDraft={(chat, edit) => {
         const latest = navigationRef.current;

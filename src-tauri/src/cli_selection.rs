@@ -105,7 +105,7 @@ pub(crate) fn validate_staged(
     scratch: &Path,
     cancel: &AtomicBool,
 ) -> Result<(), String> {
-    let path = select(vec![candidate])?;
+    let (path, _) = select(vec![candidate])?;
     let mut command = child_env::command(path);
     command
         .args(["adapter", "list", "--json"])
@@ -122,9 +122,9 @@ pub(crate) fn validate_staged(
     }
 }
 
-pub(super) fn select(paths: Vec<PathBuf>) -> Result<PathBuf, String> {
+pub(super) fn select(paths: Vec<PathBuf>) -> Result<(PathBuf, String), String> {
     match inspect(paths) {
-        Discovery::Ready(path) => Ok(path),
+        Discovery::Ready(path, version) => Ok((path, version)),
         Discovery::Missing => Err("Coven CLI is not installed. Install Coven CLI, then retry.".into()),
         Discovery::Unverified(..) => Err(format!("Chat could not verify a compatible Coven CLI. Install Coven {COVEN_VERSION} from setup or update Chat, then choose Check again. Keep your existing data.")),
     }
@@ -134,7 +134,7 @@ pub(super) fn select(paths: Vec<PathBuf>) -> Result<PathBuf, String> {
 pub(crate) enum Discovery {
     Missing,
     Unverified(PathBuf, Option<String>),
-    Ready(PathBuf),
+    Ready(PathBuf, String),
 }
 
 pub(crate) fn discover() -> Discovery {
@@ -160,8 +160,8 @@ fn inspect(paths: Vec<PathBuf>) -> Discovery {
             break;
         }
         let output = version(&path, remaining.min(Duration::from_secs(3)));
-        if output.as_deref().is_some_and(qualified) {
-            return Discovery::Ready(path);
+        if let Some(release) = output.as_deref().filter(|s| qualified(s)) {
+            return Discovery::Ready(path, release.trim().to_owned());
         }
         if matches!(fallback, Discovery::Missing) {
             // Never forward arbitrary subprocess output to setup.
@@ -196,24 +196,14 @@ pub(crate) fn diagnostics() -> Value {
     let (state, path, found) = match inspect(candidates) {
         Discovery::Missing => ("missing", None, None),
         Discovery::Unverified(path, label) => ("unverified", Some(path), label),
-        Discovery::Ready(path) => {
-            let release = version(&path, Duration::from_secs(3))
-                .filter(|v| qualified(v))
-                .and_then(|v| {
-                    v.split_ascii_whitespace()
-                        .nth(1)
-                        .map(|n| format!("coven {n}"))
-                });
-            (
-                if release.is_some() {
-                    "qualified"
-                } else {
-                    "unverified"
-                },
-                Some(path),
-                release,
-            )
-        }
+        Discovery::Ready(path, version) => (
+            "qualified",
+            Some(path),
+            version
+                .split_ascii_whitespace()
+                .nth(1)
+                .map(|n| format!("coven {n}")),
+        ),
     };
     let same = path
         .as_deref()
@@ -258,6 +248,30 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn discovery_returns_the_qualified_version_and_rechecks_on_the_next_operation() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let cli = temp.path().join("coven");
+        let answer = format!("coven v{COVEN_VERSION} (engine not installed, pinned 0.9.3)");
+        fs::write(
+            &cli,
+            format!("#!/bin/sh\n[ \"$*\" = --version ] || exit 1\necho probe >> \"$0.log\"\necho '{answer}'\n"),
+        )
+        .unwrap();
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+        let (selected, version) = select(vec![cli.clone()]).unwrap();
+        assert_eq!(selected, cli);
+        assert_eq!(version, answer);
+        assert_eq!(
+            fs::read_to_string(cli.with_extension("log")).unwrap(),
+            "probe\n"
+        );
+        fs::write(&cli, "#!/bin/sh\necho 'coven v0.5.2'\n").unwrap();
+        assert!(select(vec![cli]).is_err());
+    }
+
     #[test]
     fn rejects_unqualified_releases_and_ambiguous_versions() {
         for text in [
@@ -293,7 +307,9 @@ mod tests {
             vec![old.clone(), current.clone()],
             vec![current.clone(), old],
         ] {
-            assert_eq!(select(paths).unwrap(), current);
+            let (path, version) = select(paths).unwrap();
+            assert_eq!(path, current);
+            assert!(qualified(&version));
         }
     }
 }
