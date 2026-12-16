@@ -3146,6 +3146,10 @@ The v0.1.6 release preparation landed in [PR #768](https://github.com/OpenCoven/
 
 [PR #864](https://github.com/OpenCoven/chat/pull/864) landed in merge commit `8c6c8227cce0e0d9474c2611ab504613866934be`, tree `ba17627b62145d4f350255318a6d55e207e29e8b`. All 25 governed files match the v0.1.8 authority. Three of the ten production entries changed. `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` record recovery dependencies, and `src-tauri/src/lib.rs` declares the recovery module. The Chat, SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This update records source identity only.
 
+## Read-only Missions authority
+
+[PR #971](https://github.com/OpenCoven/chat/pull/971) merged at `4519d4c1e7a26535c9fc30a9edc24eda60c471df`, tree `76aba43f104c7c72aefd1cdcfaa1fed9f1150a8f`. The only changed production entry is `src-tauri/src/lib.rs`, which registers the command that lists files and folders for mission review. All 25 harness files and the other nine production entries match the previous authority. This records source identity. Paid mission completion remains open under [#155](https://github.com/OpenCoven/chat/issues/155).
+
 ## v0.1.11 package-version authority
 
 [PR #970](https://github.com/OpenCoven/chat/pull/970) merged at `6b8ed31e989d61ec036b04ea43f1370573ac7c60`, tree `5fa64514f8398c6da4d5d45bdbc37ca456b92c73`. All 25 governed files match the v0.1.10 authority. Two of the ten production entries changed. The Chat package version in `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` is now 0.1.11. The SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This entry records source identity only.
