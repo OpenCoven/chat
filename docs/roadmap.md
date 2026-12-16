@@ -24,7 +24,7 @@ GitHub published **v0.1.8** as a prerelease on December 11. It fixes a duplicate
 
 ## Follow-up checks
 
-Follow [Missions support](https://github.com/OpenCoven/chat/issues/155). Keep Coven 0.5.3 installed. A database it has opened may no longer work with 0.5.2.
+Hear a screen reader move through the [published AppImage's setup headings](https://github.com/OpenCoven/chat/issues/962). Follow [Missions support](https://github.com/OpenCoven/chat/issues/155). Keep Coven 0.5.3 installed. A database it has opened may no longer work with 0.5.2.
 
 [Legacy retry handling](https://github.com/OpenCoven/chat/pull/909) landed after v0.1.9. Verify [Screen on two physical Macs](https://github.com/OpenCoven/chat/issues/818#issuecomment-7651240978) and the outstanding accessibility checks separately.
 

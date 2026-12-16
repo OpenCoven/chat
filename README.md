@@ -18,7 +18,7 @@ Download the installers and checksums for the [v0.1.11 prerelease](https://githu
 
 If you saw “unsupported ward_audit schema fingerprint”, keep your database, familiars and conversations in place. Choose **Update Coven** if prompted. Chat can install its own compatible CLI without replacing your terminal copy. If the error persists, finish any active work, update other apps sharing the same database and choose **Check again**. Share the version report without local paths or messages. Avoid downgrading or deleting any database files.
 
-On Fedora, use the new AppImage directly if the old window could not open.
+On Fedora, use the new AppImage directly if the old window could not open. On Ubuntu, the v0.1.10 AppImage hid the setup headings from screen readers. Use v0.1.11 or newer, or the Debian package. [AppImage accessibility issue](https://github.com/OpenCoven/chat/issues/962)
 
 | Platform | Package | Before installing |
 | --- | --- | --- |
