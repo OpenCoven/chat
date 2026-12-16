@@ -23,6 +23,14 @@ function report(overrides: Partial<SetupReport> = {}): SetupReport {
   };
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 function setupReturning(...results: (SetupReport | null | Error)[]): Setup & { calls: number } {
   const queue = [...results];
   const setup = {
@@ -212,6 +220,48 @@ describe('first-run setup', () => {
       fireEvent.click(within(coven).getByRole('button', { name: 'Update Coven' }));
     });
     expect(run).toHaveBeenCalledWith(expect.any(String), 'install_coven', expect.any(Function));
+    expect(screen.getByText('The chat')).toBeInTheDocument();
+  });
+
+  it('keeps the automatic Coven-to-engine handoff busy until the engine runs', async () => {
+    const checked = deferred<SetupReport>();
+    const engine = deferred<void>();
+    const setup = {
+      check: vi
+        .fn()
+        .mockResolvedValueOnce(
+          report({
+            coven: { ok: false, installed: true, version: '0.4.10', required: '0.5.3' },
+          }),
+        )
+        .mockReturnValueOnce(checked.promise)
+        .mockResolvedValue(report()),
+      run: vi.fn().mockResolvedValueOnce(undefined).mockReturnValueOnce(engine.promise),
+    };
+    await renderWith(setup);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Update Coven' }));
+    });
+    expect(
+      screen.queryByRole('button', { name: /Update Coven|Update the engine|Cancel/ }),
+    ).toBeNull();
+    expect(screen.getByRole('button', { name: 'Checking…' })).toBeDisabled();
+    await act(async () =>
+      checked.resolve(
+        report({
+          engine: { ok: false, installed: true, version: '0.9.0', required: '0.9.4' },
+        }),
+      ),
+    );
+    expect(setup.run.mock.calls.map((call) => call[1])).toEqual([
+      'install_coven',
+      'install_engine',
+    ]);
+    expect(
+      screen.getByRole('progressbar', { name: 'Update the engine progress' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Update the engine' })).toBeNull();
+    await act(async () => engine.resolve());
     expect(screen.getByText('The chat')).toBeInTheDocument();
   });
 

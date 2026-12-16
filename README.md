@@ -372,10 +372,7 @@ Coven and an engine new enough are required. When only sign-in or a familiar is 
 **Continue to Chat** opens the chat anyway. That way a sign-in the check can't see, such as an API
 key in the environment, never blocks a working setup.
 
-The checks start Coven, the engine, and Claude Code only to ask their status. Chat installs
-something only when you choose **Install Coven**, **Install the engine** or **Update the engine**.
-Sign-in always happens
-in your browser, with the provider; Chat never sees your password or keys.
+The checks start Coven, the engine, and Claude Code only to ask their status. Choosing **Install Coven** or **Update Coven** also starts engine setup if needed. If Coven is already compatible, choose **Install the engine** or **Update the engine** separately. Sign-in always happens in your browser with the provider. Chat never sees your password or keys.
 
 <picture><source media="(max-width: 600px)" srcset="assets/brand/runtime-mobile.svg" /><img src="assets/brand/runtime.svg" width="100%" alt="" /></picture>
 
