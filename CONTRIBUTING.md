@@ -52,9 +52,9 @@ Each invocation prints its directory under `.artifacts/installer-pin/`. Inspect 
 
 ### Exercise the no-launch Missions contract
 
-This check reproduces the published v0.1.9 behavior. Run it on macOS with `jq` from a clean, isolated checkout of the v0.1.9 tag using its pinned tools. Leave the version guard intact. The test expects Coven 0.5.2 and the `r0-read.1` envelope, which records work and settles it as unavailable. It needs a familiar with an active ledger revision. Creating a roster entry alone leaves the ledger empty. Use a short temporary path for the daemon socket.
+This check sends a real mission to a published Coven 0.5.3 daemon in a disposable home, with no Claude Code installed there, so nothing can start and no model is called. Run it on macOS with `jq` from a clean checkout using its pinned tools. It saves a made-up API key, because Chat won't prepare a mission without one, and registers a familiar in Coven's ledger, because a roster entry alone isn't enough.
 
-On current main the installer reader returns 0.5.3, so the guard stops before downloading anything. To check compatibility in a disposable profile with its own running daemon, run `coven missions envelopes --json | jq -r '.envelopes[].id'` using that profile's CLI. Version 0.5.3 reports `r0-read.2`. Chat expects `r0-read.1` and refuses submission without it. Follow the compatibility work in [#155](https://github.com/OpenCoven/chat/issues/155). Do not substitute a different envelope or run an older CLI against an upgraded store.
+Coven 0.5.3 offers only the `r0-read.2` format, and Chat sends only that. To check the published v0.1.9 behavior with Coven 0.5.2 and `r0-read.1`, use [this section as it was then](https://github.com/OpenCoven/chat/blob/72ba8d0d/CONTRIBUTING.md#exercise-the-no-launch-missions-contract). Never run an older CLI against an upgraded store.
 
 ```bash
 (
@@ -67,14 +67,14 @@ import { pinFor, pinSource } from './scripts/native-acceptance/installer-pin-sou
 console.log(JSON.stringify(pinFor(readFileSync(pinSource, 'utf8'), process.arch)));
 JS
   )
-  asset=$(jq -er 'select(.version == "0.5.2") | .asset' <<<"$pin")
+  asset=$(jq -er 'select(.version == "0.5.3") | .asset' <<<"$pin")
   digest=$(jq -er '.sha256' <<<"$pin")
   TMPDIR=/tmp node scripts/coven-scratch-homes.mjs -- bash -s -- "$test_bin" "$asset" "$digest" <<'SH'
 set -euo pipefail
 cd "$HOME"
 mkdir -p .local/bin Atlas
 echo 'Example project' > Atlas/README.md
-curl -fsSL --retry 3 -o cli.tar.gz "https://github.com/OpenCoven/coven/releases/download/v0.5.2/$2"
+curl -fsSL --retry 3 -o cli.tar.gz "https://github.com/OpenCoven/coven/releases/download/v0.5.3/$2"
 printf '%s  cli.tar.gz\n' "$3" | shasum -a 256 -c -
 tar -xzf cli.tar.gz -C .local/bin
 isolated() {
@@ -83,9 +83,10 @@ isolated() {
 }
 isolated coven daemon start
 trap 'isolated coven daemon stop' EXIT
-isolated coven missions envelopes --json | jq -e '.envelopes | any(.id == "r0-read.1")'
+isolated coven missions envelopes --json | jq -e '.envelopes | any(.id == "r0-read.2")'
 isolated coven familiars create --json -- Finch
 isolated coven familiar-ledger register finch
+echo sk-ant-not-a-real-key | isolated coven automations api-key set
 isolated env COVEN_CHAT_MISSION_SMOKE_FAMILIAR=finch COVEN_CHAT_MISSION_SMOKE_PROJECT="$HOME/Atlas" \
   "$1" installed_coven_missions_round_trip --ignored --nocapture --test-threads=1 | tee test.log
 grep -F 'test result: ok. 1 passed' test.log
@@ -93,7 +94,7 @@ SH
 )
 ```
 
-Require one test to run. Look for `CAPABILITY_UNSUPPORTED` for the incorrect digest, `REVISION_CONFLICT` for the stale revision, then a committed mission read back as `unavailable` and two settled cancellations. The trap stops only the scratch daemon. No model should run. A passing receipt leaves live execution, principal and project binding, in-flight cancellation, restart and real result delivery open under [#155](https://github.com/OpenCoven/chat/issues/155).
+Require one test to run. Look for `CAPABILITY_UNSUPPORTED` for the incorrect digest, `REVISION_CONFLICT` for the stale revision, then a committed mission read back as `unavailable`. The trap stops only the scratch daemon. If that home had the Claude Code build Coven accepts, the mission would start and use the saved key: [Missions on Coven 0.5.3](docs/verification/2026-12-16-missions-scoped-read.md) shows how to run that with the network blocked. A completed mission is still unproven; follow [#155](https://github.com/OpenCoven/chat/issues/155).
 
 ### Verify retained attachments on packaged Linux
 

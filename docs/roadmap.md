@@ -1,6 +1,6 @@
 # Roadmap
 
-> **Status (2026-12-14).** Each issue’s latest owner update takes precedence over this roadmap. Refresh the release section when the candidate or its publication status changes.
+> **Status (2026-12-16).** Each issue’s latest owner update takes precedence over this roadmap. Refresh the release section when the candidate or its publication status changes.
 
 Use this plan to distinguish published features, work on main and remaining acceptance checks. See the [September conformance log](archive/2026-09-conformance-log.md) for the earlier consolidation work.
 
@@ -23,6 +23,8 @@ GitHub published **v0.1.8** as a prerelease on December 11. It fixes a duplicate
 ## Follow-up checks
 
 Follow [AppImage setup heading accessibility](https://github.com/OpenCoven/chat/issues/962) and [Missions support](https://github.com/OpenCoven/chat/issues/155). Keep Coven 0.5.3 installed. A database it has opened may no longer work with 0.5.2.
+
+[Missions on Coven 0.5.3](https://github.com/OpenCoven/chat/issues/967) send `r0-read.2` with the files and folders you choose. Sending, running, cancelling, restarting and each refusal were checked against the published daemon with the network blocked. A finished report needs a paid model run that Val approves. Coven can't yet settle a mission that ended any other way, so it keeps that familiar's place in the project: [Coven #1313](https://github.com/OpenCoven/coven/issues/1313#issuecomment-7765700985). [What was checked](verification/2026-12-16-missions-scoped-read.md)
 
 [Legacy retry handling](https://github.com/OpenCoven/chat/pull/909) landed after v0.1.9. Verify [Screen on two physical Macs](https://github.com/OpenCoven/chat/issues/818#issuecomment-7651240978) and the outstanding accessibility checks separately. Follow [damaged mission timestamps](https://github.com/OpenCoven/chat/issues/894) and [long-list typing](https://github.com/OpenCoven/chat/issues/893) in their own issues.
 

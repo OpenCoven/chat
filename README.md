@@ -578,25 +578,48 @@ provider reports calls as text only, so those rows carry the one-line summary al
 
 ## Missions
 
-The inspector's **Missions** tab is for read-only work in a familiar's project. Mission support depends on the installed version of Coven.
+The inspector's **Missions** tab asks a familiar to look into something in a project. The familiar reads only the files and folders you choose, and gets no tools to change files or run commands.
 
-- The published Chat v0.1.9 installer offers Coven 0.5.2. It can record a mission, but the mission ends as *Couldn't run* with “Nothing ran”.
-- Chat v0.1.10 selects Coven 0.5.3. It offers a different read-only mission format. Chat can't send a mission with that format yet, so the tab reports that read-only missions are unavailable. Keep your current installation and data in place. Downgrading can make the local database unreadable.
+Missions need all of these:
 
-When the installed Coven offers a format Chat supports, follow these steps. Before your first mission, the tab lists them in short form above the form.
+- **Coven 0.5.3**, the version Chat installs. It offers one mission format, `r0-read.2`. Chat sends only that and never falls back to another.
+- **A Mac with Apple silicon.** On other computers the tab says missions aren't available there.
+- **Claude Code 2.1.305.** Coven can't start a mission with any other version. When Chat finds another one, or none, it shows the command to run. That changes the version for everything on the computer that uses Claude Code.
+- **Your own Anthropic API key**, saved with `pbpaste | coven automations api-key set`. Anthropic bills it, and a Claude subscription doesn't cover missions. What the familiar reads goes to Anthropic.
+
+Published Chat v0.1.10 asks for the older format, so its tab says read-only missions are unavailable. Keep Coven 0.5.3: downgrading can make the local database unreadable.
+
+We haven't yet seen a mission finish with a report on Coven 0.5.3, because that takes a paid model run. [What was checked](docs/verification/2026-12-16-missions-scoped-read.md)
+
+Before your first mission, the tab lists these steps in short form above the form.
 
 1. Give the mission a title, say what to look into, and choose a project folder and a time
    limit. The folder list offers the familiar's declared projects. The title and the
    instructions show how much room is left near their limits, and the form says what is still
    missing before you can review. Once missions are listed, the form waits behind **New
    mission**; **Cancel** clears it.
-2. **Review mission** shows exactly what will be sent: the title and instructions first, then the
-   familiar and the version Coven has on record for it, the project, how it runs, and the time
-   limit. The exact revision is under **Technical details**. Nothing is sent until you choose
+2. **Choose files and folders** lists the project. Add the files and folders the familiar may
+   read, up to 32. Coven doesn't accept a whole project or a top-level folder with everything in
+   it, so open the folder and add what's inside. Chat leaves out links, `.git` and `.env` files.
+   For a project that isn't one of the familiar's own, type each path instead. Changing the
+   project empties the list.
+3. **Review mission** shows exactly what will be sent: the title and instructions first, then the
+   familiar and the version Coven has on record for it, the project, each file and folder it may
+   read, where that goes, and the time limit. The exact revision is under **Technical details**. Nothing is sent until you choose
    **Send mission**.
-3. The mission then shows Coven's state for it, such as *Waiting to start*, *Running*,
-   *Finished* or *Couldn't run*, with the reason in plain words. **Cancel mission** stops one
-   that hasn't finished.
+4. The mission then shows Coven's state for it, such as *Waiting to start*, *Running*,
+   *Finished* or *Couldn't run*, with the reason in plain words. **Cancel mission** asks Coven to
+   stop one that hasn't finished, after you confirm.
+
+*Outcome unknown* means Coven can't confirm how a mission ended. With Coven 0.5.3 that follows a
+cancel, a time limit, a failed run or a Coven restart while the mission was running. Coven then
+keeps that familiar's place in that project, and has no command yet that frees it. Use another
+project, or another familiar, for the next mission.
+
+*Can't check* means Chat can't reach Coven right now. The card names the state it last saw and
+says that may be out of date. Chat keeps asking.
+
+A mission sent in the older `r0-read.1` format still opens, and its card names that format.
 
 Older versions such as Coven 0.4.10 lack the Missions command. In that case the tab says **Missions need a newer version of Coven**.
 
@@ -606,9 +629,9 @@ happened until Coven confirms it. If the familiar changed after you reviewed a m
 refuses it, and Chat asks you to review it again.
 
 When the familiar can't take a mission, the tab says why and offers **Try again**. That happens
-when Coven is too old to have missions, isn't running, or doesn't know the familiar yet. For the
-last case, the tab shows the `coven familiar-ledger register` command to run, with **Copy
-command** beside it. Each case is one notice: a heading that names it, what to do, and **Try
+when Coven is too old to have missions, isn't running, doesn't know the familiar yet, or has
+withdrawn its current version, and when no API key is saved or Coven can't read it. Where a
+command fixes it, the tab shows that command with **Copy command** beside it. Each case is one notice: a heading that names it, what to do, and **Try
 again**. When Chat can't
 check the familiar or load its earlier missions at all, the tab shows one error card with **Try
 again**. The raw errors stay folded under **Technical details**, with a copy control.
@@ -715,8 +738,8 @@ network plugin permission. The main window's capability, `src-tauri/capabilities
 lets it invoke only:
 
 - the eleven `coven_runtime_*` commands the chat interface uses,
-- the eight `mission_*` commands that send one read-only familiar mission, follow it,
-  cancel it and remove it (#155), which keep each mission's keys on the native side,
+- the nine `mission_*` commands that list a familiar's own project for choosing what a mission may
+  read, send one read-only mission, follow it, cancel it and remove it (#155, #967), which keep each mission's keys on the native side,
 - the four `setup_*` commands of first-run setup,
 - the five `companion_*` commands of the opt-in iPhone companion,
 - the three `coven_screen_*` commands of the screen relay,
