@@ -509,6 +509,10 @@ pub(crate) mod audit_preflight;
 pub(crate) mod cli_selection;
 
 pub(crate) fn resolve_cli() -> Result<PathBuf, String> {
+    resolve_release().map(|(path, _)| path)
+}
+
+fn resolve_release() -> Result<(PathBuf, String), String> {
     cli_selection::daemon_preflight()?;
     cli_selection::select(cli_search_list())
 }
@@ -802,8 +806,8 @@ fn execute_command_output(
     let mut errors = Vec::new();
     let mut pending = Vec::new();
     let mut ended = 0;
-    let mut status = None;
-    while ended < 2 || status.is_none() {
+    let mut status;
+    loop {
         if cancel.load(Ordering::SeqCst) {
             return Err(RUN_CANCELLED.into());
         }
@@ -815,6 +819,11 @@ fn execute_command_output(
             .try_wait()
             .map_err(|_| "Could not inspect Coven process.")?;
         child.1 = status.is_some();
+        // Both readers can finish between polls. Once the child has also
+        // exited there is no more output to wait for on the closed channel.
+        if ended == 2 && child.1 {
+            break;
+        }
         match receiver.recv_timeout(Duration::from_millis(20)) {
             Ok(PipeData::End) => ended += 1,
             Ok(PipeData::Error) => return Err("Could not read Coven process output.".into()),
@@ -1180,38 +1189,33 @@ fn engine_readiness(status: &Value) -> Result<(bool, Option<&'static str>), Stri
 pub(crate) async fn coven_runtime_status() -> Result<Value, String> {
     blocking(|| {
         // A missing CLI is the first setup step, not a failure to read Coven.
-        if let Err(error) = resolve_cli() {
-            return Ok(json!({"available": false, "setup": "install-cli", "error": error}));
-        }
-        let result = run_process(
-            &["--version".into()],
-            None,
-            &AtomicBool::new(false),
-            READ_TIMEOUT,
-            None,
-        );
-        Ok(match result {
-            Ok(version) => {
-                let engine = cli_json(&["engine", "status", "--json"])?;
-                let (installed, engine_error) = engine_readiness(&engine)?;
-                // The pinned SDK exposes health only. Its real daemon discovery
-                // remains informative; chat uses CLI contracts, never Cave.
-                let sdk_health = if NativeCovenHealth::default().health().is_ok() {
-                    "ok"
-                } else {
-                    "unavailable"
-                };
-                without_nulls(json!({
-                    "available": installed && engine_error.is_none(),
-                    "version": String::from_utf8_lossy(&version).trim(),
-                    "sdkHealth": sdk_health,
-                    "transport": "cli",
-                    "error": engine_error,
-                    "setup": if !installed { Some("install-engine") } else { None },
-                }))
+        let (program, version) = match resolve_release() {
+            Ok(release) => release,
+            Err(error) => {
+                return Ok(json!({"available": false, "setup": "install-cli", "error": error}))
             }
-            Err(error) => json!({"available": false, "error": error}),
-        })
+        };
+        let engine = selected_json(
+            &program,
+            &["engine", "status", "--json"],
+            &AtomicBool::new(false),
+        )?;
+        let (installed, engine_error) = engine_readiness(&engine)?;
+        // The pinned SDK exposes health only. Its real daemon discovery
+        // remains informative; chat uses CLI contracts, never Cave.
+        let sdk_health = if NativeCovenHealth::default().health().is_ok() {
+            "ok"
+        } else {
+            "unavailable"
+        };
+        Ok(without_nulls(json!({
+            "available": installed && engine_error.is_none(),
+            "version": version,
+            "sdkHealth": sdk_health,
+            "transport": "cli",
+            "error": engine_error,
+            "setup": if !installed { Some("install-engine") } else { None },
+        })))
     })
     .await
 }
