@@ -1028,7 +1028,11 @@ fn without_nulls(mut value: Value) -> Value {
 
 fn get_session(id: &str) -> Result<Value, String> {
     validate_id(id)?;
-    let value = cli_json(&["sessions", "show", id, "--json"])?;
+    selected_session(&resolve_cli()?, id, &AtomicBool::new(false))
+}
+
+fn selected_session(program: &Path, id: &str, cancel: &AtomicBool) -> Result<Value, String> {
+    let value = selected_json(program, &["sessions", "show", id, "--json"], cancel)?;
     if string(&value, "id")? != id {
         return Err("Coven session identity does not match the requested session.".into());
     }
@@ -2371,11 +2375,11 @@ fn send_turn_with_history(
         let _storage = crate::chat_lifecycle::STORAGE_LOCK
             .lock()
             .map_err(|_| "Chat's archive and delete records are unavailable.")?;
-        if !crate::chat_canonical::load(data)?.contains_key(&selected_familiar) {
+        let head = crate::chat_canonical::prepare_send(data, &selected_familiar, || {
             visible_sessions(data, &chat_session_listing(data)?)?;
-            crate::chat_canonical::ensure_empty(data, &selected_familiar)?;
-        }
-        if crate::chat_canonical::head(data, &selected_familiar)? != input.session_id {
+            Ok(())
+        })?;
+        if head != input.session_id {
             return Err(
                 "This familiar's chat has changed since this view loaded. Reopen the familiar from the sidebar before sending."
                     .into(),
@@ -2397,8 +2401,11 @@ fn send_turn_with_history(
             crate::chat_approvals::now_ms(),
         )?;
     }
+    // One qualified CLI for the read-only preflight. Dispatch and the
+    // post-run read independently verify the executable again.
+    let program = resolve_cli()?;
     let (harness, workspace, resumed) = if let Some(id) = &input.session_id {
-        let session = get_session(id)?;
+        let session = selected_session(&program, id, cancel)?;
         let (harness, familiar) = resumed_target(&session, &input)?;
         input.familiar_id = familiar;
         (
@@ -2408,7 +2415,7 @@ fn send_turn_with_history(
         )
     } else if let Some(id) = &input.familiar_id {
         validate_id(id)?;
-        let familiars = cli_json(&["familiars", "--json"])?;
+        let familiars = selected_json(&program, &["familiars", "--json"], cancel)?;
         let familiar = familiars
             .as_array()
             .ok_or("Coven returned invalid familiars.")?
@@ -2435,7 +2442,7 @@ fn send_turn_with_history(
         );
     }
     if harness == "coven-code" {
-        check_run_support(&resolve_cli()?, cancel)?;
+        check_run_support(&program, cancel)?;
     }
     let conversation = migration.as_ref().map_or_else(
         || turn_text(&input.prompt, !input.attachments.is_empty()),
