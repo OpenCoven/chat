@@ -84,3 +84,16 @@ test('only ordered browser and PID identities decide the assertion', () => {
   expect(reordered.observations[1].value.after[0].parent).toBe(77);
   expect(report([anonymous], [{ ...anonymous, browser: 'chrome' }]).status).toBe('failed');
 });
+
+test('non-string Windows metadata cannot interrupt a browser check', () => {
+  const wrapped = { ...firefox, parentName: { value: 'explorer.exe', extra: 'private' } };
+  const missing = { browser: 'edge', pid: 23, parentName: {}, command: { value: 'private' } };
+  const result = report([], [wrapped, missing]);
+  expect(result.status).toBe('failed');
+  expect(result.observations[1].value.appeared).toEqual([
+    expect.objectContaining({ parentName: 'explorer' }),
+    { browser: 'edge', pid: 23, parent: 'unknown', parentName: 'unknown', command: 'unknown' },
+  ]);
+  expect(JSON.stringify(result)).not.toMatch(/private/i);
+  expect(report([wrapped], [firefox]).status).toBe('observed');
+});

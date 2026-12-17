@@ -85,7 +85,7 @@ export function browserProcesses() {
         $processes | Where-Object { $_.Name -match '^(msedge|chrome|firefox)\.exe$' } |
           Select-Object ProcessId,ParentProcessId,Name,CommandLine,@{Name='ParentName';Expression={
             $owner = $byId[$_.ParentProcessId]
-            if ($owner.CreationDate -and $owner.CreationDate -le $_.CreationDate) { $owner.Name }
+            if ($owner.CreationDate -and $owner.CreationDate -le $_.CreationDate) { [string]$owner.Name }
           }} | ConvertTo-Json -Compress
       `,
     ]);

@@ -544,18 +544,22 @@ const switches = [
 
 export function browserSnapshot(processes = browserProcesses()) {
   return processes.map(({ browser, pid, parent, parentName, command }) => {
-    const name = parentName
-      ?.split(/[\\/]/)
+    // Windows PowerShell can wrap calculated properties in an object.
+    // Unexpected metadata must never suppress the identity comparison.
+    const rawName = typeof parentName === 'string' ? parentName : parentName?.value;
+    const name = (typeof rawName === 'string' ? rawName : '')
+      .split(/[\\/]/)
       .pop()
       .toLowerCase()
       .replace(/\.exe$/, '');
-    const flags = command?.toLowerCase().split(/\s+/) ?? [];
+    const flags =
+      typeof command === 'string' && command.trim() ? command.toLowerCase().split(/\s+/) : [];
     return {
       browser,
       pid,
       parent: Number.isInteger(parent) && parent > 0 ? parent : 'unknown',
       parentName: knownParents.has(name) ? name : 'unknown',
-      command: command
+      command: flags.length
         ? [browser, ...switches.filter((flag) => flags.includes(flag)), '[redacted]'].join(' ')
         : 'unknown',
     };
