@@ -15,6 +15,7 @@ import type {
   RfbCredentialsRequiredEvent,
   RfbDesktopNameEvent,
   RfbDisconnectEvent,
+  RfbSecurityFailureEvent,
 } from '../vendor/novnc/core/rfb.js';
 import { useScreenCredentials } from './screen-credentials';
 import { ScreenDisplay } from './screen-display';
@@ -58,6 +59,20 @@ export function endedText(code: number, reason: string, hostError: string): stri
 /** A `vnc://` address: a Mac on the tailnet, which signs in with a user name too. */
 export function isDirectAddress(address: string): boolean {
   return /^\s*vnc:\/\//i.test(address);
+}
+
+// Apple Remote Desktop uses two 64-byte fields with NUL terminators.
+// Match the native keyring and Coven Remote before noVNC truncates either.
+function macFieldError(username: string, password: string) {
+  for (const [field, value] of [
+    ['user name', username],
+    ['password', password],
+  ] as const) {
+    if (value.includes('\0')) return `Remove the null character from the Mac ${field}.`;
+    if (new TextEncoder().encode(value).length > 63)
+      return `The Mac ${field} exceeds the 63 bytes Screen Sharing accepts. Accented letters can take more than one byte.`;
+  }
+  return '';
 }
 
 type Credentials = { username?: string; password?: string };
@@ -134,11 +149,14 @@ function ScreenSession({
   const heading = useRef<HTMLHeadingElement>(null);
   const panel = useRef<HTMLElement>(null);
   const returnFocus = picker.returnFocus;
+  const fieldError = direct && !credentials.useSaved ? macFieldError(username, password) : '';
+  const invalidChallenge = !!fieldError || (direct && (!username.trim() || !password));
   const canConnect =
+    !fieldError &&
     relay?.available &&
     !(device && picker.changing) &&
     (device
-      ? device.online && (credentials.useSaved || (!!username && !!password))
+      ? device.online && (credentials.useSaved || (!!username.trim() && !!password))
       : machine
         ? machine.status === 'ready'
         : !!address.trim());
@@ -383,7 +401,21 @@ function ScreenSession({
       }
       setAsked(types);
     });
-    rfb.addEventListener('securityfailure', () => {
+    rfb.addEventListener('securityfailure', (event) => {
+      if (!live()) return;
+      if (direct) {
+        // Keep the keyring record until explicitly forgotten. Do not keep
+        // retrying a rejected saved password or echo arbitrary server text.
+        if (credentials.useSaved) credentials.chooseManual(true);
+        else setPassword('');
+        const { status } = (event as RfbSecurityFailureEvent).detail;
+        reject(
+          status === 2
+            ? 'Too many attempts. Wait before signing in again. Check Screen Sharing access on the Mac.'
+            : 'The Mac refused the sign-in. Use its local account name and login password. On that Mac, check System Settings → General → Sharing → Screen Sharing → Allow access for.',
+        );
+        return;
+      }
       reject(
         machine
           ? 'The cloud machine refused the connection. Refresh your cloud machines and try again.'
@@ -408,6 +440,7 @@ function ScreenSession({
 
   function submitCredentials(event: FormEvent) {
     event.preventDefault();
+    if (invalidChallenge) return;
     const answer: Credentials = asked?.includes('username') ? { username, password } : { password };
     try {
       answers.current.push(answer);
@@ -483,6 +516,7 @@ function ScreenSession({
         <>
           {direct ? (
             <>
+              <p>Use the account name and login password for the destination Mac.</p>
               <label htmlFor={`${id}-username`} className="coven-screen-label">
                 User name
               </label>
@@ -515,6 +549,7 @@ function ScreenSession({
           />
         </>
       ) : null}
+      {fieldError && !busy ? <p role="alert">{fieldError}</p> : null}
       {device && !credentials.useSaved ? (
         <label className="coven-screen-toggle">
           <input
@@ -665,7 +700,8 @@ function ScreenSession({
               />
             </>
           )}
-          <FamButton size="sm" variant="primary" type="submit">
+          {fieldError ? <p role="alert">{fieldError}</p> : null}
+          <FamButton size="sm" variant="primary" type="submit" disabled={invalidChallenge}>
             {asked.includes('username') ? 'Sign in' : 'Send password'}
           </FamButton>
         </form>

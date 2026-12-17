@@ -249,3 +249,41 @@ for (const width of [480, 1440]) {
     await endJourney(page, problems, ['example-password']);
   });
 }
+
+test('remote screen: a rejected Mac sign-in is cleared before a view-only retry', async ({
+  page,
+}) => {
+  const problems = watchConsole(page);
+  const mac = { desktopName: 'Studio Mac', ard: true };
+  await installRuntimeFixture(page, {
+    screenDirectory: true,
+    screen: [{ rfb: { ...mac, refuseSignIn: true } }, { rfb: mac }],
+  });
+  await page.goto('/');
+  await expect(page.getByRole('textbox', { name: 'Message Local familiar' })).toBeEnabled();
+  await openScreenTab(page);
+  const viewer = page.getByRole('region', { name: 'Screen viewer' });
+  await viewer.getByRole('button', { name: /Studio Mac/ }).click();
+  await viewer.getByLabel('User name').fill('example');
+  const password = viewer.getByLabel('Password', { exact: true });
+  await password.fill('é'.repeat(32));
+  const connect = viewer.getByRole('button', { name: 'Connect', exact: true });
+  await expect(connect).toBeDisabled();
+  await expect(viewer).toContainText('63 bytes');
+  await password.fill('fixture-first');
+  await connect.click();
+  await expect(viewer).toContainText('Allow access for');
+  await expect(viewer).not.toContainText('Untrusted server diagnostic');
+  await expect(password).toHaveValue('');
+  const retry = viewer.getByRole('button', { name: 'Reconnect' });
+  await expect(retry).toBeDisabled();
+  await password.fill('fixture-second');
+  await retry.click();
+  await expect(viewer).toContainText('Connected to Studio Mac · view only');
+  await viewer.getByRole('button', { name: 'Disconnect' }).click();
+  await endJourney(page, problems, [
+    'fixture-first',
+    'fixture-second',
+    'Untrusted server diagnostic',
+  ]);
+});

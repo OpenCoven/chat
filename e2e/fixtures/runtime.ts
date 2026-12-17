@@ -57,7 +57,9 @@ export type MissionScript = {
  * `screen_ard_answer` request. `refuse` is a host-reported failure, given as
  * the host's own message.
  */
-export type ScreenScript = { rfb: { desktopName: string; ard?: boolean } } | { refuse: string };
+export type ScreenScript =
+  | { rfb: { desktopName: string; ard?: boolean; refuseSignIn?: boolean } }
+  | { refuse: string };
 
 export type RuntimeFixtureOptions = {
   /** Whether the Coven CLI answers. Default true. */
@@ -324,7 +326,12 @@ export async function installRuntimeFixture(
       let relayCount = 0;
       const screens = screen ? (Array.isArray(screen) ? screen : [screen]) : [];
       let connects = 0;
-      const openRelay = (channel: unknown, desktopName: string, ard: boolean): string => {
+      const openRelay = (
+        channel: unknown,
+        desktopName: string,
+        ard: boolean,
+        refuseSignIn: boolean,
+      ): string => {
         const callback = channelCallback(channel);
         let index = 0;
         // The host answers after a network round trip, never inside the call
@@ -381,6 +388,12 @@ export async function installRuntimeFixture(
                 stage = 'ard';
               } else if (stage === 'security' || stage === 'ard') {
                 if (stage === 'ard') record('screen_ard_answer', { bytes: received });
+                if (stage === 'ard' && refuseSignIn) {
+                  const reason = ascii('Untrusted server diagnostic');
+                  frame(0, [...u32(1), ...u32(reason.length), ...reason]);
+                  stage = 'normal';
+                  return;
+                }
                 frame(0, u32(0));
                 stage = 'init';
               } else {
@@ -946,7 +959,12 @@ export async function installRuntimeFixture(
                 const server = screens[Math.min(connects++, screens.length - 1)];
                 if (!server) throw new Error('Unexpected native command: coven_screen_connect');
                 if ('refuse' in server) throw new Error(server.refuse);
-                return openRelay(args.onFrame, server.rfb.desktopName, server.rfb.ard === true);
+                return openRelay(
+                  args.onFrame,
+                  server.rfb.desktopName,
+                  server.rfb.ard === true,
+                  server.rfb.refuseSignIn === true,
+                );
               }
               case 'coven_screen_send': {
                 const relay = relays.get(String(args.id));
