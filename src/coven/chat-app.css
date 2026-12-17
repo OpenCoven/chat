@@ -931,6 +931,11 @@
     transition: none;
     animation: none;
   }
+  /* The page-wide 0.01ms transition also covers visibility, so for a frame after
+     a drawer opened its controls were still hidden and couldn't take focus. */
+  .coven-chat :is(.fr-sidebar, .fr-inspector) * {
+    transition: none !important;
+  }
   .coven-chat .coven-familiar-card-trigger:active {
     transform: none;
   }

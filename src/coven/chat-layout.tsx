@@ -91,6 +91,7 @@ import {
   useWindowEscape,
 } from './rail-shortcuts';
 import { type Location, Recall } from './recall';
+import { dayLabel } from './recall-dates';
 import {
   activityTime,
   formatAbsoluteTime,
@@ -253,6 +254,14 @@ function useFocusReturn(
       : shell.current?.querySelector<HTMLElement>(`[data-opens="${rail}"]`);
     target?.focus();
   }, [rail, open, opener, shell, panel]);
+}
+
+/** The Recall result with this key, when the panel still lists it. */
+function openedResult(panel: HTMLElement | null, key: string | undefined) {
+  if (!key) return undefined;
+  return [...(panel?.querySelectorAll<HTMLElement>('.recall-hit') ?? [])].find(
+    (hit) => hit.dataset.result === key,
+  );
 }
 
 /** WebKitGTK, Chat's webview on Linux, which names its platform `X11; … Linux`. */
@@ -920,6 +929,9 @@ export function ChatLayout(props: ChatLayoutProps) {
   const visit = visits.at(-1);
   const reviewing = visit?.familiar === props.familiarId && Boolean(props.sessionId);
   if (visit && !reviewing) setVisits([]);
+  // Read when a drawer opens, so a change of visit alone never moves focus.
+  const readingResult = useRef<string | undefined>(undefined);
+  readingResult.current = reviewing ? visit?.result : undefined;
   const [tab, setTab] = useState<InspectorTab>('overview');
   // The familiar whose Screen tab has been opened. Its viewer stays mounted,
   // hidden, while another tab shows, so the connection survives the switch.
@@ -1009,8 +1021,17 @@ export function ChatLayout(props: ChatLayoutProps) {
     );
     if (inPanel || document.querySelector('dialog[open]')) return;
     const panel = (drawers && sidebar ? sidebarRef : inspectorRef).current;
-    panel?.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled)')?.focus();
+    // Reading a Recall result and back to its drawer: continue from that result.
+    const target =
+      openedResult(panel, readingResult.current) ??
+      panel?.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled)');
+    target?.focus();
   }, [scrim, drawers, sidebar]);
+  // Results asks for the result being read, whether or not a drawer had to open.
+  const [resultFocus, setResultFocus] = useState(0);
+  useEffect(() => {
+    if (resultFocus) openedResult(inspectorRef.current, readingResult.current)?.focus();
+  }, [resultFocus]);
   function openSidebar() {
     sidebarOpener.current = activeControl();
     setSidebar(true);
@@ -2057,7 +2078,7 @@ export function ChatLayout(props: ChatLayoutProps) {
             <div className="fr-column">
               {reviewing && visit && (
                 <div className="recall-nav">
-                  <span>Reading {visit.day.slice(0, 10)}</span>
+                  <span>Reading {dayLabel(visit.day)}</span>
                   {visits.length > 1 && (
                     <button type="button" onClick={() => setVisits((v) => v.slice(0, -1))}>
                       Back
@@ -2068,6 +2089,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                     onClick={() => {
                       setTab('recall');
                       openInspector();
+                      setResultFocus((n) => n + 1);
                     }}
                   >
                     Results

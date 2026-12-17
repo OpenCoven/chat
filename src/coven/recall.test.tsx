@@ -806,6 +806,8 @@ it.each([
   expect(open).toHaveBeenCalledWith(
     expect.objectContaining({
       first: '1',
+      // Names the button it came from, so focus can go back there.
+      result: button(/Atlas/).dataset.result,
       messages: [
         { id: '0', role: 'assistant', text: 'Atlas' },
         { id: '1', role: 'assistant', text: 'Project Atlas' },

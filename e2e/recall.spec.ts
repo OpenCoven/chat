@@ -233,3 +233,119 @@ test('arrow keys never leave the focused result under the header', async ({ page
     expect(gap, `result ${row}`).toBeGreaterThanOrEqual(0);
   }
 });
+
+for (const [width, reducedMotion] of [
+  [1440, 'reduce'],
+  [900, 'reduce'],
+  [900, 'no-preference'],
+  [480, 'reduce'],
+  [480, 'no-preference'],
+] as const) {
+  test.describe(`Reading a result at ${width}, motion ${reducedMotion}`, () => {
+    test.use({ timezoneId: 'America/Los_Angeles' });
+    test('Results goes back to the result being read', async ({ page }) => {
+      await page.setViewportSize({ width, height: 820 });
+      await page.emulateMedia({ reducedMotion });
+      await installRuntimeFixture(page);
+      await page.goto('/');
+      const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
+      await composer.fill('Review current work');
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Copy reply' })).toBeVisible();
+      await page.evaluate(() => window.__covenFixture.finish?.());
+      await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
+      await page.evaluate(() => {
+        const host = (
+          window as unknown as {
+            __TAURI_INTERNALS__: {
+              invoke: (command: string, args: Record<string, unknown>) => Promise<unknown>;
+            };
+          }
+        ).__TAURI_INTERNALS__;
+        const invoke = host.invoke.bind(host);
+        const texts = ['Archive one', 'Archive two', 'Archive three'];
+        host.invoke = async (command, args) => {
+          if (command !== 'coven_runtime_recall') return invoke(command, args);
+          const request = args.request as Record<string, string>;
+          if (request.action === 'step') return { more: false, partial: false };
+          if (request.action === 'groups') return { topics: [], projects: [] };
+          if (request.action === 'window')
+            return {
+              first: 1,
+              events: [
+                { type: 'system', subtype: 'init', session_id: request.session },
+                {
+                  type: 'user',
+                  message: {
+                    content: [{ type: 'text', text: `Saved ${texts[Number(request.session)]}` }],
+                  },
+                },
+              ],
+            };
+          return {
+            hits: texts.map((excerpt, at) => ({
+              session: String(at),
+              hash: 'abc',
+              first: 1,
+              last: 1,
+              role: 'user',
+              excerpt,
+              // Still the evening of the 14th in Los Angeles.
+              day: '2026-01-15T04:30:00.000Z',
+            })),
+            more: false,
+            stale: false,
+            workspace: '/fixture',
+          };
+        };
+      });
+      const toggle = page.getByRole('button', { name: 'Show inspector' });
+      if (await toggle.isVisible()) await toggle.click();
+      await page.getByRole('button', { name: 'Recall', exact: true }).click();
+      await page.getByRole('searchbox', { name: 'Search this familiar’s history' }).fill('archive');
+      const hit = (name: string) => page.locator('.recall-hit', { hasText: `Archive ${name}` });
+      const log = page.getByRole('log', { name: 'Messages' });
+      const results = log.getByRole('button', { name: 'Results', exact: true });
+      await hit('two').focus();
+      await page.keyboard.press('Enter');
+
+      // The exchange shows first and takes focus, dated as the reader's own day.
+      const saved = (name: string) => log.locator('.fr-msg', { hasText: `Saved Archive ${name}` });
+      await expect(saved('two')).toBeFocused();
+      await expect(log.getByText(/^Reading Jan 14/)).toBeVisible();
+
+      await results.focus();
+      await page.keyboard.press('Enter');
+      await expect(hit('two')).toBeFocused();
+      await expect(hit('two')).toBeInViewport();
+
+      // The arrows carry on from there.
+      await page.keyboard.press('ArrowDown');
+      await expect(hit('three')).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(saved('three')).toBeFocused();
+
+      // After Back, the result being read is the earlier one again.
+      await log.getByRole('button', { name: 'Back', exact: true }).click();
+      await expect(saved('two')).toBeFocused();
+      await results.focus();
+      await page.keyboard.press('Enter');
+      await expect(hit('two')).toBeFocused();
+
+      if (width !== 1440) {
+        // Escape closes the drawer to where it was opened from, and reopening it
+        // any other way still continues from the result.
+        await page.keyboard.press('Escape');
+        await expect(results).toBeFocused();
+        await page.getByRole('button', { name: 'Show inspector' }).click();
+        await expect(hit('two')).toBeFocused();
+        await page.keyboard.press('Escape');
+      }
+
+      // Once back in the current conversation there is no result to return to.
+      await log.getByRole('button', { name: 'Latest', exact: true }).click();
+      await expect(saved('two')).toHaveCount(0);
+      await expect(hit('two')).not.toBeFocused();
+    });
+  });
+}
