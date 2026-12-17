@@ -1339,7 +1339,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   // Consecutive tool rows render as one activity list; the transcript is
   // otherwise one element per message. Derived per transcript, not per
   // keystroke.
-  const blocks = useMemo(() => {
+  const { blocks, hasResearchActions } = useMemo(() => {
+    let hasResearchActions = false;
     const built: TranscriptBlockData[] = [];
     for (const message of reviewing && visit ? visit.messages : props.messages) {
       const last = built[built.length - 1];
@@ -1355,6 +1356,7 @@ export function ChatLayout(props: ChatLayoutProps) {
         if (last?.kind === 'tools') last.rows.push(row);
         else built.push({ kind: 'tools', id: message.id, rows: [row] });
       } else {
+        if (message.researchActions?.length) hasResearchActions = true;
         built.push({ kind: 'message', message });
       }
     }
@@ -1363,7 +1365,7 @@ export function ChatLayout(props: ChatLayoutProps) {
       const row = tail.rows[tail.rows.length - 1];
       if (row) tail.rows[tail.rows.length - 1] = { ...row, running: true };
     }
-    return built;
+    return { blocks: built, hasResearchActions };
   }, [props.messages, runningTool, reviewing, visit]);
   // Find in the conversation. Matches are marked on the page element itself,
   // so stepping through them does not re-render the memoised history.
@@ -2139,7 +2141,11 @@ export function ChatLayout(props: ChatLayoutProps) {
                   onShowCard={onShowCard}
                   onDraftNextStep={composerDisabled ? undefined : draftNextStep}
                   onResumeResearch={
-                    props.ready && !props.busy && !props.loading && onResumeResearch
+                    hasResearchActions &&
+                    props.ready &&
+                    !props.busy &&
+                    !props.loading &&
+                    onResumeResearch
                       ? resumeResearch
                       : undefined
                   }

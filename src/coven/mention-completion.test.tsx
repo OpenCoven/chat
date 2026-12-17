@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { useRef, useState } from 'react';
+import { Profiler, useRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { CovenProjectAccess } from '../lib/coven-runtime';
 import { Composer } from '../ui/composer';
@@ -62,6 +62,19 @@ function draft(value: string, caret = value.length, end = caret) {
 }
 
 describe('useMentionCompletion', () => {
+  it('does not commit a second selection update for ordinary typing', () => {
+    const commits = vi.fn();
+    render(
+      <Profiler id="draft" onRender={commits}>
+        <Harness />
+      </Profiler>,
+    );
+    const field = draft('plain');
+    commits.mockClear();
+    fireEvent.change(field, { target: { value: 'plain text' } });
+    expect(commits).toHaveBeenCalledTimes(1);
+  });
+
   it('supports the layout familiar, project wraparound, and Local middle-token flows', () => {
     render(
       <Harness

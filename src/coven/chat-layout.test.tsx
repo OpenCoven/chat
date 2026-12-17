@@ -1132,6 +1132,29 @@ describe('inspector metadata rows', () => {
 describe('sidebar recency', () => {
   const now = Date.parse('2026-09-20T12:00:00Z');
 
+  it('does not reread ordinary replies when a draft changes the research callback', () => {
+    const read = vi.fn(() => 'Earlier answer');
+    const props = {
+      ...layoutProps(),
+      ready: true,
+      messages: [
+        {
+          id: 'old',
+          role: 'assistant' as const,
+          get text() {
+            return read();
+          },
+        },
+        { id: 'new', role: 'user' as const, text: 'Next' },
+      ],
+    };
+    const view = render(<ChatLayout {...props} onResumeResearch={vi.fn()} />);
+    expect(read).toHaveBeenCalled();
+    read.mockClear();
+    view.rerender(<ChatLayout {...props} draft="typing" onResumeResearch={vi.fn()} />);
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it('keeps the first head and reuses the order while typing', () => {
     const props = {
       ...layoutProps(),
