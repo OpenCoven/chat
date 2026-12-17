@@ -1,5 +1,21 @@
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { canUseTauriCommands, type InvokeCommand } from './desktop-host';
+
+/** The macOS app menu requests the same action as Settings › About. */
+export function onInstallUpdate(request: () => void): () => void {
+  if (!canUseTauriCommands()) return () => {};
+  let disposed = false;
+  const unlisten = listen('install-chat-update', () => {
+    if (!disposed) request();
+  }).catch((error) => console.error('Could not listen for update requests:', error));
+  return () => {
+    disposed = true;
+    void unlisten
+      .then((stop) => stop?.())
+      .catch((error) => console.error('Could not stop listening for update requests:', error));
+  };
+}
 
 /** What the desktop reports about the newest published release (#356). */
 export type UpdateCheck =
