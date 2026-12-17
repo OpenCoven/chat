@@ -906,6 +906,15 @@ export function ChatLayout(props: ChatLayoutProps) {
     setPeek(false);
   }
   const [inspector, setInspector] = useState(() => tier === 'wide');
+  // Narrowing folds rails away; widening never forces them back open. They fold in
+  // the same render as the new tier: one render later, the open inspector would be
+  // a drawer for a moment, and the covered chat would lose the writer's focus.
+  const [foldedFor, setFoldedFor] = useState(tier);
+  if (foldedFor !== tier) {
+    setFoldedFor(tier);
+    if (tier !== 'wide') setInspector(false);
+    if (tier === 'compact') setSidebar(false);
+  }
   const [query, setQuery] = useState('');
   const [visits, setVisits] = useState<Location[]>([]);
   const visit = visits.at(-1);
@@ -980,14 +989,6 @@ export function ChatLayout(props: ChatLayoutProps) {
   const inspectorWidth = settleInspectorWidth(previewWidth ?? preferences.inspectorWidth, room);
   const direction =
     shellRef.current && getComputedStyle(shellRef.current).direction === 'rtl' ? 'rtl' : 'ltr';
-  // Narrowing folds rails away; widening never forces them back open.
-  const previousTier = useRef(tier);
-  useEffect(() => {
-    if (previousTier.current === tier) return;
-    previousTier.current = tier;
-    if (tier !== 'wide') setInspector(false);
-    if (tier === 'compact') setSidebar(false);
-  }, [tier]);
   useEffect(() => {
     if (!scrim) return;
     const onKey = (event: KeyboardEvent) => {
