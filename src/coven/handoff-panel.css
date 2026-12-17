@@ -12,6 +12,12 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  padding: 12px;
+}
+
+/* A disclosure insets its own label and text by 8px; line them up with the rest. */
+.coven-handoff-item-text {
+  margin-inline: -8px;
 }
 
 .coven-handoff-item-head {
