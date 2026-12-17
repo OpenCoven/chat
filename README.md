@@ -195,6 +195,9 @@ another familiar.
    indicator, **Stop**, and the familiar list's **New reply** marker work as they always do. The
    message carries **Handoff from <Name>**, with a control that opens the sender's chat.
 
+If a handoff doesn't start, Chat says why and keeps the brief you wrote: **Hand off…** in the same
+chat opens with it again. Like a draft, it's kept in memory only.
+
 The inspector's **Handoffs** tab lists the handoffs a familiar sent and received, each with how it
 went: still working, finished, stopped, couldn't finish, cut off because Chat closed, or its chat
 deleted. A handoff you sent shows the other familiar's reply. **Add result to message** quotes the

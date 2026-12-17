@@ -37,16 +37,19 @@ see Chat's handoffs in the ledger. Chat never reports a status the turn itself d
 - Chat's saved input record gains
   `handoff: { from_familiar_id, from_name, from_session_id }`, so the receiver's chat can show
   where the brief came from after a restart.
-- `chat_handoffs.rs` keeps `handoffs.json` in Chat's private data folder. It holds ids and outcomes
+- `chat_handoffs.rs` keeps `chat-handoffs-v1.json` in Chat's private data folder. It holds ids and outcomes
   only: run id, sender, sender chat, receiver, receiver session, time started and outcome. The
-  brief and the result stay in the transcripts. The host writes an entry when the receiver's
-  session starts and closes it when the turn ends. Writes are atomic, and the index keeps the
+  brief and the result stay in the transcripts. The host writes an entry before
+  the turn starts, so a handoff it can't record is never sent, names the receiver's session once the
+  engine reports it, and closes the entry when the turn ends. Writes are atomic, and the index keeps the
   newest 200 entries.
 - `coven_runtime_handoffs { familiarId }` returns the entries in which the familiar is sender or
-  receiver, newest first. Each entry adds the brief (from the receiver's saved input), the
-  receiver's final reply (up to 16 KiB, flagged when cut short), and a status:
+  receiver, newest first and at most 20. Each entry adds the receiver's saved turn, from which the
+  window reads the brief and the final reply, and a status. A turn over 512 KiB is flagged instead,
+  and the tab points to the receiver's chat:
   - `working`: the turn is the active run.
-  - `finished`, `failed` or `stopped`: the recorded outcome.
+  - `finished`, `unfinished` (every model round was used), `failed` or `stopped`: the recorded
+    outcome.
   - `interrupted`: there is no outcome and no active run, because Chat closed mid-turn.
   - `gone`: the receiver's chat was deleted, so there is no transcript to read.
 
@@ -66,8 +69,8 @@ see Chat's handoffs in the ledger. Chat never reports a status the turn itself d
   The dialog refuses with the reason while any run is active. Chat doesn't queue sends.
 - Sending opens the receiver's chat and runs the turn there through the ordinary turn path, so
   the run indicator, **Stop**, rail markers and announcements behave as they do for any message.
-  The sender's draft is cleared only when the turn starts. If the turn fails, the draft is put
-  back in the sender's composer.
+  The sender's draft is never touched. If the turn doesn't start, Chat says why and keeps the
+  edited brief, in memory only, for the next time **Hand off…** opens there.
 - In the receiver's chat, the handoff message carries the label **Handoff from <Name>** and an
   **Open <Name>'s chat** control.
 - An inspector **Handoffs** tab lists the familiar's handoffs in both directions. Each one shows
@@ -76,10 +79,17 @@ see Chat's handoffs in the ledger. Chat never reports a status the turn itself d
   control appends the result to this familiar's draft as a quote and never sends it. If the list
   can't be read, the tab says so and offers **Try again**.
 
+### Owner decisions (2026-12-16)
+
+Val settled the four open questions on [#782](https://github.com/OpenCoven/chat/issues/782):
+
+1. A result comes back through **Add result to message**. Chat never sends it automatically.
+2. Only people start handoffs.
+3. Chat keeps one run at a time.
+4. Old ledger records are not rewritten on disk.
+
 ### Not in this version
 
-- Results sent back automatically, two runs at once, familiars starting handoffs on their own, and
-  rewriting old ledger records. These wait for the owner decisions on #782.
 - Remote execution (#154) and missions (#155).
 
 ## Verification
