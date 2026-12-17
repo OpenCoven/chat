@@ -1849,7 +1849,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                     <FamButton size="sm" onClick={() => setQuery('')}>
                       Clear search
                     </FamButton>
-                  ) : !props.archivedFilter ? (
+                  ) : !props.archivedFilter && (props.connected || !props.setup) ? (
                     // The copy says to refresh; the control to do it is right here.
                     <FamButton size="sm" disabled={refreshBlocked} onClick={props.onRefresh}>
                       {props.connected ? 'Check for familiars' : 'Check again'}
@@ -2046,7 +2046,13 @@ export function ChatLayout(props: ChatLayoutProps) {
                 </div>
               )}
               {props.status && !props.ready ? (
-                <Disclosure label="Coven setup required" defaultOpen className="coven-connection">
+                <Disclosure
+                  key={props.setup ?? 'unknown'}
+                  label="Coven setup required"
+                  // The setup card below says the same in plainer words; keep the raw text folded.
+                  defaultOpen={!props.setup}
+                  className="coven-connection"
+                >
                   <div className="coven-status-row">
                     <output className="coven-status">{props.status}</output>
                     <CopyButton

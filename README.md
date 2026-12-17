@@ -569,8 +569,8 @@ tool that's executing while its row is marked as running.
 
 A run of more than ten consecutive calls folds to its newest six, behind a control that says how
 many earlier calls it hides and how many of those failed. By default, two or more calls in a row
-also fold into one summary line, such as "Ran 4 commands and read 2 files". Click it to see each
-call, or turn off **Group tool calls** in **Settings › General**. The bundled engine's Claude CLI
+also fold into one summary line, such as "Ran 4 commands and read 2 files". While a call is still
+going, the line says so first: "Running 1 command; read 2 files". Click it to see each call, or turn off **Group tool calls** in **Settings › General**. The bundled engine's Claude CLI
 provider reports calls as text only, so those rows carry the one-line summary alone.
 
 ## Missions

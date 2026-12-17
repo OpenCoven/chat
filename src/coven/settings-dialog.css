@@ -810,8 +810,8 @@
 
   .coven-settings-nav ul {
     display: flex;
+    flex-wrap: wrap;
     gap: 4px;
-    overflow-x: auto;
   }
 
   .coven-settings-nav-item {
