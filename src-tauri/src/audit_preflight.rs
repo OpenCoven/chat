@@ -21,11 +21,25 @@ const BUSY: &str = "The local database changed during the check. Let active work
 const DAMAGED: &str = "The local database appears damaged. Keep the database and its companion files together. Contact support before trying to repair it. Support code WARD_DAMAGED.";
 const JOURNAL: &str = "A database recovery journal is present. Keep it with the database. Let any active work finish and check again. If this continues, contact support with code WARD_JOURNAL.";
 
-type Stamp = Option<(u64, SystemTime)>;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Stamp {
+    len: u64,
+    modified: SystemTime,
+    // Size and mtime can survive replacement while a snapshot is being made.
+    #[cfg(unix)]
+    identity: (u64, u64, i64, i64),
+}
 
-fn stamp(path: &Path) -> io::Result<Stamp> {
+fn stamp(path: &Path) -> io::Result<Option<Stamp>> {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
     match fs::symlink_metadata(path) {
-        Ok(info) if info.is_file() => Ok(Some((info.len(), info.modified()?))),
+        Ok(info) if info.is_file() => Ok(Some(Stamp {
+            len: info.len(),
+            modified: info.modified()?,
+            #[cfg(unix)]
+            identity: (info.dev(), info.ino(), info.ctime(), info.ctime_nsec()),
+        })),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         _ => Err(io::ErrorKind::InvalidInput.into()),
     }
@@ -88,7 +102,7 @@ fn classify(path: &Path, immutable: bool) -> Result<&'static str, &'static str> 
     Ok(label)
 }
 
-fn copy_exact(path: &Path, target: &Path, size: u64) -> io::Result<()> {
+fn open_source(path: &Path) -> io::Result<fs::File> {
     let mut options = fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -105,6 +119,30 @@ fn copy_exact(path: &Path, target: &Path, size: u64) -> io::Result<()> {
     if !input.metadata()?.is_file() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
+    Ok(input)
+}
+
+#[cfg(target_os = "macos")]
+fn clone_exact(path: &Path, target: &Path, size: u64) -> Result<(), &'static str> {
+    use std::{
+        ffi::CString,
+        os::unix::{ffi::OsStrExt, io::AsRawFd},
+    };
+    let input = open_source(path).map_err(|_| UNVERIFIED)?;
+    let dest = CString::new(target.as_os_str().as_bytes()).map_err(|_| UNVERIFIED)?;
+    // SAFETY: input and the NUL-terminated destination live through the call.
+    // Unlike a general copy, fclonefileat never falls back to streaming bytes.
+    if unsafe { libc::fclonefileat(input.as_raw_fd(), libc::AT_FDCWD, dest.as_ptr(), 0) } != 0 {
+        return Err(LIMIT);
+    }
+    if fs::metadata(target).map_err(|_| UNVERIFIED)?.len() != size {
+        return Err(BUSY);
+    }
+    Ok(())
+}
+
+fn copy_exact(path: &Path, target: &Path, size: u64) -> io::Result<()> {
+    let input = open_source(path)?;
     let mut out = fs::File::create_new(target)?;
     if io::copy(&mut input.take(size), &mut out)? != size {
         return Err(io::ErrorKind::UnexpectedEof.into());
@@ -112,7 +150,40 @@ fn copy_exact(path: &Path, target: &Path, size: u64) -> io::Result<()> {
     Ok(())
 }
 
+const COPY_BUDGET: u64 = 1 << 30;
+
+fn requires_clone(database: u64, wal: u64) -> bool {
+    database.saturating_add(wal) > COPY_BUDGET
+}
+
+fn snapshot_file(
+    source: &Path,
+    target: &Path,
+    len: u64,
+    clone_only: bool,
+) -> Result<(), &'static str> {
+    // Try a clone even below the cap: a near-limit sparse file can otherwise
+    // consume a full GiB. Only an unavailable clone permits a bounded copy.
+    #[cfg(target_os = "macos")]
+    match clone_exact(source, target, len) {
+        Err(LIMIT) if !clone_only => {}
+        result => return result,
+    }
+    #[cfg(not(target_os = "macos"))]
+    if clone_only {
+        return Err(LIMIT);
+    }
+    copy_exact(source, target, len).map_err(|_| UNVERIFIED)
+}
+
 fn inspect(path: &Path) -> Result<&'static str, &'static str> {
+    inspect_with(path, snapshot_file)
+}
+
+fn inspect_with(
+    path: &Path,
+    mut snapshot_file: impl FnMut(&Path, &Path, u64, bool) -> Result<(), &'static str>,
+) -> Result<&'static str, &'static str> {
     let parent = path.parent().ok_or(UNVERIFIED)?;
     let wal = parent.join("coven.sqlite3-wal");
     let journal = parent.join("coven.sqlite3-journal");
@@ -124,10 +195,10 @@ fn inspect(path: &Path) -> Result<&'static str, &'static str> {
         ])
     };
     let before = stamps()?;
-    if before[2].is_some_and(|(n, _)| n > 0) {
+    if before[2].is_some_and(|s| s.len > 0) {
         return Err(JOURNAL);
     }
-    let Some((size, _)) = before[0] else {
+    let Some(Stamp { len: size, .. }) = before[0] else {
         return if before[1].is_none() {
             Ok("absent")
         } else {
@@ -140,8 +211,10 @@ fn inspect(path: &Path) -> Result<&'static str, &'static str> {
     let root = parent.canonicalize().map_err(|_| UNVERIFIED)?;
     // SQLite READONLY alone may create sidecars. Use immutable only when no
     // WAL frames exist, and discard the observation if anything changed.
-    let result = if let Some((wal_size, _)) = before[1].filter(|(n, _)| *n > 0) {
-        if size.saturating_add(wal_size) > 1024 * 1024 * 1024 {
+    let result = if let Some(wal_size) = before[1].map(|s| s.len).filter(|n| *n > 0) {
+        let over_budget = requires_clone(size, wal_size);
+        #[cfg(not(target_os = "macos"))]
+        if over_budget {
             return Err(LIMIT);
         }
         let mut builder = tempfile::Builder::new();
@@ -156,8 +229,10 @@ fn inspect(path: &Path) -> Result<&'static str, &'static str> {
             .map_err(|_| UNVERIFIED)?;
         let dir = scratch.path().canonicalize().map_err(|_| UNVERIFIED)?;
         let snapshot = dir.join("coven.sqlite3");
-        copy_exact(path, &snapshot, size).map_err(|_| UNVERIFIED)?;
-        copy_exact(&wal, &dir.join("coven.sqlite3-wal"), wal_size).map_err(|_| UNVERIFIED)?;
+        let snapshot_wal = dir.join("coven.sqlite3-wal");
+        for (source, target, len) in [(path, &snapshot, size), (&wal, &snapshot_wal, wal_size)] {
+            snapshot_file(source, target, len, over_budget)?;
+        }
         classify(&snapshot, false)
     } else {
         classify(&root.join("coven.sqlite3"), true)
@@ -203,6 +278,137 @@ pub(crate) fn support_state() -> &'static str {
 mod tests {
     use super::*;
     use coven_threads_core::WARD_AUDIT_SCHEMA_SQL;
+
+    #[test]
+    fn copy_budget_counts_both_files_and_never_wraps() {
+        assert!(!requires_clone(COPY_BUDGET - 2, 1));
+        assert!(!requires_clone(COPY_BUDGET - 1, 1));
+        assert!(requires_clone(COPY_BUDGET - 1, 2));
+        assert!(requires_clone(1, u64::MAX));
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(
+            snapshot_file(Path::new("missing"), Path::new("unused"), 1, true),
+            Err(LIMIT)
+        );
+    }
+
+    #[test]
+    fn orphan_wal_and_empty_store_cannot_pass_as_absent() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("coven.sqlite3");
+        fs::write(home.path().join("coven.sqlite3-wal"), b"pending").unwrap();
+        assert_eq!(inspect(&path), Err(UNVERIFIED));
+        fs::write(&path, []).unwrap();
+        assert_eq!(inspect(&path), Err(UNVERIFIED));
+    }
+
+    #[test]
+    fn discard_snapshots_changed_by_a_writer_or_checkpoint() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("coven.sqlite3");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;")
+            .unwrap();
+        db.execute_batch(WARD_AUDIT_SCHEMA_SQL).unwrap();
+        for sql in [
+            "CREATE TABLE concurrent(value INTEGER);",
+            "PRAGMA wal_checkpoint(TRUNCATE);",
+        ] {
+            let result = inspect_with(&path, |source, target, len, mode| {
+                snapshot_file(source, target, len, mode)?;
+                if source != path {
+                    db.execute_batch(sql).unwrap();
+                }
+                Ok(())
+            });
+            assert_eq!(result, Err(BUSY));
+        }
+        assert_eq!(inspect(&path), Ok("current"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn replacement_with_matching_size_and_timestamp_invalidates_snapshot() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("coven.sqlite3");
+        let other = home.path().join("replacement");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;")
+            .unwrap();
+        db.execute_batch(WARD_AUDIT_SCHEMA_SQL).unwrap();
+        let result = inspect_with(&path, |source, target, len, mode| {
+            snapshot_file(source, target, len, mode)?;
+            if source == path {
+                let modified = fs::metadata(source).unwrap().modified().unwrap();
+                fs::write(&other, vec![42; len as usize]).unwrap();
+                fs::File::options()
+                    .write(true)
+                    .open(&other)
+                    .unwrap()
+                    .set_modified(modified)
+                    .unwrap();
+                fs::rename(&other, source).unwrap();
+            }
+            Ok(())
+        });
+        assert_eq!(result, Err(BUSY));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn large_active_store_respects_wal_and_copy_budget() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("coven.sqlite3");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;")
+            .unwrap();
+        db.execute_batch(WARD_AUDIT_SCHEMA_SQL).unwrap();
+        // Sparse padding crosses the copy budget without allocating a GiB.
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(1 << 30)
+            .unwrap();
+        let sidecars = || {
+            ["coven.sqlite3-wal", "coven.sqlite3-shm"]
+                .map(|name| fs::read(home.path().join(name)).unwrap())
+        };
+        let before = sidecars();
+        let original = stamp(&path).unwrap();
+        #[cfg(target_os = "macos")]
+        assert_eq!(inspect(&path), Ok("current"));
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(inspect(&path), Err(LIMIT));
+        assert_eq!(stamp(&path).unwrap(), original);
+        assert_eq!(sidecars(), before);
+        #[cfg(target_os = "macos")]
+        {
+            // Fail the second clone after the database clone succeeds.
+            let mut temporary = None;
+            let result = inspect_with(&path, |source, target, len, mode| {
+                assert!(mode);
+                if source != path {
+                    temporary = Some(target.parent().unwrap().to_owned());
+                    fs::write(target, b"occupied").unwrap();
+                }
+                snapshot_file(source, target, len, mode)
+            });
+            assert_eq!(result, Err(LIMIT));
+            assert!(!temporary.unwrap().exists());
+            assert_eq!(sidecars(), before);
+            // A failed clone must never trigger an unbounded byte copy.
+            let occupied = home.path().join("occupied");
+            fs::write(&occupied, b"keep").unwrap();
+            assert_eq!(clone_exact(&path, &occupied, 1 << 30), Err(LIMIT));
+            assert_eq!(fs::read(&occupied).unwrap(), b"keep");
+            db.execute_batch("ALTER TABLE ward_audit ADD COLUMN future TEXT;")
+                .unwrap();
+            let before = sidecars();
+            assert_eq!(inspect(&path), Err(UNKNOWN));
+            assert_eq!(sidecars(), before);
+        }
+    }
 
     #[test]
     fn cold_store_inspection_neither_migrates_nor_creates_sidecars() {
