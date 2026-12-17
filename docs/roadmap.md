@@ -10,6 +10,12 @@ Run budgets shipped in v0.1.4 and v0.1.5. Published-runtime verification complet
 
 Published Chat v0.1.5 reopened the original attachment on macOS, Windows and Ubuntu, completing [#700](https://github.com/OpenCoven/chat/issues/700). [Cave acceptance record](https://github.com/OpenCoven/coven-cave/issues/4781#issuecomment-7289900541)
 
+## v0.1.12 candidate
+
+[Release preparation](https://github.com/OpenCoven/chat/issues/997) covers familiar handoffs (#782), Missions on Coven 0.5.3 (#967), less repeated work while typing and streaming (#972), Recall filters in your own days and focus return (#944), and three window fixes (#799). Verify the upgrade from v0.1.11 before marking the release verified. A finished mission report still needs a paid model run that Val approves.
+
+Val settled these on 2026-12-16: handoff results return only through **Add result to message**, only people start handoffs, one run at a time, and old records stay as they are (#782); Chat doesn't restart a one-message legacy chat on its own (#870); the [design review](https://github.com/OpenCoven/chat/issues/533) values stay.
+
 ## Shipped
 
 GitHub published [v0.1.11](https://github.com/OpenCoven/chat/releases/tag/v0.1.11) on December 16. It redesigns Recall and Missions (#944), lets a message run for 30 minutes (#968), keeps typing quick in long chat lists (#893), handles damaged mission dates (#894) and exposes the AppImage's setup headings to screen readers (#962). Read-only missions still can't run. [Release verification](verification/2026-12-16-release-v0.1.11.md)
@@ -36,9 +42,6 @@ The [desktop sweep](https://github.com/OpenCoven/chat/issues/793) also delivered
 
 | Work | Decision |
 | --- | --- |
-| [One-message legacy chats](https://github.com/OpenCoven/chat/issues/870) | Decide when a missing replay marker is enough to restart a chat. A newer interrupted first turn can look the same. |
-| [Handoffs](https://github.com/OpenCoven/chat/issues/782) | Choose how results return, who can initiate, whether runs can overlap and whether to rewrite old records. |
-| [Design review](https://github.com/OpenCoven/chat/issues/533) and [three UI proposals](https://github.com/OpenCoven/chat/issues/799) | Choose prose width, failure text and spacing. Review setup repetition, tool counts and narrow Settings tabs separately. |
 | [Permission asking](https://github.com/OpenCoven/chat/issues/573) and [draft #575](https://github.com/OpenCoven/chat/pull/575) | Keep asking off until Val authorizes qualification. |
 | [Runtime migration](https://github.com/OpenCoven/chat/issues/839) | Decide the replacement, default and rollback with the [runtime owner](https://github.com/OpenCoven/coven/issues/1994). Preserve desktop and paired-mobile sessions, permissions and saved tool results across restarts. |
 | [Mission review](https://github.com/OpenCoven/chat/issues/154) and [local execution](https://github.com/OpenCoven/chat/issues/155) | Require an authorized build, rollback operator and budget window before staging. The producer must certify the [local runtime tuple](https://github.com/OpenCoven/coven/issues/1608). Verify remote principal, revision and usage receipts separately. |
@@ -59,7 +62,7 @@ The [desktop sweep](https://github.com/OpenCoven/chat/issues/793) also delivered
 
 Use the [runtime verification record](verification/2026-12-12-recall-runtime.md) to check the refreshed draft.
 
-- [#787](https://github.com/OpenCoven/chat/pull/787) stays with chat-80. Preserve the [handoff corrections](https://github.com/OpenCoven/chat/issues/782#issuecomment-7655438828), then complete the human walkthrough and check [daemon completion](https://github.com/OpenCoven/coven/issues/1914). Never merge [rehearsal #855](https://github.com/OpenCoven/chat/pull/855).
+- Handoffs landed in [#787](https://github.com/OpenCoven/chat/pull/787). [Small leftovers](https://github.com/OpenCoven/chat/issues/996) are separate. Never merge [rehearsal #855](https://github.com/OpenCoven/chat/pull/855).
 - [Desktop research recovery](https://github.com/OpenCoven/chat/pull/864) landed. Preserve [#707](https://github.com/OpenCoven/chat/pull/707) and [#743](https://github.com/OpenCoven/chat/pull/743) with their owners. Hold [#865](https://github.com/OpenCoven/chat/pull/865) for Val because its production iPhone changes trigger TestFlight. [#692](https://github.com/OpenCoven/chat/issues/692) also needs [engine support](https://github.com/OpenCoven/coven-code/pull/631) and a physical Local Network check.
 - [#878](https://github.com/OpenCoven/chat/pull/878) waits for draft restoration after reconnect. Switch-trace-30 retains the [privacy switch investigation](https://github.com/OpenCoven/chat/issues/665). [#880](https://github.com/OpenCoven/chat/issues/880) tracks compact table readiness during desktop package checks.
 - The desktop [mission integration](https://github.com/OpenCoven/chat/pull/859) and [owner checks](https://github.com/OpenCoven/chat/pull/863) landed. #778 is reachable by ancestry. #733 closed with four commits outside main. Consult [#155](https://github.com/OpenCoven/chat/issues/155) before resuming that work.
