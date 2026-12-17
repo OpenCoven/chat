@@ -28,7 +28,7 @@ On Fedora, use the new AppImage directly if the old window could not open. On Ub
 | iPhone companion | Distributed separately through TestFlight | Requires a paired, awake Mac on the same local network; [companion guide](docs/iphone-companion.md) |
 | Browser preview | Developer UI preview only | Cannot reach Coven or run chats; use the desktop app |
 
-This is early `0.x` software. Chat checks for updates and installs one only when you choose **Restart to update** (see [Updates](#updates)). Versions through v0.1.2 can't update themselves, so install a newer one from the Releases page by hand. Check the release notes and verify your installer against that release's `SHA256SUMS`. The README describes current source; a published installer may not include changes merged after its tag.
+This is early `0.x` software. Chat checks for updates and installs one only when you ask it to restart and update (see [Updates](#updates)). Versions through v0.1.2 can't update themselves, so install a newer one from the Releases page by hand. Check the release notes and verify your installer against that release's `SHA256SUMS`. The README describes current source; a published installer may not include changes merged after its tag.
 
 **Access matters:** familiar chats run with full access under your desktop user account. An ordinary message can change files and run commands beyond the familiar's workspace without an approval prompt. Declared project access does not limit the run. Read **Settings → Access** before sending work, including from a paired phone.
 
@@ -327,7 +327,7 @@ The presets include GPT-6 Astra, GPT-6.1 Sol, GPT-6.1 Terra and GPT-6 Luna, plus
 
 ### Updates
 
-Chat checks for a newer release a few seconds after it opens, and again whenever you choose **Check for updates** under **About**. When one is available, a dot appears on the settings (sliders) button above the familiar list, and **About** shows the new version and its notes. Nothing installs until you choose **Restart to update**. Chat then downloads the update, checks its signature against the key built into the app, installs it, and restarts. **Restart to update** waits while a reply is running, because restarting would end it. If a check or an install fails, **About** says so in plain words, and **Copy update details** copies the full error.
+Chat checks for a newer release a few seconds after it opens, and again whenever you choose **Check for updates** under **About**. When one is available, a dot appears on the settings (sliders) button above the familiar list, and **About** shows the new version and its notes. Choose **Restart to update** in Settings to install it. On macOS, you can also choose **Coven Chat › Install Update and Restart** directly below **About Coven Chat** when an update is available. Chat then downloads the update, checks its signature against the key built into the app, installs it, and restarts. If a reply is running, finish or stop it before choosing either command. If a check or an install fails, **About** says so in plain words, and **Copy update details** copies the full error.
 
 Chat looks for updates in one place: the `updater` release on [GitHub](https://github.com/OpenCoven/chat/releases). Versions before the first release with the updater can't update themselves, so install that release by hand.
 
@@ -781,10 +781,8 @@ lets it invoke only:
 - the three `coven_screen_*` commands of the screen relay,
 - `open_reviewed_link`, which hands one reviewed web address from the link review to the system's
   default browser (#505),
-- `updater_check` and `updater_install`, which check for a signed update and install it after
-  **Restart to update**,
-- Tauri's event listen and unlisten, so the window can follow runs started
-  from the iPhone,
+- `updater_check` and `updater_install`, which check for a signed update and install it on request,
+- Tauri's event listen and unlisten, so the window can follow runs started from the iPhone and respond to the macOS update command,
 - Tauri's permission to set its own window title.
 
 The Cave adapter and app-identity commands stay registered for native and conformance coverage,

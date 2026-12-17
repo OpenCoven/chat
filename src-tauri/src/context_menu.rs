@@ -1,4 +1,5 @@
-//! The main window's web view setup on Windows and Linux: its right-click
+//! Menu setup. On macOS the app menu offers available Chat updates.
+//! On Windows and Linux the main window’s right-click
 //! menu offers text actions only (#547), and on Windows the autofill an
 //! earlier version let WebView2 save is cleared (#578).
 //!
@@ -86,7 +87,7 @@ pub(crate) const GENERAL_AUTOFILL: i32 = 1 << 10;
 pub(crate) const CLEARED_AT_LAUNCH: i32 = GENERAL_AUTOFILL;
 
 /// Installs the filter on the main window's web view, and on Windows clears
-/// its saved autofill. Nothing on macOS.
+/// its saved autofill. On macOS, wire only the application menu.
 pub(crate) fn install<R: tauri::Runtime>(app: &tauri::App<R>) {
     #[cfg(any(windows, target_os = "linux"))]
     {
@@ -112,8 +113,56 @@ pub(crate) fn install<R: tauri::Runtime>(app: &tauri::App<R>) {
             eprintln!("Coven Chat: could not reach the web view: {error}");
         }
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    app.on_menu_event(|app, event| {
+        use tauri::Emitter;
+        if event.id() == INSTALL_UPDATE {
+            // Let Settings own progress, errors and the active-reply guard.
+            if let Err(error) = app.emit_to("main", INSTALL_UPDATE, ()) {
+                eprintln!("Coven Chat: could not request the update: {error}");
+            }
+        }
+    });
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     let _ = app;
+}
+
+#[cfg(target_os = "macos")]
+const INSTALL_UPDATE: &str = "install-chat-update";
+
+/// Keep Tauri's default application menu, including Services and Quit.
+/// Its first submenu is the app menu and About is its first item.
+#[cfg(target_os = "macos")]
+pub(crate) fn set_update_available(app: &tauri::AppHandle, available: bool) {
+    use tauri::menu::{MenuItem, MenuItemKind};
+
+    let sync = || -> tauri::Result<()> {
+        let Some(menu) = app.menu() else {
+            return Ok(());
+        };
+        let items = menu.items()?;
+        let Some(MenuItemKind::Submenu(application)) = items.first() else {
+            return Ok(());
+        };
+        match (available, application.get(INSTALL_UPDATE)) {
+            (true, None) => {
+                let item = MenuItem::with_id(
+                    app,
+                    INSTALL_UPDATE,
+                    "Install Update and Restart",
+                    true,
+                    None::<&str>,
+                )?;
+                application.insert(&item, 1)
+            }
+            (false, Some(item)) => application.remove(&item),
+            _ => Ok(()),
+        }
+    };
+    // A menu error must not prevent an update from Settings.
+    if let Err(error) = sync() {
+        eprintln!("Coven Chat: could not update the application menu: {error}");
+    }
 }
 
 #[cfg(windows)]
