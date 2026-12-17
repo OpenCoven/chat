@@ -144,6 +144,19 @@ describe('tool group summaries', () => {
     expect(toolGroupSummary(['Bash', 'TodoWrite'])).toBe('Ran 1 command and used 1 other tool');
   });
 
+  it('says what is still running in the present, before what finished', () => {
+    expect(toolGroupSummary([], ['Bash'])).toBe('Running 1 command');
+    expect(toolGroupSummary([], ['Bash', 'Read', 'Bash'])).toBe(
+      'Running 2 commands and reading 1 file',
+    );
+    expect(toolGroupSummary(['Read', 'Read', 'Bash'], ['Bash'])).toBe(
+      'Running 1 command; read 2 files and ran 1 command',
+    );
+    expect(toolGroupSummary(['Bash'], ['Grep'])).toBe('Searching; ran 1 command');
+    expect(toolGroupSummary([], ['Grep', 'Glob'])).toBe('Running 2 searches');
+    expect(toolGroupSummary(['Bash'], ['TodoWrite'])).toBe('Calling TodoWrite; ran 1 command');
+  });
+
   it('names unrecognised tools rather than counting them', () => {
     expect(toolGroupSummary(['TodoWrite', 'Task'])).toBe('Called TodoWrite, Task');
     expect(toolGroupSummary(['A', 'B', 'C', 'D', 'E'])).toBe('Called A, B, C and 2 more');

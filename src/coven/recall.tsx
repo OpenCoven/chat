@@ -12,6 +12,7 @@ import { Icon } from '../design/minimal-icons';
 import type { CovenRunEvent } from '../lib/coven-runtime';
 import { type ChatMessage, projectEvents } from './events';
 import {
+  dayBounds,
   dayLabel,
   dayTimeLabel,
   groupByDay,
@@ -594,8 +595,7 @@ export function Recall({
       for (let at = append ? offset : 0; ; at += BATCH) {
         const result = await recall<Page>({ familiar, head }, 'search', {
           query,
-          after,
-          before,
+          ...dayBounds(after, before),
           offset: at,
           topic,
           project,
@@ -924,10 +924,6 @@ export function Recall({
                 />
               </label>
             </div>
-            <small>
-              Dates here follow UTC, so a chat early or late in your day can count as the day before
-              or after.
-            </small>
             {view === 'Timeline' && (
               <div className="recall-range">
                 <button

@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
+  dayBounds,
   dayLabel,
   dayTimeLabel,
   groupByDay,
@@ -132,5 +133,56 @@ describe('highlight', () => {
 
   it('marks nothing for an empty search', () => {
     expect(highlight('Keep it', '  ')).toEqual([{ text: 'Keep it', match: false }]);
+  });
+});
+
+describe('dayBounds', () => {
+  const zone = process.env.TZ;
+  afterEach(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+
+  it.each([
+    ['America/Los_Angeles', '2026-12-07T08:00:00.000Z', '2026-12-08T08:00:00.000Z'],
+    ['Asia/Kolkata', '2026-12-06T18:30:00.000Z', '2026-12-07T18:30:00.000Z'],
+    ['Pacific/Kiritimati', '2026-12-06T10:00:00.000Z', '2026-12-07T10:00:00.000Z'],
+    ['UTC', '2026-12-07T00:00:00.000Z', '2026-12-08T00:00:00.000Z'],
+  ])('covers one whole day in %s', (name, after, before) => {
+    process.env.TZ = name;
+    expect(dayBounds('2026-12-07', '2026-12-07')).toEqual({ after, before });
+  });
+
+  it('follows the clock change inside a range', () => {
+    process.env.TZ = 'America/Los_Angeles';
+    // Clocks went back on 1 November 2026, so the range is an hour longer.
+    expect(dayBounds('2026-10-31', '2026-11-01')).toEqual({
+      after: '2026-10-31T07:00:00.000Z',
+      before: '2026-11-02T08:00:00.000Z',
+    });
+  });
+
+  it('leaves an open end open, and a date it can’t place as typed', () => {
+    process.env.TZ = 'America/Los_Angeles';
+    expect(dayBounds('', '')).toEqual({ after: '', before: '' });
+    expect(dayBounds('12026-12-07', '9999-12-31')).toEqual({
+      after: '12026-12-07',
+      before: '9999-12-31',
+    });
+  });
+
+  it('reads a half-typed year as that year', () => {
+    process.env.TZ = 'UTC';
+    expect(dayBounds('0020-12-07', '').after).toBe('0020-12-07T00:00:00.000Z');
+  });
+
+  it('puts a result inside the filter exactly when its heading is in the range', () => {
+    process.env.TZ = 'America/Los_Angeles';
+    // Sunday 9 PM here is already Monday in UTC.
+    const sunday = '2026-12-07T05:00:00.123456789Z';
+    const wednesday = new Date('2026-12-10T23:00:00Z');
+    const { after, before } = dayBounds(...lastWeek(wednesday));
+    expect(groupLabel(sunday, wednesday)).toBe('Last week');
+    expect(sunday >= after.slice(0, 19) && sunday < before.slice(0, 19)).toBe(true);
   });
 });

@@ -185,26 +185,49 @@ const KIND_PHRASE: Readonly<Record<ToolKind, (count: number) => string>> = {
   other: (n) => `used ${n} other ${n === 1 ? 'tool' : 'tools'}`,
 };
 
+/** The same phrases for calls that haven't finished. */
+const RUNNING_PHRASE: typeof KIND_PHRASE = {
+  command: (n) => `running ${n} ${n === 1 ? 'command' : 'commands'}`,
+  read: (n) => `reading ${n} ${n === 1 ? 'file' : 'files'}`,
+  edit: (n) => `editing ${n} ${n === 1 ? 'file' : 'files'}`,
+  search: (n) => (n === 1 ? 'searching' : `running ${n} searches`),
+  web: (n) => `fetching ${n} ${n === 1 ? 'page' : 'pages'}`,
+  other: (n) => `using ${n} other ${n === 1 ? 'tool' : 'tools'}`,
+};
+
 const KIND_ORDER: readonly ToolKind[] = ['command', 'read', 'edit', 'search', 'web', 'other'];
 
 /**
  * A group of calls in one line, most frequent kind first:
  * "Ran 4 commands, read 2 files and edited 1 file". When every call is an
  * unrecognised tool, the names themselves say more than "used 3 other tools".
+ * Calls still running come first and in the present: "Running 1 command; read
+ * 2 files".
  */
-export function toolGroupSummary(names: readonly string[]): string {
+export function toolGroupSummary(
+  names: readonly string[],
+  running: readonly string[] = [],
+): string {
+  const parts = [
+    ...(running.length ? [summarize(running, RUNNING_PHRASE, 'calling')] : []),
+    ...(names.length ? [summarize(names, KIND_PHRASE, 'called')] : []),
+  ];
+  const text = parts.join('; ');
+  return `${text.slice(0, 1).toUpperCase()}${text.slice(1)}`;
+}
+
+function summarize(names: readonly string[], phrase: typeof KIND_PHRASE, called: string): string {
   const counts = new Map<ToolKind, number>();
   for (const name of names) counts.set(toolKind(name), (counts.get(toolKind(name)) ?? 0) + 1);
   if (counts.size === 1 && counts.has('other')) {
     const unique = [...new Set(names)];
     const listed = unique.slice(0, 3).join(', ');
     const more = unique.length > 3 ? ` and ${unique.length - 3} more` : '';
-    return `Called ${listed}${more}`;
+    return `${called} ${listed}${more}`;
   }
   const phrases = [...counts.entries()]
     .sort((a, b) => b[1] - a[1] || KIND_ORDER.indexOf(a[0]) - KIND_ORDER.indexOf(b[0]))
-    .map(([kind, count]) => KIND_PHRASE[kind](count));
+    .map(([kind, count]) => phrase[kind](count));
   const last = phrases.pop() ?? '';
-  const text = phrases.length ? `${phrases.join(', ')} and ${last}` : last;
-  return `${text.slice(0, 1).toUpperCase()}${text.slice(1)}`;
+  return phrases.length ? `${phrases.join(', ')} and ${last}` : last;
 }

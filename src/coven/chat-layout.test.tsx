@@ -496,6 +496,21 @@ describe('production Familiars layout', () => {
     expect(screen.getByRole('button', { name: 'Copy setup details' })).toBeVisible();
   });
 
+  it('says Coven is missing once: the card, with the raw text folded and one Check again (#799)', () => {
+    const missing = 'Coven CLI is not installed. Install Coven CLI, then retry.';
+    const p = { ...layoutProps(), ready: false, status: missing };
+    const { rerender } = render(<ChatLayout {...p} />);
+    expect(screen.getByText(missing)).toBeVisible();
+    // Coven names the step after the status: the open text folds then too.
+    rerender(<ChatLayout {...p} setup="install-cli" />);
+    expect(screen.getByRole('region', { name: 'Install the Coven CLI' })).toBeVisible();
+    expect(screen.getByText(missing)).not.toBeVisible();
+    expect(screen.getAllByRole('button', { name: 'Check again' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Coven setup required' }));
+    expect(screen.getByText(missing)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Copy setup details' })).toBeVisible();
+  });
+
   it('toggles both rails with keyboard shortcuts without changing the draft', () => {
     const props = { ...layoutProps(), ready: true, draft: 'Keep this draft' };
     const { container } = render(<ChatLayout {...props} />);
