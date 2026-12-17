@@ -203,6 +203,7 @@ went: still working, finished, stopped, couldn't finish, cut off because Chat cl
 deleted. A handoff you sent shows the other familiar's reply. **Add result to message** quotes the
 reply into your draft and never sends it. If Chat can't read its handoff records, the tab says so
 and offers **Try again**, rather than showing an empty list.
+Opening the other familiar's chat from a handoff also works when that chat is archived.
 
 Chat runs one turn at a time, so a handoff waits for the current run to finish or be stopped. A
 handoff carries text only, and the chat it comes from and the chat it goes to must both be

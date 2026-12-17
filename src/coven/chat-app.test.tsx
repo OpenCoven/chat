@@ -95,6 +95,13 @@ function MockLayout(props: ChatLayoutProps) {
       <button type="button" onClick={() => props.onHandOff?.('g', 'Take this on.', choice.value)}>
         Hand off to other
       </button>
+      <button type="button" onClick={() => props.onFamiliar('g')}>
+        Open other from a handoff
+      </button>
+      <output data-testid="handoffs-started">{props.handoffsStarted}</output>
+      <button type="button" onClick={() => props.onFamiliar('gone')}>
+        Open a removed familiar
+      </button>
       <output data-testid="error">{props.error}</output>
       <button
         type="button"
@@ -1236,6 +1243,44 @@ describe('handing off to another familiar', () => {
     );
     expect(api.send).toHaveBeenCalledTimes(1);
     await act(async () => run.resolve({ runId: 'run', events: [] }));
+  });
+
+  it('says a handoff has started only once its turn sends something back', async () => {
+    const api = runtime();
+    const run = deferred<CovenRunResult>();
+    let stream: ((event: CovenRunEvent) => void) | undefined;
+    vi.mocked(api.send).mockImplementationOnce((_input, onEvent) => {
+      stream = onEvent;
+      return run.promise;
+    });
+    await ready(api);
+    click('Hand off to other');
+    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(1));
+    // The host records a handoff just before its turn, so an earlier read would miss it.
+    expect(screen.getByTestId('handoffs-started')).toHaveTextContent('0');
+    const init = { type: 'system', subtype: 'init', session_id: 'three' };
+    act(() => {
+      stream?.(init);
+      stream?.({ type: 'text_delta', text: 'On it.' });
+    });
+    expect(screen.getByTestId('handoffs-started')).toHaveTextContent('1');
+    await act(async () => run.resolve({ runId: 'run', events: [init] }));
+  });
+
+  it('opens the other chat from a handoff wherever it is, and never a different one', async () => {
+    const api = runtime();
+    vi.mocked(api.listSessions).mockResolvedValue([first, { ...second, archived: true }]);
+    await ready(api);
+    expect(screen.getByTestId('familiar')).toHaveTextContent('f');
+    expect(screen.getByRole('checkbox', { name: /archived/i })).not.toBeChecked();
+    click('Open other from a handoff');
+    await waitFor(() => expect(screen.getByTestId('familiar')).toHaveTextContent('g'));
+    expect(screen.getByRole('checkbox', { name: /archived/i })).toBeChecked();
+    click('Open a removed familiar');
+    expect(screen.getByTestId('familiar')).toHaveTextContent('g');
+    expect(screen.getByTestId('error')).toHaveTextContent(
+      'That familiar is no longer in Coven, so its chat can’t be opened.',
+    );
   });
 
   it('refuses to hand work to an archived chat', async () => {

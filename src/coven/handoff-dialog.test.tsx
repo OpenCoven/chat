@@ -23,6 +23,8 @@ describe('Hand off dialog', () => {
       />,
     );
     expect(screen.queryByRole('radio', { name: /Astra/ })).toBeNull();
+    // Read as its name, not its avatar's initial and then its name.
+    expect(screen.getByRole('radio', { name: /^Cody/ })).toBeInTheDocument();
     const review = screen.getByRole('button', { name: 'Review handoff' });
     expect(review).toBeDisabled();
     fireEvent.click(screen.getByRole('radio', { name: /Cody/ }));

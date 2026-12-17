@@ -56,6 +56,8 @@ test('handing off: review, send, bring the reply back, and find it after a resta
     await expect(page.getByText('Handoff from Local familiar', { exact: true })).toBeVisible();
     // Chat runs one turn at a time, so nothing else can be handed off yet.
     await expect(handOff).toBeDisabled();
+    await page.getByRole('button', { name: 'Handoffs', exact: true }).click();
+    await expect(handoffs.getByText('Familiar 1 is working on it')).toBeVisible();
     await page.evaluate(() => window.__covenFixture.finish?.());
     await expect(stop).toHaveCount(0);
     const inputs = await sends(page);
@@ -68,7 +70,11 @@ test('handing off: review, send, bring the reply back, and find it after a resta
   });
 
   await test.step('Back in the sender’s chat, the draft waited and nothing was sent', async () => {
-    await page.getByRole('button', { name: 'Open Local familiar’s chat' }).click();
+    // The open Handoffs tab offers the same button; this is the one on the message.
+    await page
+      .locator('.coven-handoff-from')
+      .getByRole('button', { name: 'Open Local familiar’s chat' })
+      .click();
     await expect(composer('Local familiar')).toHaveValue('Check the budget.');
     await page.getByRole('button', { name: 'Handoffs', exact: true }).click();
     await expect(handoffs.getByText('Familiar 1 finished')).toBeVisible();

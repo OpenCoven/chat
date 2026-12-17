@@ -504,6 +504,8 @@ export function ChatApp({
     [runtime, navigation.familiarId],
   );
 
+  /** Counts handoffs whose turn has started: by then the host has recorded them. */
+  const [handoffsStarted, setHandoffsStarted] = useState(0);
   const listHandoffs = useCallback(
     (familiarId: string) => runtime.listHandoffs(familiarId),
     [runtime],
@@ -710,6 +712,7 @@ export function ChatApp({
             ...sendOptions(options, target?.harness),
           },
           (event) => {
+            if (!started) setHandoffsStarted((count) => count + 1);
             started = true;
             onEvent(event);
           },
@@ -1318,6 +1321,19 @@ export function ChatApp({
         : {})}
       onFamiliar={(id) => {
         if (lifecyclePending.current) return;
+        // A handoff can name a familiar that has since left Coven, or one whose
+        // chat is in the other list. Go to the chat where it is, never to another.
+        if (!familiars.some((familiar) => familiar.id === id)) {
+          setError(
+            'That familiar is no longer in Coven, so its chat can’t be opened. If you just added it, choose Refresh local data.',
+          );
+          return;
+        }
+        const kept = Boolean(sessions.find((head) => head.familiarId === id)?.archived);
+        if (kept !== archivedRef.current) {
+          archivedRef.current = kept;
+          setArchived(kept);
+        }
         setError('');
         setFinished((previous) => {
           if (!(id in previous)) return previous;
@@ -1363,6 +1379,7 @@ export function ChatApp({
       onSend={(options) => void send(options)}
       onHandOff={handOff}
       listHandoffs={listHandoffs}
+      handoffsStarted={handoffsStarted}
       model={projection.model}
       onCancel={() => void cancel()}
       onRefresh={() => {

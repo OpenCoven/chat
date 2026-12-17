@@ -121,11 +121,14 @@ export function HandoffDialog({
                       onChange={() => setTo(familiar.id)}
                       {...(index === 0 ? { 'data-handoff-focus': true } : {})}
                     />
-                    <FamiliarAvatar
-                      name={displayName(familiar)}
-                      avatarUrl={familiar.avatarUrl}
-                      size={22}
-                    />
+                    {/* The name is right beside it; spoken, the initial read "F Finch". */}
+                    <span aria-hidden="true">
+                      <FamiliarAvatar
+                        name={displayName(familiar)}
+                        avatarUrl={familiar.avatarUrl}
+                        size={22}
+                      />
+                    </span>
                     <span className="coven-handoff-choice-text">
                       <span className="coven-handoff-choice-name">{displayName(familiar)}</span>
                       <span className="coven-handoff-choice-id">

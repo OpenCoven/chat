@@ -10,7 +10,7 @@ export type HandoffPanelProps = Readonly<{
   familiarId: string;
   familiars: readonly HandoffFamiliar[];
   listHandoffs: (familiarId: string) => Promise<CovenHandoff[]>;
-  /** Changes whenever a run ends, so a finished handoff is read again. */
+  /** Changes when a handoff starts and whenever a run ends, so each state is read. */
   refreshKey: unknown;
   onOpenChat: (familiarId: string) => void;
   /** Appends the result to this familiar's draft as a quote. Returns why it couldn't. */
@@ -64,7 +64,7 @@ export function HandoffPanel({
     return cancelRead.current;
   }, [familiarId, listHandoffs]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a run ending is the signal to read again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a handoff starting or a run ending is the signal to read again.
   useEffect(() => read(), [read, refreshKey]);
 
   if (load.kind === 'loading')

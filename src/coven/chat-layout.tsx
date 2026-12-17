@@ -218,6 +218,8 @@ export type ChatLayoutProps = Readonly<{
     | undefined;
   /** Handoffs a familiar sent or received; absent, the Handoffs tab says so. */
   listHandoffs?: ((familiarId: string) => Promise<CovenHandoff[]>) | undefined;
+  /** Changes when a handoff's turn starts, so an open Handoffs tab shows it working. */
+  handoffsStarted?: number;
   /** The model the conversation's latest run reported; absent or empty when none did. */
   model?: string | undefined;
   onCancel: () => void;
@@ -2801,7 +2803,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                     familiarId={familiar.id}
                     familiars={props.familiars}
                     listHandoffs={props.listHandoffs}
-                    refreshKey={props.busy}
+                    refreshKey={`${props.busy}:${props.handoffsStarted ?? 0}`}
                     onOpenChat={onOpenFamiliar}
                     onAddResult={(result) => {
                       const quoted = appendQuote(props.draft, result, PROMPT_LIMIT_BYTES);
