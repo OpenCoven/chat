@@ -16,6 +16,7 @@ to the history table.
 | --- | --- |
 | [Chat manual](../manual/README.md) | Build, browse, verify and maintain the user, developer and agent guides |
 | [Agent preflight](agents/preflight.md) | Inspect local readiness, issue ownership, PR coverage and shipping evidence |
+| [Remote screens](remote-screens.md) | Tailscale discovery, optional WorkOS and cloud configuration, verification and rollback |
 | [Recall](recall.md) | Historical evidence, search storage and recovery |
 | [canary-token.md](canary-token.md) | The `CANARY_TOKEN` cross-repository checkouts in CI |
 | [design-authority.md](design-authority.md) | Which design tokens rule each visual role in the window |

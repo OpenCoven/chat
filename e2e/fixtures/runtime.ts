@@ -81,6 +81,7 @@ export type RuntimeFixtureOptions = {
   approvals?: Record<string, unknown>[];
   missions?: MissionScript;
   /** One server for every connect, or one per connect in order, the last repeating. */
+  screenDirectory?: boolean;
   screen?: ScreenScript | ScreenScript[];
 };
 
@@ -185,6 +186,7 @@ export async function installRuntimeFixture(
       approvals,
       missions,
       screen,
+      screenDirectory,
       covenInstalled,
       olderEngine,
     }) => {
@@ -309,6 +311,16 @@ export async function installRuntimeFixture(
       // Screens: one relay per connect, speaking the script's server.
       type Relay = { send: (bytes: number[]) => void; close: () => void };
       const relays = new Map<string, Relay>();
+      let cloudSignedIn = false;
+      const cloudAccount = {
+        accountId: 'fixture',
+        email: 'alex@example.invalid',
+        subscribed: true,
+        machines: [
+          { id: 'design', name: 'Design desktop', status: 'ready' },
+          { id: 'research', name: 'Research', status: 'sleeping' },
+        ],
+      };
       let relayCount = 0;
       const screens = screen ? (Array.isArray(screen) ? screen : [screen]) : [];
       let connects = 0;
@@ -394,6 +406,25 @@ export async function installRuntimeFixture(
                   ...name,
                 ]);
                 stage = 'normal';
+                if (screenDirectory) {
+                  // One RFB raw rectangle in noVNC's requested 32-bit format.
+                  frame(0, [
+                    0,
+                    0,
+                    ...u16(1),
+                    ...u16(0),
+                    ...u16(0),
+                    ...u16(64),
+                    ...u16(48),
+                    ...u32(0),
+                    ...Array.from({ length: 64 * 48 }, (_, pixel) => [
+                      (pixel % 64) * 3,
+                      Math.floor(pixel / 64) * 4,
+                      120,
+                      0,
+                    ]).flat(),
+                  ]);
+                }
               }
             }
             // After the handshake the client's requests need no answer here.
@@ -872,6 +903,44 @@ export async function installRuntimeFixture(
               case 'mission_remove':
                 record(command, args);
                 return null;
+              case 'coven_screen_saved_devices':
+                return [];
+              case 'coven_screen_devices':
+                return screenDirectory
+                  ? [
+                      {
+                        id: 'studio',
+                        name: 'Studio Mac',
+                        os: 'macOS',
+                        online: true,
+                        compatible: true,
+                      },
+                      {
+                        id: 'laptop',
+                        name: 'MacBook Air',
+                        os: 'macOS',
+                        online: false,
+                        compatible: true,
+                      },
+                      {
+                        id: 'linux',
+                        name: 'Build server',
+                        os: 'linux',
+                        online: true,
+                        compatible: false,
+                      },
+                    ]
+                  : [];
+              case 'coven_screen_credentials':
+                return null;
+              case 'coven_screen_sign_in':
+                cloudSignedIn = true;
+                return cloudAccount;
+              case 'coven_screen_sign_out':
+                cloudSignedIn = false;
+                return null;
+              case 'coven_screen_account':
+                return cloudSignedIn ? cloudAccount : null;
               case 'coven_screen_connect': {
                 record(command, args);
                 const server = screens[Math.min(connects++, screens.length - 1)];
@@ -914,6 +983,7 @@ export async function installRuntimeFixture(
       approvals: options.approvals ?? [],
       missions: options.missions ?? null,
       screen: options.screen ?? null,
+      screenDirectory: options.screenDirectory ?? false,
       covenInstalled: options.covenInstalled ?? false,
       olderEngine: options.olderEngine ?? null,
     },

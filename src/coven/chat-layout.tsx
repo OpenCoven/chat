@@ -2876,6 +2876,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                   {/* Keyed by familiar: switching threads unmounts the viewer, and its
                     teardown closes the host connection and forgets the address. */}
                   <ScreenViewer
+                    visible={tab === 'screen' && inspector}
                     key={props.familiarId}
                     relay={props.screen}
                     familiarName={familiar?.name}

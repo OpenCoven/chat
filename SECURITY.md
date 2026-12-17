@@ -63,17 +63,11 @@ OpenCoven Chat does not persist authenticated conversation bodies in IndexedDB, 
 
 Familiar chats run with the desktop user's filesystem and command permissions. Chat uses the same policy for messages sent from the window and from a paired iPhone. Pairing links allow their holders to read conversations and start these runs. **Forget paired phones** rotates the credentials used by all paired phones.
 
-The window can't reach the operating system keyring. Only the Cave adapter and the
-installation-identity commands use it, and the window can call neither
-(`src-tauri/capabilities/default.json`). Reports showing that conversation data reaches browser
-storage, or that these files are readable by other user accounts, are in scope.
+The window has no general keyring API. Installation and Cave credentials remain inaccessible to the window. Native Screen commands keep WorkOS tokens in the OS credential store under the configured client and gateway origin. The window receives account information and machine handles. Only the native host can request and redeem cloud grants. The gateway independently verifies the subscriber and desktop on connection, renewal and periodic rechecks.
 
-The window can ask the host to open a web address only through the link review's **Open**
-(`open_reviewed_link`). The host checks the address again: it must be an `http` or `https` address
-that names a site, at most 8,192 bytes of printable ASCII, with no sign-in name. The host then passes
-it, as one argument and never through a shell, to the system's URL handler. Reports of an address
-that reaches anything other than the default browser, or of a link that opens without the review,
-are in scope.
+Saving a Mac sign-in requires a selected device, an open matching native relay and a system confirmation. Records bind the tailnet, local node and remote node. An index of saved labels and opaque handles supports removal without contacting the Mac. To use a saved sign-in the host asks for explicit approval, rechecks the active peer and socket endpoints and returns the credentials to the viewer for the Apple Remote Desktop challenge. Like typed credentials, the answer is visible to the webview during authentication. Chat clears noVNC’s answer fields after authentication or teardown. JavaScript strings cannot be reliably erased from memory. A compromised renderer during this exchange is a security concern.
+
+The host rechecks reviewed Markdown links before passing a single printable HTTP(S) URL of up to 8,192 bytes with a host and no user information to the system browser. Native Screen account actions also open fixed WorkOS authorization and logout endpoints and the configured hosted account page. A user-supplied WebSocket bridge gets no automatic credentials, cloud headers or keyring access. Credential disclosure, unexpected browser launches, private addresses in diagnostics or conversation data in browser storage are in scope.
 
 ## Reporting a vulnerability
 

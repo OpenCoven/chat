@@ -3,8 +3,8 @@
 //! The link review in the window shows the reader where a Markdown link goes,
 //! and its Open button sends that address here. The host checks the address
 //! again instead of trusting the review, then passes it to one fixed program
-//! as one argument, never through a shell. Nothing else in Chat opens an
-//! address: the webview's own `target="_blank"` requests are still dropped.
+//! as one argument, never through a shell. Native account actions also use
+//! this helper for fixed authentication and billing destinations. The webview’s `target="_blank"` requests are still dropped.
 
 use std::process::Stdio;
 use std::time::{Duration, Instant};

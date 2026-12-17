@@ -42,12 +42,13 @@ test('remote screen: a refused connect, a connected desktop, and closing drops i
   });
   const viewer = page.getByRole('region', { name: 'Screen viewer' });
   const field = viewer.getByLabel('Screen address');
-  const connect = viewer.getByRole('button', { name: 'Connect' });
+  const connect = viewer.getByRole('button', { name: 'Connect', exact: true });
 
   await test.step('The Screen tab opens the viewer, which needs an address first', async () => {
     await page.goto('/');
     await expect(page.getByRole('textbox', { name: 'Message Local familiar' })).toBeEnabled();
     await openScreenTab(page);
+    await page.getByText('Add a connection', { exact: true }).click();
     await expect(viewer).toBeVisible();
     await expect(viewer).toContainText('Not connected.');
     await expect(connect).toBeDisabled();
@@ -98,23 +99,18 @@ test('remote screen: a refused connect, a connected desktop, and closing drops i
 
   await test.step('Reopened, the pane remembers neither the address nor the connection', async () => {
     await openScreenTab(page);
+    await page.getByText('Add a connection', { exact: true }).click();
     await expect(viewer).toContainText('Not connected.');
     await expect(field).toHaveValue('');
   });
 
-  // The host's error text, unlike the address, may be logged.
-  expect(logged.filter((line) => /secret-screen-token|sandbox\.example\.test/.test(line))).toEqual(
-    [],
-  );
-  await endJourney(
-    page,
-    problems,
-    ['secret-screen-token', 'sandbox.example.test'],
-    // The vendored noVNC logs the refused connect itself, with the host's reason.
-    [
-      /^console: Failed when connecting: Connection closed \(code: 1006, reason: The screen server answered 403/,
-    ],
-  );
+  // Display host failures inline. noVNC must not echo them in diagnostics.
+  expect(
+    logged.filter((line) =>
+      /secret-screen-token|sandbox\.example\.test|The screen server answered 403/.test(line),
+    ),
+  ).toEqual([]);
+  await endJourney(page, problems, ['secret-screen-token', 'sandbox.example.test']);
 });
 
 // noVNC reports the desktop name before it reports the connection; the status
@@ -124,9 +120,10 @@ test('remote screen: the status names the desktop the server reports', async ({ 
   await page.goto('/');
   await expect(page.getByRole('textbox', { name: 'Message Local familiar' })).toBeEnabled();
   await openScreenTab(page);
+  await page.getByText('Add a connection', { exact: true }).click();
   const viewer = page.getByRole('region', { name: 'Screen viewer' });
   await viewer.getByLabel('Screen address').fill(address);
-  await viewer.getByRole('button', { name: 'Connect' }).click();
+  await viewer.getByRole('button', { name: 'Connect', exact: true }).click();
   await expect(viewer).toContainText(/Connected to /);
   await expect(viewer).toContainText('Connected to sandbox:1 · view only', { timeout: 2_000 });
 });
@@ -144,6 +141,7 @@ test('remote screen: a Mac on the tailnet signs in with its user name and passwo
   await page.goto('/');
   await expect(page.getByRole('textbox', { name: 'Message Local familiar' })).toBeEnabled();
   await openScreenTab(page);
+  await page.getByText('Add a connection', { exact: true }).click();
   const viewer = page.getByRole('region', { name: 'Screen viewer' });
 
   await test.step('Only a vnc:// address asks for a user name', async () => {
@@ -165,7 +163,7 @@ test('remote screen: a Mac on the tailnet signs in with its user name and passwo
   await test.step('The sign-in is answered from the fields, and the Mac is shown', async () => {
     await viewer.getByLabel('User name').fill('val');
     await viewer.getByLabel('Password', { exact: true }).fill('secret-mac-password');
-    await viewer.getByRole('button', { name: 'Connect' }).click();
+    await viewer.getByRole('button', { name: 'Connect', exact: true }).click();
     await expect(viewer).toContainText('Connected to Studio Mac · view only');
     await expect(viewer.getByText('The Mac asks for a user name and password.')).toHaveCount(0);
     expect(await screenRequests(page, 'coven_screen_connect')).toEqual([
@@ -178,3 +176,76 @@ test('remote screen: a Mac on the tailnet signs in with its user name and passwo
 
   await endJourney(page, problems, ['secret-mac-password']);
 });
+
+for (const width of [480, 1440]) {
+  test(`remote screen: choose a Mac and cloud machine at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 860 });
+    const problems = watchConsole(page);
+    await installRuntimeFixture(page, {
+      screenDirectory: true,
+      screen: [
+        { rfb: { desktopName: 'Studio Mac', ard: true } },
+        { rfb: { desktopName: 'Design desktop' } },
+      ],
+    });
+    const viewer = page.getByRole('region', { name: 'Screen viewer' });
+    const button = (name: string) => viewer.getByRole('button', { name, exact: true });
+    const snapshot = async (name: string) => {
+      if (process.env.COVEN_SCREEN_CAPTURE)
+        await page.screenshot({
+          path: `.artifacts/screens/${testInfo.project.name}-${width}-${name}.png`,
+        });
+    };
+    await page.goto('/');
+    await expect(page.getByRole('textbox', { name: 'Message Local familiar' })).toBeEnabled();
+    await openScreenTab(page);
+    await expect(button('Sign in with WorkOS')).toBeEnabled();
+    await expect(viewer.getByRole('button', { name: /Build server/ })).toBeDisabled();
+    await snapshot('picker');
+    await viewer.getByRole('searchbox').fill('studio');
+    await expect(viewer.getByText('MacBook Air')).toHaveCount(0);
+    await viewer.getByRole('button', { name: /Studio Mac/ }).click();
+    await expect(viewer.getByLabel('Screen address')).toHaveCount(0);
+    await viewer.getByLabel('User name').fill('example');
+    await viewer.getByLabel('Password', { exact: true }).fill('example-password');
+    await button('Connect').click();
+    await expect(viewer).toContainText('Connected to Studio Mac · view only');
+    const canvas = viewer.locator('canvas');
+    await expect
+      .poll(() =>
+        canvas.evaluate(
+          (c: HTMLCanvasElement) => c.getContext('2d')?.getImageData(5, 5, 1, 1).data[3],
+        ),
+      )
+      .toBe(255);
+    await snapshot('connected');
+    await button('Expand').click();
+    await expect(page.getByRole('dialog', { name: 'Expanded screen' })).toBeVisible();
+    await snapshot('expanded');
+    await button('Exit expanded view').click();
+    await button('Disconnect').click();
+    await button('Back to screens').click();
+    await button('Sign in with WorkOS').click();
+    await expect(viewer.getByRole('button', { name: /Research/ })).toBeDisabled();
+    await snapshot('cloud');
+    await viewer.getByRole('button', { name: /Design desktop/ }).click();
+    await button('Connect').click();
+    await expect(viewer).toContainText('Connected to Design desktop · view only');
+    await button('Disconnect').click();
+    await button('Reconnect').click();
+    await expect(viewer).toContainText('Connected to Design desktop · view only');
+    await button('Disconnect').click();
+    await button('Back to screens').click();
+    await button('Sign out').click();
+    await expect(button('Sign in with WorkOS')).toBeEnabled();
+    const requests = await screenRequests(page, 'coven_screen_connect');
+    expect(requests.map((r) => r.args.url)).toEqual([
+      'peer:studio',
+      'cloud:design',
+      'cloud:design',
+    ]);
+    await endJourney(page, problems, ['example-password']);
+  });
+}

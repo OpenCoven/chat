@@ -13,7 +13,6 @@ use std::sync::OnceLock;
 
 #[cfg(all(feature = "phase1-conformance", target_os = "macos"))]
 use security_framework::{item, os::macos::keychain::SecKeychain};
-#[cfg(any(windows, test, feature = "phase1-conformance"))]
 use sha2::{Digest, Sha256};
 
 #[cfg(unix)]
@@ -33,11 +32,7 @@ const CONFORMANCE_SERVICE_ENV: &str = "OPENCOVEN_PHASE1_CONFORMANCE_KEYRING_SERV
 pub(crate) const CONFORMANCE_SERVICE_PREFIX: &str = "ai.opencoven.chat.phase1.";
 pub(crate) const CREDENTIAL_ACCOUNT_PREFIX: &str = "cave-client-v1";
 pub(crate) const INSTALLATION_ID_ACCOUNT: &str = "installation-id-v1";
-// allow(dead_code): read by the session accessors below, which are wired
-// to a caller in a later task.
-#[allow(dead_code)]
 pub(crate) const SESSION_ACCOUNT: &str = "workos-session-v1";
-#[allow(dead_code)]
 const MAX_SESSION_RECORD_BYTES: usize = 4 * 1024;
 #[cfg(unix)]
 const CREDENTIAL_LOCK_TIMEOUT: Duration = Duration::from_secs(5);
@@ -281,15 +276,11 @@ impl Drop for Credential {
 /// The WorkOS session the app holds for the signed-in person. Tokens never
 /// leave native code; the webview only ever receives a derived status.
 ///
-/// `allow(dead_code)`: consumed by the identity commands added in a later
-/// task; nothing in this crate calls the session accessors yet.
-///
 /// `deny_unknown_fields` makes the shape a one-way door: adding a field
 /// means bumping the account name to `workos-session-v2`, not extending
 /// `v1`.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[allow(dead_code)]
 pub(crate) struct StoredSession {
     pub(crate) access_token: String,
     pub(crate) refresh_token: String,
@@ -2313,6 +2304,24 @@ impl NativeKeyring {
         Ok(())
     }
 
+    /// Serialize the screen registry and its per-device records across
+    /// application processes. Never hold this lock across a network or UI wait.
+    pub(crate) fn with_screen_registry<T>(
+        operation: impl FnOnce(&Entry) -> T,
+    ) -> Result<T, KeyringError> {
+        let _guard = acquire_mutation_lock()?;
+        let registry = Self::screen_entry("registry")?;
+        Ok(operation(&registry))
+    }
+
+    pub(crate) fn screen_entry(id: &str) -> Result<Entry, KeyringError> {
+        #[cfg(feature = "phase1-conformance")]
+        let service = configured_conformance_service()?;
+        #[cfg(not(feature = "phase1-conformance"))]
+        let service = SERVICE.to_owned();
+        Self::entry_for(&service, &format!("screen-v1:{id}"))
+    }
+
     fn entry_for(service: &str, account: &str) -> Result<Entry, KeyringError> {
         Self::ensure_store_initialized()?;
         #[cfg(windows)]
@@ -2347,15 +2356,27 @@ impl NativeKeyring {
         )
     }
 
-    // allow(dead_code): the session accessors below are wired to a caller
-    // (the identity commands) in a later task.
-    #[allow(dead_code)]
+    fn session_account(client: &str, gateway: &str) -> Result<String, KeyringError> {
+        let origin = Url::parse(gateway)
+            .map_err(|_| KeyringError::Unavailable)?
+            .origin()
+            .ascii_serialization();
+        Ok(format!(
+            "{SESSION_ACCOUNT}:{:x}",
+            Sha256::digest(format!("{client}\0{origin}"))
+        ))
+    }
+
     fn session_entry(&self) -> Result<Entry, KeyringError> {
         #[cfg(feature = "phase1-conformance")]
-        let service = self.service_name();
+        let service = configured_conformance_service()?;
         #[cfg(not(feature = "phase1-conformance"))]
-        let service = SERVICE;
-        Self::entry_for(service, SESSION_ACCOUNT)
+        let service = SERVICE.to_owned();
+        let account = Self::session_account(
+            option_env!("OPENCOVEN_SCREEN_WORKOS_CLIENT_ID").ok_or(KeyringError::Unavailable)?,
+            option_env!("OPENCOVEN_SCREEN_GATEWAY").ok_or(KeyringError::Unavailable)?,
+        )?;
+        Self::entry_for(&service, &account)
     }
 
     #[cfg(feature = "phase1-conformance")]
@@ -3551,6 +3572,14 @@ mod tests {
         }
     }
 
+    #[test]
+    fn session_storage_is_bound_to_workos_client_and_gateway_origin() {
+        let account = super::NativeKeyring::session_account;
+        let key = account("a", "https://one.example").unwrap();
+        assert_eq!(key, account("a", "https://ONE.example:443/").unwrap());
+        assert_ne!(key, account("b", "https://one.example").unwrap());
+        assert_ne!(key, account("a", "https://two.example").unwrap());
+    }
     #[test]
     fn session_record_round_trips_and_is_bounded() {
         let record = StoredSession {

@@ -1,0 +1,447 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Disclosure, FamButton, FamIconButton } from '../design/familiars-ui';
+import { Icon } from '../design/minimal-icons';
+import type { CloudMachine, ScreenDevice, ScreenDirectory } from '../lib/screen-directory';
+
+export type Destination =
+  | { kind: 'device'; device: ScreenDevice }
+  | { kind: 'cloud'; machine: CloudMachine; accountId: string };
+
+export function describe(failure: unknown) {
+  return failure instanceof Error ? failure.message : String(failure);
+}
+
+// Refreshes are independent. A slow cloud lookup must never block the local
+// list. A tab switch refreshes on return, and an open screen keeps checking
+// its identity even behind another tab.
+function useInventory<T>(read: () => Promise<T>, visible: boolean, monitor: boolean) {
+  const [value, setValue] = useState<T>();
+  const [error, setError] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const sequence = useRef(0);
+  const refresh = useCallback(
+    async (foreground = true) => {
+      const request = ++sequence.current;
+      if (foreground) setRefreshing(true);
+      try {
+        const result = await read();
+        if (request !== sequence.current) return;
+        setValue(result);
+        setError('');
+      } catch (failure) {
+        if (request !== sequence.current) return;
+        setError(describe(failure));
+        setValue(undefined);
+      } finally {
+        if (request === sequence.current) setRefreshing(false);
+      }
+    },
+    [read],
+  );
+  useEffect(() => {
+    if (visible || monitor) void refresh();
+    const timer =
+      visible || monitor ? window.setInterval(() => void refresh(false), 30_000) : undefined;
+    return () => {
+      sequence.current++;
+      window.clearInterval(timer);
+    };
+  }, [visible, monitor, refresh]);
+  return { value, error, refreshing, refresh, setValue };
+}
+
+type AccountAction = 'signIn' | 'signOut' | 'switch' | 'cancel' | 'manage';
+
+export function useScreenPicker(directory: ScreenDirectory, visible: boolean) {
+  const [selected, select] = useState<Destination | null>(null);
+  const [notice, setNotice] = useState('');
+  const [manualSession, resetManual] = useState(0);
+  const returnFocus = useRef(false);
+  const [action, setAction] = useState<AccountAction | null>(null);
+  const [problem, setProblem] = useState('');
+  const signingIn = action === 'signIn' || action === 'switch';
+  const pending = useRef(false);
+  const sequence = useRef(0);
+
+  const readDevices = useCallback(() => directory.devices(), [directory]);
+  const readAccount = useCallback(() => directory.account(), [directory]);
+  const readSaved = useCallback(() => directory.savedDevices(), [directory]);
+  const [changing, setChanging] = useState(false);
+  const [storeError, setStoreError] = useState('');
+  const browsing = directory.available && visible;
+  const saved = useInventory(readSaved, browsing, false);
+  async function updateLogin(
+    id: string,
+    save?: { username: string; password: string; relayId: string },
+  ) {
+    if (changing) return false;
+    setChanging(true);
+    setStoreError('');
+    try {
+      if (save) {
+        await directory.credentials(
+          id,
+          'save',
+          { username: save.username, password: save.password },
+          save.relayId,
+        );
+      } else {
+        await directory.credentials(id, 'forget');
+      }
+      await saved.refresh();
+      return true;
+    } catch (failure) {
+      setStoreError(describe(failure));
+      return false;
+    } finally {
+      setChanging(false);
+    }
+  }
+  const devices = useInventory(readDevices, browsing, selected?.kind === 'device');
+  const cloud = useInventory(readAccount, browsing && !action, selected?.kind === 'cloud');
+
+  useEffect(
+    () => () => {
+      sequence.current++;
+      if (pending.current) void directory.cancelSignIn().catch(() => {});
+    },
+    [directory],
+  );
+
+  async function perform(next: AccountAction) {
+    const request = ++sequence.current;
+    const live = () => request === sequence.current;
+    setProblem('');
+    setAction(next);
+    // Account controls only appear in the picker, alongside the optional
+    // advanced form. Discard any manual draft before changing identities.
+    if (next === 'signOut' || next === 'signIn' || next === 'switch')
+      resetManual((value) => value + 1);
+    try {
+      if (next === 'cancel') {
+        await directory.cancelSignIn();
+      } else if (next === 'manage') {
+        await directory.manageSubscription();
+      } else {
+        if (next === 'switch' || next === 'signOut') {
+          cloud.setValue(null);
+          await directory.signOut();
+          if (!live()) return;
+        }
+        if (next === 'switch' || next === 'signIn') {
+          pending.current = true;
+          const account = await directory.signIn();
+          if (live()) cloud.setValue(account);
+        }
+      }
+    } catch (failure) {
+      if (live()) setProblem(describe(failure));
+    } finally {
+      if (live()) {
+        pending.current = false;
+        setAction(null);
+      }
+    }
+  }
+
+  // The native host binds these opaque IDs to the tailnet or account. Never
+  // keep using the original snapshot after a refresh removes its authority.
+  const device =
+    selected?.kind === 'device'
+      ? devices.value?.find((d) => d.id === selected.device.id && d.compatible)
+      : undefined;
+  const account = cloud.value;
+  const machine =
+    selected?.kind === 'cloud' && account?.accountId === selected.accountId && account.subscribed
+      ? account.machines.find((m) => m.id === selected.machine.id)
+      : undefined;
+  const destination: Destination | null = device
+    ? { kind: 'device', device }
+    : machine && account
+      ? { kind: 'cloud', machine, accountId: account.accountId }
+      : null;
+  useEffect(() => {
+    if (selected && !device && !machine) {
+      select(null);
+      setNotice(
+        selected.kind === 'device'
+          ? 'Disconnected. Check your Tailscale connection and choose a device again.'
+          : 'Disconnected. Check your account and choose a cloud machine again.',
+      );
+    }
+  }, [selected, device, machine]);
+
+  function choose(next: Destination | null) {
+    returnFocus.current = next === null;
+    setNotice('');
+    select(next);
+  }
+
+  return {
+    devices,
+    cloud,
+    action,
+    perform,
+    problem,
+    signingIn,
+    destination,
+    choose,
+    notice,
+    manualSession,
+    returnFocus,
+    saved,
+    changing,
+    storeError,
+    updateLogin,
+  };
+}
+
+type Picker = ReturnType<typeof useScreenPicker>;
+
+function osName(os: string) {
+  return (
+    (
+      {
+        macos: 'macOS',
+        darwin: 'macOS',
+        windows: 'Windows',
+        linux: 'Linux',
+        ios: 'iOS',
+        android: 'Android',
+      } as Record<string, string>
+    )[os.toLowerCase()] ?? os
+  );
+}
+
+function Devices({ devices, choose, saved, updateLogin, changing }: Picker) {
+  const [query, setQuery] = useState('');
+  const savedIds = new Set(saved.value?.map((record) => record.id));
+  const rows = devices.value
+    ?.filter((d) => `${d.name} ${osName(d.os)}`.toLowerCase().includes(query.trim().toLowerCase()))
+    .sort(
+      (a, b) =>
+        Number(b.compatible) - Number(a.compatible) ||
+        Number(b.online) - Number(a.online) ||
+        a.name.localeCompare(b.name),
+    );
+  return (
+    <section className="coven-screen-group" aria-label="My devices">
+      <div className="coven-screen-bar">
+        <h3>My devices</h3>
+        <FamIconButton
+          size="sm"
+          icon="arrow-clockwise"
+          label="Refresh devices"
+          disabled={devices.refreshing}
+          onClick={() => {
+            void devices.refresh();
+            void saved.refresh();
+          }}
+        />
+      </div>
+      {devices.error ? (
+        <p role="alert">{devices.error}</p>
+      ) : !devices.value ? (
+        <p>Looking for devices on Tailscale…</p>
+      ) : !devices.value.length ? (
+        <p>No other devices found. Connect your computers to the same tailnet, then refresh.</p>
+      ) : (
+        <>
+          <input
+            className="coven-screen-input"
+            type="search"
+            aria-label="Search my devices"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="Search by name or system"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <p>Online shows Tailscale status. Connect to check Screen Sharing.</p>
+          {rows?.length ? (
+            <ul className="coven-screen-list">
+              {rows.map((device) => (
+                <li key={device.id}>
+                  <button
+                    type="button"
+                    className="coven-screen-item"
+                    data-ready={device.compatible && device.online}
+                    disabled={!device.compatible}
+                    onClick={() => choose({ kind: 'device', device })}
+                  >
+                    <Icon name="monitor" size={17} />
+                    <span>
+                      <strong>{device.name}</strong>
+                      <span>
+                        {osName(device.os)} · {device.online ? 'Online' : 'Offline'} ·{' '}
+                        {device.compatible ? 'Compatible' : 'Unsupported'}
+                        {savedIds.has(device.id) ? ' · Saved sign-in' : null}
+                      </span>
+                    </span>
+                    {device.compatible ? <Icon name="caret-right" size={14} /> : null}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>No matching devices. Try another name or system.</p>
+          )}
+        </>
+      )}
+      {saved.value?.length ? (
+        <Disclosure label="Saved sign-ins">
+          <ul className="coven-screen-list">
+            {saved.value.map((record) => (
+              <li key={record.id} className="coven-screen-bar">
+                <strong>{record.name}</strong>
+                <FamButton
+                  size="sm"
+                  aria-label={`Forget sign-in for ${record.name}`}
+                  disabled={changing}
+                  onClick={() => void updateLogin(record.id)}
+                >
+                  Forget
+                </FamButton>
+              </li>
+            ))}
+          </ul>
+        </Disclosure>
+      ) : null}
+    </section>
+  );
+}
+
+function CloudMachines({ cloud, choose, action, perform, problem, signingIn }: Picker) {
+  const account = cloud.value;
+  return (
+    <section className="coven-screen-group" aria-label="Cloud machines">
+      <div className="coven-screen-bar">
+        <h3>Cloud machines</h3>
+        <FamIconButton
+          size="sm"
+          icon="arrow-clockwise"
+          label="Refresh cloud machines"
+          disabled={!!action || cloud.refreshing}
+          onClick={() => void cloud.refresh()}
+        />
+      </div>
+      {problem ? <p role="alert">{problem}</p> : null}
+      {signingIn ? (
+        <div className="coven-screen-bar">
+          <p>Finish signing in with WorkOS in your browser.</p>
+          <FamButton size="sm" onClick={() => void perform('cancel')}>
+            Cancel sign-in
+          </FamButton>
+        </div>
+      ) : (
+        <>
+          {cloud.error ? <p role="alert">{cloud.error}</p> : null}
+          {account ? (
+            <>
+              <p>
+                {account.email} · {account.subscribed ? 'Subscribed' : 'Subscription required'}
+              </p>
+              {account.subscribed ? (
+                account.machines.length ? (
+                  <ul className="coven-screen-list">
+                    {account.machines.map((machine) => (
+                      <li key={machine.id}>
+                        <button
+                          type="button"
+                          className="coven-screen-item"
+                          data-ready={machine.status === 'ready'}
+                          disabled={machine.status !== 'ready' || !!action}
+                          onClick={() =>
+                            choose({ kind: 'cloud', machine, accountId: account.accountId })
+                          }
+                        >
+                          <Icon name="monitor" size={17} />
+                          <span>
+                            <strong>{machine.name}</strong>
+                            <span>{machineStatus(machine)}</span>
+                          </span>
+                          {machine.status === 'ready' ? (
+                            <Icon name="caret-right" size={14} />
+                          ) : null}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>No cloud machines are assigned to this account.</p>
+                )
+              ) : (
+                <p>A subscription gives you access to your cloud machines.</p>
+              )}
+              <div className="coven-screen-bar">
+                <FamButton size="sm" disabled={!!action} onClick={() => void perform('manage')}>
+                  Manage subscription
+                </FamButton>
+                <FamButton
+                  variant="ghost"
+                  size="sm"
+                  disabled={!!action}
+                  onClick={() => void perform('switch')}
+                >
+                  Switch account
+                </FamButton>
+                <FamButton
+                  variant="ghost"
+                  size="sm"
+                  disabled={!!action}
+                  onClick={() => void perform('signOut')}
+                >
+                  Sign out
+                </FamButton>
+              </div>
+            </>
+          ) : !cloud.error && cloud.refreshing ? (
+            <p>Checking your account…</p>
+          ) : (
+            <>
+              <p>Sign in for cloud desktops. Your devices work without an account.</p>
+              <div className="coven-screen-bar">
+                <FamButton size="sm" disabled={!!action} onClick={() => void perform('signIn')}>
+                  Sign in with WorkOS
+                </FamButton>
+                {cloud.error ? (
+                  <>
+                    <FamButton size="sm" disabled={!!action} onClick={() => void perform('switch')}>
+                      Switch account
+                    </FamButton>
+                    <FamButton
+                      size="sm"
+                      disabled={!!action}
+                      onClick={() => void perform('signOut')}
+                    >
+                      Sign out
+                    </FamButton>
+                  </>
+                ) : null}
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+export function machineStatus(machine: CloudMachine) {
+  return {
+    sleeping: 'Sleeping · Start it in the cloud console',
+    starting: 'Starting · Refresh in a moment',
+    ready: 'Ready',
+    unavailable: 'Unavailable · Try again later',
+  }[machine.status];
+}
+
+export function ScreenPicker(props: Picker) {
+  return (
+    <>
+      {props.notice ? <p role="alert">{props.notice}</p> : null}
+      <Devices {...props} />
+      <CloudMachines {...props} />
+    </>
+  );
+}
