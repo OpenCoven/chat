@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import interruption from '../../tests/fixtures/provider-limit.json';
 import type { CovenRunEvent } from '../lib/coven-runtime';
 import { createLiveFrames, projectEvents } from './events';
@@ -63,6 +63,22 @@ describe('live event frames', () => {
       expect(snapshot(history)).toEqual(projectEvents([...history, ...events]));
       expect(snapshot([])).toEqual(projectEvents(events));
     }
+  });
+
+  it('does not search the entire plain reply again for a permission fence', () => {
+    const input = [delta('word '.repeat(1024))];
+    const frame = createLiveFrames(history, [], input);
+    frame();
+    const search = vi.spyOn(String.prototype, 'lastIndexOf');
+    let scans: number;
+    try {
+      input.push(delta('next'));
+      frame()(history);
+      scans = search.mock.calls.filter(([needle]) => needle === '```').length;
+    } finally {
+      search.mockRestore();
+    }
+    expect(scans).toBe(0);
   });
 
   it('reads only new deltas after the first frame and rebuilds for a late interruption', () => {
