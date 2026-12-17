@@ -119,6 +119,28 @@ export function lastMonth(now = new Date()): [string, string] {
   return [localDate(start), localDate(end)];
 }
 
+/** The instant a calendar date starts where the reader is, `days` later if asked. */
+function dayStart(value: string, days = 0): string {
+  const calendar = CALENDAR_DATE.exec(value);
+  // Not a date the host takes either; it says to check the dates.
+  if (!calendar) return value;
+  const start = new Date(2000, 0, 1);
+  // Not `new Date(y, m, d)`, which reads a half-typed year such as 0020 as 1920.
+  start.setFullYear(Number(calendar[1]), Number(calendar[2]) - 1, Number(calendar[3]) + days);
+  const instant = start.toISOString();
+  // Past year 9999 the text grows a sign and more digits; keep the plain date.
+  return instant.length === 24 ? instant : value;
+}
+
+/**
+ * The two ends the host compares for a From and Through range: the instant the
+ * first day starts here, and the instant the day after the last one does. The
+ * offset is worked out for each end, so a range across a clock change is exact.
+ */
+export function dayBounds(after: string, before: string): { after: string; before: string } {
+  return { after: dayStart(after), before: dayStart(before, 1) };
+}
+
 /** A chip's words for a date range: "Dec 1 – Dec 7", "From Dec 1", "Through Dec 7". */
 export function rangeLabel(after: string, before: string, now = new Date()): string {
   if (after && before) return `${dayLabel(after, now)} – ${dayLabel(before, now)}`;
