@@ -211,11 +211,13 @@ export type ChatLayoutProps = Readonly<{
   onEditDraft?: EditDraft | undefined;
   /** Sends the draft with the run options the reader set in Settings › Model. */
   onSend: (options: RunOptions) => void;
+  onResumeResearch?: ((task: ResearchAction, options: RunOptions) => void) | undefined;
   /** Hands a brief from this familiar's chat to another familiar (#782). */
-  onHandOff?: ((toFamiliarId: string, brief: string, options: RunOptions) => void) | undefined;
+  onHandOff?:
+    | ((toFamiliarId: string, brief: string, options: RunOptions) => Promise<boolean>)
+    | undefined;
   /** Handoffs a familiar sent or received; absent, the Handoffs tab says so. */
   listHandoffs?: ((familiarId: string) => Promise<CovenHandoff[]>) | undefined;
-  onResumeResearch?: ((task: ResearchAction, options: RunOptions) => void) | undefined;
   /** The model the conversation's latest run reported; absent or empty when none did. */
   model?: string | undefined;
   onCancel: () => void;
@@ -473,10 +475,10 @@ type TranscriptBlockProps = Readonly<{
   withCard: boolean;
   cardOpen: boolean;
   onShowCard: () => void;
-  /** Opens another familiar's chat, from a handed-off message's label. */
-  onOpenFamiliar?: (familiarId: string) => void;
   onDraftNextStep: (() => void) | undefined;
   onResumeResearch: ((task: ResearchAction) => void) | undefined;
+  /** Opens another familiar's chat, from a handed-off message's label. */
+  onOpenFamiliar?: (familiarId: string) => void;
 }>;
 
 /** Two tool rows show the same thing. */
@@ -518,8 +520,6 @@ export function sameBlock(a: TranscriptBlockData, b: TranscriptBlockData): boole
     x.id === y.id &&
     x.role === y.role &&
     x.text === y.text &&
-    x.handoff?.fromFamiliarId === y.handoff?.fromFamiliarId &&
-    x.handoff?.fromName === y.handoff?.fromName &&
     x.notice === y.notice &&
     x.report === y.report &&
     x.progressStart === y.progressStart &&
@@ -537,6 +537,8 @@ export function sameBlock(a: TranscriptBlockData, b: TranscriptBlockData): boole
     }) &&
     x.workProgress?.length === y.workProgress?.length &&
     (x.workProgress ?? []).every((line, i) => line === y.workProgress?.[i]) &&
+    x.handoff?.fromFamiliarId === y.handoff?.fromFamiliarId &&
+    x.handoff?.fromName === y.handoff?.fromName &&
     xs.length === ys.length &&
     xs.every((file, index) => {
       const other = ys[index];
@@ -604,9 +606,9 @@ const TranscriptBlock = memo(
     withCard,
     cardOpen,
     onShowCard,
-    onOpenFamiliar,
     onDraftNextStep,
     onResumeResearch,
+    onOpenFamiliar,
   }: TranscriptBlockProps) {
     const handoff = block.kind === 'tools' ? undefined : block.message.handoff;
     const blockId = block.kind === 'tools' ? block.id : block.message.id;
@@ -802,9 +804,9 @@ const TranscriptBlock = memo(
     previous.cardOpen === next.cardOpen &&
     previous.onReadAttachment === next.onReadAttachment &&
     previous.onShowCard === next.onShowCard &&
-    previous.onOpenFamiliar === next.onOpenFamiliar &&
     previous.onDraftNextStep === next.onDraftNextStep &&
     previous.onResumeResearch === next.onResumeResearch &&
+    previous.onOpenFamiliar === next.onOpenFamiliar &&
     sameBlock(previous.block, next.block),
 );
 
@@ -1028,6 +1030,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   openFamiliarRef.current = props.onFamiliar;
   const onOpenFamiliar = useCallback((id: string) => openFamiliarRef.current(id), []);
   const [handoffOpen, setHandoffOpen] = useState(false);
+  /** Briefs whose handoff never started, by sender. In memory only, like drafts. */
+  const unsentBriefs = useRef(new Map<string, string>());
   function showFamiliarCard() {
     setTab('overview');
     openInspector();
@@ -2170,13 +2174,13 @@ export function ChatLayout(props: ChatLayoutProps) {
                   withCard={Boolean(familiar)}
                   cardOpen={inspector && tab === 'overview'}
                   onShowCard={onShowCard}
-                  onOpenFamiliar={onOpenFamiliar}
                   onDraftNextStep={composerDisabled ? undefined : draftNextStep}
                   onResumeResearch={
                     props.ready && !props.busy && !props.loading && onResumeResearch
                       ? resumeResearch
                       : undefined
                   }
+                  onOpenFamiliar={onOpenFamiliar}
                 />
               </LinkReviewContext.Provider>
               {props.budget?.unfinished ? (
@@ -2856,14 +2860,19 @@ export function ChatLayout(props: ChatLayoutProps) {
           <HandoffDialog
             from={{ id: familiar.id, name }}
             familiars={props.familiars}
-            initialBrief={props.draft}
+            initialBrief={unsentBriefs.current.get(familiar.id) ?? props.draft}
             {...(props.busy
               ? {
                   blocked:
                     'A run is going. Chat runs one at a time, so wait for it to finish or stop it, then send the handoff.',
                 }
               : {})}
-            onSend={(to, brief) => props.onHandOff?.(to, brief, run)}
+            onSend={(to, brief) => {
+              unsentBriefs.current.set(familiar.id, brief);
+              void props.onHandOff?.(to, brief, run).then((started) => {
+                if (started) unsentBriefs.current.delete(familiar.id);
+              });
+            }}
             onClose={() => {
               setHandoffOpen(false);
               composerRef.current?.focus();
