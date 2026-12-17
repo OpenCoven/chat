@@ -912,7 +912,7 @@ mod tests {
         sessions.lock().unwrap().insert(
             "s".into(),
             crate::screen_relay::Session {
-                sender: sender,
+                sender,
                 peer: None,
                 endpoints: None,
             },
@@ -949,7 +949,7 @@ mod tests {
         sessions.lock().unwrap().insert(
             "s".into(),
             crate::screen_relay::Session {
-                sender: sender,
+                sender,
                 peer: None,
                 endpoints: None,
             },
@@ -988,7 +988,7 @@ mod tests {
         sessions.lock().unwrap().insert(
             "s".into(),
             crate::screen_relay::Session {
-                sender: sender,
+                sender,
                 peer: None,
                 endpoints: None,
             },

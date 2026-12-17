@@ -201,10 +201,11 @@ pub(crate) async fn coven_screen_sign_in(
         .try_lock()
         .map_err(|_| "Sign-in is already in progress.")?;
     let mut cancel = cloud.cancel.subscribe();
+    let browser_attempt = cancel.clone();
     let login = async {
         let previous = read().await?;
         let response = login::authorize(api.client_id).await;
-        if response.is_ok() && !cancel.has_changed().unwrap_or(true) {
+        if response.is_ok() && !browser_attempt.has_changed().unwrap_or(true) {
             let _ = window.set_focus();
         }
         let (code, verifier) = response?;
