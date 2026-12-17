@@ -77,13 +77,24 @@ export function browserProcesses() {
     const json = run('powershell.exe', [
       '-NoProfile',
       '-Command',
-      'Get-CimInstance Win32_Process | Where-Object { $_.Name -match "^(msedge|chrome|firefox)\\.exe$" } | Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Json -Compress',
+      // Resolve parents from the same snapshot. Ignore a recycled parent PID.
+      String.raw`
+        $processes = Get-CimInstance Win32_Process
+        $byId = @{}
+        foreach ($p in $processes) { $byId[$p.ProcessId] = $p }
+        $processes | Where-Object { $_.Name -match '^(msedge|chrome|firefox)\.exe$' } |
+          Select-Object ProcessId,ParentProcessId,Name,CommandLine,@{Name='ParentName';Expression={
+            $owner = $byId[$_.ParentProcessId]
+            if ($owner.CreationDate -and $owner.CreationDate -le $_.CreationDate) { [string]$owner.Name }
+          }} | ConvertTo-Json -Compress
+      `,
     ]);
     try {
       const parsed = JSON.parse(json || '[]');
       rows = (Array.isArray(parsed) ? parsed : [parsed]).map((p) => ({
         pid: p.ProcessId,
         parent: p.ParentProcessId,
+        parentName: p.ParentName,
         name: p.Name,
         command: p.CommandLine ?? '',
       }));
@@ -111,8 +122,13 @@ export function browserProcesses() {
         };
       });
   }
+  const names = new Map(rows.map((row) => [row.pid, row.name]));
   return rows
-    .map((row) => ({ ...row, browser: BROWSERS.find((b) => b.process.test(row.name))?.key }))
+    .map((row) => ({
+      ...row,
+      parentName: PLATFORM === 'windows' ? row.parentName : names.get(row.parent),
+      browser: BROWSERS.find((b) => b.process.test(row.name))?.key,
+    }))
     .filter((row) => row.browser && !/--type=/.test(row.command));
 }
 
