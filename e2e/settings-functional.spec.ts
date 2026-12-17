@@ -14,6 +14,15 @@ for (const viewport of [
     await page.goto('/');
     await page.getByRole('button', { name: 'Open settings', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Settings' });
+    // Every section's name is whole on screen before anything scrolls (#799).
+    const sections = dialog.locator('.coven-settings-nav-item');
+    await expect(sections).toHaveCount(7);
+    for (const section of await sections.all()) await expect(section).toBeInViewport({ ratio: 1 });
+    expect(
+      await dialog
+        .locator('.coven-settings-nav ul')
+        .evaluate((list) => list.scrollWidth <= list.clientWidth),
+    ).toBe(true);
     for (const name of ['General', 'Model', 'Chats', 'Access', 'Devices', 'Shortcuts', 'About']) {
       await dialog.getByRole('button', { name, exact: true }).click();
       const body = dialog.getByRole('region', { name: 'Settings content', exact: true });

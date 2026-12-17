@@ -31,7 +31,15 @@ test('losing the runtime: Coven disappears mid-session, the window says so, then
       window.__fixtureCovenAvailable = false;
     });
     await refresh.click();
-    await expect(page.getByText(/Coven CLI is not installed/).first()).toBeVisible();
+    // Said once, by the setup card below; the raw text waits folded above it (#799).
+    const raw = page.getByText(/Coven CLI is not installed/);
+    await expect(raw).toHaveCount(1);
+    await expect(raw).toBeHidden();
+    await page.getByRole('button', { name: 'Coven setup required' }).click();
+    await expect(raw).toBeVisible();
+    await page.getByRole('button', { name: 'Coven setup required' }).click();
+    await expect(raw).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Check again', exact: true })).toHaveCount(1);
     // The transcript, the composer and the list all blame the same obstacle.
     await expect(
       page.getByText('Connect to your local Coven CLI to see real conversations here.'),

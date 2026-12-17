@@ -417,6 +417,17 @@ describe('grouped tool calls', () => {
     expect(screen.getByRole('button', { name: /Running Grep/ })).toBeInTheDocument();
   });
 
+  test('say a command is running until it has finished', () => {
+    const live = { name: 'Bash', args: 'pnpm test', running: true };
+    const read = { name: 'Read', args: 'src/app.ts' };
+    const { rerender } = render(<ToolActivity rows={[read, live]} />);
+    const summary = screen.getByRole('button', { name: /Running 1 command; read 1 file/ });
+    expect(summary).not.toHaveTextContent(/Ran 1 command/);
+    rerender(<ToolActivity rows={[read, { ...live, running: false }]} />);
+    expect(summary).toHaveTextContent('Ran 1 command and read 1 file');
+    expect(summary).not.toHaveTextContent(/Running/);
+  });
+
   test('leave a single call as its own row', () => {
     render(<ToolActivity rows={[lint]} />);
     expect(screen.queryByRole('button', { expanded: false, name: /Ran/ })).toBeNull();

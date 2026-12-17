@@ -135,7 +135,7 @@ const TOOL_PIPS = 12;
 
 /**
  * A run of tool calls. Two or more fold into one line that says what they did
- * ("Ran 4 commands and read 2 files"), with a pip per call so a failure or the
+ * ("Ran 4 commands and read 2 files") or are doing ("Running 1 command"), with a pip per call so a failure or the
  * live call shows without opening it; the line expands to the rows.
  */
 export function ToolActivity({ rows }: { rows: readonly ToolRow[] }) {
@@ -154,7 +154,9 @@ export function ToolActivity({ rows }: { rows: readonly ToolRow[] }) {
   const failed = rows.filter((row) => row.isError).length;
   const running = rows.find((row) => row.running);
   const pips = rows.slice(-TOOL_PIPS);
-  const summary = toolGroupSummary(rows.map((row) => toolLabel(row.name)));
+  const names = (live: boolean) =>
+    rows.filter((row) => Boolean(row.running) === live).map((row) => toolLabel(row.name));
+  const summary = toolGroupSummary(names(false), names(true));
   return (
     <div
       ref={group}
