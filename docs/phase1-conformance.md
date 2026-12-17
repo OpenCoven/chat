@@ -3154,6 +3154,10 @@ The v0.1.6 release preparation landed in [PR #768](https://github.com/OpenCoven/
 
 [PR #787](https://github.com/OpenCoven/chat/pull/787) merged at `f1dbd179242dbf06b76d2cd87bb4c045a1b42982`, tree `680662a5efc81b13a6043d0b805f7f2485c7d724`. The only changed production entry is `src-tauri/src/lib.rs`, which registers `coven_runtime_handoffs` for the Handoffs tab. All 25 harness files and the other nine production entries match the Read-only Missions authority. This records source identity only.
 
+## v0.1.12 package-version authority
+
+[PR #998](https://github.com/OpenCoven/chat/pull/998) merged at `fed6da7498a8a5f1c9e129f0d79adadf056ccc41`, tree `b1b1353ef04cbc541a39d44043ecea6acd8171b1`. All 25 governed files match the familiar handoffs authority. Two of the ten production entries changed: the Chat package version in `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` is now 0.1.12. The SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This entry records source identity only.
+
 ## v0.1.11 package-version authority
 
 [PR #970](https://github.com/OpenCoven/chat/pull/970) merged at `6b8ed31e989d61ec036b04ea43f1370573ac7c60`, tree `5fa64514f8398c6da4d5d45bdbc37ca456b92c73`. All 25 governed files match the v0.1.10 authority. Two of the ten production entries changed. The Chat package version in `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` is now 0.1.11. The SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This entry records source identity only.
