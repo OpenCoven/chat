@@ -281,6 +281,14 @@ mod tests {
     }
 
     #[test]
+    fn migrated_handoff_keeps_the_sender_line_with_the_new_request() {
+        let brief = "Handoff from Astra (astra):\n\nContinue here.";
+        let m = migrate(&old_turn(), "root", brief, false).unwrap();
+        assert!(m.prompt.ends_with(&format!("New message:\n{brief}")));
+        assert_eq!(m.prompt.matches("Handoff from Astra (astra):").count(), 1);
+    }
+
+    #[test]
     fn failed_v014_missing_history_is_not_forwarded_as_an_old_request() {
         let mut events = old_turn();
         events.extend([

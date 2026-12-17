@@ -110,7 +110,7 @@ gh api -X POST repos/OpenCoven/chat/actions/runs/<run-id>/rerun-failed-jobs
 `e2e/journeys/` holds one Playwright test per user journey: first run, several familiars,
 steering a run, files and replies, references, tidying up, settings, losing the runtime,
 keyboard only, small windows, missions, cancelling a mission, a missing or older engine,
-a restart, and the remote screen. Each journey runs as one
+a restart, the remote screen, and handing off. Each journey runs as one
 continuous session and cites the README section it proves. Each ends with
 `endJourney` (`e2e/journeys/journey.ts`), which checks four things:
 

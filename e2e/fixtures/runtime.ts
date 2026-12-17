@@ -28,6 +28,8 @@ declare global {
      * to take Coven away (or bring it back) while the window is open.
      */
     __fixtureCovenAvailable?: boolean;
+    /** Makes Chat's handoff records unreadable, as a damaged file would. */
+    __fixtureHandoffsUnreadable?: boolean;
   }
 }
 
@@ -212,6 +214,16 @@ export async function installRuntimeFixture(
         };
         events: Record<string, unknown>[];
       };
+      type FixtureHandoff = {
+        runId: string;
+        fromFamiliarId: string;
+        fromSessionId: string | null;
+        toFamiliarId: string;
+        toSessionId: string | null;
+        startedMs: number;
+        status: string;
+        events: Record<string, unknown>[];
+      };
       const saved = localStorage.getItem('coven-browser-fixture');
       // This key is the test harness's stand-in for the host's own storage,
       // which in the desktop app lives outside the webview. It is not the
@@ -229,12 +241,15 @@ export async function installRuntimeFixture(
         started?: Record<string, number>;
         /** Chat's saved copies of sent files, by `<session>:<slot>`. */
         retained?: Record<string, string>;
+        /** Chat's handoff records, oldest first (`chat_handoffs.rs`). */
+        handoffs?: FixtureHandoff[];
       } = saved ? JSON.parse(saved) : { heads: {}, calls: [], inputs: [] };
       state.tombstones ??= [];
       state.setup ??= { coven: covenInstalled, engine: false, signedIn: false };
       state.created ??= [];
       state.started ??= {};
       state.retained ??= {};
+      state.handoffs ??= [];
       const setup = state.setup;
       const persist = () => localStorage.setItem('coven-browser-fixture', JSON.stringify(state));
       const requests: { command: string; args: Record<string, unknown> }[] = [];
@@ -610,6 +625,20 @@ export async function installRuntimeFixture(
                 persist();
                 return familiar;
               }
+              case 'coven_runtime_handoffs': {
+                if (window.__fixtureHandoffsUnreadable)
+                  throw new Error(
+                    "Chat's handoff records are unreadable, so they were left unchanged.",
+                  );
+                const handoffs = (state.handoffs ?? [])
+                  .filter(
+                    (item) =>
+                      item.fromFamiliarId === args.familiarId ||
+                      item.toFamiliarId === args.familiarId,
+                  )
+                  .reverse();
+                return { handoffs };
+              }
               case 'coven_runtime_send': {
                 const input = args.input;
                 window.__covenFixture.inputs?.push(input);
@@ -640,6 +669,19 @@ export async function installRuntimeFixture(
                   throw new Error('Send must resume this familiar canonical head.');
                 if (current?.session.archived)
                   throw new Error('Restore this archived chat before sending a message.');
+                // The host checks the sender against its own records, then names it.
+                const handoff =
+                  'handoff' in input && typeof input.handoff === 'object' && input.handoff
+                    ? (input.handoff as { fromFamiliarId: string; fromSessionId?: string })
+                    : undefined;
+                if (
+                  handoff &&
+                  (state.heads[handoff.fromFamiliarId]?.session.id ?? null) !==
+                    (handoff.fromSessionId ?? null)
+                )
+                  throw new Error(
+                    "The chat you're handing off from has changed since this view loaded. Reopen it from the sidebar, then hand off again.",
+                  );
                 // A familiar's first chat keeps the id earlier tests know; a chat
                 // started after a delete gets a new one, as the CLI would.
                 const started = state.started?.[familiarId] ?? 0;
@@ -671,6 +713,18 @@ export async function installRuntimeFixture(
                             size: file.bytes.length,
                           }))
                         : [],
+                    ...(handoff
+                      ? {
+                          handoff: {
+                            from_familiar_id: handoff.fromFamiliarId,
+                            from_name:
+                              handoff.fromFamiliarId === 'fixture-familiar'
+                                ? 'Local familiar'
+                                : handoff.fromFamiliarId.replace('fixture-familiar-', 'Familiar '),
+                            from_session_id: handoff.fromSessionId ?? null,
+                          },
+                        }
+                      : {}),
                     message: { content: [{ type: 'text', text: input.prompt }] },
                   },
                   ...(stream
@@ -689,6 +743,17 @@ export async function installRuntimeFixture(
                   session,
                   events: [...(current?.events ?? []), ...events],
                 };
+                const handoffRecord: FixtureHandoff | undefined = handoff && {
+                  runId: String(input.runId),
+                  fromFamiliarId: handoff.fromFamiliarId,
+                  fromSessionId: handoff.fromSessionId ?? null,
+                  toFamiliarId: familiarId,
+                  toSessionId: session.id,
+                  startedMs: Date.now(),
+                  status: 'working',
+                  events,
+                };
+                if (handoffRecord) state.handoffs?.push(handoffRecord);
                 if ('attachments' in input && Array.isArray(input.attachments)) {
                   input.attachments.forEach((file: { bytes: number[] }, slot: number) => {
                     if (state.retained)
@@ -705,10 +770,15 @@ export async function installRuntimeFixture(
                 return new Promise((resolve, reject) => {
                   rejectRun = (error) => {
                     running = false;
+                    if (handoffRecord) {
+                      handoffRecord.status = 'stopped';
+                      persist();
+                    }
                     reject(error);
                   };
                   window.__covenFixture.finish = (nextSessionId) => {
                     running = false;
+                    if (handoffRecord) handoffRecord.status = 'finished';
                     events.push({ type: 'result', session_id: session.id, is_error: false });
                     const completedSession = nextSessionId
                       ? { ...session, id: nextSessionId }

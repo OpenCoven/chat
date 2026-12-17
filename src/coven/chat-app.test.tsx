@@ -92,6 +92,17 @@ function MockLayout(props: ChatLayoutProps) {
         disabled={!props.ready || props.loading}
         onChange={(event) => props.onDraft(event.target.value)}
       />
+      <button type="button" onClick={() => props.onHandOff?.('g', 'Take this on.', choice.value)}>
+        Hand off to other
+      </button>
+      <button type="button" onClick={() => props.onFamiliar('g')}>
+        Open other from a handoff
+      </button>
+      <output data-testid="handoffs-started">{props.handoffsStarted}</output>
+      <button type="button" onClick={() => props.onFamiliar('gone')}>
+        Open a removed familiar
+      </button>
+      <output data-testid="error">{props.error}</output>
       <button
         type="button"
         onClick={() => props.onSend(choice.value)}
@@ -240,6 +251,7 @@ function runtime(): CovenRuntime {
     allow: vi.fn().mockResolvedValue({ runId: 'allowed', events: [] }),
     decline: vi.fn().mockResolvedValue(undefined),
     permissionLog: vi.fn().mockResolvedValue([]),
+    listHandoffs: vi.fn().mockResolvedValue([]),
   };
 }
 
@@ -1188,6 +1200,98 @@ describe('canonical familiar controller', () => {
     await waitFor(() => expect(api.cancel).toHaveBeenCalledOnce());
     await act(async () => run.resolve({ runId: 'run', events: [] }));
     expect(api.listSessions).toHaveBeenCalledOnce();
+  });
+});
+
+describe('handing off to another familiar', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    choice.value = runOptions(DEFAULT_PREFERENCES);
+  });
+
+  it("opens the receiver's chat and runs the brief there, naming the chat it came from", async () => {
+    const api = runtime();
+    const run = deferred<CovenRunResult>();
+    vi.mocked(api.send).mockReturnValueOnce(run.promise);
+    await ready(api);
+    draft('my own draft');
+    click('Hand off to other');
+    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.send).mock.calls[0]?.[0]).toMatchObject({
+      familiarId: 'g',
+      sessionId: 'two',
+      prompt: 'Take this on.',
+      handoff: { fromFamiliarId: 'f', fromSessionId: 'one' },
+    });
+    expect(screen.getByTestId('familiar')).toHaveTextContent('g');
+    expect(screen.getByTestId('run-familiar')).toHaveTextContent('g');
+    await act(async () => run.resolve({ runId: 'run', events: [] }));
+    click('First familiar');
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('my own draft'));
+  });
+
+  it('refuses while a run is going and says what frees it', async () => {
+    const api = runtime();
+    const run = deferred<CovenRunResult>();
+    vi.mocked(api.send).mockReturnValueOnce(run.promise);
+    await ready(api);
+    draft('busy');
+    click('Send');
+    click('Hand off to other');
+    expect(screen.getByTestId('error')).toHaveTextContent(
+      'A run is going. Wait for it to finish or stop it, then hand off again.',
+    );
+    expect(api.send).toHaveBeenCalledTimes(1);
+    await act(async () => run.resolve({ runId: 'run', events: [] }));
+  });
+
+  it('says a handoff has started only once its turn sends something back', async () => {
+    const api = runtime();
+    const run = deferred<CovenRunResult>();
+    let stream: ((event: CovenRunEvent) => void) | undefined;
+    vi.mocked(api.send).mockImplementationOnce((_input, onEvent) => {
+      stream = onEvent;
+      return run.promise;
+    });
+    await ready(api);
+    click('Hand off to other');
+    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(1));
+    // The host records a handoff just before its turn, so an earlier read would miss it.
+    expect(screen.getByTestId('handoffs-started')).toHaveTextContent('0');
+    const init = { type: 'system', subtype: 'init', session_id: 'three' };
+    act(() => {
+      stream?.(init);
+      stream?.({ type: 'text_delta', text: 'On it.' });
+    });
+    expect(screen.getByTestId('handoffs-started')).toHaveTextContent('1');
+    await act(async () => run.resolve({ runId: 'run', events: [init] }));
+  });
+
+  it('opens the other chat from a handoff wherever it is, and never a different one', async () => {
+    const api = runtime();
+    vi.mocked(api.listSessions).mockResolvedValue([first, { ...second, archived: true }]);
+    await ready(api);
+    expect(screen.getByTestId('familiar')).toHaveTextContent('f');
+    expect(screen.getByRole('checkbox', { name: /archived/i })).not.toBeChecked();
+    click('Open other from a handoff');
+    await waitFor(() => expect(screen.getByTestId('familiar')).toHaveTextContent('g'));
+    expect(screen.getByRole('checkbox', { name: /archived/i })).toBeChecked();
+    click('Open a removed familiar');
+    expect(screen.getByTestId('familiar')).toHaveTextContent('g');
+    expect(screen.getByTestId('error')).toHaveTextContent(
+      'That familiar is no longer in Coven, so its chat can’t be opened.',
+    );
+  });
+
+  it('refuses to hand work to an archived chat', async () => {
+    const api = runtime();
+    vi.mocked(api.listSessions).mockResolvedValue([first, { ...second, archived: true }]);
+    await ready(api);
+    click('Hand off to other');
+    expect(screen.getByTestId('error')).toHaveTextContent(
+      'Restore Other familiar’s chat before handing work to it.',
+    );
+    expect(api.send).not.toHaveBeenCalled();
   });
 });
 

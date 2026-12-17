@@ -17,7 +17,7 @@ import { Icon, type IconName } from './minimal-icons';
  * and the design's own overrides folded in, under `fr-*` class names.
  */
 
-export type InspectorTab = 'overview' | 'recall' | 'activity' | 'missions' | 'screen';
+export type InspectorTab = 'overview' | 'recall' | 'activity' | 'handoffs' | 'missions' | 'screen';
 /**
  * Presence is declared here rather than derived from a fixture: the design
  * system is what the app renders, so its vocabulary must not depend on mock
@@ -29,6 +29,7 @@ export const INSPECTOR_TABS: readonly InspectorTab[] = [
   'overview',
   'recall',
   'activity',
+  'handoffs',
   'missions',
   'screen',
 ];

@@ -2668,3 +2668,25 @@ for (const openedBeforeCompletion of [false, true]) {
     expect(await page.evaluate(() => window.__openedLinks ?? [])).toEqual([]);
   });
 }
+
+for (const width of [900, 480]) {
+  test(`narrowing the window to ${width} keeps the writer in their message`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await installRuntimeFixture(page);
+    await page.goto('/');
+    const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
+    await expect(composer).toBeEnabled();
+    const toggle = page.getByRole('button', { name: 'Show inspector' });
+    if (await toggle.isVisible()) await toggle.click();
+    await expect(page.locator('.coven-chat')).toHaveAttribute('data-inspector', 'open');
+    await composer.click();
+    await page.keyboard.type('Half a');
+    await page.setViewportSize({ width, height: 700 });
+    await expect(page.locator('.coven-chat')).toHaveAttribute('data-inspector', 'closed');
+    await expect(composer).toBeFocused();
+    // A space would press whichever button had taken the focus.
+    await page.keyboard.type(' thought');
+    await expect(composer).toHaveValue('Half a thought');
+    await expect(page.locator('.coven-chat')).toHaveAttribute('data-inspector', 'closed');
+  });
+}
