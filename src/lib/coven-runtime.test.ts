@@ -25,7 +25,17 @@ describe('Coven runtime', () => {
     const runtime = createCovenRuntime({ available: () => true, invoke });
     expect(await runtime.listHandoffs('astra')).toEqual([good]);
     expect(invoke).toHaveBeenCalledWith('coven_runtime_handoffs', { familiarId: 'astra' });
+    const token = 'a'.repeat(64);
+    invoke.mockResolvedValueOnce({ resetToken: token });
+    await expect(runtime.listHandoffs('astra')).rejects.toMatchObject({ token });
+    invoke.mockResolvedValueOnce({ backup: 'chat-handoffs-abcdef.bak' });
+    expect(await runtime.listHandoffs('astra', token)).toEqual([]);
+    expect(invoke).toHaveBeenLastCalledWith('coven_runtime_handoffs', {
+      familiarId: 'astra',
+      resetUnreadable: token,
+    });
     for (const bad of [
+      { ...good, missing: 'yes' },
       { ...good, status: 'done' },
       { ...good, toFamiliarId: '' },
       { ...good, tooLarge: false },

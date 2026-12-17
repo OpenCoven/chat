@@ -96,7 +96,14 @@ export type CovenHandoff = {
   events?: CovenRunEvent[];
   tooLarge?: boolean;
   unreadable?: boolean;
+  missing?: boolean;
 };
+
+export class DamagedHandoffs extends Error {
+  constructor(readonly token: string) {
+    super('The handoff list may be damaged or from a newer version of Chat.');
+  }
+}
 export type CovenRunResult = { runId: string; sessionId?: string; events: CovenRunEvent[] };
 /** A familiar's open request for write access, as the host recorded it. */
 export type CovenApproval = {
@@ -145,7 +152,7 @@ export interface CovenRuntime {
   decline(approvalId: string): Promise<void>;
   permissionLog(): Promise<PermissionLogEntry[]>;
   /** Handoffs this familiar sent or received, newest first. */
-  listHandoffs(familiarId: string): Promise<CovenHandoff[]>;
+  listHandoffs(familiarId: string, resetUnreadable?: string): Promise<CovenHandoff[]>;
   changeChatLifecycle(id: string, lifecycle: ChatLifecycle): Promise<void>;
 }
 
@@ -188,6 +195,7 @@ function handoff(value: unknown): value is CovenHandoff {
     HANDOFF_STATUSES.includes(value.status) &&
     (value.events === undefined || events(value.events)) &&
     (value.tooLarge === undefined || value.tooLarge === true) &&
+    (value.missing === undefined || value.missing === true) &&
     (value.unreadable === undefined || value.unreadable === true)
   );
 }
@@ -390,9 +398,30 @@ export function createCovenRuntime(
         (v): v is PermissionLogEntry[] => Array.isArray(v) && v.every(logEntry),
       );
     },
-    async listHandoffs(familiarId) {
+    async listHandoffs(familiarId, resetUnreadable) {
+      const response = await call('coven_runtime_handoffs', {
+        familiarId,
+        ...(resetUnreadable ? { resetUnreadable } : {}),
+      });
+      if (
+        record(response) &&
+        typeof response.resetToken === 'string' &&
+        /^[a-f0-9]{64}$/.test(response.resetToken)
+      ) {
+        throw new DamagedHandoffs(response.resetToken);
+      }
+      if (resetUnreadable) {
+        checked(
+          response,
+          (v): v is { backup: string } =>
+            record(v) &&
+            typeof v.backup === 'string' &&
+            /^chat-handoffs-[a-f0-9-]+\.bak$/.test(v.backup),
+        );
+        return [];
+      }
       const result = checked(
-        await call('coven_runtime_handoffs', { familiarId }),
+        response,
         (v): v is { handoffs: CovenHandoff[] } =>
           record(v) && Array.isArray(v.handoffs) && v.handoffs.every(handoff),
       );

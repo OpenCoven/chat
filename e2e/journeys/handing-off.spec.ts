@@ -140,3 +140,25 @@ test('handing off: review, send, bring the reply back, and find it after a resta
     'Small window brief.',
   ]);
 });
+
+test('a long recipient list keeps the brief in view and Back returns to the choice', async ({
+  page,
+}) => {
+  const problems = watchConsole(page);
+  await page.setViewportSize({ width: 480, height: 520 });
+  await installRuntimeFixture(page, { population: 12 });
+  await page.goto('/');
+  await page.getByRole('textbox', { name: 'Message Local familiar' }).fill('Draft for eleven');
+  await page.getByRole('button', { name: 'Hand off…', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const choice = dialog.getByRole('radio').last();
+  await expect(dialog.getByRole('textbox', { name: 'Brief' })).toBeInViewport({ ratio: 0.9 });
+  await choice.check();
+  await dialog.getByRole('button', { name: 'Review handoff' }).click();
+  await dialog.getByRole('button', { name: 'Back' }).click();
+  await expect(choice).toBeFocused();
+  await expect(choice).toBeChecked();
+  await page.keyboard.press('Escape');
+  expect(await sends(page)).toHaveLength(0);
+  await endJourney(page, problems, ['Draft for eleven']);
+});

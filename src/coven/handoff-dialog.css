@@ -47,10 +47,19 @@
   overflow: auto;
 }
 
-.coven-handoff-choices {
+.coven-handoff-options {
+  overflow-y: auto;
+  max-height: clamp(100px, 23vh, 208px);
+  padding: 3px;
+  scroll-padding: 3px;
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.coven-handoff-choices {
+  flex: none;
+  min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
@@ -120,6 +129,7 @@
 }
 
 .coven-handoff-brief {
+  min-height: 76px;
   resize: vertical;
 }
 
@@ -154,6 +164,11 @@
   color: var(--text-muted);
 }
 
+.coven-handoff-choice-name,
+.coven-handoff-summary dd,
+.coven-handoff-head {
+  overflow-wrap: anywhere;
+}
 .coven-handoff-summary dd {
   margin: 0;
 }
@@ -171,6 +186,25 @@
   gap: 8px;
   padding: 12px 22px 18px;
   border-top: 1px solid var(--border-hairline);
+}
+
+@media (max-height: 640px) {
+  .coven-handoff {
+    max-height: calc(100vh - 24px);
+  }
+  .coven-handoff-options {
+    max-height: 112px;
+  }
+  .coven-handoff-head {
+    padding: 14px 16px 4px;
+  }
+  .coven-handoff-body {
+    padding: 6px 16px 8px;
+    gap: 6px;
+  }
+  .coven-handoff-actions {
+    padding: 10px 16px;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {

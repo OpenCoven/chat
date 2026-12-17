@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Disclosure, FamButton } from '../design/familiars-ui';
-import type { CovenHandoff } from '../lib/coven-runtime';
+import { type CovenHandoff, DamagedHandoffs } from '../lib/coven-runtime';
 import { handoffStatusText, handoffTurn } from './handoff';
 import type { HandoffFamiliar } from './handoff-dialog';
 import { formatAbsoluteTime, formatRelativeTime } from './relative-time';
@@ -9,7 +9,7 @@ import './handoff-panel.css';
 export type HandoffPanelProps = Readonly<{
   familiarId: string;
   familiars: readonly HandoffFamiliar[];
-  listHandoffs: (familiarId: string) => Promise<CovenHandoff[]>;
+  listHandoffs: (familiarId: string, token?: string) => Promise<CovenHandoff[]>;
   /** Changes when a handoff starts and whenever a run ends, so each state is read. */
   refreshKey: unknown;
   onOpenChat: (familiarId: string) => void;
@@ -19,8 +19,8 @@ export type HandoffPanelProps = Readonly<{
 
 type Load =
   | { kind: 'loading' }
-  | { kind: 'ready'; handoffs: CovenHandoff[] }
-  | { kind: 'error'; message: string };
+  | { kind: 'ready'; handoffs: CovenHandoff[]; reset: boolean }
+  | { kind: 'error'; message: string; token: string | undefined };
 
 /**
  * The inspector's Handoffs tab (#782): what this familiar handed to others and
@@ -35,34 +35,43 @@ export function HandoffPanel({
   onAddResult,
 }: HandoffPanelProps) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<{ run: string; text: string } | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
   const name = (id: string) => {
     const familiar = familiars.find((item) => item.id === id);
     return familiar ? familiar.name : id;
   };
 
   const cancelRead = useRef(() => {});
-  const read = useCallback(() => {
-    cancelRead.current();
-    let current = true;
-    setLoad((previous) => (previous.kind === 'ready' ? previous : { kind: 'loading' }));
-    listHandoffs(familiarId).then(
-      (handoffs) => {
-        if (current) setLoad({ kind: 'ready', handoffs });
-      },
-      (failure: unknown) => {
-        if (current)
-          setLoad({
-            kind: 'error',
-            message: failure instanceof Error ? failure.message : String(failure),
-          });
-      },
-    );
-    cancelRead.current = () => {
-      current = false;
-    };
-    return cancelRead.current;
-  }, [familiarId, listHandoffs]);
+  const read = useCallback(
+    (token?: string) => {
+      cancelRead.current();
+      let current = true;
+      setLoad((previous) => (previous.kind === 'ready' ? previous : { kind: 'loading' }));
+      listHandoffs(familiarId, token).then(
+        (handoffs) => {
+          if (current) setLoad({ kind: 'ready', handoffs, reset: Boolean(token) });
+        },
+        (failure: unknown) => {
+          if (current)
+            setLoad({
+              kind: 'error',
+              token: failure instanceof DamagedHandoffs ? failure.token : undefined,
+              message: failure instanceof Error ? failure.message : String(failure),
+            });
+        },
+      );
+      cancelRead.current = () => {
+        current = false;
+      };
+      return cancelRead.current;
+    },
+    [familiarId, listHandoffs],
+  );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a handoff starting or a run ending is the signal to read again.
   useEffect(() => read(), [read, refreshKey]);
@@ -76,25 +85,42 @@ export function HandoffPanel({
   if (load.kind === 'error')
     return (
       <div className="coven-details fr-card fr-card--lift" role="alert">
-        <p>Chat couldn't read its handoffs, so this list may be missing some. {load.message}</p>
+        <p>
+          {load.token
+            ? load.message
+            : `Chat couldn't read its handoffs, so this list may be missing some. ${load.message}`}
+        </p>
         <FamButton size="sm" onClick={() => read()}>
           Try again
         </FamButton>
+        {load.token ? (
+          <Disclosure label="Reset handoff list…">
+            <p>
+              Chat will back up the old list and start an empty one for all familiars. Your chats
+              and drafts stay as they are.
+            </p>
+            <FamButton size="sm" onClick={() => read(load.token)}>
+              Back up and reset
+            </FamButton>
+          </Disclosure>
+        ) : null}
       </div>
     );
   if (!load.handoffs.length)
     return (
       <div className="coven-details fr-card fr-card--lift">
         <p>
-          No handoffs yet. Use Hand off… beside Add context to pass work from this chat to another
-          familiar.
+          {load.reset ? (
+            <output>Chat backed up the old list. You can hand off again.</output>
+          ) : (
+            'No handoffs yet. Use Hand off… beside Add context to pass work from this chat to another familiar.'
+          )}
         </p>
       </div>
     );
 
   return (
     <div className="fr-stack coven-handoffs">
-      {notice ? <output className="coven-handoff-notice">{notice}</output> : null}
       <ul className="coven-handoff-list" aria-label="Handoffs">
         {load.handoffs.map((handoff) => {
           const sent = handoff.fromFamiliarId === familiarId;
@@ -123,15 +149,25 @@ export function HandoffPanel({
               {result ? (
                 <Disclosure
                   className="coven-handoff-item-text"
-                  label={`${receiver}’s reply`}
+                  label={
+                    handoff.status === 'finished'
+                      ? `${receiver}’s reply`
+                      : `${receiver}’s partial reply`
+                  }
                   defaultOpen={sent}
                 >
                   <p>{result}</p>
                 </Disclosure>
               ) : null}
+              {handoff.missing ? (
+                <p className="coven-handoff-item-hint">
+                  The saved text for this handoff is unavailable.
+                </p>
+              ) : null}
               {handoff.tooLarge ? (
                 <p className="coven-handoff-item-hint">
-                  This turn is too long to show here. Open {receiver}’s chat to read it.
+                  This turn is too long to show here with the other replies. Open {receiver}’s chat
+                  to read it.
                 </p>
               ) : null}
               {handoff.unreadable ? (
@@ -143,15 +179,24 @@ export function HandoffPanel({
                 <FamButton size="sm" onClick={() => onOpenChat(other)}>
                   {`Open ${name(other)}’s chat`}
                 </FamButton>
-                {sent && result && handoff.status !== 'working' ? (
+                {sent && result && handoff.status === 'finished' ? (
                   <FamButton
                     size="sm"
-                    onClick={() => setNotice(onAddResult(result) ?? 'Added to your message.')}
+                    variant="primary"
+                    onClick={() =>
+                      setNotice({
+                        run: handoff.runId,
+                        text: onAddResult(result) ?? 'Added to your message.',
+                      })
+                    }
                   >
                     Add result to message
                   </FamButton>
                 ) : null}
               </div>
+              <output className="coven-handoff-notice">
+                {notice?.run === handoff.runId ? notice.text : ''}
+              </output>
             </li>
           );
         })}
