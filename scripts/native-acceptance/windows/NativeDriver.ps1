@@ -272,7 +272,17 @@ public static class NativeDriver {
   public static string ClickLink(int pid, int x, int y, string name) {
     Move(x, y);
     var foreground = ForegroundPid();
-    var hit = AutomationElement.FromPoint(new System.Windows.Point(x, y));
+    var point = new System.Windows.Point(x, y);
+    var hit = AutomationElement.FromPoint(point);
+    // WebView can return the previous link after the transcript scrolls.
+    // Re-read only a geometrically impossible hyperlink, before any click.
+    var staleHits = new List<string>();
+    while (hit != null && hit.Current.ControlType == ControlType.Hyperlink &&
+           !hit.Current.BoundingRectangle.Contains(x, y) && staleHits.Count < 4) {
+      staleHits.Add(Summary(hit));
+      System.Threading.Thread.Sleep(100);
+      hit = AutomationElement.FromPoint(point);
+    }
     var link = hit;
     var hitAncestors = new List<string>();
     for (var depth = 0; link != null && depth < 8; depth++) {
@@ -290,6 +300,7 @@ public static class NativeDriver {
       parent = TreeWalker.ControlViewWalker.GetParent(parent);
     }
     var matches = foreground == pid && belongs && link != null &&
+      link.Current.BoundingRectangle.Contains(x, y) &&
       link.Current.ControlType == ControlType.Hyperlink && link.Current.IsEnabled &&
       string.Equals(link.Current.Name, name, StringComparison.Ordinal);
     // Capture UIA summaries before the click makes background nodes inert.
@@ -300,11 +311,12 @@ public static class NativeDriver {
     var sameHit = matches && Automation.Compare(AutomationElement.FromPoint(new System.Windows.Point(x, y)), hit);
     var finalName = link == null ? null : link.Current.Name;
     var finalEnabled = link != null && link.Current.IsEnabled;
+    var finalContains = link != null && link.Current.BoundingRectangle.Contains(x, y);
     var finalRole = link != null && link.Current.ControlType == ControlType.Hyperlink;
     var finalForeground = ForegroundPid();
     POINT cursor;
     var cursorKnown = GetCursorPos(out cursor);
-    matches = matches && sameHit && finalForeground == pid && cursorKnown &&
+    matches = matches && sameHit && finalContains && finalForeground == pid && cursorKnown &&
       cursor.X == x && cursor.Y == y && finalEnabled && finalRole &&
       string.Equals(finalName, name, StringComparison.Ordinal);
     var down = false;
@@ -322,6 +334,7 @@ public static class NativeDriver {
       ",\"foregroundPid\":" + foreground + ",\"foregroundAfter\":" + ForegroundPid() +
       ",\"cursorKnown\":" + (cursorKnown ? "true" : "false") +
       ",\"cursor\":[" + cursor.X + "," + cursor.Y + "]" +
+      ",\"staleHits\":[" + string.Join(",", staleHits) + "]" +
       ",\"finalHitMatches\":" + (sameHit ? "true" : "false") +
       ",\"finalForegroundPid\":" + finalForeground + ",\"finalName\":" + Quote(finalName) +
       ",\"finalEnabled\":" + (finalEnabled ? "true" : "false") +
