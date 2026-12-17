@@ -504,6 +504,12 @@ export function ChatApp({
     [runtime, navigation.familiarId],
   );
 
+  /** Counts handoffs whose turn has started: by then the host has recorded them. */
+  const [handoffsStarted, setHandoffsStarted] = useState(0);
+  const listHandoffs = useCallback(
+    (familiarId: string) => runtime.listHandoffs(familiarId),
+    [runtime],
+  );
   const refreshApprovals = useCallback(
     async ({ reread = true } = {}) => {
       const request = ++approvalReads.current;
@@ -613,6 +619,106 @@ export function ChatApp({
           onEvent,
         ),
     });
+  }
+
+  /**
+   * Hand off (#782): run the brief as a turn in another familiar's chat, on
+   * this chat's behalf. The receiver's chat opens, so its run is the one in
+   * view; the host checks both chats again before anything starts. Resolves to
+   * whether the turn started, so the layout can keep a brief that went nowhere.
+   */
+  async function handOff(
+    toFamiliarId: string,
+    brief: string,
+    options: RunOptions,
+  ): Promise<boolean> {
+    const current = navigationRef.current;
+    const from = current.familiarId;
+    const sender = sessions.find((item) => item.id === current.sessionId);
+    const receiver = familiars.find((item) => item.id === toFamiliarId);
+    const target = sessions.find((item) => item.familiarId === toFamiliarId);
+    if (lifecyclePending.current || selecting.current || !available || loading) {
+      setError(
+        'Chat was still loading, so the handoff wasn’t sent. Choose Hand off… to try again.',
+      );
+      return false;
+    }
+    if (activeRun.current || phoneRunRef.current) {
+      setError('A run is going. Wait for it to finish or stop it, then hand off again.');
+      return false;
+    }
+    if (!from || !receiver || toFamiliarId === from || !brief.trim()) {
+      setError('That familiar can’t take this handoff. Choose Hand off… and pick another.');
+      return false;
+    }
+    const receiverName = receiver.displayName || receiver.name;
+    if (archivedRef.current || sender?.archived) {
+      setError('Restore this archived chat before handing work off from it.');
+      return false;
+    }
+    if (target?.archived) {
+      setError(`Restore ${receiverName}’s chat before handing work to it.`);
+      return false;
+    }
+    if (target?.unavailable) {
+      setError(`${receiverName}’s chat can’t be read right now. Open it to see why.`);
+      return false;
+    }
+    if (!isValidModel(options.model)) {
+      setError(
+        "The model in Settings › Model isn't a model id. Correct it, or clear it to use the engine's default.",
+      );
+      return false;
+    }
+    if (
+      (target?.harness ?? options.harness) === 'coven-code' &&
+      !isValidMaxTurns(options.maxTurns ?? DEFAULT_MAX_TURNS)
+    ) {
+      setError('Choose a whole number of model rounds from 1 to 4294967295 in Settings › Model.');
+      return false;
+    }
+    setError('');
+    setFinished((previous) => {
+      if (!(toFamiliarId in previous)) return previous;
+      const { [toFamiliarId]: _seen, ...rest } = previous;
+      return rest;
+    });
+    navigate(
+      selectCanonical(
+        { ...navigationRef.current, familiarId: toFamiliarId },
+        familiars,
+        sessions,
+        false,
+      ),
+    );
+    const receiving = navigationRef.current;
+    if (receiving.familiarId !== toFamiliarId) return false;
+    let started = false;
+    await runTurn({
+      keepsDraft: true,
+      prompt: brief,
+      selectedFiles: [],
+      start: (runId, onEvent) =>
+        runtime.send(
+          {
+            runId,
+            prompt: brief,
+            ...(receiving.sessionId ? { sessionId: receiving.sessionId } : {}),
+            familiarId: toFamiliarId,
+            handoff: {
+              fromFamiliarId: from,
+              ...(current.sessionId ? { fromSessionId: current.sessionId } : {}),
+            },
+            ...sendOptions(options, target?.harness),
+          },
+          (event) => {
+            if (!started) setHandoffsStarted((count) => count + 1);
+            started = true;
+            onEvent(event);
+          },
+        ),
+    });
+    return started;
   }
 
   /**
@@ -1215,6 +1321,19 @@ export function ChatApp({
         : {})}
       onFamiliar={(id) => {
         if (lifecyclePending.current) return;
+        // A handoff can name a familiar that has since left Coven, or one whose
+        // chat is in the other list. Go to the chat where it is, never to another.
+        if (!familiars.some((familiar) => familiar.id === id)) {
+          setError(
+            'That familiar is no longer in Coven, so its chat can’t be opened. If you just added it, choose Refresh local data.',
+          );
+          return;
+        }
+        const kept = Boolean(sessions.find((head) => head.familiarId === id)?.archived);
+        if (kept !== archivedRef.current) {
+          archivedRef.current = kept;
+          setArchived(kept);
+        }
         setError('');
         setFinished((previous) => {
           if (!(id in previous)) return previous;
@@ -1258,6 +1377,9 @@ export function ChatApp({
       }}
       onResumeResearch={(task, options) => void continueSavedWork(options, task)}
       onSend={(options) => void send(options)}
+      onHandOff={handOff}
+      listHandoffs={listHandoffs}
+      handoffsStarted={handoffsStarted}
       model={projection.model}
       onCancel={() => void cancel()}
       onRefresh={() => {

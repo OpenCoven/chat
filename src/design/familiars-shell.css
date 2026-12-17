@@ -541,9 +541,24 @@
   cursor: pointer;
 }
 
-/* The details panel holds four tabs at its 280px least; with 10px padding
-   their labels overflow it, so they sit tighter there. At the default width
-   the options still share the row equally. */
+/* The details panel's six tabs don't fit one row until it is dragged wide, and
+   a wrapped row would leave the last one alone. Two even rows of three until
+   then. */
+.fr-tabs {
+  container-type: inline-size;
+}
+
+.fr-tabs .fr-segmented {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@container (min-width: 440px) {
+  .fr-tabs .fr-segmented {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
 .fr-tabs .fr-segmented-option {
   padding: 0 6px;
 }
