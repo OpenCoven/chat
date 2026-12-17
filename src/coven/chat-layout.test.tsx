@@ -1169,16 +1169,21 @@ describe('sidebar recency', () => {
         { id: 'new', familiarId: 'b', title: 'b', updatedAt: '2026-09-10' },
       ],
     };
+    const captions = vi.spyOn(recency, 'formatRelativeTime');
     const activity = vi.spyOn(recency, 'activityTime');
     try {
       const view = render(<ChatLayout {...props} />);
       expect(view.container.querySelector('.coven-agent-row')).toHaveTextContent('Birch');
+      expect(captions).toHaveBeenCalled();
+      captions.mockClear();
       activity.mockClear();
       view.rerender(<ChatLayout {...props} draft="typing" />);
       expect(activity).not.toHaveBeenCalled();
+      expect(captions).not.toHaveBeenCalled();
       view.rerender(<ChatLayout {...props} sessions={props.sessions.slice(1)} />);
       expect(view.container.querySelector('.coven-agent-row')).toHaveTextContent('Alder');
     } finally {
+      captions.mockRestore();
       activity.mockRestore();
     }
   });

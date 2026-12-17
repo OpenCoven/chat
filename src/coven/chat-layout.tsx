@@ -847,6 +847,22 @@ function ShellProviders({
   );
 }
 
+// Draft previews change on every edit. Dates change with the clock or the head.
+const FamiliarTime = memo(function FamiliarTime({
+  updatedAt,
+  now,
+}: {
+  updatedAt: string | undefined;
+  now: number;
+}) {
+  const when = formatRelativeTime(updatedAt, now);
+  return when ? (
+    <time className="fr-conv-time" dateTime={updatedAt} title={formatAbsoluteTime(updatedAt)}>
+      {when}
+    </time>
+  ) : null;
+});
+
 export function ChatLayout(props: ChatLayoutProps) {
   const tier = useViewportTier();
   const [sidebar, setSidebar] = useState(false);
@@ -1736,7 +1752,6 @@ export function ChatLayout(props: ChatLayoutProps) {
               <div className="fr-conv-list" ref={listRef}>
                 {agents.map((item, index) => {
                   const thread = heads.get(item.id);
-                  const when = formatRelativeTime(thread?.updatedAt, now);
                   const live = props.busy && item.id === runFamiliarId;
                   const draft = props.drafts?.[item.id]?.trim() ?? '';
                   const done = live ? undefined : props.finished?.[item.id];
@@ -1801,15 +1816,9 @@ export function ChatLayout(props: ChatLayoutProps) {
                             >
                               {doneLabel}
                             </span>
-                          ) : when ? (
-                            <time
-                              className="fr-conv-time"
-                              dateTime={thread?.updatedAt}
-                              title={formatAbsoluteTime(thread?.updatedAt)}
-                            >
-                              {when}
-                            </time>
-                          ) : null}
+                          ) : (
+                            <FamiliarTime updatedAt={thread?.updatedAt} now={now} />
+                          )}
                         </span>
                         {draft ? (
                           <span className="fr-conv-preview">
