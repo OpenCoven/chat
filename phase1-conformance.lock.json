@@ -18,11 +18,11 @@
   },
   "harness": {
     "repository": "OpenCoven/chat",
-    "revision": "4519d4c1e7a26535c9fc30a9edc24eda60c471df"
+    "revision": "f1dbd179242dbf06b76d2cd87bb4c045a1b42982"
   },
   "harnessAuthority": {
-    "revision": "4519d4c1e7a26535c9fc30a9edc24eda60c471df",
-    "tree": "76aba43f104c7c72aefd1cdcfaa1fed9f1150a8f",
+    "revision": "f1dbd179242dbf06b76d2cd87bb4c045a1b42982",
+    "tree": "680662a5efc81b13a6043d0b805f7f2485c7d724",
     "files": [
       {
         "path": "scripts/phase1-conformance.mjs",
@@ -198,8 +198,8 @@
       },
       {
         "path": "src-tauri/src/lib.rs",
-        "blob": "d5cf3e9f361ce119d5c0b4775634edc3da6716ec",
-        "sha256": "2848079bf45d8bceee713efa83b55b7c8e3d8990bb8868a38edf89a34b5a17c6"
+        "blob": "50def49cc5d5f38f6d7464db8fe8ca915c3d51ab",
+        "sha256": "280763a834ffe6d4d1366d4856a00c2f4e5121c4ba1241751c48a24bc0b4835e"
       }
     ]
   },
