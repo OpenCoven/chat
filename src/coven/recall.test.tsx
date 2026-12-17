@@ -848,16 +848,19 @@ it('opens the first prose for blank searches regardless of later punctuation', (
 
 it('keeps filters behind one button, shows each as a removable chip, and closes on Escape', async () => {
   await showRecall(undefined, undefined, undefined, '2026-03-20T12:00:00Z');
+  // The instant March 1 starts where the reader is.
+  const march = new Date(2026, 2, 1).toISOString();
   const filters = button('Filters');
   expect(filters).toHaveAttribute('aria-expanded', 'false');
   expect(screen.queryByLabelText('From')).toBeNull();
 
   fireEvent.click(filters);
   expect(filters).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.queryByText(/UTC/)).toBeNull();
   fireEvent.click(button('Decisions only'));
   change(screen.getByLabelText('From'), '2026-03-01');
   await settle();
-  expect(requests('search').at(-1)).toMatchObject({ kind: 'Decision', after: '2026-03-01' });
+  expect(requests('search').at(-1)).toMatchObject({ kind: 'Decision', after: march });
   expect(button('Filters, 2 on')).toBeInTheDocument();
 
   fireEvent.keyDown(screen.getByLabelText('From'), { key: 'Escape' });
@@ -866,7 +869,7 @@ it('keeps filters behind one button, shows each as a removable chip, and closes 
 
   fireEvent.click(button('Remove filter: Decisions'));
   await settle();
-  expect(requests('search').at(-1)).toMatchObject({ kind: '', after: '2026-03-01' });
+  expect(requests('search').at(-1)).toMatchObject({ kind: '', after: march });
   expect(button('Filters, 1 on')).toHaveFocus();
   expect(button('Remove filter: From Mar 1')).toBeInTheDocument();
 });

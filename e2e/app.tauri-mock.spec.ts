@@ -1263,7 +1263,13 @@ test('setup disclosures line their text up with the label, and the setup copy bu
   await installRuntimeFixture(page, false, undefined, 1, undefined, false, true);
   await page.goto('/');
   const trigger = page.getByRole('button', { name: 'Coven setup required' });
-  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  // The setup card below says what to do, so the raw text starts folded (#799).
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await trigger.click();
+  // The chevron turns as it opens; measure it once it is still.
+  await trigger.evaluate((node) =>
+    Promise.all(node.getAnimations({ subtree: true }).map((animation) => animation.finished)),
+  );
   const label = await box(trigger.locator('.fr-disclosure-label'));
   const chevron = await box(trigger.locator('.fr-disclosure-chevron'));
   const status = await box(page.locator('.coven-connection output.coven-status'));
@@ -1292,7 +1298,9 @@ test('the chat still names the missing CLI when Coven goes away after setup', as
   await installRuntimeFixture(page, false, undefined, 1, undefined, false, true);
   await page.goto('/');
   await expect(page.locator('.fr-shell')).toBeVisible();
-  await expect(page.getByText(/Coven CLI is not installed/)).toBeVisible();
+  // Said once, by the card; the raw text is folded above it (#799).
+  await expect(page.getByText(/Coven CLI is not installed/)).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Check again', exact: true })).toHaveCount(1);
   // The empty transcript names the exact command, with a copy control.
   const step = page.getByRole('region', { name: 'Install the Coven CLI' });
   await expect(step.getByText('npm install -g @opencoven/cli')).toBeVisible();

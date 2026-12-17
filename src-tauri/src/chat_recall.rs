@@ -283,6 +283,33 @@ pub(crate) struct Request {
     expires: String,
 }
 
+const CHECK_DATES: &str = "Shorten the search or check the dates.";
+
+/// One end of a date filter, ready to compare with the ledger's UTC timestamps
+/// as text. The window sends the instant its local day starts, as JavaScript's
+/// `toISOString` writes it (`2026-12-07T08:00:00.000Z`); a plain date still
+/// means that UTC day. An instant is compared without its fraction, because the
+/// ledger's fractions vary in length and a local day starts on a whole second.
+fn date_bound(value: &str) -> Result<&str> {
+    let shape = |pattern: &str| {
+        value.len() == pattern.len()
+            && value.bytes().zip(pattern.bytes()).all(|(b, p)| {
+                if p == b'0' {
+                    b.is_ascii_digit()
+                } else {
+                    b == p
+                }
+            })
+    };
+    if value.is_empty() || shape("0000-00-00") {
+        Ok(value)
+    } else if shape("0000-00-00T00:00:00.000Z") {
+        Ok(&value[..19])
+    } else {
+        Err(CHECK_DATES.into())
+    }
+}
+
 struct Library<'a> {
     data: &'a Path,
     db: Connection,
@@ -606,12 +633,15 @@ impl<'a> Library<'a> {
             AND (:memory=0 OR (k.state IN ('pinned','corrected') AND (k.expires='' OR k.expires>=date('now'))) OR (k.state IS NULL AND p.suggestion IS NOT NULL AND NOT EXISTS(SELECT 1 FROM knowledge prior WHERE prior.session=p.session AND prior.first=p.first)))
             {wildcard_filter} {note_filter} ORDER BY {order} p.day DESC,p.id DESC LIMIT 21 OFFSET :offset");
         let mut stmt = sql(self.db.prepare_cached(&query))?;
-        let until = if q.before.is_empty() {
-            "~".to_owned()
-        } else {
-            format!("{}~", q.before)
+        let after = date_bound(&q.after)?;
+        // `before` as a date includes that whole day; as an instant it is the
+        // first moment the range leaves out.
+        let until = match date_bound(&q.before)? {
+            "" => "~".to_owned(),
+            day if day.len() == 10 => format!("{day}~"),
+            instant => instant.to_owned(),
         };
-        let mut rows=sql(stmt.query(rusqlite::named_params!{":terms":terms,":tokens":json!(note_tokens).to_string(),":epoch":self.epoch,":after":q.after,":until":until,":offset":q.offset,":topic":q.topic,":project":q.project,":kind":q.kind,":memory":q.view=="Memory"}))?;
+        let mut rows=sql(stmt.query(rusqlite::named_params!{":terms":terms,":tokens":json!(note_tokens).to_string(),":epoch":self.epoch,":after":after,":until":until,":offset":q.offset,":topic":q.topic,":project":q.project,":kind":q.kind,":memory":q.view=="Memory"}))?;
         // STORAGE_LOCK covers this page. The query has already joined the
         // exact passage and source at this epoch. Recheck lifecycle once
         // per page and the original bytes once per adjacent group of hits.
@@ -792,9 +822,11 @@ pub(crate) async fn coven_runtime_recall(
     state: State<'_, CovenRuntimeState>,
     request: Request,
 ) -> Result<Value> {
-    if request.query.len() > 512 || request.after.len() > 10 || request.before.len() > 10 {
-        return Err("Shorten the search or check the dates.".into());
+    if request.query.len() > 512 {
+        return Err(CHECK_DATES.into());
     }
+    date_bound(&request.after)?;
+    date_bound(&request.before)?;
     let data = app.path().app_local_data_dir().map_err(|_| STORE)?;
     let catalog = state.recall.clone();
     blocking(move || {
@@ -1381,5 +1413,60 @@ mod tests {
             broad[18]
         );
         println!("sessions={n} messages={count} cold={cold:?} index={elapsed:?} db_bytes={disk} search_p95={:?} jump_p95={:?}",search[94],jump[94]);
+    }
+
+    #[test]
+    fn a_date_filter_matches_the_readers_day_to_the_moment() {
+        let mut f = Fixture::new(4);
+        // Around one day at UTC-8, with the fraction lengths the ledger holds.
+        for (id, at) in [
+            ("1", "2026-12-07T07:59:59.999999999Z"),
+            ("2", "2026-12-07T08:00:00Z"),
+            ("3", "2026-12-08T07:59:59.999Z"),
+            ("4", "2026-12-08T08:00:00.000Z"),
+        ] {
+            f.catalog.rows.get_mut(id).unwrap().created_at = at.into();
+        }
+        f.sync();
+        let found = |after: &str, before: &str| {
+            f.library()
+                .search(&Request {
+                    after: after.into(),
+                    before: before.into(),
+                    ..Default::default()
+                })
+                .unwrap()["hits"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|hit| hit["session"].as_str().unwrap().to_owned())
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .collect::<Vec<_>>()
+        };
+        let (start, end) = ("2026-12-07T08:00:00.000Z", "2026-12-08T08:00:00.000Z");
+        assert_eq!(found(start, end), ["2", "3"]);
+        assert_eq!(found(start, ""), ["2", "3", "4"]);
+        assert_eq!(found("", end), ["1", "2", "3"]);
+        // A plain date is still that whole UTC day.
+        assert_eq!(found("2026-12-07", "2026-12-07"), ["1", "2"]);
+        assert_eq!(found("", ""), ["1", "2", "3", "4"]);
+    }
+
+    #[test]
+    fn a_date_filter_refuses_anything_but_a_date_or_an_instant() {
+        for value in ["", "2026-12-07", "2026-12-07T08:00:00.000Z"] {
+            assert!(date_bound(value).is_ok(), "{value}");
+        }
+        for value in [
+            "2026-12-7",
+            "12026-12-07",
+            "2026-12-07T08:00:00Z",
+            "2026-12-07T08:00:00.000+01:00",
+            "2026-12-07 OR 1=1--------",
+            "\u{2026}\u{2026}\u{2026}2",
+        ] {
+            assert_eq!(date_bound(value).unwrap_err(), CHECK_DATES, "{value}");
+        }
     }
 }
