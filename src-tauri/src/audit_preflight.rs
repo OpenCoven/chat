@@ -168,8 +168,13 @@ fn inspect(path: &Path) -> Result<&'static str, &'static str> {
     result
 }
 
-pub(crate) fn check() -> Result<&'static str, &'static str> {
-    let paths = super::cli_json(&["config", "paths", "--json"]).map_err(|_| UNVERIFIED)?;
+pub(crate) fn check(program: &Path) -> Result<&'static str, &'static str> {
+    let paths = super::selected_json(
+        program,
+        &["config", "paths", "--json"],
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+    .map_err(|_| UNVERIFIED)?;
     if paths["schema"] != "coven.config.paths" || paths["version"] != 1 {
         return Err(UNVERIFIED);
     }
@@ -187,7 +192,10 @@ pub(crate) fn check() -> Result<&'static str, &'static str> {
 }
 
 pub(crate) fn support_state() -> &'static str {
-    match check() {
+    match super::resolve_cli()
+        .map_err(|_| UNVERIFIED)
+        .and_then(|program| check(&program))
+    {
         Ok(state) => state,
         Err(UNKNOWN) => "unknown",
         Err(DAMAGED) => "damaged",
