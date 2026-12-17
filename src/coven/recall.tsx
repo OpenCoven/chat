@@ -61,7 +61,14 @@ type Groups = {
   refinements?: { axis: string; original: string; replacement: string }[];
 };
 type Page = { hits: Hit[]; more: boolean; stale: boolean; workspace: string };
-export type Location = { familiar: string; day: string; first: string; messages: ChatMessage[] };
+export type Location = {
+  familiar: string;
+  day: string;
+  first: string;
+  messages: ChatMessage[];
+  /** The result this came from, as its button's `data-result`. */
+  result: string;
+};
 type Scope = { head: string; familiar: string };
 function recall<T>(scope: Scope, action: string, data: Record<string, unknown> = {}) {
   return invoke<T>('coven_runtime_recall', { request: { ...data, ...scope, action } });
@@ -90,6 +97,8 @@ const BATCH = 20;
 
 const sameHit = (a: Hit, b: Hit) =>
   a.session === b.session && a.hash === b.hash && a.first === b.first;
+
+const resultKey = ({ session, hash, first }: Hit) => `${session}/${hash}/${first}`;
 
 const RESULT_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End']);
 
@@ -296,7 +305,7 @@ function Entry({
   }
   return (
     <article>
-      <button type="button" className="recall-hit" onClick={open}>
+      <button type="button" className="recall-hit" data-result={resultKey(result)} onClick={open}>
         <small>
           {hit.role === 'user' ? 'You' : 'Reply'} ·{' '}
           <time dateTime={hit.day}>
@@ -681,7 +690,7 @@ export function Recall({
       });
       const target = sourceRow(messages, targetIndex, query);
       if (!target) throw Error('This exchange cannot be displayed. Refresh local data.');
-      onOpen({ familiar, day: hit.day, first: target.id, messages });
+      onOpen({ familiar, day: hit.day, first: target.id, messages, result: resultKey(hit) });
     } catch (e) {
       if (ticket === navigation.current) setSearchError(String(e));
     }
