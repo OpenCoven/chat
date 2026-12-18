@@ -126,20 +126,24 @@ export function ScreenDisplay({
     if (!visible || !rfb || (expanded && !dialog.current?.open)) return;
     rfb.scaleViewport = fit;
     if (!fit) return;
-    // noVNC scales on animation frames. WebKit can suspend these across
-    // drawer changes even when the viewer is still connected. Remember
-    // only the local surface size and catch missed changes while in Fit.
+    // WebKit can defer noVNC's animation frame after a drawer change.
+    // Check the rendered canvas, even when the inspector returned to
+    // its previous size between checks. Only noVNC should rescale it.
     const surface = frame.current;
-    if (!surface) return;
-    let width = surface.clientWidth;
-    let height = surface.clientHeight;
+    const canvas = target.querySelector('canvas');
+    if (!surface || !canvas) return;
     const checkSize = () => {
-      const w = surface.clientWidth;
-      const h = surface.clientHeight;
-      if (w === width && h === height) return;
-      width = w;
-      height = h;
-      if (w && h && client.current === rfb) rfb.scaleViewport = true;
+      if (client.current !== rfb || !canvas.width || !canvas.height) return;
+      const scale = Math.min(
+        surface.clientWidth / canvas.width,
+        surface.clientHeight / canvas.height,
+      );
+      if (
+        scale > 0 &&
+        (Math.abs(canvas.clientWidth - canvas.width * scale) > 1 ||
+          Math.abs(canvas.clientHeight - canvas.height * scale) > 1)
+      )
+        rfb.scaleViewport = true;
     };
     const timer = window.setInterval(checkSize, 1000);
     document.addEventListener('visibilitychange', checkSize);
@@ -147,7 +151,7 @@ export function ScreenDisplay({
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', checkSize);
     };
-  }, [client, expanded, fit, visible]);
+  }, [client, expanded, fit, target, visible]);
 
   const content = (
     <>

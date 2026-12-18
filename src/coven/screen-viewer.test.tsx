@@ -1017,10 +1017,25 @@ describe('Screen destinations', () => {
         clientWidth: { value: 282 },
         clientHeight: { value: 212 },
       });
-      vi.advanceTimersByTime(3000);
+      canvas.width = 1024;
+      canvas.height = 768;
+      let width = 294;
+      Object.defineProperties(canvas, {
+        clientWidth: { get: () => width },
+        clientHeight: { get: () => Math.round(width * 0.75) },
+      });
+      vi.advanceTimersByTime(1000);
       expect(scales).toEqual([true]);
+      width = 282;
+      vi.advanceTimersByTime(2000);
+      expect(scales).toEqual([true]);
+      // A resize that returns to the original surface width between
+      // checks can leave only the canvas at the intermediate size.
+      width = 294;
+      vi.advanceTimersByTime(1000);
+      expect(scales).toEqual([true, true]);
       await click('Actual size');
-      expect(scales).toEqual([true, false]);
+      expect(scales).toEqual([true, true, false]);
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
