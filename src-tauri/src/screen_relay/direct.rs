@@ -9,8 +9,8 @@
 //!   closed;
 //! - the host connects only to the addresses it checked, so a second lookup
 //!   cannot send it elsewhere;
-//! - the host's own socket address must be in the same allowed ranges;
-//!   neither endpoint proves which network carried the traffic;
+//! - the local Tailscale client must associate all answers with one online
+//!   Mac and identify both socket ends. Recheck during viewing;
 //! - only Apple Remote Desktop sign-in (RFB security type 30) is offered to
 //!   the viewer. A server that offers only no sign-in or a plain VNC password
 //!   is refused, and so is a viewer that picks any other type.
@@ -34,8 +34,8 @@ use tokio::{
 };
 
 use super::{
-    close_payload, deliver, Sessions, Upstream, MAX_URL_LEN, READ_CHUNK, TAG_CLOSE, TAG_DATA,
-    TAG_ERROR,
+    close_payload, deliver, peers, Sessions, Upstream, MAX_URL_LEN, READ_CHUNK, TAG_CLOSE,
+    TAG_DATA, TAG_ERROR,
 };
 
 /// The Screen Sharing port, used when a `vnc://` address names none.
@@ -94,18 +94,74 @@ pub(super) fn is_tailscale(ip: IpAddr) -> bool {
 
 /// Which addresses a direct connection may use.
 #[derive(Clone, Copy)]
-pub(super) struct RoutePolicy {
-    /// Every address the name resolves to must pass.
-    pub(super) remote: fn(IpAddr) -> bool,
-    /// The host's own end of the connected socket must pass.
-    pub(super) local: fn(IpAddr) -> bool,
+pub(super) enum RoutePolicy {
+    Tailnet,
+    #[cfg(test)]
+    Fixture {
+        remote: fn(IpAddr) -> bool,
+        local: fn(IpAddr) -> bool,
+    },
 }
 
-/// The production policy: Tailscale at both ends.
-pub(super) const TAILNET: RoutePolicy = RoutePolicy {
-    remote: is_tailscale,
-    local: is_tailscale,
-};
+pub(super) const TAILNET: RoutePolicy = RoutePolicy::Tailnet;
+
+/// Each production socket carries the identity and endpoints verified before
+/// the RFB handshake. Only loopback unit tests may run without a peer.
+#[cfg_attr(test, derive(Debug))]
+pub(super) struct DirectStream {
+    stream: TcpStream,
+    identity: Identity,
+}
+
+#[cfg_attr(test, derive(Debug))]
+enum Identity {
+    Verified {
+        id: String,
+        remote: IpAddr,
+        local: IpAddr,
+    },
+    #[cfg(test)]
+    Loopback,
+    #[cfg(test)]
+    Revoked,
+}
+
+impl DirectStream {
+    pub(super) fn endpoints(&self) -> Option<(IpAddr, IpAddr)> {
+        match &self.identity {
+            Identity::Verified { remote, local, .. } => Some((*remote, *local)),
+            #[cfg(test)]
+            _ => None,
+        }
+    }
+
+    pub(super) fn verified(stream: TcpStream, id: &str, remote: IpAddr, local: IpAddr) -> Self {
+        Self {
+            stream,
+            identity: Identity::Verified {
+                id: id.to_owned(),
+                remote,
+                local,
+            },
+        }
+    }
+}
+
+async fn monitor(identity: Identity) -> String {
+    let (id, remote, local) = match identity {
+        Identity::Verified { id, remote, local } => (id, remote, local),
+        #[cfg(test)]
+        Identity::Loopback => return std::future::pending().await,
+        #[cfg(test)]
+        Identity::Revoked => return NOT_ROUTED.into(),
+    };
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+        if let Err(problem) = peers::verify_peer(&id, remote, local).await {
+            return problem;
+        }
+    }
+}
 
 /// Whether the address is meant for this module: it starts with `vnc://`.
 pub(super) fn is_direct(input: &str) -> bool {
@@ -154,10 +210,12 @@ async fn resolve_checked(
     if addresses.is_empty() {
         return Err(NOT_FOUND.into());
     }
-    if !addresses
-        .iter()
-        .all(|address| (policy.remote)(address.ip()))
-    {
+    let remote = match policy {
+        RoutePolicy::Tailnet => is_tailscale,
+        #[cfg(test)]
+        RoutePolicy::Fixture { remote, .. } => remote,
+    };
+    if !addresses.iter().all(|address| remote(address.ip())) {
         return Err(NOT_TAILNET.into());
     }
     Ok(addresses)
@@ -168,19 +226,24 @@ async fn resolve_checked(
 pub(super) async fn open_direct(
     target: &DirectTarget,
     policy: RoutePolicy,
-) -> Result<TcpStream, String> {
+) -> Result<DirectStream, String> {
     let addresses = resolve_checked(target, policy).await?;
-    for address in addresses {
-        if let Ok(stream) = TcpStream::connect(address).await {
-            let local = stream.local_addr().map_err(|_| UNREACHABLE.to_string())?;
-            if !(policy.local)(local.ip()) {
+    match policy {
+        RoutePolicy::Tailnet => peers::open_manual(target, &addresses).await,
+        #[cfg(test)]
+        RoutePolicy::Fixture { local, .. } => {
+            let stream = TcpStream::connect(addresses.as_slice())
+                .await
+                .map_err(|_| UNREACHABLE)?;
+            if !local(stream.local_addr().map_err(|_| NOT_ROUTED)?.ip()) {
                 return Err(NOT_ROUTED.into());
             }
-            let _ = stream.set_nodelay(true);
-            return Ok(stream);
+            Ok(DirectStream {
+                stream,
+                identity: Identity::Loopback,
+            })
         }
     }
-    Err(UNREACHABLE.into())
 }
 
 /// Reads `RFB 003.008\n` and accepts major version 3, minor 7 or later
@@ -332,77 +395,71 @@ impl RfbGate {
 /// pump but with no framing: the bytes are the RFB stream itself.
 pub(super) async fn pump_direct(
     id: String,
-    stream: TcpStream,
-    mut upstream: mpsc::UnboundedReceiver<Upstream>,
+    stream: DirectStream,
+    upstream: mpsc::UnboundedReceiver<Upstream>,
     channel: Channel<InvokeResponseBody>,
     sessions: Sessions,
     deadline: tokio::time::Instant,
 ) {
+    // Revocation must interrupt even a stalled socket write.
+    let result = tokio::select! {
+        biased;
+        problem = monitor(stream.identity) => Err(problem),
+        end = relay_rfb(stream.stream, upstream, &channel, deadline) => end,
+    };
+    if let Ok(mut sessions) = sessions.lock() {
+        sessions.remove(&id);
+    }
+    let (code, reason) = result.unwrap_or_else(|problem| {
+        deliver(&channel, TAG_ERROR, problem.as_bytes());
+        (1008, problem)
+    });
+    deliver(&channel, TAG_CLOSE, &close_payload(code, &reason));
+}
+
+async fn relay_rfb(
+    stream: TcpStream,
+    mut upstream: mpsc::UnboundedReceiver<Upstream>,
+    channel: &Channel<InvokeResponseBody>,
+    deadline: tokio::time::Instant,
+) -> Result<(u16, String), String> {
     let (mut reader, mut writer) = stream.into_split();
     let mut gate = RfbGate::default();
     let mut chunk = vec![0u8; READ_CHUNK];
-    let mut announced_close: Option<(u16, String)> = None;
     // The sign-in choice needs no one at the keyboard, so a server that has
     // not got that far by now will not. The viewer bounds subsequent sign-in.
     let handshake = tokio::time::sleep_until(deadline);
     tokio::pin!(handshake);
-    'session: loop {
+    loop {
         tokio::select! {
-            () = &mut handshake, if !gate.settled() => {
-                deliver(&channel, TAG_ERROR, TIMED_OUT.as_bytes());
-                announced_close = Some((1008, TIMED_OUT.into()));
-                break 'session;
-            }
+            () = &mut handshake, if !gate.settled() => return Err(TIMED_OUT.into()),
             read = reader.read(&mut chunk) => {
                 let count = match read {
-                    Ok(0) | Err(_) => {
-                        announced_close = Some((1006, ENDED.into()));
-                        break 'session;
-                    }
+                    Ok(0) | Err(_) => break,
                     Ok(count) => count,
                 };
-                match gate.server_bytes(&chunk[..count]) {
-                    Ok(bytes) => {
-                        if !bytes.is_empty() && !deliver(&channel, TAG_DATA, &bytes) {
-                            break 'session;
-                        }
-                    }
-                    Err(problem) => {
-                        deliver(&channel, TAG_ERROR, problem.as_bytes());
-                        announced_close = Some((1008, problem));
-                        break 'session;
-                    }
+                let bytes = gate.server_bytes(&chunk[..count])?;
+                if !bytes.is_empty() && !deliver(channel, TAG_DATA, &bytes) {
+                    break;
                 }
             }
             request = upstream.recv() => {
                 match request {
-                    Some(Upstream::Data(payload)) => match gate.client_bytes(&payload) {
-                        Ok(bytes) => {
-                            if !bytes.is_empty() && writer.write_all(&bytes).await.is_err() {
-                                announced_close = Some((1006, ENDED.into()));
-                                break 'session;
-                            }
+                    Some(Upstream::Data(payload)) => {
+                        let bytes = gate.client_bytes(&payload)?;
+                        let limit = std::time::Duration::from_secs(5);
+                        if !bytes.is_empty() && !matches!(tokio::time::timeout(limit, writer.write_all(&bytes)).await, Ok(Ok(()))) {
+                            break;
                         }
-                        Err(problem) => {
-                            deliver(&channel, TAG_ERROR, problem.as_bytes());
-                            announced_close = Some((1008, problem));
-                            break 'session;
-                        }
-                    },
-                    Some(Upstream::Close) | None => {
-                        announced_close = Some((1000, "Disconnected.".into()));
-                        break 'session;
+                    }
+                    Some(Upstream::Close | Upstream::Renew(_)) | None => {
+                        return Ok((1000, "Disconnected.".into()));
                     }
                 }
             }
         }
     }
-    let _ = writer.shutdown().await;
-    if let Ok(mut sessions) = sessions.lock() {
-        sessions.remove(&id);
-    }
-    let (code, reason) = announced_close.unwrap_or((1006, ENDED.into()));
-    deliver(&channel, TAG_CLOSE, &close_payload(code, &reason));
+    Ok((1006, ENDED.into()))
 }
 
 #[cfg(test)]
@@ -416,7 +473,7 @@ mod tests {
     };
     use tokio::io::AsyncReadExt;
 
-    const LOOPBACK: RoutePolicy = RoutePolicy {
+    const LOOPBACK: RoutePolicy = RoutePolicy::Fixture {
         remote: is_loopback,
         local: is_loopback,
     };
@@ -534,7 +591,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let target = direct_target(&format!("vnc://127.0.0.1:{port}")).unwrap();
-        let policy = RoutePolicy {
+        let policy = RoutePolicy::Fixture {
             remote: is_loopback,
             local: never,
         };
@@ -729,7 +786,14 @@ mod tests {
         let (channel, collected) = collecting_channel();
         let (sender, receiver) = mpsc::unbounded_channel();
         let sessions: Sessions = Arc::default();
-        sessions.lock().unwrap().insert("s".into(), sender.clone());
+        sessions.lock().unwrap().insert(
+            "s".into(),
+            crate::screen_relay::Session {
+                sender: sender.clone(),
+                peer: None,
+                endpoints: None,
+            },
+        );
         let relay = tokio::spawn(pump_direct(
             "s".into(),
             stream,
@@ -793,7 +857,14 @@ mod tests {
         let (channel, collected) = collecting_channel();
         let (sender, receiver) = mpsc::unbounded_channel();
         let sessions: Sessions = Arc::default();
-        sessions.lock().unwrap().insert("s".into(), sender.clone());
+        sessions.lock().unwrap().insert(
+            "s".into(),
+            crate::screen_relay::Session {
+                sender: sender.clone(),
+                peer: None,
+                endpoints: None,
+            },
+        );
         let relay = tokio::spawn(pump_direct(
             "s".into(),
             stream,
@@ -829,6 +900,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn revoked_identity_drops_the_socket_and_removes_the_session() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let stream = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (mut server, _) = listener.accept().await.unwrap();
+        let (channel, collected) = collecting_channel();
+        let (sender, receiver) = mpsc::unbounded_channel();
+        let sessions: Sessions = Arc::default();
+        sessions.lock().unwrap().insert(
+            "s".into(),
+            crate::screen_relay::Session {
+                sender,
+                peer: None,
+                endpoints: None,
+            },
+        );
+        pump_direct(
+            "s".into(),
+            DirectStream {
+                stream,
+                identity: Identity::Revoked,
+            },
+            receiver,
+            channel,
+            Arc::clone(&sessions),
+            tokio::time::Instant::now() + CONNECT_TIMEOUT,
+        )
+        .await;
+        let (data, errors, close) = split(&collected.lock().unwrap());
+        assert!(data.is_empty());
+        assert_eq!(errors, vec![NOT_ROUTED.to_string()]);
+        assert_eq!(close, Some((1008, NOT_ROUTED.into())));
+        assert!(sessions.lock().unwrap().is_empty());
+        assert_eq!(server.read(&mut [0; 1]).await.unwrap(), 0);
+    }
+
+    #[tokio::test]
     async fn a_server_that_never_speaks_is_closed_in_time() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -837,10 +946,20 @@ mod tests {
         let (channel, collected) = collecting_channel();
         let (sender, receiver) = mpsc::unbounded_channel();
         let sessions: Sessions = Arc::default();
-        sessions.lock().unwrap().insert("s".into(), sender);
+        sessions.lock().unwrap().insert(
+            "s".into(),
+            crate::screen_relay::Session {
+                sender,
+                peer: None,
+                endpoints: None,
+            },
+        );
         pump_direct(
             "s".into(),
-            stream,
+            DirectStream {
+                stream,
+                identity: Identity::Loopback,
+            },
             receiver,
             channel,
             Arc::clone(&sessions),
@@ -866,7 +985,14 @@ mod tests {
         let (channel, collected) = collecting_channel();
         let (sender, receiver) = mpsc::unbounded_channel();
         let sessions: Sessions = Arc::default();
-        sessions.lock().unwrap().insert("s".into(), sender);
+        sessions.lock().unwrap().insert(
+            "s".into(),
+            crate::screen_relay::Session {
+                sender,
+                peer: None,
+                endpoints: None,
+            },
+        );
         server.await.unwrap();
         pump_direct(
             "s".into(),

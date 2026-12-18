@@ -1,5 +1,14 @@
-import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
-import { FamButton, FamIconButton } from '../design/familiars-ui';
+import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import { Disclosure, FamButton, FamIconButton } from '../design/familiars-ui';
+import { type ScreenDirectory, screenDirectory } from '../lib/screen-directory';
 import type { ScreenChannel, ScreenRelay } from '../lib/screen-relay';
 import type RFB from '../vendor/novnc/core/rfb.js';
 import type {
@@ -8,13 +17,21 @@ import type {
   RfbDisconnectEvent,
   RfbSecurityFailureEvent,
 } from '../vendor/novnc/core/rfb.js';
+import { useScreenCredentials } from './screen-credentials';
+import { ScreenDisplay } from './screen-display';
+import { describe, machineStatus, ScreenPicker, useScreenPicker } from './screen-picker';
 import './screen-viewer.css';
 
 export type RfbClass = typeof RFB;
 /** Loads the VNC client class; tests substitute a fake. */
 export type LoadRfb = () => Promise<RfbClass>;
 
-const loadRfbClass: LoadRfb = async () => (await import('../vendor/novnc/core/rfb.js')).default;
+const loadRfbClass: LoadRfb = async () => {
+  // noVNC's default failure logger includes text supplied by the remote server.
+  const log = await import('../vendor/novnc/core/util/logging.js');
+  log.initLogging('none');
+  return (await import('../vendor/novnc/core/rfb.js')).default;
+};
 
 type Phase =
   | Readonly<{ kind: 'idle' }>
@@ -27,12 +44,14 @@ export type ScreenViewerProps = Readonly<{
   familiarName?: string | undefined;
   onClose: () => void;
   loadRfb?: LoadRfb;
+  directory?: ScreenDirectory;
+  visible?: boolean;
 }>;
 
 /** What the reader is told when a connection ends. */
 export function endedText(code: number, reason: string, hostError: string): string {
   if (hostError) return hostError;
-  if (reason) return reason;
+  if (reason) return 'The screen connection ended.';
   if (code === 1000) return 'Disconnected.';
   return 'The screen connection ended.';
 }
@@ -40,6 +59,20 @@ export function endedText(code: number, reason: string, hostError: string): stri
 /** A `vnc://` address: a Mac on the tailnet, which signs in with a user name too. */
 export function isDirectAddress(address: string): boolean {
   return /^\s*vnc:\/\//i.test(address);
+}
+
+// Apple Remote Desktop uses two 64-byte fields with NUL terminators.
+// Match the native keyring and Coven Remote before noVNC truncates either.
+function macFieldError(username: string, password: string) {
+  for (const [field, value] of [
+    ['user name', username],
+    ['password', password],
+  ] as const) {
+    if (value.includes('\0')) return `Remove the null character from the Mac ${field}.`;
+    if (new TextEncoder().encode(value).length > 63)
+      return `The Mac ${field} exceeds the 63 bytes Screen Sharing accepts. Accented letters can take more than one byte.`;
+  }
+  return '';
 }
 
 type Credentials = { username?: string; password?: string };
@@ -62,49 +95,125 @@ export function answerFor(
   return answer;
 }
 
-function describe(failure: unknown): string {
-  return failure instanceof Error ? failure.message : String(failure);
+export function ScreenViewer(props: ScreenViewerProps) {
+  const { directory = screenDirectory, visible = true } = props;
+  const picker = useScreenPicker(directory, visible);
+  const destination = picker.destination;
+  const key =
+    destination?.kind === 'device'
+      ? `peer:${destination.device.id}`
+      : destination?.kind === 'cloud'
+        ? `cloud:${destination.machine.id}`
+        : `manual:${picker.manualSession}`;
+  // Replacing a destination unmounts its entire connection, including pending
+  // sign-ins, the manual address, credential fields and stale event handlers.
+  return <ScreenSession key={key} {...props} picker={picker} />;
 }
 
 /**
  * A VNC screen inside the chat window. The connection itself belongs to the
  * desktop host; this component decides what the reader sees about it and
- * keeps the address and password in component state only (never storage).
+ * keeps manual credentials in memory. Only opted-in device credentials may
+ * be saved to the native password store after a successful connection.
  *
  * The client class is loaded before the channel opens, and the client is
  * built in the same tick as the channel, so no byte the server sends can
  * arrive before the client is listening.
  */
-export function ScreenViewer({
+function ScreenSession({
   relay,
   familiarName,
   onClose,
   loadRfb = loadRfbClass,
-}: ScreenViewerProps) {
+  visible = true,
+  directory = screenDirectory,
+  picker,
+}: ScreenViewerProps & { picker: ReturnType<typeof useScreenPicker> }) {
+  const destination = picker.destination;
+  const device = destination?.kind === 'device' ? destination.device : undefined;
+  const machine = destination?.kind === 'cloud' ? destination.machine : undefined;
+  const title = device?.name ?? machine?.name;
+  const saved = !!device && !!picker.saved.value?.some((record) => record.id === device.id);
+  const credentials = useScreenCredentials(saved);
+  const { username, password, setUsername, setPassword } = credentials;
+  const [advanced, setAdvanced] = useState(!directory.available);
   const id = useId();
   const [address, setAddress] = useState('');
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
   const [viewOnly, setViewOnly] = useState(true);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   // The credential types the server is waiting for, while the reader is asked.
   const [asked, setAsked] = useState<readonly string[] | null>(null);
-  const direct = isDirectAddress(address);
-  const screenRef = useRef<HTMLDivElement>(null);
+  const [awaitingConsent, setAwaitingConsent] = useState(false);
+  const direct = !!device || isDirectAddress(address);
+  const [target] = useState(() => document.createElement('div'));
+  const heading = useRef<HTMLHeadingElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  const returnFocus = picker.returnFocus;
+  const fieldError = direct && !credentials.useSaved ? macFieldError(username, password) : '';
+  const invalidChallenge = !!fieldError || (direct && (!username.trim() || !password));
+  const canConnect =
+    !fieldError &&
+    relay?.available &&
+    !(device && picker.changing) &&
+    (device
+      ? device.online && (credentials.useSaved || (!!username.trim() && !!password))
+      : machine
+        ? machine.status === 'ready'
+        : !!address.trim());
   const rfbRef = useRef<RFB | null>(null);
   const channelRef = useRef<ScreenChannel | null>(null);
   const generation = useRef(0);
 
+  // noVNC retains each credentials object by reference. Drop the fields
+  // after authentication even when the viewer remains open for hours.
+  const answers = useRef<Credentials[]>([]);
+  const clearAnswers = useCallback(() => {
+    for (const item of answers.current.splice(0)) {
+      item.username = '';
+      item.password = '';
+    }
+  }, []);
   const teardown = useCallback(() => {
+    clearAnswers();
     generation.current += 1;
     rfbRef.current?.disconnect();
     rfbRef.current = null;
     channelRef.current?.close();
     channelRef.current = null;
     setAsked(null);
-  }, []);
+    setAwaitingConsent(false);
+    setViewOnly(true);
+  }, [clearAnswers]);
 
-  useEffect(() => teardown, [teardown]);
+  useLayoutEffect(() => teardown, [teardown]);
+  const { chooseManual } = credentials;
+  useLayoutEffect(() => {
+    // A manually entered name or address can move to a different peer.
+    if (phase.kind === 'ended' && direct && !destination) chooseManual(true);
+  }, [phase.kind, direct, destination, chooseManual]);
+  useLayoutEffect(() => {
+    if (title || returnFocus.current) heading.current?.focus();
+    returnFocus.current = false;
+  }, [title, returnFocus]);
+  useLayoutEffect(() => {
+    if (!visible || document.activeElement !== document.body) return;
+    if (asked)
+      panel.current?.querySelector<HTMLInputElement>('.coven-screen-password input')?.focus();
+    else if (phase.kind === 'connected')
+      panel.current?.querySelector<HTMLInputElement>('.coven-screen-toggle input:enabled')?.focus();
+    else if (phase.kind === 'ended')
+      panel.current?.querySelector<HTMLButtonElement>('button[type="submit"]:enabled')?.focus();
+  }, [phase.kind, asked, visible]);
+
+  const unavailable = (!!device && !device.online) || (!!machine && machine.status !== 'ready');
+  useLayoutEffect(() => {
+    if (!unavailable || (phase.kind !== 'connecting' && phase.kind !== 'connected')) return;
+    teardown();
+    setPhase({
+      kind: 'ended',
+      reason: 'Disconnected. Wait for the machine to come online, then reconnect.',
+    });
+  }, [unavailable, phase.kind, teardown]);
 
   useEffect(() => {
     if (rfbRef.current) rfbRef.current.viewOnly = viewOnly;
@@ -113,7 +222,7 @@ export function ScreenViewer({
   // The host bounds socket setup. Also bound the rest of the noVNC handshake,
   // including a server that stalls after asking for credentials. Pause for input.
   useEffect(() => {
-    if (phase.kind !== 'connecting' || asked) return;
+    if (phase.kind !== 'connecting' || asked || awaitingConsent) return;
     const attempt = generation.current;
     const timer = window.setTimeout(() => {
       if (generation.current !== attempt) return;
@@ -121,13 +230,18 @@ export function ScreenViewer({
       setPhase({ kind: 'ended', reason: 'The screen server did not finish connecting in time.' });
     }, 30_000);
     return () => window.clearTimeout(timer);
-  }, [phase.kind, asked, teardown]);
+  }, [phase.kind, asked, awaitingConsent, teardown]);
 
   async function connect(event: FormEvent) {
     event.preventDefault();
-    if (!relay?.available || phase.kind === 'connecting' || phase.kind === 'connected') return;
-    const target = screenRef.current;
-    if (!target) return;
+    if (!canConnect || !relay || phase.kind === 'connecting' || phase.kind === 'connected') return;
+    if (!destination && /^\s*(?:peer|cloud):/i.test(address)) {
+      setPhase({
+        kind: 'ended',
+        reason: 'Choose a machine from the list, or enter a VNC or WebSocket address.',
+      });
+      return;
+    }
     teardown();
     const attempt = generation.current;
     const live = () => attempt === generation.current;
@@ -135,15 +249,21 @@ export function ScreenViewer({
     let Rfb: RfbClass;
     try {
       Rfb = await loadRfb();
-    } catch (failure) {
-      if (live()) setPhase({ kind: 'ended', reason: describe(failure) });
+    } catch {
+      if (live())
+        setPhase({
+          kind: 'ended',
+          reason: 'Could not load the screen viewer. Reopen Screen and try again.',
+        });
       return;
     }
     if (!live()) return;
     let channel: ScreenChannel;
     let rfb: RFB;
     try {
-      channel = relay.open(address);
+      channel = relay.open(
+        device ? `peer:${device.id}` : machine ? `cloud:${machine.id}` : address,
+      );
     } catch (failure) {
       setPhase({ kind: 'ended', reason: describe(failure) });
       return;
@@ -153,55 +273,160 @@ export function ScreenViewer({
         ...(direct && username ? { username } : {}),
         ...(password ? { password } : {}),
       };
+      answers.current.push(credentials);
       rfb = new Rfb(target, channel, {
         shared: true,
         ...(credentials.username || credentials.password ? { credentials } : {}),
       });
-    } catch (failure) {
+    } catch {
+      clearAnswers();
       channel.close();
-      setPhase({ kind: 'ended', reason: describe(failure) });
+      setPhase({
+        kind: 'ended',
+        reason: 'Could not start the screen viewer. Reconnect to try again.',
+      });
       return;
     }
     channelRef.current = channel;
     rfbRef.current = rfb;
-    rfb.viewOnly = viewOnly;
+    rfb.viewOnly = true;
     rfb.scaleViewport = true;
     rfb.background = 'transparent';
+    function reject(reason: string) {
+      if (!live()) return;
+      teardown();
+      setPhase({ kind: 'ended', reason });
+    }
+    function send(answer: Credentials) {
+      try {
+        answers.current.push(answer);
+        rfb.sendCredentials(answer);
+      } catch {
+        reject('Could not send the sign-in. Reconnect to try again.');
+      }
+    }
+    let connected = false;
+    let loadingSecret = false;
+    async function answerSaved(id: string, relayId: string) {
+      if (loadingSecret) return;
+      loadingSecret = true;
+      // The native host may wait for a person to approve the saved sign-in.
+      setAwaitingConsent(true);
+      try {
+        const value = await directory.credentials(id, 'load', undefined, relayId);
+        if (!live() || connected || channel.relayId !== relayId) return;
+        if (!value) {
+          credentials.chooseManual(true);
+          reject('The saved sign-in is missing. Enter the Mac user name and password.');
+          void picker.saved.refresh();
+          return;
+        }
+        send({ ...value });
+      } catch (failure) {
+        if (!live()) return;
+        credentials.chooseManual(true);
+        reject(describe(failure));
+      } finally {
+        if (live()) setAwaitingConsent(false);
+      }
+    }
     // noVNC names the desktop while it reads ServerInit, before it reports the
     // connection, so the name is kept here until `connect` can show it. It
     // belongs to this attempt alone: the next connect starts without one. A
-    // server that sends an empty name is shown as the familiar's screen.
+    // manual server with no name falls back to the familiar. A selected
+    // machine always keeps its trusted name from the directory.
     let desktopName = '';
-    const shownName = () => desktopName || (familiarName ?? 'screen');
-    rfb.addEventListener('connect', () => {
-      if (live()) setPhase({ kind: 'connected', name: shownName() });
-    });
+    const shownName = () => desktopName || (title ?? familiarName ?? 'screen');
+    rfb.addEventListener(
+      'connect',
+      () => {
+        if (!live() || connected) return;
+        connected = true;
+        clearAnswers();
+        setPhase({ kind: 'connected', name: shownName() });
+        if (device && credentials.remember && !credentials.useSaved && channel.relayId) {
+          credentials.setRemember(false);
+          void picker
+            .updateLogin(device.id, { username, password, relayId: channel.relayId })
+            .then((ok) => {
+              if (ok && live()) credentials.chooseManual(false);
+            });
+        }
+      },
+      { once: true },
+    );
     rfb.addEventListener('desktopname', (event) => {
       if (!live()) return;
-      desktopName = (event as RfbDesktopNameEvent).detail.name;
+      const label = (event as RfbDesktopNameEvent).detail.name;
+      if (
+        destination ||
+        label.length > 128 ||
+        /[\p{Cc}\p{Bidi_Control}]/u.test(label) ||
+        label.includes('://')
+      )
+        return;
+      desktopName = label;
       const name = shownName();
       setPhase((current) => (current.kind === 'connected' ? { ...current, name } : current));
     });
     rfb.addEventListener('credentialsrequired', (event) => {
       const { types } = (event as RfbCredentialsRequiredEvent).detail;
       if (!live()) return;
+      if (machine) {
+        reject(
+          'This cloud machine requested an unexpected sign-in. Refresh your cloud machines and try again.',
+        );
+        return;
+      }
+      if (connected) {
+        reject('The screen server requested another sign-in. Reconnect to try again.');
+        return;
+      }
+      if (device) {
+        if (types.length !== 2 || !types.includes('username') || !types.includes('password')) {
+          reject('This Mac did not request Screen Sharing sign-in. Check its sharing settings.');
+          return;
+        }
+        if (credentials.useSaved) {
+          if (!channel.relayId)
+            reject('Chat could not verify this connection. Reconnect to try again.');
+          else void answerSaved(device.id, channel.relayId);
+          return;
+        }
+      }
       const answer = answerFor(types, direct ? username : '', password);
       if (answer) {
-        rfb.sendCredentials(answer);
+        send(answer);
         return;
       }
       setAsked(types);
     });
     rfb.addEventListener('securityfailure', (event) => {
-      const { reason } = (event as RfbSecurityFailureEvent).detail;
-      if (live())
-        setPhase({ kind: 'ended', reason: reason || 'The screen server refused the connection.' });
+      if (!live()) return;
+      if (direct) {
+        // Keep the keyring record until explicitly forgotten. Do not keep
+        // retrying a rejected saved password or echo arbitrary server text.
+        if (credentials.useSaved) credentials.chooseManual(true);
+        else setPassword('');
+        const { status } = (event as RfbSecurityFailureEvent).detail;
+        reject(
+          status === 2
+            ? 'Too many attempts. Wait before signing in again. Check Screen Sharing access on the Mac.'
+            : 'The Mac refused the sign-in. Use its local account name and login password. On that Mac, check System Settings → General → Sharing → Screen Sharing → Allow access for.',
+        );
+        return;
+      }
+      reject(
+        machine
+          ? 'The cloud machine refused the connection. Refresh your cloud machines and try again.'
+          : 'The screen server refused the sign-in. Check your credentials and try again.',
+      );
     });
     rfb.addEventListener('disconnect', (event) => {
       const { clean } = (event as RfbDisconnectEvent).detail;
       if (!live()) return;
       rfbRef.current = null;
-      setAsked(null);
+      teardown();
       setPhase((current) =>
         current.kind === 'ended'
           ? current
@@ -215,9 +440,16 @@ export function ScreenViewer({
 
   function submitCredentials(event: FormEvent) {
     event.preventDefault();
+    if (invalidChallenge) return;
     const answer: Credentials = asked?.includes('username') ? { username, password } : { password };
-    rfbRef.current?.sendCredentials(answer);
-    setAsked(null);
+    try {
+      answers.current.push(answer);
+      rfbRef.current?.sendCredentials(answer);
+      setAsked(null);
+    } catch {
+      teardown();
+      setPhase({ kind: 'ended', reason: 'Could not send the sign-in. Reconnect to try again.' });
+    }
   }
 
   function disconnect() {
@@ -232,15 +464,18 @@ export function ScreenViewer({
         ? 'Not connected.'
         : 'Screen viewing needs the desktop app.'
       : phase.kind === 'connecting'
-        ? 'Connecting…'
+        ? awaitingConsent
+          ? 'Approve the saved sign-in on this computer.'
+          : 'Connecting…'
         : phase.kind === 'connected'
           ? `Connected to ${phase.name}${viewOnly ? ' · view only' : ''}`
           : phase.reason;
 
-  return (
-    <section className="coven-screen" aria-label="Screen viewer" data-phase={phase.kind}>
-      <div className="coven-screen-bar">
-        <form className="coven-screen-form" onSubmit={connect}>
+  const fields = (
+    <form className="coven-screen-form" onSubmit={connect} hidden={busy}>
+      {!destination ? (
+        <>
+          <p>Use a Mac’s Tailscale address or a WebSocket bridge.</p>
           <label htmlFor={`${id}-address`} className="coven-screen-label">
             Screen address
           </label>
@@ -258,13 +493,30 @@ export function ScreenViewer({
             value={address}
             disabled={busy || !relay?.available}
             onChange={(event) => {
+              setPhase({ kind: 'idle' });
               setUsername('');
               setPassword('');
               setAddress(event.target.value);
             }}
           />
+        </>
+      ) : null}
+      {saved ? (
+        <label className="coven-screen-toggle">
+          <input
+            type="checkbox"
+            disabled={busy || picker.changing}
+            checked={credentials.useSaved}
+            onChange={(event) => credentials.chooseManual(!event.target.checked)}
+          />
+          Use saved sign-in
+        </label>
+      ) : null}
+      {!machine && !credentials.useSaved ? (
+        <>
           {direct ? (
             <>
+              <p>Use the account name and login password for the destination Mac.</p>
               <label htmlFor={`${id}-username`} className="coven-screen-label">
                 User name
               </label>
@@ -277,7 +529,7 @@ export function ScreenViewer({
                 spellCheck={false}
                 placeholder="Mac account"
                 value={username}
-                disabled={phase.kind === 'connecting' || !relay?.available}
+                disabled={busy || !relay?.available || (!!device && picker.changing)}
                 onChange={(event) => setUsername(event.target.value)}
               />
             </>
@@ -290,43 +542,122 @@ export function ScreenViewer({
             className="coven-screen-input coven-screen-input--password"
             type="password"
             autoComplete="off"
-            placeholder="if required"
+            placeholder={device ? 'Mac password' : 'if required'}
             value={password}
-            disabled={phase.kind === 'connecting' || !relay?.available}
+            disabled={busy || !relay?.available || (!!device && picker.changing)}
             onChange={(event) => setPassword(event.target.value)}
           />
-          {busy ? (
-            // Distinct keys: the browser decides a click's default action
-            // after React has re-rendered, so a Disconnect button that turned
-            // into the submit button in place would submit this form.
-            <FamButton key="disconnect" size="sm" onClick={disconnect}>
-              Disconnect
-            </FamButton>
-          ) : (
-            <FamButton
-              key="connect"
-              size="sm"
-              variant="primary"
-              type="submit"
-              disabled={!relay?.available || !address.trim()}
-            >
-              Connect
-            </FamButton>
-          )}
-        </form>
+        </>
+      ) : null}
+      {fieldError && !busy ? <p role="alert">{fieldError}</p> : null}
+      {device && !credentials.useSaved ? (
         <label className="coven-screen-toggle">
           <input
             type="checkbox"
-            checked={viewOnly}
-            onChange={(event) => setViewOnly(event.target.checked)}
+            checked={credentials.remember}
+            disabled={busy || picker.changing}
+            onChange={(event) => credentials.setRemember(event.target.checked)}
           />
-          View only
+          {saved ? 'Update saved sign-in' : 'Save sign-in on this computer'}
         </label>
-        <FamIconButton icon="x" label="Close screen" size="sm" onClick={onClose} />
+      ) : null}
+      {!busy ? (
+        <FamButton size="sm" variant="primary" type="submit" disabled={!canConnect}>
+          {destination && phase.kind === 'ended' ? 'Reconnect' : 'Connect'}
+        </FamButton>
+      ) : null}
+    </form>
+  );
+
+  return (
+    <section
+      ref={panel}
+      className="coven-screen"
+      aria-label="Screen viewer"
+      data-phase={phase.kind}
+    >
+      <div className="coven-screen-bar">
+        {destination && !busy ? (
+          <FamIconButton
+            icon="caret-left"
+            size="sm"
+            label="Back to screens"
+            onClick={() => picker.choose(null)}
+          />
+        ) : null}
+        <h3 ref={heading} tabIndex={-1}>
+          {title ?? (busy ? 'Manual connection' : 'Remote screen')}
+        </h3>
+        <FamIconButton
+          icon="x"
+          label="Close screen"
+          size="sm"
+          onClick={() => {
+            teardown();
+            onClose();
+          }}
+        />
       </div>
+      {device && !busy ? (
+        <p>
+          {device.online
+            ? 'Turn on Screen Sharing on this Mac, then use your Mac account.'
+            : 'Offline. Connect this Mac to Tailscale to view its screen.'}
+        </p>
+      ) : null}
+      {machine && !busy ? (
+        <p>
+          {picker.cloud.value?.email} · {machineStatus(machine)}
+        </p>
+      ) : null}
+      {destination && !busy ? (
+        <div className="coven-screen-bar">
+          <FamButton
+            size="sm"
+            variant="ghost"
+            leadingIcon="arrow-clockwise"
+            disabled={device ? picker.devices.refreshing : picker.cloud.refreshing}
+            onClick={() => {
+              void (device ? picker.devices : picker.cloud).refresh();
+              if (device) void picker.saved.refresh();
+            }}
+          >
+            Refresh
+          </FamButton>
+          {device && (saved || picker.saved.error) ? (
+            <FamButton
+              size="sm"
+              disabled={picker.changing}
+              onClick={() =>
+                void picker.updateLogin(device.id).then((ok) => {
+                  if (ok) credentials.chooseManual(false);
+                })
+              }
+            >
+              Forget sign-in
+            </FamButton>
+          ) : null}
+        </div>
+      ) : null}
+      {!machine && (picker.storeError || picker.saved.error) ? (
+        <p role="alert">{picker.storeError || picker.saved.error}</p>
+      ) : null}
+      {!destination && directory.available && !busy ? <ScreenPicker {...picker} /> : null}
+      {!destination && directory.available && !busy ? (
+        <Disclosure label="Add a connection" open={advanced} onOpenChange={setAdvanced}>
+          {fields}
+        </Disclosure>
+      ) : (
+        fields
+      )}
       <output className="coven-screen-status" aria-live="polite">
         {status}
       </output>
+      {phase.kind === 'connecting' ? (
+        <FamButton size="sm" onClick={disconnect}>
+          Disconnect
+        </FamButton>
+      ) : null}
       {asked ? (
         <form className="coven-screen-password" onSubmit={submitCredentials}>
           {asked.includes('username') ? (
@@ -369,17 +700,23 @@ export function ScreenViewer({
               />
             </>
           )}
-          <FamButton size="sm" variant="primary" type="submit">
+          {fieldError ? <p role="alert">{fieldError}</p> : null}
+          <FamButton size="sm" variant="primary" type="submit" disabled={invalidChallenge}>
             {asked.includes('username') ? 'Sign in' : 'Send password'}
           </FamButton>
         </form>
       ) : null}
-      <div
-        ref={screenRef}
-        className="coven-screen-surface"
-        data-testid="screen-surface"
-        hidden={phase.kind !== 'connected' && phase.kind !== 'connecting'}
-      />
+      {phase.kind === 'connected' ? (
+        <ScreenDisplay
+          target={target}
+          client={rfbRef}
+          name={phase.name}
+          viewOnly={viewOnly}
+          setViewOnly={setViewOnly}
+          disconnect={disconnect}
+          visible={visible}
+        />
+      ) : null}
     </section>
   );
 }

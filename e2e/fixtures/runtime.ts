@@ -57,7 +57,9 @@ export type MissionScript = {
  * `screen_ard_answer` request. `refuse` is a host-reported failure, given as
  * the host's own message.
  */
-export type ScreenScript = { rfb: { desktopName: string; ard?: boolean } } | { refuse: string };
+export type ScreenScript =
+  | { rfb: { desktopName: string; ard?: boolean; refuseSignIn?: boolean } }
+  | { refuse: string };
 
 export type RuntimeFixtureOptions = {
   /** Whether the Coven CLI answers. Default true. */
@@ -81,6 +83,7 @@ export type RuntimeFixtureOptions = {
   approvals?: Record<string, unknown>[];
   missions?: MissionScript;
   /** One server for every connect, or one per connect in order, the last repeating. */
+  screenDirectory?: boolean;
   screen?: ScreenScript | ScreenScript[];
 };
 
@@ -185,6 +188,7 @@ export async function installRuntimeFixture(
       approvals,
       missions,
       screen,
+      screenDirectory,
       covenInstalled,
       olderEngine,
     }) => {
@@ -309,10 +313,25 @@ export async function installRuntimeFixture(
       // Screens: one relay per connect, speaking the script's server.
       type Relay = { send: (bytes: number[]) => void; close: () => void };
       const relays = new Map<string, Relay>();
+      let cloudSignedIn = false;
+      const cloudAccount = {
+        accountId: 'fixture',
+        email: 'alex@example.invalid',
+        subscribed: true,
+        machines: [
+          { id: 'design', name: 'Design desktop', status: 'ready' },
+          { id: 'research', name: 'Research', status: 'sleeping' },
+        ],
+      };
       let relayCount = 0;
       const screens = screen ? (Array.isArray(screen) ? screen : [screen]) : [];
       let connects = 0;
-      const openRelay = (channel: unknown, desktopName: string, ard: boolean): string => {
+      const openRelay = (
+        channel: unknown,
+        desktopName: string,
+        ard: boolean,
+        refuseSignIn: boolean,
+      ): string => {
         const callback = channelCallback(channel);
         let index = 0;
         // The host answers after a network round trip, never inside the call
@@ -369,6 +388,12 @@ export async function installRuntimeFixture(
                 stage = 'ard';
               } else if (stage === 'security' || stage === 'ard') {
                 if (stage === 'ard') record('screen_ard_answer', { bytes: received });
+                if (stage === 'ard' && refuseSignIn) {
+                  const reason = ascii('Untrusted server diagnostic');
+                  frame(0, [...u32(1), ...u32(reason.length), ...reason]);
+                  stage = 'normal';
+                  return;
+                }
                 frame(0, u32(0));
                 stage = 'init';
               } else {
@@ -394,6 +419,25 @@ export async function installRuntimeFixture(
                   ...name,
                 ]);
                 stage = 'normal';
+                if (screenDirectory) {
+                  // One RFB raw rectangle in noVNC's requested 32-bit format.
+                  frame(0, [
+                    0,
+                    0,
+                    ...u16(1),
+                    ...u16(0),
+                    ...u16(0),
+                    ...u16(64),
+                    ...u16(48),
+                    ...u32(0),
+                    ...Array.from({ length: 64 * 48 }, (_, pixel) => [
+                      (pixel % 64) * 3,
+                      Math.floor(pixel / 64) * 4,
+                      120,
+                      0,
+                    ]).flat(),
+                  ]);
+                }
               }
             }
             // After the handshake the client's requests need no answer here.
@@ -872,12 +916,55 @@ export async function installRuntimeFixture(
               case 'mission_remove':
                 record(command, args);
                 return null;
+              case 'coven_screen_saved_devices':
+                return [];
+              case 'coven_screen_devices':
+                return screenDirectory
+                  ? [
+                      {
+                        id: 'studio',
+                        name: 'Studio Mac',
+                        os: 'macOS',
+                        online: true,
+                        compatible: true,
+                      },
+                      {
+                        id: 'laptop',
+                        name: 'MacBook Air',
+                        os: 'macOS',
+                        online: false,
+                        compatible: true,
+                      },
+                      {
+                        id: 'linux',
+                        name: 'Build server',
+                        os: 'linux',
+                        online: true,
+                        compatible: false,
+                      },
+                    ]
+                  : [];
+              case 'coven_screen_credentials':
+                return null;
+              case 'coven_screen_sign_in':
+                cloudSignedIn = true;
+                return cloudAccount;
+              case 'coven_screen_sign_out':
+                cloudSignedIn = false;
+                return null;
+              case 'coven_screen_account':
+                return cloudSignedIn ? cloudAccount : null;
               case 'coven_screen_connect': {
                 record(command, args);
                 const server = screens[Math.min(connects++, screens.length - 1)];
                 if (!server) throw new Error('Unexpected native command: coven_screen_connect');
                 if ('refuse' in server) throw new Error(server.refuse);
-                return openRelay(args.onFrame, server.rfb.desktopName, server.rfb.ard === true);
+                return openRelay(
+                  args.onFrame,
+                  server.rfb.desktopName,
+                  server.rfb.ard === true,
+                  server.rfb.refuseSignIn === true,
+                );
               }
               case 'coven_screen_send': {
                 const relay = relays.get(String(args.id));
@@ -914,6 +1001,7 @@ export async function installRuntimeFixture(
       approvals: options.approvals ?? [],
       missions: options.missions ?? null,
       screen: options.screen ?? null,
+      screenDirectory: options.screenDirectory ?? false,
       covenInstalled: options.covenInstalled ?? false,
       olderEngine: options.olderEngine ?? null,
     },

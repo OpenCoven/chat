@@ -674,35 +674,17 @@ Chat keeps each mission's recovery keys in a private folder. After restart, the 
 
 ## Remote screen (VNC)
 
-The details panel's **Screen** tab, after Overview, Recall, Activity and Missions, opens the viewer. It takes two kinds of address:
+Open **Screen** in a familiar’s inspector. The desktop app lists **My devices** automatically. Search by name or operating system, choose an online Mac, enter your Mac account’s user name and password and choose **Connect**. Use the destination Mac’s local account name and login password. Each field must fit in 63 UTF-8 bytes. If the Mac refuses a saved sign-in, Chat switches to manual entry and retains the saved record until you update or forget it. Local Chat and personal devices work without a subscription or WorkOS account.
 
-- **A Mac on your tailnet:** `vnc://` and the Mac's Tailscale name or `100.x` address, such as `vnc://studio-mac.your-tailnet.ts.net`, with an optional port from 1 to 65535 (5900 by default). Turn on Screen Sharing on the Mac (System Settings > General > Sharing), then enter the Mac account's **User name** and **Password**.
-- **A WebSocket bridge:** the WebSocket address of a VNC server that speaks the noVNC transport (for example, the `websockify` endpoint of a Daytona sandbox, with its access token in the query string) and an optional password.
+- **My devices** uses your local Tailscale connection. Online means Tailscale sees the computer. Compatible means Chat supports its operating system for direct viewing. Chat checks Screen Sharing only when you connect. Turn on System Settings → General → Sharing → Screen Sharing on the Mac and allow your account. Check Tailscale on both computers and use **Refresh devices** if a Mac is missing. The list also refreshes automatically.
+- **Cloud machines** is optional. In a [configured build](docs/remote-screens.md), choose **Sign in with WorkOS** and finish in your system browser. Chat shows your subscription status and assigned desktops. Choose a ready machine and **Connect**. A sleeping or headless machine needs the operator’s help. Chat never provisions or wakes a sandbox. Use **Switch account** or **Sign out** to change accounts.
+- **Add a connection** accepts a manual `vnc://` Mac Tailscale name or address with an optional port (default 5900), or a VNC WebSocket bridge. Use a trusted `wss://` bridge for other operating systems. Plain `ws://` has no transport encryption. Check the destination before entering credentials.
 
-Editing the screen address clears both sign-in fields. Enter credentials only after checking the address. Choose **Connect**. The desktop appears scaled to fit and starts in **view only** mode. Clear that toggle to send mouse and keyboard input. The status line names the desktop the server reports, or the familiar when the server names none. If the server asks for a sign-in you left blank, the viewer asks for it. A failure message explains whether the host received an HTTP status instead of a WebSocket upgrade, the connection failed or timed out, the handshake stalled or the server rejected the password.
+Every connection and reconnection starts in **View only**. Clear it to send keyboard and pointer input. Choose **Fit**, **Actual size** or **Expand** to adjust the display. Moving between inspector tabs or hiding the inspector preserves the same familiar’s session. Choosing another familiar, **Close screen** or closing the window ends it. Use **Disconnect** to stay on Screen and **Reconnect** to try again. A familiar cannot see or drive your screen. Engine work is tracked in [OpenCoven/coven-code#647](https://github.com/OpenCoven/coven-code/issues/647) and [OpenCoven/coven#1970](https://github.com/OpenCoven/coven/issues/1970).
 
-The window never opens the connection itself. The desktop host makes it, forwards the screen's data both ways, and reports the close. The host:
+Only a selected Tailscale Mac offers **Save sign-in on this computer**. After a successful connection, approve the system prompt to store it in the operating system’s password store. Chat asks again before using it on a verified connection. Use **Forget sign-in** even if the Mac is offline or has left the tailnet. Editing an address clears the sign-in fields. Chat does not write screen addresses, passwords, grants or tokens to browser storage. See the [security boundaries](SECURITY.md).
 
-- adds no credentials or headers and follows no redirects;
-- refuses anything but `vnc://`, `ws://` and `wss://`;
-- limits each send to 64 KiB and each incoming WebSocket message to 16 MiB;
-- holds at most two screens per window.
-
-For a `vnc://` address, Chat allows 15 seconds for name lookup, connection attempts and the initial sign-in negotiation. The viewer also closes a stalled connection after 30 seconds, pausing while it waits for you to enter credentials.
-
-- Chat resolves the name once. Every answer and the local end of the connected socket must fall within `100.64.0.0/10` or `fd7a:115c:a1e0::/48`. Chat connects only to the addresses it checked.
-- Chat accepts RFB 3.7 and later 3.x versions and offers the viewer only Apple Remote Desktop sign-in. It closes the connection if the server omits that option or the viewer selects another.
-
-**Confirm Tailscale is connected and check the Mac’s address before you sign in.** VNC leaves the screen and input unencrypted. You rely on Tailscale’s tunnel for encryption. Both address checks can pass on a network using carrier-grade NAT because it shares the IPv4 range. These checks cannot establish that traffic crossed the tunnel or identify the computer that answered. For a VNC server that signs in with a password alone, such as TigerVNC on Linux, put a `websockify` bridge in front of it and use its `wss://` address.
-
-The Screen tab is for you to watch a machine. A familiar doesn't see or drive it. Letting a familiar work on a Mac on your tailnet is engine work, tracked in [OpenCoven/coven-code#647](https://github.com/OpenCoven/coven-code/issues/647) and [OpenCoven/coven#1970](https://github.com/OpenCoven/coven/issues/1970).
-
-Its error messages never repeat the address, because the address may carry a token. The address,
-user name and password live only in the viewer while it's open. Moving to another tab of the details panel,
-or closing the details panel, keeps the connection, so you can come back to it. Choosing another
-familiar ends it. So do **Close screen** (which returns the panel to Overview) and closing the
-window. Nothing is written to browser storage. In the browser (`pnpm dev`), the viewer says that screen viewing needs
-the desktop app.
+The native relay permits two screens at once, limits sends to 64 KiB and incoming WebSocket messages to 16 MiB, and refuses redirects. Direct Mac access requires an active tunnel, matching local and peer addresses, current Tailscale peer identity and Apple Remote Desktop authentication over RFB 3.7 or later 3.x. The tunnel protects VNC traffic. Socket setup and the initial direct protocol negotiation share a 15-second deadline. The viewer bounds the rest of the handshake to 30 seconds, pausing for user input or consent. Screen needs the desktop app.
 
 The VNC client is [noVNC](https://github.com/novnc/noVNC) 1.7.0, vendored
 under `src/vendor/novnc` (MPL-2.0); see its `README.md` for provenance.
@@ -777,7 +759,7 @@ lets it invoke only:
   read, send one read-only mission, follow it, cancel it and remove it (#155, #967), which keep each mission's keys on the native side,
 - the four `setup_*` commands of first-run setup,
 - the five `companion_*` commands of the opt-in iPhone companion,
-- the three `coven_screen_*` commands of the screen relay,
+- the eleven `coven_screen_*` commands for the relay, device inventory, saved sign-ins and cloud accounts,
 - `open_reviewed_link`, which hands one reviewed web address from the link review to the system's
   default browser (#505),
 - `updater_check` and `updater_install`, which check for a signed update and install it on request,

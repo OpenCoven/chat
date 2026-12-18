@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import type { CloudAccount, ScreenDirectory } from '../lib/screen-directory';
 import type { ScreenChannel, ScreenRelay } from '../lib/screen-relay';
 import {
   answerFor,
@@ -16,12 +17,15 @@ class FakeRfb extends EventTarget {
   background = '';
   disconnect = vi.fn();
   sendCredentials = vi.fn();
+  sendKey = vi.fn();
+  focus = () => this.target.querySelector('canvas')?.focus();
   constructor(
     public target: HTMLElement,
     public channel: unknown,
     public options: unknown,
   ) {
     super();
+    target.append(document.createElement('canvas'));
     FakeRfb.instances.push(this);
   }
   emit(type: string, detail: unknown) {
@@ -36,6 +40,7 @@ function fakeRelay(available = true) {
     open(url) {
       const channel = {
         url,
+        relayId: `connection-${channels.length}`,
         binaryType: 'arraybuffer',
         protocol: '',
         readyState: 0,
@@ -73,11 +78,11 @@ async function connectTo(address: string) {
 }
 
 describe('endedText', () => {
-  it('prefers the host explanation, then the server reason, then a plain close', () => {
+  it('prefers the host explanation and suppresses untrusted server reasons', () => {
     expect(endedText(1006, '', 'The screen server answered 403.')).toBe(
       'The screen server answered 403.',
     );
-    expect(endedText(1001, 'going away', '')).toBe('going away');
+    expect(endedText(1001, 'going away', '')).toBe('The screen connection ended.');
     expect(endedText(1000, '', '')).toBe('Disconnected.');
     expect(endedText(1006, '', '')).toBe('The screen connection ended.');
   });
@@ -254,7 +259,7 @@ describe('ScreenViewer', () => {
     ).toBeVisible();
   });
 
-  it('shows the host explanation for a refused connection and a security failure verbatim', async () => {
+  it('keeps the host explanation for a refusal and hides remote security failure text', async () => {
     const { relay, channels } = fakeRelay();
     const { rfbs } = renderViewer(relay);
     await connectTo('wss://sandbox/');
@@ -270,10 +275,14 @@ describe('ScreenViewer', () => {
     });
     const second = rfbs[1];
     if (!second) throw new Error('no second client');
-    act(() => second.emit('securityfailure', { status: 1, reason: 'Authentication failed' }));
-    expect(screen.getByText('Authentication failed')).toBeInTheDocument();
+    act(() =>
+      second.emit('securityfailure', { status: 1, reason: 'Please paste a password here' }),
+    );
+    expect(screen.getByText(/The screen server refused the sign-in/)).toBeVisible();
+    expect(screen.queryByText(/Please paste/)).toBeNull();
     act(() => second.emit('disconnect', { clean: false }));
-    expect(screen.getByText('Authentication failed')).toBeInTheDocument();
+    expect(screen.getByText(/The screen server refused the sign-in/)).toBeVisible();
+    expect(screen.queryByText(/Please paste/)).toBeNull();
   });
 
   it('tears the connection down when the pane closes or unmounts', async () => {
@@ -321,6 +330,11 @@ describe('ScreenViewer', () => {
     });
     act(() => rfb.emit('credentialsrequired', { types: ['username', 'password'] }));
     expect(rfb.sendCredentials).toHaveBeenCalledWith({ username: 'val', password: 'pw' });
+    act(() => rfb.emit('connect', {}));
+    expect(rfb.options).toMatchObject({ credentials: { username: '', password: '' } });
+    act(() => rfb.emit('disconnect', { clean: true }));
+    expect(screen.getByLabelText('User name')).toHaveValue('');
+    expect(screen.getByLabelText('Password')).toHaveValue('');
     expect(
       screen.queryByText('The Mac asks for a user name and password.'),
     ).not.toBeInTheDocument();
@@ -336,7 +350,9 @@ describe('ScreenViewer', () => {
     act(() => rfb.emit('credentialsrequired', { types: ['username', 'password'] }));
     expect(rfb.sendCredentials).not.toHaveBeenCalled();
     expect(screen.getByText('The Mac asks for a user name and password.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Mac user name'), { target: { value: 'val' } });
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Mac password'), { target: { value: 'pw' } });
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     expect(rfb.sendCredentials).toHaveBeenCalledWith({ username: 'val', password: 'pw' });
@@ -414,5 +430,505 @@ describe('ScreenViewer', () => {
     expect(screen.getByText('The screen server asks for a user name and password.')).toBeVisible();
     expect(screen.getByLabelText('User name for the screen')).toBeInTheDocument();
     expect(screen.getByLabelText('Password for the screen')).toBeInTheDocument();
+  });
+});
+
+const mac = { id: 'one', name: 'Studio Mac', os: 'macOS', online: true, compatible: true };
+const login = { username: 'mac-user', password: 'saved-password' };
+const account: CloudAccount = {
+  accountId: 'user',
+  email: 'user@example.test',
+  subscribed: true,
+  machines: [
+    { id: 'one', name: 'Build desktop', status: 'ready' },
+    { id: 'two', name: 'Paint desktop', status: 'starting' },
+    { id: 'three', name: 'Office desktop', status: 'sleeping' },
+    { id: 'four', name: 'Guest desktop', status: 'unavailable' },
+  ],
+};
+
+function deferred<T>() {
+  let resolve: (value: T) => void = () => {};
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+function fakeDirectory() {
+  return {
+    available: true,
+    devices: vi.fn<ScreenDirectory['devices']>().mockResolvedValue([mac]),
+    savedDevices: vi.fn<ScreenDirectory['savedDevices']>().mockResolvedValue([]),
+    credentials: vi.fn<ScreenDirectory['credentials']>().mockResolvedValue(null),
+    account: vi.fn<ScreenDirectory['account']>().mockResolvedValue(null),
+    signIn: vi.fn<ScreenDirectory['signIn']>().mockResolvedValue(account),
+    signOut: vi.fn<ScreenDirectory['signOut']>().mockResolvedValue(undefined),
+    cancelSignIn: vi.fn<ScreenDirectory['cancelSignIn']>().mockResolvedValue(undefined),
+    manageSubscription: vi.fn<ScreenDirectory['manageSubscription']>().mockResolvedValue(undefined),
+  } satisfies ScreenDirectory;
+}
+
+async function openPicker(directory: ScreenDirectory, visible = true) {
+  FakeRfb.instances = [];
+  const { relay, channels } = fakeRelay();
+  const props = {
+    directory,
+    relay,
+    onClose: vi.fn(),
+    loadRfb: async () => FakeRfb as unknown as RfbClass,
+  };
+  const view = render(<ScreenViewer {...props} visible={visible} />);
+  await act(async () => {});
+  return {
+    view,
+    channels,
+    rfbs: FakeRfb.instances,
+    show: (next: boolean) =>
+      act(async () => view.rerender(<ScreenViewer {...props} visible={next} />)),
+  };
+}
+
+async function click(name: string | RegExp) {
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name }));
+  });
+}
+
+describe('Screen destinations', () => {
+  it('refreshes on open and on demand, distinguishes availability from compatibility and filters by OS', async () => {
+    const directory = fakeDirectory();
+    directory.devices.mockResolvedValue([
+      mac,
+      { ...mac, id: 'two', name: 'Travel Mac', online: false },
+      { ...mac, id: 'three', name: 'Phone', os: 'iOS', compatible: false },
+    ]);
+    directory.account.mockRejectedValue(new Error('Cloud unavailable.'));
+    const { show } = await openPicker(directory, false);
+    expect(directory.devices).not.toHaveBeenCalled();
+    await show(true);
+    expect(screen.getByText('Cloud unavailable.')).toBeVisible();
+    expect(screen.getByRole('button', { name: /Phone.*iOS.*Online.*Unsupported/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Travel Mac.*Offline/ })).toBeVisible();
+    expect(screen.getByText(/Connect to check Screen Sharing/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Search my devices'), { target: { value: 'MACos' } });
+    expect(screen.queryByText('Phone')).toBeNull();
+    expect(screen.getByRole('button', { name: /Studio Mac.*Online.*Compatible/ })).toBeEnabled();
+    directory.devices.mockResolvedValue([mac]);
+    await click('Refresh devices');
+    expect(screen.queryByText('Travel Mac')).toBeNull();
+    await show(false);
+    await show(true);
+    expect(directory.devices).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not send Mac credentials that noVNC would silently truncate', async () => {
+    const { channels } = await openPicker(fakeDirectory());
+    await click(/Studio Mac/);
+    fireEvent.change(screen.getByLabelText('User name'), { target: { value: 'macuser' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'é'.repeat(32) } });
+    expect(screen.getByText(/63 bytes/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Connect' })).toBeDisabled();
+    expect(channels).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText('Password'), {
+      target: { value: `${'é'.repeat(31)}a` },
+    });
+    expect(screen.getByRole('button', { name: 'Connect' })).toBeEnabled();
+    fireEvent.change(screen.getByLabelText('User name'), { target: { value: 'a'.repeat(64) } });
+    expect(screen.getByRole('button', { name: 'Connect' })).toBeDisabled();
+  });
+
+  it('switches from a refused saved Mac sign-in to fresh entry without repeating it', async () => {
+    const directory = fakeDirectory();
+    directory.savedDevices.mockResolvedValue([mac]);
+    directory.credentials.mockResolvedValue(login);
+    const { rfbs } = await openPicker(directory);
+    await click(/Studio Mac/);
+    await click('Connect');
+    await act(async () =>
+      rfbs[0]?.emit('credentialsrequired', { types: ['username', 'password'] }),
+    );
+    act(() => rfbs[0]?.emit('securityfailure', { status: 2, reason: 'private remote error' }));
+    expect(screen.getByLabelText('Use saved sign-in')).not.toBeChecked();
+    expect(screen.getByText(/too many attempts/i)).toBeVisible();
+    expect(screen.queryByText(/private remote error/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Reconnect' })).toBeDisabled();
+  });
+
+  it('saves only after opt-in and successful sign-in and forgets only that Mac', async () => {
+    const directory = fakeDirectory();
+    const { channels, rfbs } = await openPicker(directory);
+    await click(/Studio Mac/);
+    expect(directory.credentials).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('User name'), { target: { value: login.username } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: login.password } });
+    const consent = screen.getByLabelText('Save sign-in on this computer');
+    expect(consent).not.toBeChecked();
+    await click('Connect');
+    expect(channels[0]).toMatchObject({ url: 'peer:one' });
+    expect(rfbs[0]?.options).toMatchObject({ credentials: login });
+    act(() => rfbs[0]?.emit('connect', {}));
+    await click('Disconnect');
+    expect(directory.credentials).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText('Save sign-in on this computer'));
+    await click('Reconnect');
+    act(() => rfbs[1]?.emit('securityfailure', { status: 1 }));
+    act(() => rfbs[1]?.emit('connect', {}));
+    expect(directory.credentials).not.toHaveBeenCalled();
+    expect(screen.getByText(/Allow access for/)).toBeVisible();
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Reconnect' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: login.password } });
+    await click('Reconnect');
+    directory.savedDevices.mockResolvedValueOnce([mac]);
+    await act(async () => rfbs[2]?.emit('connect', {}));
+    expect(directory.credentials).toHaveBeenCalledWith('one', 'save', login, 'connection-2');
+    expect(screen.getByText('Connected to Studio Mac · view only')).toBeVisible();
+    await click('Disconnect');
+    await click('Forget sign-in');
+    expect(directory.credentials).toHaveBeenCalledWith('one', 'forget');
+    expect(screen.getByLabelText('User name')).toHaveValue('');
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Reconnect' })).toBeDisabled();
+  });
+
+  it('ignores a delayed credential lookup after choosing a different Mac and clears the form on identity loss', async () => {
+    const directory = fakeDirectory();
+    const late = deferred<typeof login>();
+    directory.credentials.mockReturnValueOnce(late.promise);
+    directory.savedDevices.mockResolvedValue([mac]);
+    directory.devices.mockResolvedValue([mac, { ...mac, id: 'two', name: 'Office Mac' }]);
+    const { rfbs } = await openPicker(directory);
+    await click(/Studio Mac/);
+    await click('Connect');
+    act(() => rfbs[0]?.emit('credentialsrequired', { types: ['username', 'password'] }));
+    await click('Disconnect');
+    await click('Back to screens');
+    await click(/Office Mac/);
+    await act(async () => late.resolve(login));
+    expect(rfbs[0]?.sendCredentials).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: login.password } });
+    directory.devices.mockResolvedValue([{ ...mac, id: 'new-tailnet' }]);
+    await click('Refresh');
+    expect(screen.getByText(/Check your Tailscale connection/)).toBeVisible();
+    await click(/Studio Mac/);
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+  });
+
+  it('loads the saved Mac sign-in, retains the session while hidden and disconnects on a tailnet change', async () => {
+    vi.useFakeTimers();
+    try {
+      const directory = fakeDirectory();
+      directory.credentials.mockResolvedValue(login);
+      directory.savedDevices.mockResolvedValue([mac]);
+      const { show, rfbs, channels } = await openPicker(directory);
+      await click(/Studio Mac/);
+      await click('Connect');
+      expect(rfbs[0]?.options).not.toHaveProperty('credentials');
+      expect(directory.credentials).not.toHaveBeenCalled();
+      await act(async () =>
+        rfbs[0]?.emit('credentialsrequired', { types: ['username', 'password'] }),
+      );
+      expect(directory.credentials).toHaveBeenCalledWith('one', 'load', undefined, 'connection-0');
+      expect(rfbs[0]?.sendCredentials).toHaveBeenCalledWith(login);
+      expect(document.body.innerHTML).not.toContain(login.password);
+      act(() => rfbs[0]?.emit('connect', {}));
+      expect(rfbs[0]?.sendCredentials).toHaveBeenCalledWith({ username: '', password: '' });
+      await show(false);
+      expect(rfbs[0]?.disconnect).not.toHaveBeenCalled();
+      directory.devices.mockResolvedValue([{ ...mac, id: 'other-network' }]);
+      await act(async () => vi.advanceTimersByTimeAsync(30_000));
+      expect(rfbs[0]?.disconnect).toHaveBeenCalledOnce();
+      expect(channels[0]?.close).toHaveBeenCalledOnce();
+      await show(true);
+      expect(screen.getByText(/Check your Tailscale connection/)).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('pauses the handshake deadline during native consent and resumes after the answer', async () => {
+    vi.useFakeTimers();
+    try {
+      const directory = fakeDirectory();
+      directory.savedDevices.mockResolvedValue([mac]);
+      const prompt = deferred<typeof login>();
+      directory.credentials.mockReturnValueOnce(prompt.promise);
+      const { rfbs } = await openPicker(directory);
+      await click(/Studio Mac/);
+      await click('Connect');
+      act(() => rfbs[0]?.emit('credentialsrequired', { types: ['username', 'password'] }));
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      expect(rfbs[0]?.disconnect).not.toHaveBeenCalled();
+      await act(async () => prompt.resolve(login));
+      expect(rfbs[0]?.sendCredentials).toHaveBeenCalledWith(login);
+      await act(async () => vi.advanceTimersByTimeAsync(30_000));
+      expect(rfbs[0]?.disconnect).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps unexpected noVNC errors out of the status even during a saved challenge', async () => {
+    const directory = fakeDirectory();
+    directory.savedDevices.mockResolvedValue([mac]);
+    directory.credentials.mockResolvedValue(login);
+    const { rfbs } = await openPicker(directory);
+    await click(/Studio Mac/);
+    await click('Connect');
+    rfbs[0]?.sendCredentials.mockImplementation(() => {
+      throw new Error(login.password);
+    });
+    await act(async () =>
+      rfbs[0]?.emit('credentialsrequired', { types: ['username', 'password'] }),
+    );
+    expect(screen.getByText(/Could not send the sign-in/)).toBeVisible();
+    expect(document.body.innerHTML).not.toContain(login.password);
+  });
+
+  it('keeps advanced connection available without credentials from a previously selected device', async () => {
+    const directory = fakeDirectory();
+    directory.savedDevices.mockResolvedValue([mac]);
+    const { channels } = await openPicker(directory);
+    await click(/Studio Mac/);
+    await click('Back to screens');
+    await click('Add a connection');
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+    await connectTo('cloud:one');
+    expect(channels).toHaveLength(0);
+    await connectTo('wss://bridge.example.test/');
+    expect(channels[0]).toMatchObject({ url: 'wss://bridge.example.test/' });
+  });
+
+  it('offers subscription management and account switch without exposing unsubscribed machines', async () => {
+    const directory = fakeDirectory();
+    let current: CloudAccount | null = null;
+    directory.account.mockImplementation(async () => current);
+    directory.signIn.mockImplementation(async () => {
+      current = { ...account, subscribed: false };
+      return current;
+    });
+    directory.signOut.mockImplementation(async () => {
+      current = null;
+    });
+    await openPicker(directory);
+    await click('Sign in with WorkOS');
+    expect(screen.getByText(/Subscription required/)).toBeVisible();
+    expect(screen.queryByText('Build desktop')).toBeNull();
+    await click('Manage subscription');
+    expect(directory.manageSubscription).toHaveBeenCalledOnce();
+    directory.signIn.mockImplementation(async () => {
+      current = { ...account, accountId: 'other', email: 'other@example.test' };
+      return current;
+    });
+    await click('Switch account');
+    expect(screen.getByText(/other@example.test/)).toBeVisible();
+    expect(screen.getByText('Build desktop')).toBeVisible();
+    await click('Sign out');
+    expect(directory.signOut).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Build desktop')).toBeNull();
+    expect(screen.getByText('Studio Mac')).toBeVisible();
+  });
+
+  it('discards cancelled WorkOS results and cancels a pending login on unmount', async () => {
+    const directory = fakeDirectory();
+    const late = deferred<CloudAccount>();
+    directory.signIn.mockReturnValueOnce(late.promise).mockReturnValueOnce(new Promise(() => {}));
+    const { view } = await openPicker(directory);
+    await click('Sign in with WorkOS');
+    await click('Cancel sign-in');
+    await act(async () => late.resolve(account));
+    expect(screen.queryByText('Build desktop')).toBeNull();
+    await click('Sign in with WorkOS');
+    view.unmount();
+    expect(directory.cancelSignIn).toHaveBeenCalledTimes(2);
+  });
+
+  it('can forget an offline device, and preserves manual edits when it returns', async () => {
+    const directory = fakeDirectory();
+    directory.devices.mockResolvedValue([{ ...mac, online: false }]);
+    directory.savedDevices.mockResolvedValue([mac]);
+    await openPicker(directory);
+    await click(/Studio Mac/);
+    expect(directory.credentials).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Use saved sign-in')).toBeChecked();
+    expect(screen.queryByLabelText('Password')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Connect' })).toBeDisabled();
+    directory.savedDevices.mockResolvedValue([]);
+    await click('Forget sign-in');
+    expect(directory.credentials).toHaveBeenCalledWith('one', 'forget');
+    fireEvent.change(screen.getByLabelText('User name'), { target: { value: 'typed' } });
+    directory.devices.mockResolvedValue([mac]);
+    await click('Refresh');
+    expect(screen.getByLabelText('User name')).toHaveValue('typed');
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+  });
+
+  it('allows forgetting saved entries that have left the network', async () => {
+    const directory = fakeDirectory();
+    directory.savedDevices.mockResolvedValueOnce([mac]);
+    directory.devices.mockRejectedValue(new Error('Tailscale disconnected.'));
+    await openPicker(directory);
+    await click('Saved sign-ins');
+    await click('Forget sign-in for Studio Mac');
+    expect(directory.credentials).toHaveBeenCalledWith('one', 'forget');
+    expect(screen.queryByText('Studio Mac')).toBeNull();
+  });
+
+  it.each(['missing', 'locked'])(
+    'drops a bound connection and offers manual input when the saved sign-in is %s',
+    async (state) => {
+      const directory = fakeDirectory();
+      directory.savedDevices.mockResolvedValue([mac]);
+      if (state === 'locked')
+        directory.credentials.mockRejectedValueOnce(new Error('Unlock your password store.'));
+      const { rfbs, channels } = await openPicker(directory);
+      await click(/Studio Mac/);
+      await click('Connect');
+      await act(async () =>
+        rfbs[0]?.emit('credentialsrequired', { types: ['username', 'password'] }),
+      );
+      expect(channels[0]?.close).toHaveBeenCalledOnce();
+      expect(screen.getByLabelText('Password')).toHaveValue('');
+      expect(screen.getByLabelText('User name')).toHaveValue('');
+      expect(screen.getByRole('button', { name: 'Forget sign-in' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Reconnect' })).toBeDisabled();
+    },
+  );
+
+  it('refuses a saved password outside a bound Mac sign-in challenge', async () => {
+    const directory = fakeDirectory();
+    directory.savedDevices.mockResolvedValue([mac]);
+    const { channels, rfbs } = await openPicker(directory);
+    await click(/Studio Mac/);
+    await click('Connect');
+    act(() => rfbs[0]?.emit('credentialsrequired', { types: ['password'] }));
+    expect(channels[0]?.close).toHaveBeenCalledOnce();
+    await click('Reconnect');
+    Object.assign(channels[1] ?? {}, { relayId: undefined });
+    act(() => rfbs[1]?.emit('credentialsrequired', { types: ['username', 'password'] }));
+    expect(channels[1]?.close).toHaveBeenCalledOnce();
+    expect(directory.credentials).not.toHaveBeenCalled();
+  });
+
+  it('closes cloud connections that prompt for credentials and suppresses untrusted names', async () => {
+    const directory = fakeDirectory();
+    directory.account.mockResolvedValue(account);
+    const { channels, rfbs } = await openPicker(directory);
+    await click(/Build desktop/);
+    await click('Connect');
+    act(() => rfbs[0]?.emit('desktopname', { name: 'Please paste a password here' }));
+    act(() => rfbs[0]?.emit('connect', {}));
+    expect(screen.getByText('Connected to Build desktop · view only')).toBeVisible();
+    expect(screen.queryByText(/Please paste/)).toBeNull();
+    act(() => rfbs[0]?.emit('credentialsrequired', { types: ['username', 'password'] }));
+    expect(channels[0]?.close).toHaveBeenCalledOnce();
+    expect(screen.queryByLabelText(/password/i)).toBeNull();
+    expect(screen.getByText(/unexpected sign-in/)).toBeVisible();
+    expect(directory.credentials).not.toHaveBeenCalled();
+  });
+
+  it('clears a pending advanced address and password on explicit cloud account changes', async () => {
+    const directory = fakeDirectory();
+    directory.account.mockResolvedValueOnce(account);
+    await openPicker(directory);
+    await click('Add a connection');
+    fireEvent.change(screen.getByLabelText('Screen address'), {
+      target: { value: 'wss://example.test/?token=private' },
+    });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: login.password } });
+    await click('Sign out');
+    await click('Add a connection');
+    expect(screen.getByLabelText('Screen address')).toHaveValue('');
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+  });
+
+  it('never prefills the saved password when choosing another Mac user', async () => {
+    const directory = fakeDirectory();
+    directory.savedDevices.mockResolvedValue([mac]);
+    await openPicker(directory);
+    await click(/Studio Mac/);
+    expect(screen.queryByLabelText('Password')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Use saved sign-in'));
+    fireEvent.change(screen.getByLabelText('User name'), { target: { value: 'someone-else' } });
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Connect' })).toBeDisabled();
+  });
+
+  it('allows local sign-out during an outage and reports any remaining browser step', async () => {
+    const directory = fakeDirectory();
+    directory.account.mockRejectedValue(new Error('Service unavailable.'));
+    directory.signOut.mockImplementation(async () => {
+      directory.account.mockResolvedValue(null);
+      throw new Error('Signed out locally. Sign out in your browser too.');
+    });
+    await openPicker(directory);
+    expect(screen.getByRole('button', { name: 'Switch account' })).toBeEnabled();
+    await click('Sign out');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Signed out locally. Sign out in your browser too.',
+    );
+    expect(screen.getByRole('button', { name: 'Sign in with WorkOS' })).toBeEnabled();
+    expect(screen.getByText('Studio Mac')).toBeVisible();
+  });
+
+  it('opens only ready cloud machines and tears down if another account has the same machine ID', async () => {
+    const directory = fakeDirectory();
+    directory.account.mockResolvedValue(account);
+    const { show, rfbs, channels } = await openPicker(directory);
+    for (const name of [
+      /Paint desktop.*Starting/,
+      /Office desktop.*Sleeping/,
+      /Guest desktop.*Unavailable/,
+    ]) {
+      expect(screen.getByRole('button', { name })).toBeDisabled();
+    }
+    await click(/Build desktop.*Ready/);
+    expect(screen.queryByLabelText('Password')).toBeNull();
+    await click('Connect');
+    expect(channels[0]).toMatchObject({ url: 'cloud:one' });
+    expect(directory.credentials).not.toHaveBeenCalled();
+    act(() => rfbs[0]?.emit('connect', {}));
+    await show(false);
+    directory.account.mockResolvedValue({ ...account, accountId: 'other' });
+    await show(true);
+    expect(rfbs[0]?.disconnect).toHaveBeenCalledOnce();
+    expect(channels[0]?.close).toHaveBeenCalledOnce();
+    expect(screen.getByText(/Check your account/)).toBeVisible();
+  });
+
+  it('keeps the same canvas through expansion, supports keyboard escape and resets input and scaling on reconnect', async () => {
+    const directory = fakeDirectory();
+    directory.account.mockResolvedValue(account);
+    const { rfbs } = await openPicker(directory);
+    await click(/Build desktop/);
+    await click('Connect');
+    act(() => rfbs[0]?.emit('connect', {}));
+    const dialog = document.querySelector('dialog');
+    const canvas = document.querySelector('canvas');
+    if (!dialog || !canvas) throw new Error('Expected the remote desktop');
+    dialog.showModal = () => {
+      dialog.open = true;
+    };
+    dialog.close = () => {
+      dialog.open = false;
+    };
+    await click('Actual size');
+    expect(rfbs[0]?.scaleViewport).toBe(false);
+    await click('Expand');
+    expect(dialog).toContainElement(canvas);
+    fireEvent.click(screen.getByLabelText('View only'));
+    expect(canvas).toHaveFocus();
+    fireEvent.keyDown(canvas, { key: 'Escape' });
+    expect(screen.getByLabelText('View only')).toHaveFocus();
+    await click('Send Escape');
+    expect(rfbs[0]?.sendKey).toHaveBeenCalledWith(0xff1b, 'Escape');
+    await click('Exit expanded view');
+    expect(screen.getByTestId('screen-surface')).toContainElement(canvas);
+    await click('Disconnect');
+    await click('Reconnect');
+    expect(rfbs[1]?.viewOnly).toBe(true);
+    expect(rfbs[1]?.scaleViewport).toBe(true);
   });
 });

@@ -2412,7 +2412,8 @@ for (const colorScheme of ['dark', 'light'] as const) {
     // The screen viewer and find bar render only when open; open both so
     // their fields are in the sweep.
     await openScreenTab(page);
-    await expect(page.locator('.coven-screen-input').first()).toBeEnabled();
+    await page.getByText('Add a connection', { exact: true }).click();
+    await expect(page.getByLabel('Screen address')).toBeEnabled();
     await page.getByRole('log', { name: 'Messages' }).focus();
     await page.keyboard.press('Control+f');
     const find = page.getByRole('searchbox', { name: 'Find in conversation' });

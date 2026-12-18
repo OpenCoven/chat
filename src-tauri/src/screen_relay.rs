@@ -1,27 +1,15 @@
 //! The screen relay: how the chat window shows a remote desktop over VNC
 //! without opening a network connection of its own.
 //!
-//! The webview hands the desktop host one WebSocket URL. The host performs
-//! the WebSocket upgrade (RFC 6455) itself, then forwards opaque frames in
-//! both directions and reports the close. That is the whole surface:
-//!
-//! - only `ws:` and `wss:` targets, never plain HTTP requests;
-//! - the reply to the upgrade is checked and discarded, so no response body
-//!   or header ever reaches the webview;
-//! - the host adds no credentials, no cookies and no headers the webview
-//!   chose;
-//! - every message is bounded, and a session is torn down the moment either
-//!   side closes.
-//!
-//! The VNC protocol itself (noVNC) runs in the webview; the host never
-//! interprets the frames it carries.
-//!
-//! A `vnc://` address takes the other path, in [`direct`]: a plain TCP
-//! connection to a Mac on the owner's tailnet, where the host checks the
-//! route and reads just enough of the RFB handshake to allow only Apple
-//! Remote Desktop sign-in.
+//! A manual ws(s) bridge receives no added authorization. Managed cloud
+//! handles go only to the configured gateway with short-lived native grants.
+//! The host verifies the HTTP upgrade, bounds frames and filters close text.
+//! Direct Mac addresses and selected peers share the Tailscale identity and
+//! Apple Remote Desktop protocol gates. noVNC handles display and input.
 
+pub(crate) mod cloud;
 mod direct;
+pub(crate) mod peers;
 
 use std::{
     collections::HashMap,
@@ -72,15 +60,37 @@ const OP_PONG: u8 = 0xA;
 
 enum Upstream {
     Data(Vec<u8>),
+    Renew(zeroize::Zeroizing<Vec<u8>>),
     Close,
 }
 
 #[derive(Default)]
 pub(crate) struct ScreenRelayState {
-    sessions: Arc<Mutex<HashMap<String, mpsc::UnboundedSender<Upstream>>>>,
+    cloud: Arc<cloud::Cloud>,
+    sessions: Sessions,
 }
 
-type Sessions = Arc<Mutex<HashMap<String, mpsc::UnboundedSender<Upstream>>>>;
+struct Session {
+    sender: mpsc::UnboundedSender<Upstream>,
+    peer: Option<String>,
+    endpoints: Option<(std::net::IpAddr, std::net::IpAddr)>,
+}
+type Sessions = Arc<Mutex<HashMap<String, Session>>>;
+
+impl ScreenRelayState {
+    fn peer_endpoints(
+        &self,
+        relay_id: &str,
+        peer_id: &str,
+    ) -> Option<(std::net::IpAddr, std::net::IpAddr)> {
+        let held = self.sessions.lock().ok()?;
+        let session = held.get(relay_id)?;
+        if session.sender.is_closed() || session.peer.as_deref() != Some(peer_id) {
+            return None;
+        }
+        session.endpoints
+    }
+}
 
 // URL normalization drops the colon from an explicitly empty port.
 fn invalid_port(input: &str, url: &url::Url) -> bool {
@@ -125,12 +135,18 @@ pub(crate) fn upgrade_target(input: &str) -> Result<url::Url, String> {
 
 /// Where a screen address leads.
 enum Target {
+    Peer(String),
+    Cloud(String),
     WebSocket(url::Url),
     Direct(direct::DirectTarget),
 }
 
 fn parse_target(input: &str) -> Result<Target, String> {
-    if direct::is_direct(input) {
+    if let Some(id) = input.strip_prefix("peer:") {
+        Ok(Target::Peer(id.to_owned()))
+    } else if let Some(id) = input.strip_prefix("cloud:") {
+        Ok(Target::Cloud(id.to_owned()))
+    } else if direct::is_direct(input) {
         direct::direct_target(input).map(Target::Direct)
     } else {
         upgrade_target(input).map(Target::WebSocket)
@@ -140,7 +156,7 @@ fn parse_target(input: &str) -> Result<Target, String> {
 /// An opened connection, before its pump starts.
 enum Opened {
     WebSocket(reqwest::Upgraded),
-    Direct(tokio::net::TcpStream),
+    Direct(direct::DirectStream),
 }
 
 /// SHA-1, needed only for the RFC 6455 `Sec-WebSocket-Accept` check. The
@@ -385,12 +401,15 @@ fn describe(error: reqwest::Error) -> String {
         "Could not reach the screen server. Check the address and that the desktop is running."
             .into()
     } else {
-        format!("Could not connect to the screen server: {error}")
+        "Could not connect to the screen server.".into()
     }
 }
 
 async fn open_socket(target: url::Url) -> Result<reqwest::Upgraded, String> {
-    let key = handshake_key()?;
+    upgrade(target, None).await
+}
+
+async fn upgrade(target: url::Url, grant: Option<&str>) -> Result<reqwest::Upgraded, String> {
     let client = reqwest::Client::builder()
         .http1_only()
         .no_proxy()
@@ -398,8 +417,17 @@ async fn open_socket(target: url::Url) -> Result<reqwest::Upgraded, String> {
         .connect_timeout(CONNECT_TIMEOUT)
         .build()
         .map_err(describe)?;
-    let request = client
-        .get(target)
+    let request = client.get(target.as_str());
+    match grant {
+        Some(grant) if target.scheme() == "https" => handshake(request.bearer_auth(grant)).await,
+        Some(_) => Err("Cloud screens require a secure connection.".into()),
+        None => handshake(request).await,
+    }
+}
+
+async fn handshake(request: reqwest::RequestBuilder) -> Result<reqwest::Upgraded, String> {
+    let key = handshake_key()?;
+    let request = request
         .header(CONNECTION, "Upgrade")
         .header(UPGRADE, "websocket")
         .header(SEC_WEBSOCKET_VERSION, "13")
@@ -478,13 +506,14 @@ async fn pump(
                                 break 'session;
                             }
                         }
-                        Ok(Some(Message::Close(code, reason))) => {
+                        Ok(Some(Message::Close(code, _))) => {
                             if let Ok(mask) = mask_key() {
                                 let _ = writer
                                     .write_all(&encode_frame(OP_CLOSE, &close_payload(code, ""), mask))
                                     .await;
                             }
-                            announced_close = Some((code, reason));
+                            // Never publish upstream text, which may repeat a private URL.
+                            announced_close = Some((code, "The screen connection ended.".into()));
                             break 'session;
                         }
                         Err(problem) => {
@@ -506,6 +535,12 @@ async fn pump(
                         let Ok(mask) = mask_key() else { break 'session };
                         if writer.write_all(&encode_frame(OP_BINARY, &payload, mask)).await.is_err() {
                             announced_close = Some((1006, "The screen connection ended.".into()));
+                            break 'session;
+                        }
+                    }
+                    Some(Upstream::Renew(payload)) => {
+                        let Ok(mask) = mask_key() else { break 'session };
+                        if writer.write_all(&encode_frame(OP_TEXT, &payload, mask)).await.is_err() {
                             break 'session;
                         }
                     }
@@ -550,7 +585,27 @@ pub(crate) async fn coven_screen_connect(
     }
     // Share one deadline across lookup, all address attempts and the RFB gate.
     let deadline = tokio::time::Instant::now() + CONNECT_TIMEOUT;
+    let mut lease = None;
+    let peer = match &target {
+        Target::Peer(id) => Some(id.clone()),
+        _ => None,
+    };
     let opened = match target {
+        Target::Peer(id) => Opened::Direct(
+            tokio::time::timeout_at(deadline, peers::open_peer(&id))
+                .await
+                .map_err(|_| direct::TIMED_OUT.to_string())??,
+        ),
+        Target::Cloud(handle) => {
+            let (socket, active) = tokio::time::timeout_at(
+                deadline,
+                cloud::Lease::open(Arc::clone(&state.cloud), &handle),
+            )
+            .await
+            .map_err(|_| "Cloud connection timed out. Try again.".to_owned())??;
+            lease = Some(active);
+            Opened::WebSocket(socket)
+        }
         Target::WebSocket(target) => Opened::WebSocket(
             tokio::time::timeout_at(deadline, open_socket(target))
                 .await
@@ -573,7 +628,18 @@ pub(crate) async fn coven_screen_connect(
                 "At most {MAX_SESSIONS} screens can be open at once. Disconnect one first."
             ));
         }
-        held.insert(id.clone(), sender);
+        let endpoints = match &opened {
+            Opened::Direct(stream) if peer.is_some() => stream.endpoints(),
+            _ => None,
+        };
+        held.insert(
+            id.clone(),
+            Session {
+                sender: sender.clone(),
+                peer,
+                endpoints,
+            },
+        );
     }
     if !deliver(&on_frame, TAG_OPEN, &[]) {
         if let Ok(mut held) = sessions.lock() {
@@ -583,7 +649,24 @@ pub(crate) async fn coven_screen_connect(
     }
     match opened {
         Opened::WebSocket(upgraded) => {
-            tauri::async_runtime::spawn(pump(id.clone(), upgraded, receiver, on_frame, sessions));
+            let session = id.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Some(active) = lease {
+                    tokio::select! {
+                        biased;
+                        reason = active.maintain(sender) => {
+                            if let Ok(mut held) = sessions.lock() {
+                                held.remove(&session);
+                            }
+                            deliver(&on_frame, TAG_ERROR, reason.as_bytes());
+                            deliver(&on_frame, TAG_CLOSE, &close_payload(1008, &reason));
+                        }
+                        () = pump(session.clone(), upgraded, receiver, on_frame.clone(), Arc::clone(&sessions)) => {}
+                    }
+                } else {
+                    pump(session, upgraded, receiver, on_frame, sessions).await;
+                }
+            });
         }
         Opened::Direct(stream) => {
             tauri::async_runtime::spawn(direct::pump_direct(
@@ -616,6 +699,7 @@ pub(crate) fn coven_screen_send(
         .get(&id)
         .ok_or_else(|| "This screen is no longer connected.".to_string())?;
     sender
+        .sender
         .send(Upstream::Data(bytes))
         .map_err(|_| "This screen is no longer connected.".to_string())
 }
@@ -630,7 +714,7 @@ pub(crate) fn coven_screen_disconnect(
         .lock()
         .map_err(|_| "The screen relay is unavailable.".to_string())?;
     if let Some(sender) = held.remove(&id) {
-        let _ = sender.send(Upstream::Close);
+        let _ = sender.sender.send(Upstream::Close);
     }
     Ok(())
 }
@@ -638,6 +722,28 @@ pub(crate) fn coven_screen_disconnect(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_credentials_require_the_matching_live_managed_relay() {
+        let state = ScreenRelayState::default();
+        let (sender, receiver) = mpsc::unbounded_channel();
+        for (id, peer) in [("managed", Some("mac".to_owned())), ("manual", None)] {
+            state.sessions.lock().unwrap().insert(
+                id.into(),
+                Session {
+                    sender: sender.clone(),
+                    peer,
+                    endpoints: Some(([127, 0, 0, 2].into(), [127, 0, 0, 1].into())),
+                },
+            );
+        }
+        assert!(state.peer_endpoints("managed", "mac").is_some());
+        assert!(state.peer_endpoints("manual", "mac").is_none());
+        assert!(state.peer_endpoints("managed", "other").is_none());
+        assert!(state.peer_endpoints("closed", "mac").is_none());
+        drop(receiver);
+        assert!(state.peer_endpoints("managed", "mac").is_none());
+    }
 
     fn hex(bytes: &[u8]) -> String {
         bytes.iter().map(|byte| format!("{byte:02x}")).collect()
@@ -894,7 +1000,14 @@ mod tests {
         let (channel, collected) = collecting_channel();
         let (sender, receiver) = mpsc::unbounded_channel();
         let sessions: Sessions = Arc::default();
-        sessions.lock().unwrap().insert("s".into(), sender.clone());
+        sessions.lock().unwrap().insert(
+            "s".into(),
+            Session {
+                sender: sender.clone(),
+                peer: None,
+                endpoints: None,
+            },
+        );
         let relay = tokio::spawn(pump(
             "s".into(),
             upgraded,

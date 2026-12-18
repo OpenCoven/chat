@@ -1,59 +1,147 @@
-/*
- * The screen viewer, the details panel's Screen tab. The panel is narrow
- * (280px at its least), so the address and password fields each take a full
- * line, the controls wrap under them, then a status line and the remote
- * desktop scaled to fit the panel's width.
- */
-.coven-screen {
+/* The inspector can be just 280px wide. Keep the destinations in a single
+ * column, and let the controls wrap independently of the remote desktop. */
+.coven-screen,
+.coven-screen-group {
   display: grid;
-  grid-template-rows: auto auto auto auto;
-  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
   min-width: 0;
-  padding: 8px 10px 10px;
+  overflow-wrap: anywhere;
+}
+
+.coven-screen {
+  margin-top: 8px;
+  padding: 10px 12px;
   border: 1px solid var(--border-hairline);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--bg-raised);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
-.coven-screen-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 10px;
+.coven-screen-group {
+  padding: 10px 0 4px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.coven-screen p,
+.coven-screen h3 {
+  margin: 0;
+}
+
+.coven-screen h3,
+.coven-screen-bar > strong {
+  flex: 1 1 100px;
   min-width: 0;
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: 13px;
 }
 
-.coven-screen-form {
+.coven-screen > .coven-screen-bar:first-child h3 {
+  font-size: 14px;
+}
+
+.coven-screen h3:focus-visible,
+.coven-screen-item:focus-visible {
+  outline: 2px solid var(--ring-focus);
+  outline-offset: -2px;
+}
+
+.coven-screen-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  max-height: min(36vh, 320px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.coven-screen-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  padding: 8px;
+  text-align: start;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-elevated);
+  color: var(--accent-presence);
+  font: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.coven-screen-item[data-ready="true"] {
+  background: color-mix(in srgb, var(--accent-presence) 6%, var(--bg-raised));
+  border-color: color-mix(in srgb, var(--accent-presence) 22%, var(--border-hairline));
+}
+
+.coven-screen-item[data-ready="false"] {
+  color: var(--text-secondary);
+}
+
+.coven-screen-item:disabled {
+  background: transparent;
+  cursor: default;
+}
+
+.coven-screen-item:enabled:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.coven-screen-item strong {
+  display: block;
+  font-weight: 550;
+  color: var(--text-primary);
+}
+
+.coven-screen-item span span {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.coven-screen-bar,
+.coven-screen-form,
+.coven-screen-password {
   display: flex;
-  flex: 1 1 100%;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 8px;
   min-width: 0;
 }
 
+.coven-screen-form[hidden] {
+  display: none;
+}
+
+.coven-screen-form p,
+.coven-screen-prompt {
+  flex: 1 1 100%;
+}
+
 .coven-screen-label {
   flex: none;
-  color: var(--text-secondary);
-  font-size: 11px;
 }
 
 .coven-screen-input {
-  flex: 1 1 160px;
+  box-sizing: border-box;
+  flex: 1 1 100%;
   min-width: 0;
+  width: 100%;
   padding: 6px 9px;
-  border: 1px solid var(--border-hairline);
+  border: 1px solid var(--border-strong);
   border-radius: 7px;
   background: var(--bg-sunken);
   color: var(--text-primary);
   font: inherit;
-  font-size: 12px;
-}
-
-/* Each field takes the line under its label. */
-.coven-screen-form .coven-screen-input {
-  flex: 1 1 100%;
 }
 
 .coven-screen-input:focus-visible {
@@ -62,67 +150,112 @@
   box-shadow: 0 0 0 1px var(--ring-focus);
 }
 
+.coven-screen-input::placeholder {
+  color: var(--text-secondary);
+  opacity: 1;
+}
+
 .coven-screen-input:disabled {
   opacity: 0.6;
 }
 
 .coven-screen-toggle {
   display: inline-flex;
-  flex: none;
   align-items: center;
   gap: 6px;
-  color: var(--text-secondary);
-  /* A full pointer target (WCAG 2.5.8) now that it sits under the form. */
-  min-height: 24px;
+  min-height: 28px;
   margin-inline-end: auto;
-  font-size: 12px;
-  white-space: nowrap;
+  cursor: pointer;
+}
+
+.coven-screen-toggle input {
+  margin: 0;
+  accent-color: var(--accent-presence);
+}
+
+.coven-screen-toggle input:focus-visible {
+  outline: 2px solid var(--ring-focus);
+  outline-offset: 2px;
 }
 
 .coven-screen-status {
   display: block;
   min-height: 1.2em;
-  color: var(--text-secondary);
-  font-size: 12px;
 }
 
 .coven-screen[data-phase="connected"] .coven-screen-status {
   color: var(--accent-presence);
 }
 
-.coven-screen[data-phase="ended"] .coven-screen-status {
-  color: color-mix(in oklch, var(--color-danger) 70%, var(--text-primary));
+.coven-screen [role="alert"] {
+  color: color-mix(in oklch, var(--color-danger) 65%, var(--text-primary));
 }
 
-.coven-screen-password {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--text-secondary);
+.coven-screen .fr-segmented {
+  flex: 1 1 136px;
+  max-width: 200px;
+}
+
+.coven-screen-bar > .fr-segmented + button {
+  margin-inline-start: auto;
+}
+
+.coven-screen .fr-segmented-option {
+  flex: auto;
+  white-space: nowrap;
+  padding-inline: 6px;
+  min-height: 24px;
 }
 
 .coven-screen-surface {
   position: relative;
   aspect-ratio: 4 / 3;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
   overflow: hidden;
   border-radius: 8px;
   background: var(--bg-sunken);
 }
 
-.coven-screen-surface[hidden] {
-  display: none;
+.coven-screen-surface:focus-within {
+  outline: 2px solid var(--ring-focus);
+  outline-offset: 2px;
 }
 
-/* noVNC sizes its own screen div; let it fill the surface. */
+/* noVNC owns scrolling and scales the framebuffer and input together.
+ * Never shrink its canvas to the container in Actual size mode. */
 .coven-screen-surface > div {
-  width: 100% !important;
-  height: 100% !important;
+  width: 100%;
+  height: 100%;
 }
 
-/* The Mac's sign-in request takes its own line above the two fields. */
-.coven-screen-prompt {
-  flex: 1 1 100%;
-  margin: 0;
+.coven-screen-surface canvas {
+  flex: none;
+  max-width: none;
+}
+
+.coven-screen-expanded[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(120px, 1fr);
+  gap: 12px;
+  box-sizing: border-box;
+  width: calc(100vw - 24px);
+  height: calc(100vh - 24px);
+  max-width: none;
+  max-height: none;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+}
+
+.coven-screen-expanded::backdrop {
+  background: rgba(0, 0, 0, 0.72);
+}
+
+.coven-screen-expanded .coven-screen-surface {
+  aspect-ratio: auto;
 }

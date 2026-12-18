@@ -98,6 +98,18 @@ const screenRelayCommands = [
   'coven_screen_send',
   'coven_screen_disconnect',
 ];
+const peerCommands = [
+  'coven_screen_devices',
+  'coven_screen_saved_devices',
+  'coven_screen_credentials',
+];
+const cloudCommands = [
+  'coven_screen_account',
+  'coven_screen_sign_in',
+  'coven_screen_cancel_sign_in',
+  'coven_screen_sign_out',
+  'coven_screen_subscription',
+];
 // First-run setup reads what a new person still needs and runs a fixed set of
 // install steps. The webview chooses a step by name; the only text it sends
 // to a process is a familiar's name, validated in Rust and passed after `--`.
@@ -289,6 +301,8 @@ describe('Phase 1 specification guards', () => {
         ...covenRuntimeCommands,
         ...missionCommands,
         ...screenRelayCommands,
+        ...peerCommands,
+        ...cloudCommands,
         ...setupCommands,
         ...linkOpenerCommands,
         ...updaterCommands,
@@ -782,6 +796,8 @@ describe('Phase 1 specification guards', () => {
       ...covenRuntimeCommands,
       ...missionCommands,
       ...screenRelayCommands,
+      ...peerCommands,
+      ...cloudCommands,
       ...setupCommands,
       ...linkOpenerCommands,
       ...updaterCommands,
@@ -856,6 +872,8 @@ describe('Phase 1 specification guards', () => {
       ),
       ...missionCommands.map((command) => `coven_runtime::missions::${command}`),
       ...screenRelayCommands.map((command) => `screen_relay::${command}`),
+      ...peerCommands.map((command) => `screen_relay::peers::${command}`),
+      ...cloudCommands.map((command) => `screen_relay::cloud::${command}`),
       ...setupCommands.map((command) => `setup::${command}`),
       ...linkOpenerCommands.map((command) => `link_opener::${command}`),
       ...updaterCommands.map((command) => `updater::${command}`),
