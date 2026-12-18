@@ -52,7 +52,7 @@
 .coven-screen-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
+  gap: 4px;
   max-height: min(36vh, 320px);
   overflow: auto;
   overscroll-behavior: contain;
@@ -61,13 +61,38 @@
   list-style: none;
 }
 
+.coven-screen-account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.coven-screen-account strong {
+  color: var(--text-primary);
+  font-weight: 550;
+  min-width: 0;
+  margin-inline-end: auto;
+}
+
+.coven-screen-account span {
+  background: var(--bg-sunken);
+  padding: 2px 8px;
+  border-radius: var(--radius-control);
+  font-size: 11px;
+}
+
+.coven-screen-account-actions .fr-btn {
+  flex: auto;
+}
+
 .coven-screen-item {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
   width: 100%;
-  padding: 8px;
+  padding: 5px 8px;
   text-align: start;
   border-radius: var(--radius-control);
   border: 1px solid var(--border-hairline);
@@ -258,4 +283,43 @@
 
 .coven-screen-expanded .coven-screen-surface {
   aspect-ratio: auto;
+}
+
+.coven-screen .fr-btn--primary {
+  min-height: 32px;
+  font-size: 12px;
+}
+
+.coven-screen[data-phase="ended"] .coven-screen-status,
+.coven-screen [role="alert"] {
+  padding: 8px 10px;
+  background: var(--bg-sunken);
+  border-radius: var(--radius-control);
+}
+
+.coven-screen-surface[data-view-only="true"] canvas {
+  cursor: default !important;
+}
+
+.coven-screen-expanded .coven-screen-tools {
+  max-height: 35vh;
+  overflow: auto;
+  padding: 4px;
+}
+
+.coven-screen-expanded .coven-screen-tools > strong {
+  flex: 1 1 128px;
+}
+
+.coven-screen-expanded .coven-screen-toggle {
+  margin-inline-end: 0;
+}
+
+.coven-screen-hint strong {
+  color: var(--accent-presence);
+  font-weight: 600;
+}
+
+.coven-screen-hint {
+  font-size: 11px;
 }

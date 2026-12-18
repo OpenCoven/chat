@@ -444,6 +444,7 @@ const account: CloudAccount = {
     { id: 'two', name: 'Paint desktop', status: 'starting' },
     { id: 'three', name: 'Office desktop', status: 'sleeping' },
     { id: 'four', name: 'Guest desktop', status: 'unavailable' },
+    { id: 'five', name: 'Worker', status: 'headless' },
   ],
 };
 
@@ -856,6 +857,58 @@ describe('Screen destinations', () => {
     expect(screen.getByRole('button', { name: 'Connect' })).toBeDisabled();
   });
 
+  it('keeps local access and hides account actions in builds without cloud sign-in', async () => {
+    const directory = fakeDirectory();
+    directory.account.mockResolvedValue('unconfigured');
+    await openPicker(directory);
+    expect(screen.getByText(/Cloud sign-in isn’t configured/)).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: /WorkOS|Switch account|Sign out|Refresh cloud/ }),
+    ).toBeNull();
+    expect(screen.getByRole('button', { name: /Studio Mac/ })).toBeEnabled();
+    await click('Add a connection');
+    expect(screen.getByLabelText('Screen address')).toBeEnabled();
+  });
+
+  it('clears failed sign-in feedback on refresh and returns focus to cloud machines', async () => {
+    const directory = fakeDirectory();
+    directory.signIn.mockRejectedValueOnce(new Error('Sign-in timed out.'));
+    await openPicker(directory);
+    await click('Sign in with WorkOS');
+    expect(screen.getByText('Sign-in timed out.')).toBeVisible();
+    directory.account.mockResolvedValue(account);
+    await click('Refresh cloud machines');
+    expect(screen.queryByText('Sign-in timed out.')).toBeNull();
+    await click(/Build desktop/);
+    await click('Back to screens');
+    expect(screen.getByRole('heading', { name: 'Cloud machines' })).toHaveFocus();
+  });
+
+  it('drops control when a machine stops and requires a fresh view-only connection after recovery', async () => {
+    const directory = fakeDirectory();
+    directory.account.mockResolvedValue(account);
+    const { rfbs, channels, show } = await openPicker(directory);
+    await click(/Build desktop/);
+    await click('Connect');
+    act(() => rfbs[0]?.emit('connect', {}));
+    fireEvent.click(screen.getByLabelText('View only'));
+    expect(rfbs[0]?.viewOnly).toBe(false);
+    await show(false);
+    directory.account.mockResolvedValue({
+      ...account,
+      machines: [{ id: 'one', name: 'Build desktop', status: 'headless' }],
+    });
+    await show(true);
+    expect(channels[0]?.close).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: 'Reconnect' })).toBeDisabled();
+    expect(screen.getByText(/Headless.*operator/)).toBeVisible();
+    directory.account.mockResolvedValue(account);
+    await click('Refresh');
+    expect(channels).toHaveLength(1);
+    await click('Reconnect');
+    expect(rfbs[1]?.viewOnly).toBe(true);
+  });
+
   it('allows local sign-out during an outage and reports any remaining browser step', async () => {
     const directory = fakeDirectory();
     directory.account.mockRejectedValue(new Error('Service unavailable.'));
@@ -879,7 +932,8 @@ describe('Screen destinations', () => {
     const { show, rfbs, channels } = await openPicker(directory);
     for (const name of [
       /Paint desktop.*Starting/,
-      /Office desktop.*Sleeping/,
+      /Office desktop.*Sleeping.*operator/,
+      /Worker.*Headless.*operator/,
       /Guest desktop.*Unavailable/,
     ]) {
       expect(screen.getByRole('button', { name })).toBeDisabled();
@@ -896,6 +950,25 @@ describe('Screen destinations', () => {
     expect(rfbs[0]?.disconnect).toHaveBeenCalledOnce();
     expect(channels[0]?.close).toHaveBeenCalledOnce();
     expect(screen.getByText(/Check your account/)).toBeVisible();
+  });
+
+  it('returns to subscription management on loss of access and drops late desktop events', async () => {
+    const directory = fakeDirectory();
+    directory.account.mockResolvedValue(account);
+    const { rfbs, channels, show } = await openPicker(directory);
+    await click(/Build desktop/);
+    await click('Connect');
+    act(() => rfbs[0]?.emit('connect', {}));
+    fireEvent.click(screen.getByLabelText('View only'));
+    await show(false);
+    directory.account.mockResolvedValue({ ...account, subscribed: false, machines: [] });
+    await show(true);
+    act(() => rfbs[0]?.emit('desktopname', { name: 'stale desktop' }));
+    expect(channels[0]?.close).toHaveBeenCalledOnce();
+    expect(screen.queryByText(/Build desktop|stale desktop|Reconnect/)).toBeNull();
+    expect(screen.getByText('Subscription required')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Manage subscription' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Studio Mac/ })).toBeEnabled();
   });
 
   it('keeps the same canvas through expansion, supports keyboard escape and resets input and scaling on reconnect', async () => {
@@ -924,8 +997,49 @@ describe('Screen destinations', () => {
     expect(screen.getByLabelText('View only')).toHaveFocus();
     await click('Send Escape');
     expect(rfbs[0]?.sendKey).toHaveBeenCalledWith(0xff1b, 'Escape');
-    await click('Exit expanded view');
-    expect(screen.getByTestId('screen-surface')).toContainElement(canvas);
+    await click('Fit');
+    const scales: boolean[] = [];
+    Object.defineProperty(rfbs[0], 'scaleViewport', {
+      set(value: boolean) {
+        expect(screen.getByTestId('screen-surface')).toContainElement(canvas);
+        expect(dialog).not.toContainElement(canvas);
+        scales.push(value);
+      },
+    });
+    vi.useFakeTimers();
+    try {
+      await click('Exit expanded view');
+      const surface = screen.getByTestId('screen-surface');
+      expect(surface).toContainElement(canvas);
+      expect(scales).toContain(true);
+      scales.length = 0;
+      Object.defineProperties(surface, {
+        clientWidth: { value: 282 },
+        clientHeight: { value: 212 },
+      });
+      canvas.width = 1024;
+      canvas.height = 768;
+      let width = 294;
+      Object.defineProperties(canvas, {
+        clientWidth: { get: () => width },
+        clientHeight: { get: () => Math.round(width * 0.75) },
+      });
+      vi.advanceTimersByTime(1000);
+      expect(scales).toEqual([true]);
+      width = 282;
+      vi.advanceTimersByTime(2000);
+      expect(scales).toEqual([true]);
+      // A resize that returns to the original surface width between
+      // checks can leave only the canvas at the intermediate size.
+      width = 294;
+      vi.advanceTimersByTime(1000);
+      expect(scales).toEqual([true, true]);
+      await click('Actual size');
+      expect(scales).toEqual([true, true, false]);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
     await click('Disconnect');
     await click('Reconnect');
     expect(rfbs[1]?.viewOnly).toBe(true);

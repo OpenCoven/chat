@@ -1,6 +1,17 @@
 import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
 import { FamButton, Segmented } from '../design/familiars-ui';
 import type RFB from '../vendor/novnc/core/rfb.js';
+import { releaseCapture } from '../vendor/novnc/core/util/events.js';
+
+// The pinned noVNC client releases its tracked keys only on window blur or
+// after setting viewOnly (when sendKey already ignores the releases). Use
+// that same per-client routine while it can still send, without dispatching
+// a synthetic window event or keeping a second copy of keyboard input.
+function releaseKeys(rfb: RFB) {
+  if (rfb.viewOnly || !('_keyboard' in rfb)) return;
+  const keyboard = rfb._keyboard as { _allKeysUp(): void };
+  keyboard._allKeysUp();
+}
 
 type DisplayProps = {
   target: HTMLDivElement;
@@ -28,23 +39,74 @@ export function ScreenDisplay({
   const toggle = useRef<HTMLInputElement>(null);
   const expand = useRef<HTMLButtonElement>(null);
 
+  const releaseInput = useRef(() => {});
+  useLayoutEffect(() => {
+    const canvas = target.querySelector('canvas');
+    const rfb = client.current;
+    if (!canvas || !rfb) return;
+    // noVNC remembers a pressed button across mouse moves. End any drag
+    // at its last location through its own coordinate conversion, before
+    // changing modes. The event stays on this canvas.
+    let held: MouseEventInit | undefined;
+    const releasePointer = () => {
+      if (held) canvas.dispatchEvent(new MouseEvent('mouseup', held));
+      // noVNC's overlay normally receives the physical release. A canvas
+      // event alone would leave it covering the rest of the application.
+      if ('captureElement' in document && document.captureElement === canvas) releaseCapture();
+    };
+    function track(event: MouseEvent) {
+      if (event.type === 'mousemove') {
+        if (!held) return;
+        if (!event.buttons) {
+          releasePointer();
+          return;
+        }
+      }
+      held = event.buttons ? { clientX: event.clientX, clientY: event.clientY } : undefined;
+    }
+    const release = () => {
+      releasePointer();
+      releaseKeys(rfb);
+    };
+    releaseInput.current = release;
+    const events = ['mousedown', 'mousemove', 'mouseup'] as const;
+    for (const type of events) canvas.addEventListener(type, track, true);
+    canvas.addEventListener('blur', release);
+    window.addEventListener('blur', release);
+    return () => {
+      release();
+      for (const type of events) canvas.removeEventListener(type, track, true);
+      canvas.removeEventListener('blur', release);
+      window.removeEventListener('blur', release);
+    };
+  }, [client, target]);
+
   // Keep noVNC's own canvas, resize observer and pointer coordinates intact.
   // A modal dialog can escape the inspector's clipping and traps focus natively.
   useLayoutEffect(() => {
     if (expanded) dialog.current?.showModal();
     else if (dialog.current?.open) dialog.current.close();
     frame.current?.append(target);
-    return () => target.remove();
+    return () => {
+      releaseInput.current();
+      target.remove();
+    };
   }, [target, expanded]);
 
   useLayoutEffect(() => {
-    if (!visible) setExpanded(false);
+    if (!visible) {
+      releaseInput.current();
+      setExpanded(false);
+    }
   }, [visible]);
 
   useLayoutEffect(() => {
     const rfb = client.current;
     if (!rfb) return;
-    rfb.scaleViewport = fit;
+    releaseInput.current();
+    rfb.viewOnly = viewOnly;
+    // Some servers send a transparent cursor until the first mouse move.
+    rfb.showDotCursor = !viewOnly;
     const canvas = target.querySelector('canvas');
     if (canvas) {
       canvas.setAttribute(
@@ -55,11 +117,45 @@ export function ScreenDisplay({
       // before noVNC consumes the keystroke on its canvas.
       canvas.tabIndex = viewOnly ? -1 : 0;
     }
-  }, [client, fit, target, viewOnly]);
+  }, [client, target, viewOnly]);
+
+  useLayoutEffect(() => {
+    // Moving the canvas can leave noVNC waiting for a deferred resize
+    // callback. Recompute in the attached surface before the next paint.
+    const rfb = client.current;
+    if (!visible || !rfb || (expanded && !dialog.current?.open)) return;
+    rfb.scaleViewport = fit;
+    if (!fit) return;
+    // WebKit can defer noVNC's animation frame after a drawer change.
+    // Check the rendered canvas, even when the inspector returned to
+    // its previous size between checks. Only noVNC should rescale it.
+    const surface = frame.current;
+    const canvas = target.querySelector('canvas');
+    if (!surface || !canvas) return;
+    const checkSize = () => {
+      if (client.current !== rfb || !canvas.width || !canvas.height) return;
+      const scale = Math.min(
+        surface.clientWidth / canvas.width,
+        surface.clientHeight / canvas.height,
+      );
+      if (
+        scale > 0 &&
+        (Math.abs(canvas.clientWidth - canvas.width * scale) > 1 ||
+          Math.abs(canvas.clientHeight - canvas.height * scale) > 1)
+      )
+        rfb.scaleViewport = true;
+    };
+    const timer = window.setInterval(checkSize, 1000);
+    document.addEventListener('visibilitychange', checkSize);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', checkSize);
+    };
+  }, [client, expanded, fit, target, visible]);
 
   const content = (
     <>
-      <div className="coven-screen-bar">
+      <div className="coven-screen-bar coven-screen-tools">
         {expanded ? <strong>{name}</strong> : null}
         <label className="coven-screen-toggle">
           <input
@@ -103,7 +199,9 @@ export function ScreenDisplay({
             <FamButton size="sm" onClick={() => client.current?.sendKey(0xff1b, 'Escape')}>
               Send Escape
             </FamButton>
-            <span>Press Escape to return to controls.</span>
+            <span className="coven-screen-hint">
+              <strong>Control on.</strong> Escape returns to controls.
+            </span>
           </>
         ) : null}
       </div>
@@ -111,10 +209,14 @@ export function ScreenDisplay({
         ref={frame}
         className="coven-screen-surface"
         data-testid="screen-surface"
+        data-view-only={viewOnly}
         onKeyDownCapture={(event) => {
-          if (event.key === 'Escape' && !viewOnly) {
+          // noVNC releases its keyboard listener in view-only mode. Keep
+          // typing on a focused desktop out of Chat's type-to-compose path.
+          if (viewOnly || event.key === 'Escape') event.stopPropagation();
+          if (event.key === 'Escape') {
             event.preventDefault();
-            event.stopPropagation();
+            releaseInput.current();
             toggle.current?.focus();
           }
         }}

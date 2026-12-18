@@ -321,6 +321,7 @@ export async function installRuntimeFixture(
         machines: [
           { id: 'design', name: 'Design desktop', status: 'ready' },
           { id: 'research', name: 'Research', status: 'sleeping' },
+          { id: 'worker', name: 'Build worker', status: 'headless' },
         ],
       };
       let relayCount = 0;
@@ -334,6 +335,7 @@ export async function installRuntimeFixture(
       ): string => {
         const callback = channelCallback(channel);
         let index = 0;
+        let buttons = 0;
         // The host answers after a network round trip, never inside the call
         // that asked; the index keeps the frames in order.
         const frame = (tag: number, payload: number[] = []) => {
@@ -376,6 +378,16 @@ export async function installRuntimeFixture(
         frame(0, ascii('RFB 003.008\n'));
         relays.set(id, {
           send(bytes) {
+            // noVNC flushes each input separately. Observe only the event
+            // kind and mouse position, never typed characters or credentials.
+            if (stage === 'normal' && screenDirectory) {
+              if (bytes[0] === 4 && bytes.length === 8) record('screen_key', { down: bytes[1] });
+              if (bytes[0] === 5 && bytes.length === 6 && buttons !== bytes[1]) {
+                buttons = bytes[1] ?? 0;
+                const view = new DataView(Uint8Array.from(bytes).buffer);
+                record('screen_click', { buttons, x: view.getUint16(2), y: view.getUint16(4) });
+              }
+            }
             pending = [...pending, ...bytes];
             while (stage !== 'normal' && pending.length >= need[stage]) {
               const received = pending.length;
