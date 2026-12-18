@@ -19,6 +19,7 @@ to the history table.
 | [Remote screens](remote-screens.md) | Tailscale discovery, optional WorkOS and cloud configuration, verification and rollback |
 | [Recall](recall.md) | Historical evidence, search storage and recovery |
 | [canary-token.md](canary-token.md) | The `CANARY_TOKEN` cross-repository checkouts in CI |
+| [Desktop performance](desktop-performance.md) | Repeat typing, startup, reopening and resumed-turn checks on disposable data |
 | [design-authority.md](design-authority.md) | Which design tokens rule each visual role in the window |
 | [engine-migration.md](engine-migration.md) | Moving Chat off the Coven Code engine: what depends on it, the evidence matrix and the gates (#839) |
 | [developer-toolchains.md](developer-toolchains.md) | Pinned tool versions, dev ports, CI image credentials |

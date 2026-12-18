@@ -481,7 +481,7 @@ fn check() -> Result<Value, String> {
             }));
         }
     };
-    // Keep the audit and all related reads on the same qualified executable.
+    // Keep the audit and all related reads on the same qualified path.
     // The next setup check starts from discovery again.
     Ok(check_selected(&selected, &release, claude))
 }
@@ -901,8 +901,11 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let cli = temp.path().join("coven");
         let log = temp.path().join("coven.log");
+        // A resolved but absent ledger is valid on first use. Simulate a bad
+        // paths response later without reopening the executable for writing.
         fs::write(&cli, r#"#!/bin/sh
 echo "$*" >> "$0.log"
+if [ -f "$0.invalid" ]; then echo '{}'; exit 0; fi
 case "$*" in
   'config paths --json') echo '{"schema":"coven.config.paths","version":1,"surfaces":[{"id":"store.session_ledger","status":"resolved","path":"'"${0%/*}"'/coven.sqlite3"}]}' ;;
   'engine status --json') echo '{"installed":false}' ;;
@@ -922,7 +925,7 @@ esac
             "config paths --json\nengine status --json\nfamiliars --json\nadapter list --json\n"
         );
         fs::write(&log, "").unwrap();
-        fs::write(&cli, "#!/bin/sh\necho \"$*\" >> \"$0.log\"\necho '{}'\n").unwrap();
+        fs::write(cli.with_extension("invalid"), "").unwrap();
         let report = check_selected(&cli, &release, SignIn::Missing);
         assert!(report["coven"]["databaseProblem"].is_string());
         assert_eq!(fs::read_to_string(&log).unwrap(), "config paths --json\n");
