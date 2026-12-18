@@ -79,6 +79,8 @@ This is the native persistence milestone under [#612](https://github.com/OpenCov
 
 ## Build and verify
 
+For the separate, opt-in [encrypted snapshot check](mobile-transport-check.md), use a disposable transport identity. The shipping companion still uses the pairing flow above.
+
 Requires Xcode with an iOS 18+ simulator, XcodeGen, the repository's Node toolchain and Rust 1.95.0. Generate the Xcode project with:
 
 ```sh

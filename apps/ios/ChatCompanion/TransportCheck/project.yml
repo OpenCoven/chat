@@ -1,0 +1,20 @@
+name: TransportCheck
+targets:
+  TransportCheck:
+    type: application
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources: [Sources]
+    dependencies:
+      - framework: CovenMobile.xcframework
+        embed: false
+    settings:
+      DEVELOPMENT_TEAM: 9LR8Z8UQ9X
+      PRODUCT_BUNDLE_IDENTIFIER: ai.opencoven.chat.transportcheck
+      GENERATE_INFOPLIST_FILE: YES
+      INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Test a disposable encrypted Chat connection to your Mac."
+      INFOPLIST_KEY_UILaunchScreen_Generation: YES
+      INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+      SWIFT_VERSION: "5.10"
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: CHAT_MOBILE_TRANSPORT
+      CODE_SIGN_STYLE: Automatic
