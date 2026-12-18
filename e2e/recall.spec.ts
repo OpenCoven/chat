@@ -101,8 +101,18 @@ for (const width of [1440, 900, 480]) {
       await page.getByRole('button', { name: 'Timeline', exact: true }).click();
       await expect(hit).toBeVisible();
       await expect(page.locator('.recall output')).toContainText('1 result for “archive”');
+      await search.press('Enter');
+      await expect(hit).toBeFocused();
+      await hit.press('ArrowUp');
+      await expect(search).toBeFocused();
       // A filter shows as a removable chip; Clear all removes it and the words.
       await page.getByRole('button', { name: 'Filters', exact: true }).click();
+      await page.getByRole('button', { name: 'Today', exact: true }).click();
+      await expect(page.getByLabel('From', { exact: true })).toHaveValue(/^[0-9]{4}-/);
+      await page.screenshot({ path: info.outputPath('today.png') });
+      await page.getByRole('button', { name: 'Clear dates' }).click();
+      await expect(search).toHaveValue('archive');
+      await expect(page.getByLabel('From', { exact: true })).toBeFocused();
       await page.getByRole('button', { name: 'Last month' }).click();
       await page.keyboard.press('Escape');
       await expect(page.getByRole('button', { name: /^Remove filter: / })).toBeVisible();

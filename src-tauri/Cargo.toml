@@ -13,6 +13,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [features]
 phase1-conformance = []
 companion-fixture = []
+mobile-transport = ["dep:coven-mobile-transport", "dep:anyhow", "dep:p256"]
 
 [[bin]]
 name = "phase1-native-rpc"
@@ -29,6 +30,9 @@ serde_json = { version = "=1.0.145", features = ["preserve_order"] }
 tauri-build = { version = "=2.6.2", features = [] }
 
 [dependencies]
+coven-mobile-transport = { optional = true, git = "https://github.com/OpenCoven/coven.git", rev = "05873c48d22d21b7956a8625ee8d6875ad9ab4b6" }
+anyhow = { version = "=1.0.104", optional = true }
+p256 = { optional = true, version = "=0.14.0", default-features = false, features = ["ecdsa", "std"] }
 async-trait = "=0.1.89"
 # Direct so the Windows build does not depend on rustls happening to enable
 # prebuilt-nasm: aws-lc-sys refuses to build on Windows without NASM otherwise.
@@ -102,3 +106,7 @@ zbus-secret-service-keyring-store = { version = "=1.0.1", features = ["crypto-ru
 
 [patch.crates-io]
 glib = { path = "../vendor/glib-0.18.5" }
+
+[[example]]
+name = "mobile-snapshot"
+required-features = ["companion-fixture", "mobile-transport"]

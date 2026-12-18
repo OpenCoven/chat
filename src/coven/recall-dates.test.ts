@@ -57,6 +57,7 @@ describe('labels', () => {
   });
 
   it('names a range the way the chip shows it', () => {
+    expect(rangeLabel('2026-12-01', '2026-12-01', now)).toBe('Dec 1');
     expect(rangeLabel('2026-12-01', '2026-12-07', now)).toBe('Dec 1 – Dec 7');
     expect(rangeLabel('2026-12-01', '', now)).toBe('From Dec 1');
     expect(rangeLabel('', '2026-12-07', now)).toBe('Through Dec 7');

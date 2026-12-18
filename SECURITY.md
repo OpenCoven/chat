@@ -37,7 +37,7 @@ OpenCoven Chat does not persist authenticated conversation bodies in IndexedDB, 
   between familiars (#782): which familiars and chats each one linked, when it
   started and how it ended. It holds no brief or reply text; those stay in the
   transcripts. On macOS and Linux only your user account can read it. It keeps
-  the newest 200 handoffs.
+  the newest 200 handoffs. After explicit confirmation, Chat moves a damaged list to a private `chat-handoffs-<uuid>.bak` beside the original. This preserves the original file and its permissions. Chat never reads the backup as active history.
 - **Attachments.** Files you attach, and the message sent with them, are kept
   in `coven-attachments/`, up to 64 MiB in total. On macOS and Linux only your
   user account can read them. **Delete chat** removes the attachments of the

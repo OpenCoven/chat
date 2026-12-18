@@ -19,6 +19,7 @@ import {
   highlight,
   lastMonth,
   lastWeek,
+  localDate,
   rangeLabel,
   timeLabel,
 } from './recall-dates';
@@ -111,6 +112,11 @@ function moveBetweenResults(event: ReactKeyboardEvent<HTMLElement>) {
   if (!RESULT_KEYS.has(event.key) || !target.classList.contains('recall-hit')) return;
   const hits = [...event.currentTarget.querySelectorAll<HTMLElement>('.recall-hit')];
   const at = hits.indexOf(target);
+  if (at === 0 && event.key === 'ArrowUp') {
+    event.preventDefault();
+    event.currentTarget.querySelector<HTMLInputElement>('.recall-search input')?.focus();
+    return;
+  }
   const next =
     event.key === 'Home'
       ? 0
@@ -503,6 +509,8 @@ export function Recall({
   const [allGroups, setAllGroups] = useState(false);
   const filterButton = useRef<HTMLButtonElement>(null);
   const filterPanel = useRef<HTMLDivElement>(null);
+  const fromDate = useRef<HTMLInputElement>(null);
+  const throughDate = useRef<HTMLInputElement>(null);
   const searchId = useId();
   const filtersId = useId();
   useEffect(() => {
@@ -533,6 +541,7 @@ export function Recall({
       window.removeEventListener('keydown', onEscape, true);
     };
   }, [filtersOpen]);
+  const localToday = localDate(new Date());
   const invalidDates = Boolean(after && before && after > before);
   const longQuery = bytes(query) > 512;
   const invalid = invalidDates || longQuery;
@@ -775,9 +784,17 @@ export function Recall({
     resetPage();
     search.current?.focus();
   }
-  function closeFilters(refocus: boolean) {
+  function applyDates() {
+    // Collect any committed DOM values even if no change event fired.
+    // WebKit may keep individual segments private until the next step.
+    if (fromDate.current && throughDate.current) {
+      range(fromDate.current.value, throughDate.current.value);
+    }
+  }
+  function finishFilters() {
+    applyDates();
     setFiltersOpen(false);
-    if (refocus) filterButton.current?.focus();
+    filterButton.current?.focus();
   }
   // Invalid input searches nothing, so nothing from an earlier search shows.
   const shown = invalid ? undefined : page;
@@ -849,6 +866,22 @@ export function Recall({
               autoComplete="off"
               value={query}
               onChange={(e) => filter(setQuery, e.target.value)}
+              onKeyDown={(event) => {
+                if (
+                  event.key !== 'Enter' ||
+                  event.nativeEvent.isComposing ||
+                  pending ||
+                  invalid ||
+                  searchError
+                )
+                  return;
+                const first = panel.current?.querySelector<HTMLButtonElement>('.recall-hit');
+                if (first) {
+                  event.preventDefault();
+                  setFiltersOpen(false);
+                  first.focus();
+                }
+              }}
               placeholder="Search words"
               aria-describedby={`${searchId}-tip`}
             />
@@ -872,7 +905,8 @@ export function Recall({
           </button>
         </div>
         <small id={`${searchId}-tip`} className="recall-tip">
-          End a word with * to match its beginning, such as arch*.
+          End a word with * to match its beginning, such as arch*. Enter moves to the first result.
+          Press Up on that result to return to search.
         </small>
         <fieldset className="recall-views" aria-label="Recall view">
           {['Timeline', 'Topics', 'Projects', 'Memory'].map((v) => (
@@ -901,6 +935,16 @@ export function Recall({
             <div className="recall-range">
               <button
                 type="button"
+                aria-pressed={after === localToday && before === localToday}
+                onClick={() => {
+                  const day = localDate(new Date());
+                  range(day, day);
+                }}
+              >
+                Today
+              </button>
+              <button
+                type="button"
                 aria-pressed={after === lastWeek()[0] && before === lastWeek()[1]}
                 onClick={() => range(...lastWeek())}
               >
@@ -914,20 +958,35 @@ export function Recall({
                 Last month
               </button>
             </div>
+            <span hidden id={`${filtersId}-steps`}>
+              To use the date steppers, choose Today first, then adjust the dates.
+            </span>
             <div className="recall-dates">
               <label>
                 From
                 <input
                   type="date"
+                  aria-describedby={!after && !before ? `${filtersId}-steps` : undefined}
                   value={after}
                   onChange={(e) => filter(setAfter, e.target.value)}
+                  ref={fromDate}
+                  onBlur={applyDates}
                 />
               </label>
               <label>
                 Through
                 <input
                   aria-invalid={invalidDates}
+                  aria-describedby={
+                    invalidDates
+                      ? `${filtersId}-error`
+                      : !after && !before
+                        ? `${filtersId}-steps`
+                        : undefined
+                  }
                   type="date"
+                  ref={throughDate}
+                  onBlur={applyDates}
                   value={before}
                   onChange={(e) => filter(setBefore, e.target.value)}
                 />
@@ -956,7 +1015,17 @@ export function Recall({
               </label>
             )}
             <div className="recall-filters-foot">
-              <button type="button" onClick={() => closeFilters(true)}>
+              <button
+                type="button"
+                disabled={!after && !before}
+                onClick={() => {
+                  range('', '');
+                  fromDate.current?.focus();
+                }}
+              >
+                Clear dates
+              </button>
+              <button type="button" onClick={finishFilters}>
                 Done
               </button>
             </div>
@@ -1082,7 +1151,11 @@ export function Recall({
       ) : (
         words(query).length > 12 && <small>Only the first 12 words are searched.</small>
       )}
-      {invalidDates && <p role="alert">Choose an end date on or after the start date.</p>}
+      {invalidDates && (
+        <p id={`${filtersId}-error`} role="alert">
+          Choose an end date on or after the start date.
+        </p>
+      )}
       {(error || searchError) && (
         <InspectorNotice
           tone="danger"

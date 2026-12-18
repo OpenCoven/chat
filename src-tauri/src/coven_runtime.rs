@@ -1920,6 +1920,19 @@ pub(crate) fn transcripts_dir(data: &Path, create: bool) -> Result<PathBuf, Stri
 }
 
 pub(crate) fn read_local_events(data: &Path, id: &str) -> Result<Option<Vec<Value>>, String> {
+    let mut remaining = TRANSCRIPT_LIMIT;
+    read_budgeted_events(data, id, &mut remaining)
+}
+
+const TOO_LARGE: &str = "Saved Coven transcript is invalid or too large.";
+
+/// Charge bytes before parsing, including malformed JSON. Oversized files
+/// cost only a stat, so later small turns can still fit.
+fn read_budgeted_events(
+    data: &Path,
+    id: &str,
+    remaining: &mut usize,
+) -> Result<Option<Vec<Value>>, String> {
     validate_id(id)?;
     let transcript = transcripts_dir(data, false)?.join(format!("{id}.jsonl"));
     if transcript
@@ -1928,16 +1941,21 @@ pub(crate) fn read_local_events(data: &Path, id: &str) -> Result<Option<Vec<Valu
     {
         let metadata = fs::symlink_metadata(&transcript)
             .map_err(|_| "Cannot inspect saved Coven transcript.")?;
-        if !metadata.is_file() || metadata.len() > TRANSCRIPT_LIMIT as u64 {
-            return Err("Saved Coven transcript is invalid or too large.".into());
+        if metadata.len() > *remaining as u64 && metadata.is_file() {
+            return Err(TOO_LARGE.into());
+        }
+        if !metadata.is_file() {
+            return Err("Saved Coven transcript is invalid.".into());
         }
         let mut bytes = Vec::new();
-        File::open(transcript)
+        let read = File::open(transcript)
             .map_err(|_| "Cannot read saved Coven transcript.")?
-            .take((TRANSCRIPT_LIMIT + 1) as u64)
-            .read_to_end(&mut bytes)
-            .map_err(|_| "Cannot read saved Coven transcript.")?;
-        if bytes.len() > TRANSCRIPT_LIMIT {
+            .take((*remaining + 1) as u64)
+            .read_to_end(&mut bytes);
+        let available = *remaining;
+        *remaining = available.saturating_sub(bytes.len());
+        read.map_err(|_| "Cannot read saved Coven transcript.")?;
+        if bytes.len() > available {
             return Err("Saved Coven transcript exceeds the safety limit.".into());
         }
         let events = bytes
@@ -2066,6 +2084,7 @@ pub(crate) async fn coven_runtime_handoffs(
     app: AppHandle,
     state: State<'_, CovenRuntimeState>,
     familiar_id: String,
+    reset_unreadable: Option<String>,
 ) -> Result<Value, String> {
     let data = app
         .path()
@@ -2079,6 +2098,13 @@ pub(crate) async fn coven_runtime_handoffs(
             .keys()
             .cloned()
             .collect::<Vec<_>>();
+        if let Some(token) = reset_unreadable {
+            validate_id(&familiar_id)?;
+            if !active.is_empty() {
+                return Err("Wait for the current run to finish before resetting handoffs.".into());
+            }
+            return handoffs::reset(&data, &token);
+        }
         handoffs::list(&data, &familiar_id, |run| active.iter().any(|id| id == run))
     })
     .await

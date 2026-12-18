@@ -536,3 +536,5 @@ fn lan_ip() -> Result<std::net::Ipv4Addr, String> {
 }
 #[cfg(any(test, feature = "companion-fixture"))]
 pub mod fixture;
+#[cfg(feature = "mobile-transport")]
+pub mod remote;

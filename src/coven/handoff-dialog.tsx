@@ -65,7 +65,11 @@ export function HandoffDialog({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: each step moves focus to its first control.
   useEffect(() => {
-    dialog.current?.querySelector<HTMLElement>('[data-handoff-focus]')?.focus();
+    const node = dialog.current;
+    (
+      node?.querySelector<HTMLElement>('input:checked') ??
+      node?.querySelector<HTMLElement>('[data-handoff-focus]')
+    )?.focus();
   }, [step]);
 
   function close() {
@@ -102,7 +106,7 @@ export function HandoffDialog({
           </h2>
           <p>
             {step === 'choose'
-              ? 'Choose who takes this on and write what they need to know. Their reply stays in their chat; you can bring it back here from Handoffs.'
+              ? 'Choose a familiar and write a brief. Bring their reply back from Handoffs.'
               : `This is exactly what ${receiver ? displayName(receiver) : 'they'} will get, in their own chat.`}
           </p>
         </header>
@@ -111,37 +115,39 @@ export function HandoffDialog({
             {candidates.length ? (
               <fieldset className="coven-handoff-choices">
                 <legend>Hand off to</legend>
-                {candidates.map((familiar, index) => (
-                  <label key={familiar.id} className="coven-handoff-choice">
-                    <input
-                      type="radio"
-                      name="handoff-receiver"
-                      value={familiar.id}
-                      checked={to === familiar.id}
-                      onChange={() => setTo(familiar.id)}
-                      {...(index === 0 ? { 'data-handoff-focus': true } : {})}
-                    />
-                    {/* The name is right beside it; spoken, the initial read "F Finch". */}
-                    <span aria-hidden="true">
-                      <FamiliarAvatar
-                        name={displayName(familiar)}
-                        avatarUrl={familiar.avatarUrl}
-                        size={22}
+                <div className="coven-handoff-options">
+                  {candidates.map((familiar, index) => (
+                    <label key={familiar.id} className="coven-handoff-choice">
+                      <input
+                        type="radio"
+                        name="handoff-receiver"
+                        value={familiar.id}
+                        checked={to === familiar.id}
+                        onChange={() => setTo(familiar.id)}
+                        {...(index === 0 ? { 'data-handoff-focus': true } : {})}
                       />
-                    </span>
-                    <span className="coven-handoff-choice-text">
-                      <span className="coven-handoff-choice-name">{displayName(familiar)}</span>
-                      <span className="coven-handoff-choice-id">
-                        {familiar.role ? `${familiar.id} · ${familiar.role}` : familiar.id}
+                      {/* The name is right beside it; spoken, the initial read "F Finch". */}
+                      <span aria-hidden="true">
+                        <FamiliarAvatar
+                          name={displayName(familiar)}
+                          avatarUrl={familiar.avatarUrl}
+                          size={22}
+                        />
                       </span>
-                    </span>
-                  </label>
-                ))}
+                      <span className="coven-handoff-choice-text">
+                        <span className="coven-handoff-choice-name">{displayName(familiar)}</span>
+                        <span className="coven-handoff-choice-id">
+                          {familiar.role ? `${familiar.id} · ${familiar.role}` : familiar.id}
+                        </span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
               </fieldset>
             ) : (
               <p className="coven-handoff-note" data-handoff-focus tabIndex={-1}>
                 There's no other familiar to hand this to. Add one in Coven, then choose Refresh
-                Coven in Settings.
+                local data in Settings → About.
               </p>
             )}
             <label className="coven-handoff-label" htmlFor={briefId}>
@@ -155,6 +161,11 @@ export function HandoffDialog({
               onChange={(event) => setBrief(event.target.value)}
               placeholder="What should they do, and what do they need to know?"
             />
+            {!tooLong && bytes >= HANDOFF_PROMPT_LIMIT_BYTES * 0.8 ? (
+              <output className="coven-handoff-note">
+                {(HANDOFF_PROMPT_LIMIT_BYTES - bytes).toLocaleString('en-US')} bytes left
+              </output>
+            ) : null}
             {tooLong ? (
               <output className="coven-handoff-warning">
                 The brief is {bytes.toLocaleString('en-US')} bytes; a handoff carries up to{' '}

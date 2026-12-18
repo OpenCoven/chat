@@ -340,7 +340,20 @@ describe('Phase 1 specification guards', () => {
 
     expect(manifest).toMatch(/\[features\]\s+phase1-conformance = \[\]/);
     const features = manifest.match(/\[features\]\r?\n([\s\S]*?)(?=\r?\n\[|$)/)?.[1];
-    expect(features?.trim()).toBe('phase1-conformance = []\ncompanion-fixture = []');
+    expect(features?.trim().split(/\r?\n/)).toEqual([
+      'phase1-conformance = []',
+      'companion-fixture = []',
+      'mobile-transport = ["dep:coven-mobile-transport", "dep:anyhow", "dep:p256"]',
+    ]);
+    expect(manifest).toContain(
+      'name = "mobile-snapshot"\nrequired-features = ["companion-fixture", "mobile-transport"]',
+    );
+    expect(readText('src-tauri/src/companion/mod.rs')).toContain(
+      '#[cfg(feature = "mobile-transport")]\npub mod remote;',
+    );
+    expect(readText('src-tauri/src/companion/remote/mod.rs')).toContain(
+      '#[cfg(feature = "companion-fixture")]\npub mod fixture;',
+    );
     expect(manifest).toMatch(
       /name = "companion-fixture"\s+path = "src\/bin\/companion-fixture\.rs"\s+required-features = \["companion-fixture"\]/,
     );

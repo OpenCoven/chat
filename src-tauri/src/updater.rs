@@ -19,9 +19,15 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// Whether a newer release is published, without downloading it.
 #[tauri::command]
 pub(crate) async fn updater_check(app: AppHandle) -> Result<Value, String> {
+    // A manual recheck replaces the offer, including on error. Avoid
+    // leaving a menu action that Settings can no longer fulfil.
+    #[cfg(target_os = "macos")]
+    crate::context_menu::set_update_available(&app, false);
     let current = app.package_info().version.to_string();
     let updater = app.updater().map_err(|error| check_failed(&error))?;
     let update = network_request(updater.check(), CHECK_TIMEOUT, check_failed).await?;
+    #[cfg(target_os = "macos")]
+    crate::context_menu::set_update_available(&app, update.is_some());
     Ok(match update {
         Some(update) => json!({
             "available": true,
@@ -37,6 +43,8 @@ pub(crate) async fn updater_check(app: AppHandle) -> Result<Value, String> {
 /// Refused while a run is active; no run can start until it finishes or fails.
 #[tauri::command]
 pub(crate) async fn updater_install(app: AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    crate::context_menu::set_update_available(&app, false);
     let state = app.state::<CovenRuntimeState>();
     with_update_hold(&state, install(&app, &state)).await?;
     app.restart()

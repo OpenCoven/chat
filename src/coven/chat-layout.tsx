@@ -7,6 +7,7 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useMemo,
@@ -34,7 +35,7 @@ import type {
   PermissionLogEntry,
 } from '../lib/coven-runtime';
 import type { ScreenRelay } from '../lib/screen-relay';
-import { defaultUpdateStore } from '../lib/updater';
+import { defaultUpdateStore, onInstallUpdate } from '../lib/updater';
 import { type SetWindowTitle, windowTitle } from '../lib/window-title';
 import { Composer } from '../ui/composer';
 import { MenuPortalContainer } from '../ui/dropdown-menu';
@@ -100,7 +101,7 @@ import {
   formatUpdatedCaption,
 } from './relative-time';
 import { type LoadRfb, ScreenViewer } from './screen-viewer';
-import { SettingsDialog, type SettingsSection } from './settings-dialog';
+import { isApplePlatform, SettingsDialog, type SettingsSection } from './settings-dialog';
 import { SetupStep } from './setup-step';
 import { UpdatesPanel, useUpdateState } from './updates-panel';
 import { useNow } from './use-now';
@@ -218,7 +219,7 @@ export type ChatLayoutProps = Readonly<{
     | ((toFamiliarId: string, brief: string, options: RunOptions) => Promise<boolean>)
     | undefined;
   /** Handoffs a familiar sent or received; absent, the Handoffs tab says so. */
-  listHandoffs?: ((familiarId: string) => Promise<CovenHandoff[]>) | undefined;
+  listHandoffs?: ((familiarId: string, token?: string) => Promise<CovenHandoff[]>) | undefined;
   /** Changes when a handoff's turn starts, so an open Handoffs tab shows it working. */
   handoffsStarted?: number;
   /** The model the conversation's latest run reported; absent or empty when none did. */
@@ -947,9 +948,22 @@ export function ChatLayout(props: ChatLayoutProps) {
   const [settings, setSettings] = useState<SettingsSection | null>(null);
   const settingsOpener = useRef<HTMLElement | null>(null);
   const update = useUpdateState();
+  const installFromMenu = useEffectEvent(() => {
+    if (defaultUpdateStore.state().kind !== 'available') return;
+    if (!settings) settingsOpener.current = activeControl();
+    setSettings('about');
+    if (!props.busy) void defaultUpdateStore.install();
+  });
+  useEffect(() => {
+    if (isApplePlatform()) return onInstallUpdate(installFromMenu);
+  }, []);
   // One quiet check shortly after launch; About › Updates checks on demand (#356).
   useEffect(() => {
-    const timer = setTimeout(() => void defaultUpdateStore.check({ quiet: true }), 10_000);
+    const timer = setTimeout(() => {
+      // An earlier manual check already owns the visible offer or failure.
+      if (defaultUpdateStore.state().kind === 'idle')
+        void defaultUpdateStore.check({ quiet: true });
+    }, 10_000);
     return () => clearTimeout(timer);
   }, []);
   const searchRef = useRef<HTMLInputElement>(null);

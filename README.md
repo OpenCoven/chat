@@ -28,7 +28,7 @@ On Fedora, use the new AppImage directly if the old window could not open. On Ub
 | iPhone companion | Distributed separately through TestFlight | Requires a paired, awake Mac on the same local network; [companion guide](docs/iphone-companion.md) |
 | Browser preview | Developer UI preview only | Cannot reach Coven or run chats; use the desktop app |
 
-This is early `0.x` software. Chat checks for updates and installs one only when you choose **Restart to update** (see [Updates](#updates)). Versions through v0.1.2 can't update themselves, so install a newer one from the Releases page by hand. Check the release notes and verify your installer against that release's `SHA256SUMS`. The README describes current source; a published installer may not include changes merged after its tag.
+This is early `0.x` software. Chat checks for updates and installs one only when you ask it to restart and update (see [Updates](#updates)). Versions through v0.1.2 can't update themselves, so install a newer one from the Releases page by hand. Check the release notes and verify your installer against that release's `SHA256SUMS`. The README describes current source; a published installer may not include changes merged after its tag.
 
 **Access matters:** familiar chats run with full access under your desktop user account. An ordinary message can change files and run commands beyond the familiar's workspace without an approval prompt. Declared project access does not limit the run. Read **Settings → Access** before sending work, including from a paired phone.
 
@@ -198,11 +198,10 @@ another familiar.
 If a handoff doesn't start, Chat says why and keeps the brief you wrote: **Hand off…** in the same
 chat opens with it again. Like a draft, it's kept in memory only.
 
-The inspector's **Handoffs** tab lists the handoffs a familiar sent and received, each with how it
-went: still working, finished, stopped, couldn't finish, cut off because Chat closed, or its chat
-deleted. A handoff you sent shows the other familiar's reply. **Add result to message** quotes the
-reply into your draft and never sends it. If Chat can't read its handoff records, the tab says so
-and offers **Try again**, rather than showing an empty list.
+The inspector’s **Handoffs** tab shows the 20 most recent handoffs you sent or received. A missing reply keeps its recorded outcome. Only a deleted chat is labelled deleted. If a reply is partial, you can read it here. For finished replies you received back, **Add result to message** quotes the reply into your draft and never sends it. If the list can’t fit the entire turn, open the receiving chat to read it.
+
+If Chat can’t read the list, choose **Try again**. If the list is damaged or from a newer version, **Reset handoff list…** offers **Back up and reset**. This keeps a backup and starts a fresh list for all familiars. Chats and drafts stay in place.
+
 Opening the other familiar's chat from a handoff also works when that chat is archived.
 
 Chat runs one turn at a time, so a handoff waits for the current run to finish or be stopped. A
@@ -327,7 +326,7 @@ The presets include GPT-6 Astra, GPT-6.1 Sol, GPT-6.1 Terra and GPT-6 Luna, plus
 
 ### Updates
 
-Chat checks for a newer release a few seconds after it opens, and again whenever you choose **Check for updates** under **About**. When one is available, a dot appears on the settings (sliders) button above the familiar list, and **About** shows the new version and its notes. Nothing installs until you choose **Restart to update**. Chat then downloads the update, checks its signature against the key built into the app, installs it, and restarts. **Restart to update** waits while a reply is running, because restarting would end it. If a check or an install fails, **About** says so in plain words, and **Copy update details** copies the full error.
+Chat checks for a newer release a few seconds after it opens, and again whenever you choose **Check for updates** under **About**. When one is available, a dot appears on the settings (sliders) button above the familiar list, and **About** shows the new version and its notes. Choose **Restart to update** in Settings to install it. On macOS, you can also choose **Coven Chat › Install Update and Restart** directly below **About Coven Chat** when an update is available. Chat then downloads the update, checks its signature against the key built into the app, installs it, and restarts. If a reply is running, finish or stop it before choosing either command. If a check or an install fails, **About** says so in plain words, and **Copy update details** copies the full error.
 
 Chat looks for updates in one place: the `updater` release on [GitHub](https://github.com/OpenCoven/chat/releases). Versions before the first release with the updater can't update themselves, so install that release by hand.
 
@@ -447,7 +446,7 @@ description is the draft, or else the last message.
 The thread header captions the familiar's name with when their chat last moved (hover for the full
 timestamp). An empty thread shows the familiar's purpose under its heading.
 
-Open **Recall** in the details panel to search this familiar’s saved chats. Search by whole words or use a trailing asterisk for a prefix such as `arch*`. Switch between Timeline, Topics, Projects and Memory. **Filters** holds the date range, *Decisions only* and the memory type. Each filter that's on shows as a chip under the search: remove one with its ×, or choose **Clear all** to reset the search and every filter in the current view. Escape closes the filters. In the results, Up and Down move between results, Home and End jump to the first and last, and Enter opens one. After each search a screen reader hears one summary, such as “3 results for release” or “No results for release”. While a new search runs, the last results stay in place, dimmed, until the new ones arrive. **Load more** adds the next results below and moves focus to the first one it added. Dates and the date filters follow your own time zone, so From and Through cover those whole days where you are. The words you searched for are highlighted in each result. In Topics or Projects, choose a group to filter by it. **Edit** under the group renames it, merges it into another one you pick, or hides it, and **Local history** lists those changes so you can undo them. Recall searches the first 12 words of a query up to 512 UTF-8 bytes. Selecting a result opens its original turn. **Results** goes back to the result you're reading, and **Latest** returns to the current conversation. You can keep reading an earlier exchange as a reply arrives.
+Open **Recall** in the details panel to search this familiar’s saved chats. Search by whole words or use a trailing asterisk for a prefix such as `arch*`. Switch between Timeline, Topics, Projects and Memory. **Filters** holds the date range, *Decisions only* and the memory type. Each filter that's on shows as a chip under the search: remove one with its ×, or choose **Clear all** to reset the search and every filter in the current view. Escape closes the filters. Press Enter in the search field to focus the first result when the search is ready. Up from the first result returns to search. **Today** selects your local day and **Clear dates** leaves your other filters and search words in place. On macOS, choose **Today** before using accessibility steppers to adjust dates. Check the chip to confirm the range. In the results, Up and Down move between results, Home and End jump to the first and last, and Enter opens one. After each search a screen reader hears one summary, such as “3 results for release” or “No results for release”. While a new search runs, the last results stay in place, dimmed, until the new ones arrive. **Load more** adds the next results below and moves focus to the first one it added. Dates and the date filters follow your own time zone, so From and Through cover those whole days where you are. The words you searched for are highlighted in each result. In Topics or Projects, choose a group to filter by it. **Edit** under the group renames it, merges it into another one you pick, or hides it, and **Local history** lists those changes so you can undo them. Recall searches the first 12 words of a query up to 512 UTF-8 bytes. Selecting a result opens its original turn. **Results** goes back to the result you're reading, and **Latest** returns to the current conversation. You can keep reading an earlier exchange as a reply arrives.
 
 Expand **Memory and context** to review a quote before adding it to your draft. Edit or remove the text before sending. **Remove quote from draft** matches the whole quoted block, including its date. If you edit the block, remove your version directly in the composer. Pin a note, correct it or retract it without changing the original exchange. A pinned memory shows under its result with its type and when it changed; a note or subject near its limit shows how much room is left. A suggested memory needs your review. Repository mentions grant no access. See [Recall and recovery](docs/recall.md).
 
@@ -542,7 +541,7 @@ Wide code and tables scroll inside the message. Raw HTML is disabled, and remote
 aren't fetched automatically. Only web (`http` and `https`) links and in-page `#` links stay links;
 any other destination shows as plain text. Each reply has a **Copy** control that copies its
 Markdown source, and so do your own messages. Each fenced code block names its language and has its
-own **Copy** control for the code alone. Copy controls are icon buttons, named for what they copy.
+own **Copy** control for the code alone. **Wrap lines** folds long lines within that block without changing the copied text. Copy controls are icon buttons, named for what they copy.
 A control shows a check and reports "Copied" only after the clipboard accepts the text, and shows a
 warning and reports "Copy failed" when it doesn't. The outcome appears as the icon and its tooltip,
 and screen readers announce it.
@@ -755,7 +754,7 @@ network plugin permission. The main window's capability, `src-tauri/capabilities
 lets it invoke only:
 
 - the fourteen `coven_runtime_*` commands the chat interface uses, among them
-  `coven_runtime_handoffs`, which lists a familiar's handoffs from Chat's own records (#782),
+  `coven_runtime_handoffs`, which lists a familiar’s handoffs and can back up and reset an unreadable list after confirmation (#782, #996),
 - the nine `mission_*` commands that list a familiar's own project for choosing what a mission may
   read, send one read-only mission, follow it, cancel it and remove it (#155, #967), which keep each mission's keys on the native side,
 - the four `setup_*` commands of first-run setup,
@@ -763,10 +762,8 @@ lets it invoke only:
 - the eleven `coven_screen_*` commands for the relay, device inventory, saved sign-ins and cloud accounts,
 - `open_reviewed_link`, which hands one reviewed web address from the link review to the system's
   default browser (#505),
-- `updater_check` and `updater_install`, which check for a signed update and install it after
-  **Restart to update**,
-- Tauri's event listen and unlisten, so the window can follow runs started
-  from the iPhone,
+- `updater_check` and `updater_install`, which check for a signed update and install it on request,
+- Tauri's event listen and unlisten, so the window can follow runs started from the iPhone and respond to the macOS update command,
 - Tauri's permission to set its own window title.
 
 The Cave adapter and app-identity commands stay registered for native and conformance coverage,
