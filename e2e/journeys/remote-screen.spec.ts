@@ -232,11 +232,27 @@ for (const width of [480, 1440]) {
         ),
       )
       .toBe(255);
+    const fitted = () =>
+      canvas.evaluate((element) => {
+        const surface = element.closest('[data-testid="screen-surface"]');
+        if (!surface) return false;
+        const w = Math.min(surface.clientWidth, (surface.clientHeight * 4) / 3);
+        return (
+          w > 0 &&
+          Math.abs(element.clientWidth - w) <= 2 &&
+          Math.abs(element.clientHeight - (w * 3) / 4) <= 2
+        );
+      });
+    await expect.poll(fitted).toBe(true);
     await snapshot('connected');
     await button('Expand').click();
     await expect(page.getByRole('dialog', { name: 'Expanded screen' })).toBeVisible();
+    await expect.poll(fitted).toBe(true);
     await snapshot('expanded');
+    await button('Actual size').click();
+    await button('Fit').click();
     await button('Exit expanded view').click();
+    await expect.poll(fitted).toBe(true);
     await button('Disconnect').click();
     await button('Back to screens').click();
     await button('Sign in with WorkOS').click();

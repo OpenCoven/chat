@@ -997,8 +997,18 @@ describe('Screen destinations', () => {
     expect(screen.getByLabelText('View only')).toHaveFocus();
     await click('Send Escape');
     expect(rfbs[0]?.sendKey).toHaveBeenCalledWith(0xff1b, 'Escape');
+    await click('Fit');
+    const scales: boolean[] = [];
+    Object.defineProperty(rfbs[0], 'scaleViewport', {
+      set(value: boolean) {
+        expect(screen.getByTestId('screen-surface')).toContainElement(canvas);
+        expect(dialog).not.toContainElement(canvas);
+        scales.push(value);
+      },
+    });
     await click('Exit expanded view');
     expect(screen.getByTestId('screen-surface')).toContainElement(canvas);
+    expect(scales).toContain(true);
     await click('Disconnect');
     await click('Reconnect');
     expect(rfbs[1]?.viewOnly).toBe(true);

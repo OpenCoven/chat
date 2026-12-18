@@ -120,8 +120,12 @@ export function ScreenDisplay({
   }, [client, target, viewOnly]);
 
   useLayoutEffect(() => {
-    if (client.current) client.current.scaleViewport = fit;
-  }, [client, fit]);
+    // Moving the canvas can leave noVNC waiting for a deferred resize
+    // callback. Recompute in the attached surface before the next paint.
+    if (visible && client.current && (!expanded || dialog.current?.open)) {
+      client.current.scaleViewport = fit;
+    }
+  }, [client, expanded, fit, visible]);
 
   const content = (
     <>
