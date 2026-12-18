@@ -106,7 +106,25 @@ test('files and formatted replies: drop, send, inspect the tool, table and link,
   await test.step('The reply renders Markdown, and wide code stays inside the message', async () => {
     await expect(page.getByRole('heading', { name: 'Agenda summary', level: 2 })).toBeVisible();
     await expect(page.locator('.coven-formatted strong')).toHaveText('ship v1');
-    await expect(page.getByRole('button', { name: 'Copy ts code' })).toBeVisible();
+    const copy = page.getByRole('button', { name: 'Copy ts code' });
+    await expect(copy).toBeVisible();
+    const block = page.locator('.coven-code pre').first();
+    const source = await block.textContent();
+    const wrap = page.getByRole('button', { name: 'Wrap lines' }).first();
+    await wrap.focus();
+    await page.keyboard.press('Space');
+    await expect(wrap).toHaveAttribute('aria-pressed', 'true');
+    expect(await block.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    expect(await block.textContent()).toBe(source);
+    if (!isWebKit(page)) {
+      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+      await copy.click();
+      await expect
+        .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+        .toBe(source?.replace(/\n$/, ''));
+    }
+    await wrap.click();
+    await expect(wrap).toHaveAttribute('aria-pressed', 'false');
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);

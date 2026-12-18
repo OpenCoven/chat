@@ -286,7 +286,9 @@
 }
 .recall-filters-foot {
   display: flex;
-  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: space-between;
 }
 .recall .recall-filters-foot button {
   padding: 4px 12px;
