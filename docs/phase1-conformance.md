@@ -3154,6 +3154,10 @@ The v0.1.6 release preparation landed in [PR #768](https://github.com/OpenCoven/
 
 [PR #787](https://github.com/OpenCoven/chat/pull/787) merged at `f1dbd179242dbf06b76d2cd87bb4c045a1b42982`, tree `680662a5efc81b13a6043d0b805f7f2485c7d724`. The only changed production entry is `src-tauri/src/lib.rs`, which registers `coven_runtime_handoffs` for the Handoffs tab. All 25 harness files and the other nine production entries match the Read-only Missions authority. This records source identity only.
 
+## Remote screens authority
+
+[PR #1006](https://github.com/OpenCoven/chat/pull/1006) merged at `1bb08407cb0fd0bb426d43d624e59e48b9cee632`, tree `69684d1004f23e2d33ff72cb81290764ac8c516e`. All 25 governed harness files match the mobile snapshot authority. Four of the ten production entries changed. The Cargo manifest and lockfile add native consent dialogs and enable subprocess support. The keyring adapter isolates screen credentials and the host registers the new screen commands. The separate Chat reference, SDK, Cave, Coven and evidence revisions stay unchanged.
+
 ## Mobile snapshot authority
 
 [PR #1009](https://github.com/OpenCoven/chat/pull/1009) merged at `778e14f60cc7282cd113828e6553ab1084f5e450`, tree `c46303cd96dc70fec1573691089ab821ec6f9759`. All 25 governed harness files match the v0.1.12 authority. Two of the ten production entries changed. The Rust manifest adds the optional mobile transport and snapshot example, and its lockfile resolves the pinned Coven library. The separate Chat reference, SDK, Cave and Coven conformance revisions stay unchanged.
