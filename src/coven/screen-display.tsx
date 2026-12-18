@@ -122,9 +122,27 @@ export function ScreenDisplay({
   useLayoutEffect(() => {
     // Moving the canvas can leave noVNC waiting for a deferred resize
     // callback. Recompute in the attached surface before the next paint.
-    if (visible && client.current && (!expanded || dialog.current?.open)) {
-      client.current.scaleViewport = fit;
-    }
+    const rfb = client.current;
+    if (!visible || !rfb || (expanded && !dialog.current?.open)) return;
+    rfb.scaleViewport = fit;
+    if (!fit) return;
+    // A window resize can change inspector tiers without moving this
+    // canvas. WebKit can defer both ResizeObserver and animation frames
+    // when occluded. Use a trailing resize check after React updates.
+    let timer: number | undefined;
+    const refit = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (client.current === rfb && frame.current?.clientWidth) rfb.scaleViewport = true;
+      }, 100);
+    };
+    window.addEventListener('resize', refit);
+    document.addEventListener('visibilitychange', refit);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('resize', refit);
+      document.removeEventListener('visibilitychange', refit);
+    };
   }, [client, expanded, fit, visible]);
 
   const content = (

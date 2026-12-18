@@ -1009,6 +1009,17 @@ describe('Screen destinations', () => {
     await click('Exit expanded view');
     expect(screen.getByTestId('screen-surface')).toContainElement(canvas);
     expect(scales).toContain(true);
+    scales.length = 0;
+    Object.defineProperty(screen.getByTestId('screen-surface'), 'clientWidth', { value: 282 });
+    vi.useFakeTimers();
+    try {
+      fireEvent.resize(window);
+      fireEvent.resize(window);
+      vi.advanceTimersByTime(150);
+      expect(scales).toEqual([true]);
+    } finally {
+      vi.useRealTimers();
+    }
     await click('Disconnect');
     await click('Reconnect');
     expect(rfbs[1]?.viewOnly).toBe(true);
