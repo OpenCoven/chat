@@ -209,6 +209,7 @@ async function run() {
     await stop(app);
   });
   const launch = () => {
+    if (disposing) return;
     app = spawn(executable, [], config);
     app.on('error', fail);
     app.on('exit', fail);
@@ -253,10 +254,10 @@ async function run() {
         checkSession(config.cwd, session.keychainPath, true);
         step('keychain-session-present');
         restarted = true;
-        setImmediate(async () => {
+        setImmediate(() => {
+          if (disposing) return;
           app.off('exit', fail);
-          await stop(app);
-          launch();
+          stop(app).then(launch).catch(fail);
         });
         break;
       case 'start':
@@ -340,6 +341,7 @@ async function run() {
   step('verified');
 }
 let interrupted = false;
+let disposing = false;
 for (const signal of ['SIGINT', 'SIGTERM'])
   process.once(signal, () => {
     interrupted = true;
@@ -350,6 +352,7 @@ for (const signal of ['SIGINT', 'SIGTERM'])
 // Join that cleanup rather than racing two teardown passes.
 let teardown;
 function finish() {
+  disposing = true;
   teardown ??= dispose();
   return teardown;
 }

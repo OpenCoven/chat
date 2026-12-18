@@ -283,6 +283,7 @@ for (const width of [480, 1440]) {
     await expect(viewOnly).toBeFocused();
     await expect.poll(keys).toEqual([1, 0, 1, 0]);
     await expect.poll(buttons).toEqual([1, 0, 1, 0]);
+    await expect(page.locator('#noVNC_mouse_capture_elem')).toBeHidden();
     await page.mouse.up();
     await page.keyboard.up('Shift');
     await canvas.focus();
@@ -297,6 +298,7 @@ for (const width of [480, 1440]) {
     await expect(viewOnly).toBeChecked();
     await expect.poll(keys).toEqual([1, 0, 1, 0, 1, 0, 1, 0]);
     await expect.poll(buttons).toEqual([1, 0, 1, 0, 1, 0]);
+    await expect(page.locator('#noVNC_mouse_capture_elem')).toBeHidden();
     await page.mouse.up();
     await page.keyboard.up('c');
     await viewOnly.uncheck();
@@ -306,6 +308,20 @@ for (const width of [480, 1440]) {
     await expect(canvas).toHaveCSS('width', '64px');
     await button('Exit expanded view').click();
     await expect(button('Expand')).toBeFocused();
+    await button('Fit').click();
+    await canvas.hover();
+    await page.mouse.down();
+    await expect(page.locator('#noVNC_mouse_capture_elem')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#noVNC_mouse_capture_elem')).toBeHidden();
+    await page.mouse.up();
+    // A missed mouseup outside the window can leave the next move reporting no buttons.
+    await canvas.hover();
+    await page.mouse.down();
+    await canvas.dispatchEvent('mousemove', { buttons: 0 });
+    await expect(page.locator('#noVNC_mouse_capture_elem')).toBeHidden();
+    await expect.poll(buttons).toEqual([1, 0, 1, 0, 1, 0, 1, 0, 1, 0]);
+    await page.mouse.up();
     await button('Disconnect').click();
     await snapshot('disconnected');
     await button('Reconnect').click();

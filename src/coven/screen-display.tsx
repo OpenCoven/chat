@@ -1,6 +1,7 @@
 import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
 import { FamButton, Segmented } from '../design/familiars-ui';
 import type RFB from '../vendor/novnc/core/rfb.js';
+import { releaseCapture } from '../vendor/novnc/core/util/events.js';
 
 // The pinned noVNC client releases its tracked keys only on window blur or
 // after setting viewOnly (when sendKey already ignores the releases). Use
@@ -47,12 +48,24 @@ export function ScreenDisplay({
     // at its last location through its own coordinate conversion, before
     // changing modes. The event stays on this canvas.
     let held: MouseEventInit | undefined;
+    const releasePointer = () => {
+      if (held) canvas.dispatchEvent(new MouseEvent('mouseup', held));
+      // noVNC's overlay normally receives the physical release. A canvas
+      // event alone would leave it covering the rest of the application.
+      if ('captureElement' in document && document.captureElement === canvas) releaseCapture();
+    };
     function track(event: MouseEvent) {
-      if (event.type === 'mousemove' && !held) return;
+      if (event.type === 'mousemove') {
+        if (!held) return;
+        if (!event.buttons) {
+          releasePointer();
+          return;
+        }
+      }
       held = event.buttons ? { clientX: event.clientX, clientY: event.clientY } : undefined;
     }
     const release = () => {
-      if (held) canvas.dispatchEvent(new MouseEvent('mouseup', held));
+      releasePointer();
       releaseKeys(rfb);
     };
     releaseInput.current = release;
