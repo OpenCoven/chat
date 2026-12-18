@@ -971,10 +971,19 @@ it('moves between results with the arrow keys, Home and End', async () => {
   expect(button(/Three/)).toHaveFocus();
   fireEvent.keyDown(button(/Three/), { key: 'Home' });
   expect(one).toHaveFocus();
-  // The keys belong to the results only: in the search field they do nothing here.
+  // Preserve caret movement in the search field.
   const search = screen.getByRole('searchbox');
   search.focus();
   fireEvent.keyDown(search, { key: 'ArrowDown' });
+  expect(search).toHaveFocus();
+  fireEvent.keyDown(search, { key: 'Enter', isComposing: true });
+  expect(search).toHaveFocus();
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(one).toHaveFocus();
+  fireEvent.keyDown(one, { key: 'ArrowUp' });
+  expect(search).toHaveFocus();
+  change(search, 'different');
+  fireEvent.keyDown(search, { key: 'Enter' });
   expect(search).toHaveFocus();
 });
 
@@ -983,4 +992,40 @@ it('announces one summary per search, naming the words', async () => {
   change(screen.getByRole('searchbox'), 'decision');
   await settle();
   expect(screen.getByRole('status')).toHaveTextContent('1 result for “decision”');
+});
+
+it('accepts a date committed on blur and clears dates without changing the query', async () => {
+  await showRecall();
+  change(screen.getByRole('searchbox'), 'archive');
+  fireEvent.click(button('Filters'));
+  const start = screen.getByLabelText('From') as HTMLInputElement;
+  expect(start).toHaveAccessibleDescription(/choose Today first/);
+  start.value = '2026-09-15';
+  fireEvent.blur(start);
+  await settle();
+  expect(requests('search').at(-1)).toMatchObject({
+    query: 'archive',
+    after: new Date(2026, 8, 15).toISOString(),
+  });
+  fireEvent.click(button('Today'));
+  expect(screen.getByLabelText('Through')).toHaveValue(start.value);
+  expect(start.value).not.toEqual('');
+  fireEvent.click(button('Clear dates'));
+  expect(start).toHaveFocus();
+  expect(start.value).toBe('');
+  expect(screen.getByRole('searchbox')).toHaveValue('archive');
+});
+
+it('commits both native date fields on Done without focus or change events', async () => {
+  await showRecall();
+  fireEvent.click(button('Filters'));
+  (screen.getByLabelText('From') as HTMLInputElement).value = '2026-09-15';
+  (screen.getByLabelText('Through') as HTMLInputElement).value = '2026-09-16';
+  fireEvent.click(button('Done'));
+  await settle();
+  expect(requests('search').at(-1)).toMatchObject({
+    after: new Date(2026, 8, 15).toISOString(),
+    before: new Date(2026, 8, 17).toISOString(),
+  });
+  expect(button('Filters, 1 on')).toHaveFocus();
 });

@@ -98,7 +98,7 @@ export function groupByDay<T>(
   return groups;
 }
 
-function localDate(date: Date) {
+export function localDate(date: Date) {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
@@ -143,6 +143,7 @@ export function dayBounds(after: string, before: string): { after: string; befor
 
 /** A chip's words for a date range: "Dec 1 – Dec 7", "From Dec 1", "Through Dec 7". */
 export function rangeLabel(after: string, before: string, now = new Date()): string {
+  if (after && after === before) return dayLabel(after, now);
   if (after && before) return `${dayLabel(after, now)} – ${dayLabel(before, now)}`;
   if (after) return `From ${dayLabel(after, now)}`;
   return `Through ${dayLabel(before, now)}`;

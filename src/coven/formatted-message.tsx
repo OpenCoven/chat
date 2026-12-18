@@ -34,6 +34,37 @@ function codeLanguage(code: TreeNode | undefined): string | undefined {
   return list.find((name) => name.startsWith('language-'))?.slice('language-'.length);
 }
 
+function CodeBlock({
+  language,
+  text,
+  children,
+}: {
+  language: string | undefined;
+  text: string;
+  children: ReactNode;
+}) {
+  const [wrap, setWrap] = useState(false);
+  return (
+    <div className="coven-code" data-language={language} data-wrap={wrap}>
+      <div className="coven-code-bar">
+        <span className="coven-code-lang" title={language}>
+          {language ?? 'code'}
+        </span>
+        <button
+          type="button"
+          className="coven-code-wrap"
+          aria-pressed={wrap}
+          onClick={() => setWrap((value) => !value)}
+        >
+          Wrap lines
+        </button>
+        <CopyButton text={text} label={language ? `Copy ${language} code` : 'Copy code'} />
+      </div>
+      <pre>{children}</pre>
+    </div>
+  );
+}
+
 const components: Components = {
   a({ href, children, title }) {
     if (!href) return <span>{children}</span>;
@@ -57,13 +88,9 @@ const components: Components = {
     const language = codeLanguage(code);
     const text = treeText(code).replace(/\n$/, '');
     return (
-      <div className="coven-code" data-language={language}>
-        <div className="coven-code-bar">
-          <span className="coven-code-lang">{language ?? 'code'}</span>
-          <CopyButton text={text} label={language ? `Copy ${language} code` : 'Copy code'} />
-        </div>
-        <pre>{children}</pre>
-      </div>
+      <CodeBlock language={language} text={text}>
+        {children}
+      </CodeBlock>
     );
   },
   table({ children, node }) {
