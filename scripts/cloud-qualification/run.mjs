@@ -1,0 +1,325 @@
+// Usage and acceptance limits in docs/remote-screens.md. macOS local test only.
+import { execFileSync, spawn } from 'node:child_process';
+import { createHash, randomBytes, X509Certificate } from 'node:crypto';
+import { once } from 'node:events';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { createServer } from 'node:net';
+import { join, resolve } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
+import { chromium } from '@playwright/test';
+import { prepareMacosKeychainSession } from '../phase1-macos-keychain.mjs';
+import { desktop } from './desktop.mjs';
+import { build, certificates, profile } from './native.mjs';
+
+process.umask(0o077);
+const seconds = Number(process.argv[3] ?? 3600);
+if (
+  process.platform !== 'darwin' ||
+  !process.argv[2] ||
+  !Number.isSafeInteger(seconds) ||
+  seconds < 3 ||
+  seconds > 5400
+)
+  throw Error('On macOS supply an Agents checkout and optionally 3 to 5400 seconds');
+const agents = resolve(process.argv[2]);
+const dir = mkdtempSync('/tmp/chat-qa-');
+const id = randomBytes(10).toString('hex');
+const service = `ai.opencoven.chat.qa.x${id}`;
+const output = `.artifacts/cloud/${id}`;
+mkdirSync(output, { recursive: true });
+const cleanup = [() => rmSync(dir, { recursive: true, force: true })];
+const file = (name) => join(dir, name);
+const read = (name) => readFileSync(file(name), 'utf8');
+const stats = () => JSON.parse(read('stats.json'));
+const report = { seconds, phases: [], samples: [], passed: false };
+function save() {
+  writeFileSync(join(output, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
+}
+function step(label) {
+  console.log(new Date().toISOString(), label);
+  report.phases.push({ label, at: Date.now() });
+  save();
+}
+async function until(test, limit = 15000) {
+  const deadline = Date.now() + limit;
+  while (Date.now() < deadline) {
+    if (test()) return;
+    await wait(50);
+  }
+  throw Error('timeout');
+}
+async function stop(child) {
+  if (!child?.pid || child.exitCode !== null || child.signalCode) return;
+  child.kill();
+  await until(() => child.exitCode !== null || child.signalCode, 4000).catch(() =>
+    child.kill('SIGKILL'),
+  );
+}
+function sample(main, renderer) {
+  const rows = execFileSync(
+    '/bin/ps',
+    ['-p', `${main},${renderer}`, '-o', 'pid=,rss=,%cpu=,time='],
+    { encoding: 'utf8' },
+  )
+    .trim()
+    .split('\n');
+  function data(pid) {
+    const row = rows.map((line) => line.trim().split(/\s+/)).find(([id]) => Number(id) === pid);
+    if (!row) throw Error('process lost');
+    return { rssKiB: Number(row[1]), cpuPercent: Number(row[2]), cpuTime: row[3] };
+  }
+  report.samples.push({
+    at: Date.now(),
+    app: data(main),
+    webview: data(renderer),
+    gateway: stats(),
+  });
+  save();
+}
+
+async function browserLogin(origin) {
+  const spki = new X509Certificate(read('cert.pem')).publicKey.export({
+    type: 'spki',
+    format: 'der',
+  });
+  const digest = createHash('sha256').update(spki).digest('base64');
+  const browser = await chromium.launch({
+    args: [`--ignore-certificate-errors-spki-list=${digest}`],
+  });
+  cleanup.push(() => browser.close());
+  return async (address, role) => {
+    const url = new URL(address);
+    if (
+      url.origin !== origin ||
+      !['/user_management/authorize', '/user_management/sessions/logout'].includes(url.pathname)
+    )
+      throw Error('Unexpected handoff');
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      page.setDefaultTimeout(12000);
+      await page.route(`${origin}/user_management/authorize**`, (route) => {
+        if (route.request().method() !== 'GET') return route.continue();
+        return route.continue({
+          headers: { ...route.request().headers(), 'x-qualification': read('browser.key').trim() },
+        });
+      });
+      const response = await page.goto(address);
+      if (!response.ok()) throw Error('browser refused');
+      if (url.pathname.endsWith('authorize')) {
+        if (role === 'Interrupt') return;
+        await page.getByRole('button', { name: role, exact: true }).click();
+        await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\/callback\?/);
+      }
+    } finally {
+      await context.close();
+    }
+  };
+}
+
+async function run() {
+  console.log('Local evidence', output);
+  step('preflight');
+  const config = profile(dir);
+  certificates(dir);
+  step('offline-desktop');
+  const connections = await desktop(dir, `chat-${id}`, cleanup);
+  step('gateway');
+  const gateway = spawn(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      '--conditions=react-server',
+      'scripts/fixtures/cloud-qualification.ts',
+      '--local-qualification',
+      dir,
+    ],
+    { cwd: agents, env: { HOME: dir, PATH: process.env.PATH, NODE_ENV: 'test' }, stdio: 'ignore' },
+  );
+  cleanup.push(() => stop(gateway));
+  await until(() => existsSync(file('ready.json')));
+  const origin = `https://127.0.0.1:${JSON.parse(read('ready.json')).port}`;
+  step('debug-build');
+  const executable = await build({ dir, service, origin, seconds });
+  step('isolated-keychain');
+  const session = prepareMacosKeychainSession({ home: config.cwd });
+  cleanup.push(() => session.close());
+  const login = await browserLogin(origin);
+  const awake = spawn('/usr/bin/caffeinate', ['-i', '-w', String(process.pid)], {
+    stdio: 'ignore',
+  });
+  cleanup.push(() => stop(awake));
+  let app,
+    renderer,
+    role,
+    timer,
+    restarted = false;
+  let interruptedLogin = false;
+  const done = Promise.withResolvers();
+  const fail = () => done.reject(Error('local verification failed'));
+  cleanup.push(async () => {
+    clearInterval(timer);
+    await stop(app);
+  });
+  const launch = () => {
+    app = spawn(executable, [], config);
+    app.on('error', fail);
+    app.on('exit', fail);
+  };
+  const command = async (action) => {
+    writeFileSync(file('next'), JSON.stringify({ action }));
+    renameSync(file('next'), file('command.json'));
+    await until(() => !existsSync(file('command.json')));
+  };
+  async function event({ kind, value, pid }) {
+    switch (kind) {
+      case 'renderer':
+        renderer = pid;
+        sample(app.pid, renderer);
+        return restarted ? 'restored' : 'new';
+      case 'browserClosed':
+        await until(() => interruptedLogin);
+        break;
+      case 'resize':
+        break;
+      case 'role':
+        role = value;
+        break;
+      case 'phase':
+        step(value);
+        break;
+      case 'metric':
+        report.phases.push({ ...value, at: Date.now() });
+        save();
+        break;
+      case 'command':
+        await command(value);
+        break;
+      case 'screenshot':
+        writeFileSync(join(output, 'studio.png'), Buffer.from(value, 'base64'));
+        break;
+      case 'idle':
+        await until(() => stats().activeStreams === 0 && connections() === 0);
+        break;
+      case 'restart':
+        if (restarted) throw Error('repeat');
+        restarted = true;
+        setImmediate(async () => {
+          app.off('exit', fail);
+          await stop(app);
+          launch();
+        });
+        break;
+      case 'start':
+        sample(app.pid, renderer);
+        timer = setInterval(() => {
+          try {
+            sample(app.pid, renderer);
+          } catch {
+            fail();
+          }
+        }, 10000);
+        break;
+      case 'finish':
+        clearInterval(timer);
+        sample(app.pid, renderer);
+        report.frames = value;
+        save();
+        break;
+      case 'done':
+        await until(
+          () => stats().logouts >= 3 && stats().activeStreams === 0 && connections() === 0,
+        );
+        report.gateway = stats();
+        if (
+          seconds >= 3600 &&
+          (!report.gateway.renewals ||
+            !report.gateway.refreshes ||
+            report.frames.elapsedMs < 3600000)
+        )
+          throw Error('renewal');
+        done.resolve();
+        break;
+      default:
+        throw Error('unknown event');
+    }
+    return 'ok';
+  }
+  const server = createServer({ allowHalfOpen: true }, (socket) => {
+    socket.on('error', () => socket.destroy());
+    let data = '';
+    socket.setEncoding('utf8');
+    socket.on('data', (s) => {
+      data += s;
+      if (data.length > 2000000) socket.destroy();
+    });
+    socket.on('end', async () => {
+      try {
+        const message = JSON.parse(data);
+        if (message.browser) {
+          // The native listener processes the browser request after handoff returns.
+          socket.end('ok');
+          step('browser');
+          const choice = role;
+          await login(message.browser, choice);
+          if (choice === 'Interrupt') interruptedLogin = true;
+          step('returned');
+        } else {
+          socket.end(await event(message.event));
+        }
+      } catch {
+        socket.destroy();
+        fail();
+      }
+    });
+  });
+  server.listen(file('ipc'));
+  await once(server, 'listening');
+  cleanup.push(() => server.close());
+  const watchdog = setTimeout(fail, (seconds + 220) * 1000);
+  cleanup.push(() => clearTimeout(watchdog));
+  step('native');
+  gateway.on('exit', fail);
+  launch();
+  await done.promise;
+  step('verified');
+}
+let interrupted = false;
+for (const signal of ['SIGINT', 'SIGTERM'])
+  process.once(signal, () => {
+    interrupted = true;
+    process.exitCode = 1;
+    finish().finally(() => process.exit(1));
+  });
+async function finish() {
+  while (cleanup.length) {
+    try {
+      await cleanup.pop()();
+    } catch {
+      process.exitCode = 1;
+      console.error('Check local teardown for', id);
+    }
+  }
+}
+try {
+  await run();
+} catch {
+  process.exitCode = 1;
+  console.error('Stopped during', report.phases.at(-1)?.label);
+  if (report.phases.at(-1)?.label === 'debug-build')
+    console.error('Check the locked Cargo and Vite builds, QA adapter anchors and toolchains.');
+} finally {
+  await finish();
+  report.passed = !interrupted && !process.exitCode;
+  save();
+  console.log('Passed', report.passed, 'Evidence', output);
+}

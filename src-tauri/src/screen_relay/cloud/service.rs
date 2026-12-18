@@ -365,7 +365,7 @@ mod gateway_test {
                 .get(api.stream().unwrap())
                 .bearer_auth(grant.as_str())
         };
-        let mut socket = handshake(request()).await.unwrap();
+        let mut socket = handshake(request(), true).await.unwrap();
         let mut banner = [0u8; 14];
         socket.read_exact(&mut banner).await.unwrap();
         assert_eq!(&banner[2..], b"RFB 003.008\n");
@@ -373,7 +373,7 @@ mod gateway_test {
             "Fixture list, grant, upgrade and RFB banner in {:?}",
             start.elapsed()
         );
-        assert!(handshake(request()).await.is_err());
+        assert!(handshake(request(), true).await.is_err());
         let fresh = api
             .grant(&session, &account.account_id, machine)
             .await

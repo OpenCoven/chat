@@ -1,0 +1,70 @@
+// Compiled ONLY into a short-lived, isolated debug test copy.
+// A private UNIX pipe keeps all browser handoffs out of logs and command lines.
+#[cfg(not(debug_assertions))]
+compile_error!("The local desktop rehearsal cannot be packaged for release");
+
+fn exchange(value: serde_json::Value) -> Result<String, String> {
+    use std::io::{Read, Write};
+    use std::net::Shutdown;
+    let run = || -> std::io::Result<String> {
+        let mut socket = std::os::unix::net::UnixStream::connect(env!("QA_PIPE"))?;
+        socket.set_read_timeout(Some(std::time::Duration::from_secs(60)))?;
+        socket.write_all(value.to_string().as_bytes())?;
+        socket.shutdown(Shutdown::Write)?;
+        let mut response = String::new();
+        socket.take(1024).read_to_string(&mut response)?;
+        Ok(response)
+    };
+    run().map_err(|_| "Rehearsal controller unavailable.".into())
+}
+
+#[tauri::command]
+async fn qa_step(
+    window: tauri::WebviewWindow,
+    payload: serde_json::Value,
+) -> Result<String, String> {
+    if payload["kind"] == "resize" {
+        let width = if payload["compact"] == true {
+            530.
+        } else {
+            1250.
+        };
+        window
+            .set_size(tauri::LogicalSize::new(width, 760.))
+            .map_err(|_| "resize")?;
+    }
+    if payload["kind"] == "process" {
+        // macOS QA only. Ask this WKWebView for its renderer rather than
+        // guessing which WebKit instance belongs to the test.
+        let (send, recv) = tokio::sync::oneshot::channel();
+        window
+            .with_webview(move |webview| {
+                #[link(name = "objc")]
+                extern "C" {
+                    fn sel_registerName(name: *const i8) -> *const std::ffi::c_void;
+                    fn objc_msgSend();
+                }
+                type Ptr = *const std::ffi::c_void;
+                let pid = unsafe {
+                    let view = webview.inner();
+                    let sel = sel_registerName(c"_webProcessIdentifier".as_ptr());
+                    let responds: extern "C" fn(Ptr, Ptr, Ptr) -> bool =
+                        std::mem::transmute(objc_msgSend as *const ());
+                    let get_pid: extern "C" fn(Ptr, Ptr) -> i32 =
+                        std::mem::transmute(objc_msgSend as *const ());
+                    if responds(view, sel_registerName(c"respondsToSelector:".as_ptr()), sel) {
+                        get_pid(view, sel)
+                    } else {
+                        0
+                    }
+                };
+                let _ = send.send(pid);
+            })
+            .map_err(|_| "webview")?;
+        let pid = recv.await.map_err(|_| "renderer")?;
+        return exchange(serde_json::json!({"event":{"kind":"renderer","pid":pid}}));
+    }
+    tauri::async_runtime::spawn_blocking(move || exchange(serde_json::json!({"event":payload})))
+        .await
+        .map_err(|_| "controller")?
+}

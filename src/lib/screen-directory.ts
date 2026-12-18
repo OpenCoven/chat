@@ -11,7 +11,7 @@ export type ScreenDevice = Readonly<{
 export type CloudMachine = Readonly<{
   id: string;
   name: string;
-  status: 'ready' | 'starting' | 'sleeping' | 'unavailable';
+  status: 'ready' | 'starting' | 'sleeping' | 'headless' | 'unavailable';
 }>;
 export type CloudAccount = Readonly<{
   accountId: string;
@@ -31,7 +31,7 @@ export interface ScreenDirectory {
     value?: Credentials,
     relayId?: string,
   ): Promise<Credentials | null>;
-  account(): Promise<CloudAccount | null>;
+  account(): Promise<CloudAccount | null | 'unconfigured'>;
   signIn(): Promise<CloudAccount>;
   cancelSignIn(): Promise<void>;
   signOut(): Promise<void>;
@@ -68,6 +68,7 @@ function machine(value: unknown): value is CloudMachine {
     (value.status === 'ready' ||
       value.status === 'starting' ||
       value.status === 'sleeping' ||
+      value.status === 'headless' ||
       value.status === 'unavailable')
   );
 }
@@ -154,6 +155,7 @@ export function createScreenDirectory(
     },
     async account() {
       const result = await request('coven_screen_account');
+      if (object(result) && result.configured === false) return 'unconfigured';
       return result === null ? null : account(result);
     },
     async signIn() {

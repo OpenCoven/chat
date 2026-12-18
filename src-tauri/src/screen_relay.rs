@@ -419,13 +419,28 @@ async fn upgrade(target: url::Url, grant: Option<&str>) -> Result<reqwest::Upgra
         .map_err(describe)?;
     let request = client.get(target.as_str());
     match grant {
-        Some(grant) if target.scheme() == "https" => handshake(request.bearer_auth(grant)).await,
+        Some(grant) if target.scheme() == "https" => {
+            handshake(request.bearer_auth(grant), true).await
+        }
         Some(_) => Err("Cloud screens require a secure connection.".into()),
-        None => handshake(request).await,
+        None => handshake(request, false).await,
     }
 }
 
-async fn handshake(request: reqwest::RequestBuilder) -> Result<reqwest::Upgraded, String> {
+fn cloud_refusal(status: StatusCode) -> &'static str {
+    match status {
+        StatusCode::UNAUTHORIZED => "The connection grant expired. Reconnect to request a new one.",
+        StatusCode::FORBIDDEN => "Desktop access changed. Refresh cloud machines and check your subscription.",
+        StatusCode::CONFLICT => "The desktop display is inactive. Ask the operator to check the graphical service, then reconnect.",
+        StatusCode::TOO_MANY_REQUESTS => "Too many desktop requests. Wait a moment and reconnect.",
+        _ => "The cloud desktop is unavailable. Refresh cloud machines and try again.",
+    }
+}
+
+async fn handshake(
+    request: reqwest::RequestBuilder,
+    managed: bool,
+) -> Result<reqwest::Upgraded, String> {
     let key = handshake_key()?;
     let request = request
         .header(CONNECTION, "Upgrade")
@@ -437,6 +452,9 @@ async fn handshake(request: reqwest::RequestBuilder) -> Result<reqwest::Upgraded
         .map_err(|_| "The screen server did not answer in time.".to_string())?
         .map_err(describe)?;
     if response.status() != StatusCode::SWITCHING_PROTOCOLS {
+        if managed {
+            return Err(cloud_refusal(response.status()).to_owned());
+        }
         return Err(format!(
             "The screen server answered {} instead of opening a WebSocket. Check the address and any token it needs.",
             response.status().as_u16()
@@ -1091,6 +1109,21 @@ mod tests {
         let error = open_socket(target).await.unwrap_err();
         assert!(!error.contains("secret"));
         assert!(!error.contains("127.0.0.1"), "{error}");
+    }
+
+    #[test]
+    fn cloud_errors_suggest_recovery_without_provider_details() {
+        for (status, hint) in [
+            (401, "Reconnect"),
+            (403, "subscription"),
+            (409, "graphical service"),
+            (429, "Wait"),
+            (503, "Refresh"),
+        ] {
+            let error = cloud_refusal(StatusCode::from_u16(status).unwrap());
+            assert!(error.contains(hint));
+            assert!(!error.contains("WebSocket"));
+        }
     }
 
     #[test]

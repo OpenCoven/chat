@@ -187,14 +187,26 @@ for (const width of [480, 1440]) {
       screenDirectory: true,
       screen: [
         { rfb: { desktopName: 'Studio Mac', ard: true } },
+        {
+          refuse:
+            'The desktop display is inactive. Ask the operator to check the graphical service, then reconnect.',
+        },
         { rfb: { desktopName: 'Design desktop' } },
       ],
     });
     const viewer = page.getByRole('region', { name: 'Screen viewer' });
     const button = (name: string) => viewer.getByRole('button', { name, exact: true });
     const snapshot = async (name: string) => {
+      const overflow = await viewer.evaluate((element) =>
+        [
+          element,
+          ...element.querySelectorAll('.coven-screen-group, .coven-screen-bar, dialog[open]'),
+        ].some((panel) => panel.scrollWidth > panel.clientWidth + 1),
+      );
+      expect(overflow, `${name} controls should fit the panel`).toBe(false);
       if (process.env.COVEN_SCREEN_CAPTURE)
         await page.screenshot({
+          animations: 'disabled',
           path: `.artifacts/screens/${testInfo.project.name}-${width}-${name}.png`,
         });
     };
@@ -229,13 +241,52 @@ for (const width of [480, 1440]) {
     await button('Back to screens').click();
     await button('Sign in with WorkOS').click();
     await expect(viewer.getByRole('button', { name: /Research/ })).toBeDisabled();
+    await expect(viewer.getByRole('button', { name: /Build worker.*Headless/ })).toBeDisabled();
     await snapshot('cloud');
     await viewer.getByRole('button', { name: /Design desktop/ }).click();
+    await snapshot('selected');
     await button('Connect').click();
-    await expect(viewer).toContainText('Connected to Design desktop · view only');
-    await button('Disconnect').click();
+    await expect(viewer).toContainText('The desktop display is inactive.');
+    await expect(viewer.getByText('Ready', { exact: true })).toHaveCount(0);
+    await expect(viewer.getByLabel('Password')).toHaveCount(0);
+    await snapshot('inactive');
     await button('Reconnect').click();
     await expect(viewer).toContainText('Connected to Design desktop · view only');
+    const viewOnly = viewer.getByRole('checkbox', { name: 'View only' });
+    await canvas.click();
+    await expect(canvas).toBeFocused();
+    await page.keyboard.press('a');
+    await expect(
+      page.getByRole('textbox', { name: 'Message Local familiar', includeHidden: true }),
+    ).toHaveValue('');
+    expect(await screenRequests(page, 'screen_key')).toHaveLength(0);
+    expect(await screenRequests(page, 'screen_click')).toHaveLength(0);
+    await button('Expand').click();
+    await viewOnly.uncheck();
+    await expect(canvas).toBeFocused();
+    await expect(canvas).not.toHaveCSS('cursor', 'none');
+    await canvas.click();
+    await page.keyboard.press('a');
+    await expect.poll(async () => (await screenRequests(page, 'screen_key')).length).toBe(2);
+    const click = (await screenRequests(page, 'screen_click'))[0];
+    expect([31, 32]).toContain(click?.args.x);
+    expect([23, 24]).toContain(click?.args.y);
+    await snapshot('control');
+    await page.keyboard.press('Escape');
+    await expect(viewOnly).toBeFocused();
+    expect(await screenRequests(page, 'screen_key')).toHaveLength(2);
+    await button('Send Escape').click();
+    await expect.poll(async () => (await screenRequests(page, 'screen_key')).length).toBe(4);
+    await button('Actual size').click();
+    await expect(canvas).toHaveCSS('width', '64px');
+    await button('Exit expanded view').click();
+    await expect(button('Expand')).toBeFocused();
+    await button('Disconnect').click();
+    await snapshot('disconnected');
+    await button('Reconnect').click();
+    await expect(viewer).toContainText('Connected to Design desktop · view only');
+    await expect(viewOnly).toBeChecked();
+    await expect(button('Fit')).toHaveAttribute('aria-pressed', 'true');
     await button('Disconnect').click();
     await button('Back to screens').click();
     await button('Sign out').click();
@@ -243,6 +294,7 @@ for (const width of [480, 1440]) {
     const requests = await screenRequests(page, 'coven_screen_connect');
     expect(requests.map((r) => r.args.url)).toEqual([
       'peer:studio',
+      'cloud:design',
       'cloud:design',
       'cloud:design',
     ]);

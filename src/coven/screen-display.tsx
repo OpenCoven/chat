@@ -44,7 +44,9 @@ export function ScreenDisplay({
   useLayoutEffect(() => {
     const rfb = client.current;
     if (!rfb) return;
-    rfb.scaleViewport = fit;
+    rfb.viewOnly = viewOnly;
+    // Some servers send a transparent cursor until the first mouse move.
+    rfb.showDotCursor = !viewOnly;
     const canvas = target.querySelector('canvas');
     if (canvas) {
       canvas.setAttribute(
@@ -55,11 +57,15 @@ export function ScreenDisplay({
       // before noVNC consumes the keystroke on its canvas.
       canvas.tabIndex = viewOnly ? -1 : 0;
     }
-  }, [client, fit, target, viewOnly]);
+  }, [client, target, viewOnly]);
+
+  useLayoutEffect(() => {
+    if (client.current) client.current.scaleViewport = fit;
+  }, [client, fit]);
 
   const content = (
     <>
-      <div className="coven-screen-bar">
+      <div className="coven-screen-bar coven-screen-tools">
         {expanded ? <strong>{name}</strong> : null}
         <label className="coven-screen-toggle">
           <input
@@ -103,7 +109,9 @@ export function ScreenDisplay({
             <FamButton size="sm" onClick={() => client.current?.sendKey(0xff1b, 'Escape')}>
               Send Escape
             </FamButton>
-            <span>Press Escape to return to controls.</span>
+            <span className="coven-screen-hint">
+              <strong>Control on.</strong> Escape returns to controls.
+            </span>
           </>
         ) : null}
       </div>
@@ -111,10 +119,13 @@ export function ScreenDisplay({
         ref={frame}
         className="coven-screen-surface"
         data-testid="screen-surface"
+        data-view-only={viewOnly}
         onKeyDownCapture={(event) => {
-          if (event.key === 'Escape' && !viewOnly) {
+          // noVNC releases its keyboard listener in view-only mode. Keep
+          // typing on a focused desktop out of Chat's type-to-compose path.
+          if (viewOnly || event.key === 'Escape') event.stopPropagation();
+          if (event.key === 'Escape') {
             event.preventDefault();
-            event.stopPropagation();
             toggle.current?.focus();
           }
         }}

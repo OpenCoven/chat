@@ -192,8 +192,10 @@ function ScreenSession({
     if (phase.kind === 'ended' && direct && !destination) chooseManual(true);
   }, [phase.kind, direct, destination, chooseManual]);
   useLayoutEffect(() => {
-    if (title || returnFocus.current) heading.current?.focus();
-    returnFocus.current = false;
+    if (returnFocus.current) {
+      panel.current?.querySelector<HTMLElement>(`[data-group="${returnFocus.current}"]`)?.focus();
+      returnFocus.current = null;
+    } else if (title) heading.current?.focus();
   }, [title, returnFocus]);
   useLayoutEffect(() => {
     if (!visible || document.activeElement !== document.body) return;
@@ -201,8 +203,14 @@ function ScreenSession({
       panel.current?.querySelector<HTMLInputElement>('.coven-screen-password input')?.focus();
     else if (phase.kind === 'connected')
       panel.current?.querySelector<HTMLInputElement>('.coven-screen-toggle input:enabled')?.focus();
-    else if (phase.kind === 'ended')
-      panel.current?.querySelector<HTMLButtonElement>('button[type="submit"]:enabled')?.focus();
+    else if (phase.kind === 'ended') {
+      const retry =
+        panel.current?.querySelector<HTMLElement>('button[type="submit"]:enabled') ??
+        panel.current?.querySelector<HTMLElement>(
+          '.coven-screen-input:enabled, .coven-screen-status',
+        );
+      retry?.focus();
+    }
   }, [phase.kind, asked, visible]);
 
   const unavailable = (!!device && !device.online) || (!!machine && machine.status !== 'ready');
@@ -211,13 +219,9 @@ function ScreenSession({
     teardown();
     setPhase({
       kind: 'ended',
-      reason: 'Disconnected. Wait for the machine to come online, then reconnect.',
+      reason: 'Disconnected. Refresh when the machine is ready, then reconnect.',
     });
   }, [unavailable, phase.kind, teardown]);
-
-  useEffect(() => {
-    if (rfbRef.current) rfbRef.current.viewOnly = viewOnly;
-  }, [viewOnly]);
 
   // The host bounds socket setup. Also bound the rest of the noVNC handshake,
   // including a server that stalls after asking for credentials. Pause for input.
@@ -466,7 +470,9 @@ function ScreenSession({
       : phase.kind === 'connecting'
         ? awaitingConsent
           ? 'Approve the saved sign-in on this computer.'
-          : 'Connecting…'
+          : machine
+            ? 'Checking access and connecting to the desktop…'
+            : 'Connecting…'
         : phase.kind === 'connected'
           ? `Connected to ${phase.name}${viewOnly ? ' · view only' : ''}`
           : phase.reason;
@@ -562,7 +568,13 @@ function ScreenSession({
         </label>
       ) : null}
       {!busy ? (
-        <FamButton size="sm" variant="primary" type="submit" disabled={!canConnect}>
+        <FamButton
+          size="sm"
+          variant="primary"
+          fullWidth={!!destination}
+          type="submit"
+          disabled={!canConnect}
+        >
           {destination && phase.kind === 'ended' ? 'Reconnect' : 'Connect'}
         </FamButton>
       ) : null}
@@ -588,6 +600,15 @@ function ScreenSession({
         <h3 ref={heading} tabIndex={-1}>
           {title ?? (busy ? 'Manual connection' : 'Remote screen')}
         </h3>
+        {machine && !busy ? (
+          <FamIconButton
+            icon="arrow-clockwise"
+            size="sm"
+            label="Refresh"
+            disabled={picker.cloud.refreshing}
+            onClick={picker.refreshCloud}
+          />
+        ) : null}
         <FamIconButton
           icon="x"
           label="Close screen"
@@ -606,25 +627,33 @@ function ScreenSession({
         </p>
       ) : null}
       {machine && !busy ? (
-        <p>
-          {picker.cloud.value?.email} · {machineStatus(machine)}
-        </p>
+        <>
+          <div className="coven-screen-account">
+            <strong>{picker.account?.email}</strong>
+            {machine.status !== 'ready' || phase.kind !== 'ended' ? (
+              <span>{machineStatus(machine)}</span>
+            ) : null}
+          </div>
+          {machine.status === 'ready' && phase.kind === 'idle' ? (
+            <p>Connect to check access. You’ll start in view only.</p>
+          ) : null}
+        </>
       ) : null}
-      {destination && !busy ? (
+      {device && !busy ? (
         <div className="coven-screen-bar">
           <FamButton
             size="sm"
             variant="ghost"
             leadingIcon="arrow-clockwise"
-            disabled={device ? picker.devices.refreshing : picker.cloud.refreshing}
+            disabled={picker.devices.refreshing}
             onClick={() => {
-              void (device ? picker.devices : picker.cloud).refresh();
-              if (device) void picker.saved.refresh();
+              void picker.devices.refresh();
+              void picker.saved.refresh();
             }}
           >
             Refresh
           </FamButton>
-          {device && (saved || picker.saved.error) ? (
+          {saved || picker.saved.error ? (
             <FamButton
               size="sm"
               disabled={picker.changing}
@@ -643,6 +672,11 @@ function ScreenSession({
         <p role="alert">{picker.storeError || picker.saved.error}</p>
       ) : null}
       {!destination && directory.available && !busy ? <ScreenPicker {...picker} /> : null}
+      {phase.kind !== 'idle' || !relay?.available || (!destination && advanced) ? (
+        <output className="coven-screen-status" aria-live="polite" tabIndex={-1}>
+          {status}
+        </output>
+      ) : null}
       {!destination && directory.available && !busy ? (
         <Disclosure label="Add a connection" open={advanced} onOpenChange={setAdvanced}>
           {fields}
@@ -650,9 +684,6 @@ function ScreenSession({
       ) : (
         fields
       )}
-      <output className="coven-screen-status" aria-live="polite">
-        {status}
-      </output>
       {phase.kind === 'connecting' ? (
         <FamButton size="sm" onClick={disconnect}>
           Disconnect

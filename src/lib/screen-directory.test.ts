@@ -45,3 +45,19 @@ it('does not surface transport diagnostics and does not attempt sign-in in a bro
   expect(request).not.toHaveBeenCalled();
   await expect(createScreenDirectory(request, true).signIn()).rejects.toThrow(/could not reach/);
 });
+
+it('distinguishes a build without cloud access from signed out and validates headless machines', async () => {
+  const machine = { id: 'worker', name: 'Worker', status: 'headless' };
+  const account = { accountId: 'example', email: 'alex@example.test', subscribed: true };
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce({ configured: false })
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ ...account, machines: [machine] })
+    .mockResolvedValueOnce({ ...account, machines: [{ ...machine, status: 'active' }] });
+  const directory = createScreenDirectory(request, true);
+  expect(await directory.account()).toBe('unconfigured');
+  expect(await directory.account()).toBeNull();
+  expect(await directory.account()).toEqual({ ...account, machines: [machine] });
+  await expect(directory.account()).rejects.toThrow(/directory/);
+});

@@ -1,0 +1,277 @@
+// Only included in the temporary debug WebView. Interact with Chat via
+// rendered controls and observe noVNC output. No direct authentication IPC.
+const send = (kind, value, extra) =>
+  window.__TAURI_INTERNALS__.invoke('qa_step', { payload: { kind, value, ...extra } });
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const phase = (name) => send('phase', name);
+const metric = (label, start) => send('metric', { label, ms: Date.now() - start });
+const command = (action) => send('command', action);
+const node = (selector) => document.querySelector(selector);
+const button = (label) =>
+  [...document.querySelectorAll('button,[role="radio"]')].find(
+    (el) =>
+      el.getClientRects().length &&
+      (el.getAttribute('aria-label') === label || el.innerText?.trim() === label),
+  );
+const machine = () => node('section[aria-label="Cloud machines"] li button');
+const account = () => node('.coven-screen-account')?.innerText ?? '';
+const canvas = () => node('[data-testid="screen-surface"] canvas');
+const toggle = () => node('.coven-screen-toggle input');
+function check(value) {
+  if (!value) throw Error('check');
+}
+async function until(test, limit = 15000) {
+  const end = Date.now() + limit;
+  while (Date.now() < end) {
+    const result = test();
+    if (result) return result;
+    await wait(40);
+  }
+  throw Error('timeout');
+}
+async function click(name) {
+  await phase(`click ${name}`);
+  const control = await until(() => {
+    const target = button(name);
+    return target && !target.disabled && target;
+  });
+  control.click();
+  await wait(55);
+}
+async function signIn(role, action = 'Sign in with WorkOS') {
+  await phase(role);
+  await send('role', role);
+  const start = Date.now();
+  await click(action);
+  if (role === 'Decline') {
+    await until(() => document.body.innerText.includes('declined'));
+    return;
+  }
+  await until(() =>
+    account().includes(role === 'Guest' ? 'bob@example.invalid' : 'alice@example.invalid'),
+  );
+  await metric('authentication', start);
+}
+const studio = () =>
+  until(() => machine()?.innerText.includes('Studio') && !machine().disabled && machine());
+function green(x, y) {
+  return canvas()?.getContext('2d').getImageData(x, y, 1, 1).data[1] > 180;
+}
+const visible = () =>
+  canvas()?.width === 1024 &&
+  canvas().height === 768 &&
+  canvas().getBoundingClientRect().width > 0 &&
+  green(33, 25);
+async function connect(action = 'Connect') {
+  await phase(action);
+  const start = Date.now();
+  await click(action);
+  await until(() => toggle() && canvas());
+  await metric('connected', start);
+  await until(visible);
+  await metric(`${action} visible`, start);
+  check(toggle().checked);
+}
+async function input() {
+  const c = canvas();
+  const rect = c.getBoundingClientRect();
+  c.focus();
+  for (const x of [130, 740])
+    for (const type of ['mousedown', 'mouseup']) {
+      c.dispatchEvent(
+        new MouseEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          view: window,
+          button: 0,
+          buttons: type === 'mousedown' ? 1 : 0,
+          clientX: rect.left + (rect.width * x) / 1024,
+          clientY: rect.top + (rect.height * 500) / 768,
+        }),
+      );
+    }
+  await wait(220);
+  for (const type of ['keydown', 'keyup'])
+    c.dispatchEvent(
+      new KeyboardEvent(type, { key: 'k', code: 'KeyK', bubbles: true, cancelable: true }),
+    );
+  await wait(480);
+}
+async function soak() {
+  await phase('soak');
+  await send('start');
+  const start = Date.now();
+  let last = start,
+    prior = -1,
+    gap = 0,
+    changes = 0;
+  const ageBuckets = new Array(12).fill(0);
+  while (Date.now() - start < durationMs) {
+    check(visible() && toggle().checked);
+    const pixels = canvas().getContext('2d').getImageData(94, 403, 397, 1).data;
+    let code = 0;
+    for (let i = 0; i < 12; i++) if (pixels[36 * i * 4 + 1] > 180) code |= 1 << i;
+    const now = Date.now();
+    if (code !== prior) {
+      gap = Math.max(gap, now - last);
+      last = now;
+      prior = code;
+      changes++;
+      const age = (Math.floor(now / 100) - code + 4096) % 4096;
+      ageBuckets[Math.min(age, 11)]++;
+    }
+    check(now - last < 8000);
+    await wait(50);
+  }
+  const elapsedMs = Date.now() - start;
+  check(changes > elapsedMs / 1000 && Date.now() - last < 8000);
+  await send('finish', { elapsedMs, changes, gap, ageBuckets });
+}
+async function closed() {
+  await until(() => !canvas() && !toggle(), 25000);
+  await send('idle');
+}
+async function back() {
+  if (button('Back to screens')) await click('Back to screens');
+  await until(() => node('section[aria-label="Cloud machines"]'));
+}
+async function exercise() {
+  const state = await send('process');
+  await phase(`opening-${state}`);
+  await until(() => {
+    button('Continue to Chat')?.click();
+    return button('Show inspector') || button('Screen');
+  }, 30000);
+  // Don't open a provisional inspector during the switch to Finch.
+  await until(
+    () => node('[role="log"][aria-busy="false"]') && document.body.innerText.includes('Finch'),
+  );
+  await wait(500);
+  if (button('Show inspector')) await click('Show inspector');
+  await click('Screen');
+  if (state === 'new') {
+    await phase('interrupt login');
+    await send('role', 'Interrupt');
+    await click('Sign in with WorkOS');
+    await send('browserClosed');
+    await click('Cancel sign-in');
+    await until(() => button('Sign in with WorkOS'));
+    check(!account());
+    await signIn('Decline');
+    await signIn('Subscriber');
+    await studio();
+    await phase('relaunch');
+    await send('restart');
+    return;
+  }
+  await studio();
+  check(account().includes('alice@example.invalid'));
+  await phase('machine-states');
+  for (const [action, status] of [
+    ['sleeping', 'Sleeping'],
+    ['headless', 'Headless'],
+    ['starting', 'Starting'],
+    ['busy', 'Unavailable'],
+    ['ready', 'Ready'],
+  ]) {
+    await command(action);
+    await click('Refresh cloud machines');
+    await until(() => machine()?.innerText.includes(status));
+    check(machine().disabled === (action !== 'ready'));
+  }
+  (await studio()).click();
+  await connect();
+  await phase('view-only');
+  check(!green(90, 565) && !green(310, 565));
+  await input();
+  check(!green(90, 565) && !green(310, 565));
+  await phase('interactive');
+  toggle().click();
+  await wait(160);
+  await input();
+  await phase('pointer');
+  await until(() => green(90, 565));
+  await phase('keyboard');
+  await until(() => green(310, 565));
+  await send('screenshot', canvas().toDataURL().split(',')[1]);
+  await phase('resize');
+  await click('Expand');
+  await click('Actual size');
+  await until(() => canvas().getBoundingClientRect().width === 1024);
+  await click('Fit');
+  await click('Exit expanded view');
+  for (const compact of [true, false]) {
+    await send('resize', null, { compact });
+    await until(() => (compact ? innerWidth <= 530 : innerWidth > 530));
+    await wait(500);
+    if (!button('Expand') && button('Show inspector')) await click('Show inspector');
+    if (!button('Expand') && button('Screen')) await click('Screen');
+    await click('Expand');
+    await until(
+      () =>
+        visible() &&
+        (compact
+          ? canvas().getBoundingClientRect().width < 530
+          : canvas().getBoundingClientRect().width > 530),
+    );
+    await click('Exit expanded view');
+  }
+  await phase('preserve session across inspector tabs');
+  const original = canvas();
+  await click('Overview');
+  await click('Screen');
+  await until(visible);
+  check(canvas() === original && !toggle().checked);
+  await phase('interrupted');
+  await command('interrupt');
+  await closed();
+  await connect('Reconnect');
+  await click('Disconnect');
+  await closed();
+  await connect('Reconnect');
+  await soak();
+  for (const action of ['expire', 'revoke']) {
+    await phase(action);
+    const start = Date.now();
+    await command(action);
+    await closed();
+    await metric(`closed-${action}`, start);
+    await back();
+    await click('Refresh cloud machines');
+    if (action === 'expire') {
+      await until(() => account().includes('Subscription required'));
+      check(!machine());
+      await command('restore');
+      await click('Refresh cloud machines');
+      (await studio()).click();
+      await connect();
+    }
+  }
+  await until(() => button('Sign in with WorkOS'));
+  await signIn('Subscriber');
+  await studio();
+  await signIn('Guest', 'Switch account');
+  check(
+    !machine() &&
+      !canvas() &&
+      account().includes('Subscription required') &&
+      !document.body.innerText.includes('alice@example.invalid'),
+  );
+  await signIn('Subscriber', 'Switch account');
+  (await studio()).click();
+  await connect();
+  await click('Disconnect');
+  await closed();
+  await back();
+  await phase('logout');
+  await click('Sign out');
+  await until(() => button('Sign in with WorkOS'));
+  check(!machine() && !account() && !canvas());
+  await send('done');
+}
+exercise().catch(async (error) => {
+  await phase(
+    `failed-${error.name}-${error.stack?.match(/probe.js:(\d+)/g)?.join('-') ?? 'unknown'}`,
+  );
+  await send('failed');
+});

@@ -51,6 +51,7 @@ enum Status {
     Ready,
     Starting,
     Sleeping,
+    Headless,
     Unavailable,
 }
 
@@ -172,21 +173,30 @@ impl Cloud {
     }
 }
 
+// Distinguish a local-only build from an available sign-in without
+// exposing any provider configuration to the renderer.
+#[derive(Serialize)]
+#[serde(untagged)]
+pub(crate) enum AccountState {
+    LocalOnly { configured: bool },
+    Enabled(Option<Account>),
+}
+
 #[tauri::command]
 pub(crate) async fn coven_screen_account(
     state: State<'_, ScreenRelayState>,
-) -> Result<Option<Account>, String> {
+) -> Result<AccountState, String> {
     let Some(api) = service::Service::configured()? else {
-        return Ok(None);
+        return Ok(AccountState::LocalOnly { configured: false });
     };
     let Some(session) = state.cloud.session(&api).await? else {
-        return Ok(None);
+        return Ok(AccountState::Enabled(None));
     };
     state
         .cloud
         .list(&api, &session)
         .await
-        .map(|a| Some(a.public()))
+        .map(|a| AccountState::Enabled(Some(a.public())))
 }
 
 #[tauri::command]
@@ -352,6 +362,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn local_only_does_not_offer_an_unavailable_login() {
+        assert_eq!(
+            serde_json::to_value(AccountState::LocalOnly { configured: false }).unwrap(),
+            serde_json::json!({"configured":false})
+        );
+        assert_eq!(
+            serde_json::to_value(AccountState::Enabled(None)).unwrap(),
+            serde_json::Value::Null
+        );
+        assert!(matches!(
+            serde_json::from_str::<Status>(r#""headless""#),
+            Ok(Status::Headless)
+        ));
+    }
+
+    #[test]
     fn listed_desktops_are_scoped_to_the_current_subscriber_and_readiness() {
         let sample = |id: &str, subscribed: bool, status: Status| {
             Account {
@@ -374,7 +400,12 @@ mod tests {
         assert_eq!(account.public().machines[0].id, handle);
         assert!(sample("two", true, Status::Ready).ready(&handle).is_err());
         assert!(sample("one", false, Status::Ready).machines.is_empty());
-        for status in [Status::Sleeping, Status::Starting, Status::Unavailable] {
+        for status in [
+            Status::Sleeping,
+            Status::Starting,
+            Status::Headless,
+            Status::Unavailable,
+        ] {
             assert!(sample("one", true, status).ready(&handle).is_err());
         }
     }

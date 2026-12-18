@@ -56,7 +56,7 @@ export function useScreenPicker(directory: ScreenDirectory, visible: boolean) {
   const [selected, select] = useState<Destination | null>(null);
   const [notice, setNotice] = useState('');
   const [manualSession, resetManual] = useState(0);
-  const returnFocus = useRef(false);
+  const returnFocus = useRef<Destination['kind'] | null>(null);
   const [action, setAction] = useState<AccountAction | null>(null);
   const [problem, setProblem] = useState('');
   const signingIn = action === 'signIn' || action === 'switch';
@@ -115,8 +115,10 @@ export function useScreenPicker(directory: ScreenDirectory, visible: boolean) {
     setAction(next);
     // Account controls only appear in the picker, alongside the optional
     // advanced form. Discard any manual draft before changing identities.
-    if (next === 'signOut' || next === 'signIn' || next === 'switch')
+    if (next === 'signOut' || next === 'signIn' || next === 'switch') {
+      returnFocus.current = 'cloud';
       resetManual((value) => value + 1);
+    }
     try {
       if (next === 'cancel') {
         await directory.cancelSignIn();
@@ -150,7 +152,7 @@ export function useScreenPicker(directory: ScreenDirectory, visible: boolean) {
     selected?.kind === 'device'
       ? devices.value?.find((d) => d.id === selected.device.id && d.compatible)
       : undefined;
-  const account = cloud.value;
+  const account = cloud.value === 'unconfigured' ? null : cloud.value;
   const machine =
     selected?.kind === 'cloud' && account?.accountId === selected.accountId && account.subscribed
       ? account.machines.find((m) => m.id === selected.machine.id)
@@ -172,7 +174,7 @@ export function useScreenPicker(directory: ScreenDirectory, visible: boolean) {
   }, [selected, device, machine]);
 
   function choose(next: Destination | null) {
-    returnFocus.current = next === null;
+    returnFocus.current = !next && selected ? selected.kind : null;
     setNotice('');
     select(next);
   }
@@ -180,6 +182,11 @@ export function useScreenPicker(directory: ScreenDirectory, visible: boolean) {
   return {
     devices,
     cloud,
+    account,
+    refreshCloud() {
+      setProblem('');
+      void cloud.refresh();
+    },
     action,
     perform,
     problem,
@@ -227,7 +234,9 @@ function Devices({ devices, choose, saved, updateLogin, changing }: Picker) {
   return (
     <section className="coven-screen-group" aria-label="My devices">
       <div className="coven-screen-bar">
-        <h3>My devices</h3>
+        <h3 tabIndex={-1} data-group="device">
+          My devices
+        </h3>
         <FamIconButton
           size="sm"
           icon="arrow-clockwise"
@@ -311,46 +320,71 @@ function Devices({ devices, choose, saved, updateLogin, changing }: Picker) {
   );
 }
 
-function CloudMachines({ cloud, choose, action, perform, problem, signingIn }: Picker) {
-  const account = cloud.value;
+function CloudMachines({
+  cloud,
+  account,
+  choose,
+  action,
+  perform,
+  problem,
+  signingIn,
+  refreshCloud,
+}: Picker) {
+  const configured = cloud.value !== 'unconfigured';
+  const machines = account?.machines
+    .slice()
+    .sort(
+      (a, b) =>
+        Number(b.status === 'ready') - Number(a.status === 'ready') || a.name.localeCompare(b.name),
+    );
+  const busy = !!action;
   return (
     <section className="coven-screen-group" aria-label="Cloud machines">
       <div className="coven-screen-bar">
-        <h3>Cloud machines</h3>
-        <FamIconButton
-          size="sm"
-          icon="arrow-clockwise"
-          label="Refresh cloud machines"
-          disabled={!!action || cloud.refreshing}
-          onClick={() => void cloud.refresh()}
-        />
+        <h3 tabIndex={-1} data-group="cloud">
+          Cloud machines
+        </h3>
+        {configured ? (
+          <FamIconButton
+            size="sm"
+            icon="arrow-clockwise"
+            label="Refresh cloud machines"
+            disabled={busy || cloud.refreshing}
+            onClick={refreshCloud}
+          />
+        ) : null}
       </div>
-      {problem ? <p role="alert">{problem}</p> : null}
-      {signingIn ? (
-        <div className="coven-screen-bar">
-          <p>Finish signing in with WorkOS in your browser.</p>
+      {!configured ? (
+        <p>
+          Cloud sign-in isn’t configured in this build. You can still choose My devices or Add a
+          connection.
+        </p>
+      ) : signingIn ? (
+        <>
+          <output>Finish signing in with WorkOS in your browser.</output>
           <FamButton size="sm" onClick={() => void perform('cancel')}>
             Cancel sign-in
           </FamButton>
-        </div>
+        </>
       ) : (
         <>
-          {cloud.error ? <p role="alert">{cloud.error}</p> : null}
+          {problem || cloud.error ? <p role="alert">{problem || cloud.error}</p> : null}
           {account ? (
             <>
-              <p>
-                {account.email} · {account.subscribed ? 'Subscribed' : 'Subscription required'}
-              </p>
+              <div className="coven-screen-account">
+                <strong>{account.email}</strong>
+                <span>{account.subscribed ? 'Subscribed' : 'Subscription required'}</span>
+              </div>
               {account.subscribed ? (
-                account.machines.length ? (
+                machines?.length ? (
                   <ul className="coven-screen-list">
-                    {account.machines.map((machine) => (
+                    {machines.map((machine) => (
                       <li key={machine.id}>
                         <button
                           type="button"
                           className="coven-screen-item"
                           data-ready={machine.status === 'ready'}
-                          disabled={machine.status !== 'ready' || !!action}
+                          disabled={machine.status !== 'ready' || busy}
                           onClick={() =>
                             choose({ kind: 'cloud', machine, accountId: account.accountId })
                           }
@@ -368,59 +402,67 @@ function CloudMachines({ cloud, choose, action, perform, problem, signingIn }: P
                     ))}
                   </ul>
                 ) : (
-                  <p>No cloud machines are assigned to this account.</p>
+                  <p>
+                    No cloud machines are assigned to this account. Switch accounts or ask your
+                    operator for a desktop.
+                  </p>
                 )
               ) : (
-                <p>A subscription gives you access to your cloud machines.</p>
+                <p>
+                  Choose Manage subscription for cloud access. Personal devices work without a
+                  subscription.
+                </p>
               )}
-              <div className="coven-screen-bar">
-                <FamButton size="sm" disabled={!!action} onClick={() => void perform('manage')}>
-                  Manage subscription
-                </FamButton>
-                <FamButton
-                  variant="ghost"
-                  size="sm"
-                  disabled={!!action}
-                  onClick={() => void perform('switch')}
-                >
-                  Switch account
-                </FamButton>
-                <FamButton
-                  variant="ghost"
-                  size="sm"
-                  disabled={!!action}
-                  onClick={() => void perform('signOut')}
-                >
-                  Sign out
-                </FamButton>
-              </div>
+              <FamButton
+                size="sm"
+                variant={account.subscribed ? 'secondary' : 'primary'}
+                disabled={busy}
+                onClick={() => void perform('manage')}
+              >
+                Manage subscription
+              </FamButton>
             </>
-          ) : !cloud.error && cloud.refreshing ? (
-            <p>Checking your account…</p>
+          ) : action === 'signOut' || action === 'cancel' ? (
+            <output>{action === 'signOut' ? 'Signing out…' : 'Cancelling sign-in…'}</output>
+          ) : !cloud.error && cloud.value === undefined ? (
+            <output>Checking your account…</output>
           ) : (
             <>
-              <p>Sign in for cloud desktops. Your devices work without an account.</p>
-              <div className="coven-screen-bar">
-                <FamButton size="sm" disabled={!!action} onClick={() => void perform('signIn')}>
-                  Sign in with WorkOS
-                </FamButton>
-                {cloud.error ? (
-                  <>
-                    <FamButton size="sm" disabled={!!action} onClick={() => void perform('switch')}>
-                      Switch account
-                    </FamButton>
-                    <FamButton
-                      size="sm"
-                      disabled={!!action}
-                      onClick={() => void perform('signOut')}
-                    >
-                      Sign out
-                    </FamButton>
-                  </>
-                ) : null}
-              </div>
+              {!cloud.error ? (
+                <p>
+                  Sign in to see your assigned desktops. Personal devices work without an account.
+                </p>
+              ) : null}
+              <FamButton
+                variant="primary"
+                size="sm"
+                disabled={busy}
+                onClick={() => void perform('signIn')}
+              >
+                Sign in with WorkOS
+              </FamButton>
             </>
           )}
+          {account || cloud.error ? (
+            <div className="coven-screen-bar coven-screen-account-actions">
+              <FamButton
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={() => void perform('switch')}
+              >
+                Switch account
+              </FamButton>
+              <FamButton
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={() => void perform('signOut')}
+              >
+                Sign out
+              </FamButton>
+            </div>
+          ) : null}
         </>
       )}
     </section>
@@ -429,10 +471,11 @@ function CloudMachines({ cloud, choose, action, perform, problem, signingIn }: P
 
 export function machineStatus(machine: CloudMachine) {
   return {
-    sleeping: 'Sleeping · Start it in the cloud console',
+    sleeping: 'Sleeping · Ask your operator to start it',
     starting: 'Starting · Refresh in a moment',
     ready: 'Ready',
-    unavailable: 'Unavailable · Try again later',
+    headless: 'Headless · Ask your operator for a desktop',
+    unavailable: 'Unavailable · Refresh later or ask your operator',
   }[machine.status];
 }
 
