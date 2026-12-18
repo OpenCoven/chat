@@ -106,16 +106,19 @@ async function soak() {
     gap = 0,
     changes = 0;
   const ageBuckets = new Array(12).fill(0);
-  while (performance.now() - start < durationMs) {
-    check(visible() && toggle().checked);
-    const pixels = canvas().getContext('2d').getImageData(94, 403, 397, 1).data;
+  // WebKit can coalesce timers while the display sleeps. Observe actual
+  // noVNC flips on this synthetic canvas, independent of the watchdog.
+  const context = canvas().getContext('2d');
+  const draw = context.drawImage;
+  let timerTicks = 0;
+  function observe() {
+    const pixels = context.getImageData(94, 403, 397, 1).data;
     let code = 0;
     for (let i = 0; i < 12; i++) if (pixels[36 * i * 4 + 1] > 180) code |= 1 << i;
     const now = performance.now();
     // A resumed renderer can see a fresh code immediately. Validate the
     // entire unobserved interval before letting that frame reset the clock.
     gap = Math.max(gap, now - last);
-    check(gap < 8000);
     if (code !== prior) {
       last = now;
       prior = code;
@@ -123,13 +126,26 @@ async function soak() {
       const age = (Math.floor(Date.now() / 100) - code + 4096) % 4096;
       ageBuckets[Math.min(age, 11)]++;
     }
-    await wait(50);
+  }
+  context.drawImage = function (...args) {
+    draw.apply(this, args);
+    observe();
+  };
+  try {
+    observe();
+    while (performance.now() - start < durationMs) {
+      check(visible() && toggle().checked && gap < 8000 && performance.now() - last < 8000);
+      timerTicks++;
+      await wait(50);
+    }
+  } finally {
+    context.drawImage = draw;
   }
   const end = performance.now();
   const elapsedMs = end - start;
   gap = Math.max(gap, end - last);
   check(changes > elapsedMs / 1000 && gap < 8000);
-  await send('finish', { elapsedMs, changes, gap, ageBuckets });
+  await send('finish', { elapsedMs, changes, gap, ageBuckets, timerTicks });
 }
 async function closed() {
   await until(() => !canvas() && !toggle(), 25000);
@@ -143,7 +159,8 @@ function fitted() {
   const frame = node('.coven-screen-surface');
   if (!visible() || !frame || button('Fit')?.getAttribute('aria-pressed') !== 'true') return false;
   const width = Math.min(frame.clientWidth, (frame.clientHeight * 4) / 3);
-  return Math.abs(canvas().getBoundingClientRect().width - width) <= 2;
+  const rect = canvas().getBoundingClientRect();
+  return Math.abs(rect.width - width) <= 2 && Math.abs(rect.height - (width * 3) / 4) <= 2;
 }
 async function geometry() {
   const frame = node('.coven-screen-surface');
@@ -155,6 +172,7 @@ async function geometry() {
       frame?.clientWidth,
       frame?.clientHeight,
       canvas()?.clientWidth,
+      canvas()?.clientHeight,
       !!node('.coven-screen-expanded[open]'),
       button('Fit')?.getAttribute('aria-pressed'),
       !!visible(),
@@ -223,7 +241,11 @@ async function exercise() {
   await phase('resize');
   await click('Expand');
   await click('Actual size');
-  await until(() => canvas().getBoundingClientRect().width === 1024);
+  await until(() => {
+    const rect = canvas().getBoundingClientRect();
+    return rect.width === 1024 && rect.height === 768;
+  });
+  await geometry();
   await click('Fit');
   await until(fitted);
   await click('Exit expanded view');

@@ -294,6 +294,14 @@ async function run() {
         report.gateway = stats();
         if (seconds >= 3600 && (!report.gateway.renewals || !report.gateway.refreshes))
           throw Error('renewal');
+        if (seconds >= 3600) {
+          // Keep the app idle long enough to observe the disconnected
+          // renderer separately from the continuous viewing interval.
+          await wait(15000);
+          sample(app.pid, renderer);
+          report.afterLogout = report.samples.pop();
+          if (report.afterLogout.gateway.activeStreams || connections()) throw Error('stream leak');
+        }
         done.resolve();
         break;
       default:

@@ -12,7 +12,7 @@ function declaration(source: string, name: string) {
   return source.slice(start, source.indexOf('\n}', start) + 2);
 }
 
-async function observeFrames(durationMs: number, pause: number) {
+async function observeFrames(durationMs: number, pause: number, batch = 1) {
   let time = 0;
   const pixels = new Uint8Array(397 * 4);
   const image = () => {
@@ -20,23 +20,29 @@ async function observeFrames(durationMs: number, pause: number) {
     for (let i = 0; i < 12; i++) pixels[36 * i * 4 + 1] = code & (1 << i) ? 255 : 0;
     return { data: pixels };
   };
+  const original = vi.fn();
+  const context = { drawImage: original, getImageData: image };
   const send = vi.fn();
   await runInNewContext(`(async ${declaration(probe, 'soak')})()`, {
     durationMs,
     performance: { now: () => time },
     Date: { now: () => time + 200 },
     wait: () => {
-      time += time === 2000 ? pause : 100;
+      for (let frame = 0; frame < batch; frame++) {
+        time += time === 2000 ? pause : 100;
+        if (time < durationMs) context.drawImage();
+      }
     },
     phase: () => {},
     send,
     visible: () => true,
     toggle: () => ({ checked: true }),
-    canvas: () => ({ getContext: () => ({ getImageData: image }) }),
+    canvas: () => ({ getContext: () => context }),
     check: (ok: boolean) => {
       if (!ok) throw Error('gap');
     },
   });
+  expect(context.drawImage).toBe(original);
   return send.mock.lastCall;
 }
 
@@ -47,6 +53,11 @@ test('rejects an eight-second gap even if the next observation is fresh or the s
   expect(last?.[0]).toBe('finish');
   expect(last?.[1]).toMatchObject({ elapsedMs: 2500, changes: 21, gap: 500 });
   expect(last?.[1].ageBuckets[2]).toBe(21);
+});
+
+test('counts real canvas changes when WebKit coalesces the timer to one tick per second', async () => {
+  const last = await observeFrames(5000, 100, 10);
+  expect(last?.[1]).toMatchObject({ elapsedMs: 5000, changes: 50, gap: 100, timerTicks: 5 });
 });
 
 test('controller detects missing samples even if one clock pauses', () => {
