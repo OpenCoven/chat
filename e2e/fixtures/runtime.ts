@@ -335,6 +335,7 @@ export async function installRuntimeFixture(
       ): string => {
         const callback = channelCallback(channel);
         let index = 0;
+        let buttons = 0;
         // The host answers after a network round trip, never inside the call
         // that asked; the index keeps the frames in order.
         const frame = (tag: number, payload: number[] = []) => {
@@ -381,9 +382,10 @@ export async function installRuntimeFixture(
             // kind and mouse position, never typed characters or credentials.
             if (stage === 'normal' && screenDirectory) {
               if (bytes[0] === 4 && bytes.length === 8) record('screen_key', { down: bytes[1] });
-              if (bytes[0] === 5 && bytes.length === 6 && bytes[1] === 1) {
+              if (bytes[0] === 5 && bytes.length === 6 && buttons !== bytes[1]) {
+                buttons = bytes[1] ?? 0;
                 const view = new DataView(Uint8Array.from(bytes).buffer);
-                record('screen_click', { x: view.getUint16(2), y: view.getUint16(4) });
+                record('screen_click', { buttons, x: view.getUint16(2), y: view.getUint16(4) });
               }
             }
             pending = [...pending, ...bytes];

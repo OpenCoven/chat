@@ -272,11 +272,36 @@ for (const width of [480, 1440]) {
     expect([31, 32]).toContain(click?.args.x);
     expect([23, 24]).toContain(click?.args.y);
     await snapshot('control');
+    // Hold a real key through each local exit. The relay must see a release
+    // before the physical key comes up, including a toggle without a blur.
+    const keys = async () => (await screenRequests(page, 'screen_key')).map((r) => r.args.down);
+    const buttons = async () =>
+      (await screenRequests(page, 'screen_click')).map((r) => r.args.buttons);
+    await page.mouse.down();
+    await page.keyboard.down('Shift');
     await page.keyboard.press('Escape');
     await expect(viewOnly).toBeFocused();
-    expect(await screenRequests(page, 'screen_key')).toHaveLength(2);
+    await expect.poll(keys).toEqual([1, 0, 1, 0]);
+    await expect.poll(buttons).toEqual([1, 0, 1, 0]);
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    await canvas.focus();
+    await page.keyboard.down('b');
+    await button('Fit').focus();
+    await expect.poll(keys).toEqual([1, 0, 1, 0, 1, 0]);
+    await page.keyboard.up('b');
+    await canvas.hover();
+    await page.mouse.down();
+    await page.keyboard.down('c');
+    await viewOnly.evaluate((el: HTMLInputElement) => el.click());
+    await expect(viewOnly).toBeChecked();
+    await expect.poll(keys).toEqual([1, 0, 1, 0, 1, 0, 1, 0]);
+    await expect.poll(buttons).toEqual([1, 0, 1, 0, 1, 0]);
+    await page.mouse.up();
+    await page.keyboard.up('c');
+    await viewOnly.uncheck();
     await button('Send Escape').click();
-    await expect.poll(async () => (await screenRequests(page, 'screen_key')).length).toBe(4);
+    await expect.poll(keys).toEqual([1, 0, 1, 0, 1, 0, 1, 0, 1, 0]);
     await button('Actual size').click();
     await expect(canvas).toHaveCSS('width', '64px');
     await button('Exit expanded view').click();

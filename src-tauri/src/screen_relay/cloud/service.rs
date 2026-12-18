@@ -67,12 +67,28 @@ fn client() -> Result<Client, String> {
         .map_err(|_| UNAVAILABLE.into())
 }
 
-async fn response<T: DeserializeOwned>(request: RequestBuilder, auth: bool) -> Result<T, String> {
+enum RequestKind {
+    Authentication,
+    Inventory,
+    Grant,
+}
+
+async fn response<T: DeserializeOwned>(
+    request: RequestBuilder,
+    kind: RequestKind,
+) -> Result<T, String> {
     let mut res = request.send().await.map_err(|_| UNAVAILABLE)?;
     match res.status() {
         StatusCode::OK => {}
         StatusCode::UNAUTHORIZED => return Err(EXPIRED.into()),
-        StatusCode::BAD_REQUEST | StatusCode::FORBIDDEN if auth => return Err(EXPIRED.into()),
+        StatusCode::BAD_REQUEST | StatusCode::FORBIDDEN
+            if matches!(kind, RequestKind::Authentication) =>
+        {
+            return Err(EXPIRED.into())
+        }
+        StatusCode::TOO_MANY_REQUESTS if matches!(kind, RequestKind::Grant) => {
+            return Err(crate::screen_relay::cloud_refusal(res.status()).into())
+        }
         StatusCode::FORBIDDEN | StatusCode::NOT_FOUND | StatusCode::CONFLICT => {
             return Err(DENIED.into())
         }
@@ -132,7 +148,11 @@ impl Service {
     }
 
     async fn authenticate(&self, params: serde_json::Value) -> Result<StoredSession, String> {
-        let auth: Authentication = response(self.http.post(WORKOS).json(&params), true).await?;
+        let auth: Authentication = response(
+            self.http.post(WORKOS).json(&params),
+            RequestKind::Authentication,
+        )
+        .await?;
         self.validate_auth(
             auth,
             option_env!("OPENCOVEN_SCREEN_WORKOS_ISSUER_MODE").unwrap_or("client"),
@@ -201,7 +221,7 @@ impl Service {
             self.http
                 .get(self.endpoint("/api/desktop/machines")?)
                 .bearer_auth(&session.access_token),
-            false,
+            RequestKind::Inventory,
         )
         .await?;
         account.validate()
@@ -221,7 +241,7 @@ impl Service {
                 .post(self.endpoint("/api/desktop/grant")?)
                 .bearer_auth(&session.access_token)
                 .json(&json!({"id":machine,"accountId":account})),
-            false,
+            RequestKind::Grant,
         )
         .await?;
         if result.grant.is_empty()
@@ -321,6 +341,44 @@ mod gateway_test {
     use super::*;
     use crate::screen_relay::{encode_frame, handshake, OP_BINARY, OP_TEXT};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test]
+    async fn grant_rate_limit_gives_retry_guidance_without_server_text() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let api = Service {
+            client_id: "client_test",
+            origin: Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap(),
+            http: Client::builder()
+                .no_proxy()
+                .timeout(Duration::from_secs(5))
+                .build()
+                .unwrap(),
+        };
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = [0; b"POST /api/desktop/grant ".len()];
+            socket.read_exact(&mut request).await.unwrap();
+            assert_eq!(&request, b"POST /api/desktop/grant ");
+            socket
+                .write_all(b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 7\r\n\r\nprivate")
+                .await
+                .unwrap();
+        });
+        let session = StoredSession {
+            access_token: "fixture".into(),
+            refresh_token: String::new(),
+            subject: String::new(),
+            checked_at: now(),
+            expires_at: now() + 300,
+            email: String::new(),
+        };
+        let error = api.grant(&session, "test", "desktop").await.unwrap_err();
+        server.await.unwrap();
+        assert_eq!(
+            error,
+            crate::screen_relay::cloud_refusal(StatusCode::TOO_MANY_REQUESTS)
+        );
+    }
 
     // A disposable issuer and Daytona simulator, never a live bearer or URL.
     #[tokio::test]

@@ -1,0 +1,88 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { runInNewContext } from 'node:vm';
+import { expect, test, vi } from 'vitest';
+
+// The rehearsal entry points start real processes on load. Run just their
+// checks in isolation, with synthetic clocks, pixels and Keychain results.
+const controller = readFileSync('scripts/cloud-qualification/run.mjs', 'utf8');
+const probe = readFileSync('scripts/cloud-qualification/probe.js', 'utf8');
+function declaration(source: string, name: string) {
+  const start = source.indexOf(`function ${name}(`);
+  return source.slice(start, source.indexOf('\n}', start) + 2);
+}
+
+async function observeFrames(durationMs: number, pause: number) {
+  let time = 0;
+  const pixels = new Uint8Array(397 * 4);
+  const image = () => {
+    const code = Math.floor(time / 100);
+    for (let i = 0; i < 12; i++) pixels[36 * i * 4 + 1] = code & (1 << i) ? 255 : 0;
+    return { data: pixels };
+  };
+  const send = vi.fn();
+  await runInNewContext(`(async ${declaration(probe, 'soak')})()`, {
+    durationMs,
+    performance: { now: () => time },
+    Date: { now: () => time + 200 },
+    wait: () => {
+      time += time === 2000 ? pause : 100;
+    },
+    phase: () => {},
+    send,
+    visible: () => true,
+    toggle: () => ({ checked: true }),
+    canvas: () => ({ getContext: () => ({ getImageData: image }) }),
+    check: (ok: boolean) => {
+      if (!ok) throw Error('gap');
+    },
+  });
+  return send.mock.lastCall;
+}
+
+test('rejects an eight-second gap even if the next observation is fresh or the soak ended', async () => {
+  await expect(observeFrames(11000, 8000)).rejects.toThrow('gap');
+  await expect(observeFrames(9500, 8000)).rejects.toThrow('gap');
+  const last = await observeFrames(2500, 500);
+  expect(last?.[0]).toBe('finish');
+  expect(last?.[1]).toMatchObject({ elapsedMs: 2500, changes: 21, gap: 500 });
+  expect(last?.[1].ageBuckets[2]).toBe(21);
+});
+
+test('controller detects missing samples even if one clock pauses', () => {
+  const gap = runInNewContext(`(${declaration(controller, 'sampleGap')})`);
+  const initial = { tick: 0, wall: 0 };
+  expect(gap(initial, { tick: 4000, wall: 4001 })).toBe(4001);
+  expect(() => gap(initial, { tick: 0, wall: 8000 })).toThrow();
+  expect(() => gap(initial, { tick: 8000, wall: 0 })).toThrow();
+});
+
+test('the disposable service must be present before restart and absent after logout', () => {
+  const service = 'ai.opencoven.chat.qa.xfixture';
+  const home = resolve('fixture');
+  const path = join(home, 'Library', 'Keychains', 'test.keychain-db');
+  const spawnSync = vi.fn();
+  const check = runInNewContext(`(${declaration(controller, 'checkSession')})`, {
+    spawnSync,
+    service,
+    dirname,
+    join,
+    resolve,
+  });
+  expect(() => check(home, '', true)).toThrow();
+  expect(() => check(home, join(home, 'other'), false)).toThrow();
+  expect(spawnSync).not.toHaveBeenCalled();
+  spawnSync.mockReturnValue({ status: 0 });
+  check(home, path, true);
+  expect(spawnSync).toHaveBeenCalledWith(
+    '/usr/bin/security',
+    ['find-generic-password', '-s', service, path],
+    expect.objectContaining({ env: { HOME: home, CFFIXED_USER_HOME: home }, stdio: 'ignore' }),
+  );
+  expect(() => check(home, path, false)).toThrow();
+  spawnSync.mockReturnValue({ status: 44 });
+  check(home, path, false);
+  expect(() => check(home, path, true)).toThrow();
+  spawnSync.mockReturnValue({ status: 1 });
+  expect(() => check(home, path, false)).toThrow();
+});

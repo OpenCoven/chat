@@ -2,6 +2,16 @@ import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
 import { FamButton, Segmented } from '../design/familiars-ui';
 import type RFB from '../vendor/novnc/core/rfb.js';
 
+// The pinned noVNC client releases its tracked keys only on window blur or
+// after setting viewOnly (when sendKey already ignores the releases). Use
+// that same per-client routine while it can still send, without dispatching
+// a synthetic window event or keeping a second copy of keyboard input.
+function releaseKeys(rfb: RFB) {
+  if (rfb.viewOnly || !('_keyboard' in rfb)) return;
+  const keyboard = rfb._keyboard as { _allKeysUp(): void };
+  keyboard._allKeysUp();
+}
+
 type DisplayProps = {
   target: HTMLDivElement;
   client: RefObject<RFB | null>;
@@ -28,22 +38,59 @@ export function ScreenDisplay({
   const toggle = useRef<HTMLInputElement>(null);
   const expand = useRef<HTMLButtonElement>(null);
 
+  const releaseInput = useRef(() => {});
+  useLayoutEffect(() => {
+    const canvas = target.querySelector('canvas');
+    const rfb = client.current;
+    if (!canvas || !rfb) return;
+    // noVNC remembers a pressed button across mouse moves. End any drag
+    // at its last location through its own coordinate conversion, before
+    // changing modes. The event stays on this canvas.
+    let held: MouseEventInit | undefined;
+    function track(event: MouseEvent) {
+      if (event.type === 'mousemove' && !held) return;
+      held = event.buttons ? { clientX: event.clientX, clientY: event.clientY } : undefined;
+    }
+    const release = () => {
+      if (held) canvas.dispatchEvent(new MouseEvent('mouseup', held));
+      releaseKeys(rfb);
+    };
+    releaseInput.current = release;
+    const events = ['mousedown', 'mousemove', 'mouseup'] as const;
+    for (const type of events) canvas.addEventListener(type, track, true);
+    canvas.addEventListener('blur', release);
+    window.addEventListener('blur', release);
+    return () => {
+      release();
+      for (const type of events) canvas.removeEventListener(type, track, true);
+      canvas.removeEventListener('blur', release);
+      window.removeEventListener('blur', release);
+    };
+  }, [client, target]);
+
   // Keep noVNC's own canvas, resize observer and pointer coordinates intact.
   // A modal dialog can escape the inspector's clipping and traps focus natively.
   useLayoutEffect(() => {
     if (expanded) dialog.current?.showModal();
     else if (dialog.current?.open) dialog.current.close();
     frame.current?.append(target);
-    return () => target.remove();
+    return () => {
+      releaseInput.current();
+      target.remove();
+    };
   }, [target, expanded]);
 
   useLayoutEffect(() => {
-    if (!visible) setExpanded(false);
+    if (!visible) {
+      releaseInput.current();
+      setExpanded(false);
+    }
   }, [visible]);
 
   useLayoutEffect(() => {
     const rfb = client.current;
     if (!rfb) return;
+    releaseInput.current();
     rfb.viewOnly = viewOnly;
     // Some servers send a transparent cursor until the first mouse move.
     rfb.showDotCursor = !viewOnly;
@@ -126,6 +173,7 @@ export function ScreenDisplay({
           if (viewOnly || event.key === 'Escape') event.stopPropagation();
           if (event.key === 'Escape') {
             event.preventDefault();
+            releaseInput.current();
             toggle.current?.focus();
           }
         }}

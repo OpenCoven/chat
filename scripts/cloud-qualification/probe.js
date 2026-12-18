@@ -4,7 +4,7 @@ const send = (kind, value, extra) =>
   window.__TAURI_INTERNALS__.invoke('qa_step', { payload: { kind, value, ...extra } });
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const phase = (name) => send('phase', name);
-const metric = (label, start) => send('metric', { label, ms: Date.now() - start });
+const metric = (label, start) => send('metric', { label, ms: performance.now() - start });
 const command = (action) => send('command', action);
 const node = (selector) => document.querySelector(selector);
 const button = (label) =>
@@ -21,8 +21,8 @@ function check(value) {
   if (!value) throw Error('check');
 }
 async function until(test, limit = 15000) {
-  const end = Date.now() + limit;
-  while (Date.now() < end) {
+  const end = performance.now() + limit;
+  while (performance.now() < end) {
     const result = test();
     if (result) return result;
     await wait(40);
@@ -41,7 +41,7 @@ async function click(name) {
 async function signIn(role, action = 'Sign in with WorkOS') {
   await phase(role);
   await send('role', role);
-  const start = Date.now();
+  const start = performance.now();
   await click(action);
   if (role === 'Decline') {
     await until(() => document.body.innerText.includes('declined'));
@@ -64,7 +64,7 @@ const visible = () =>
   green(33, 25);
 async function connect(action = 'Connect') {
   await phase(action);
-  const start = Date.now();
+  const start = performance.now();
   await click(action);
   await until(() => toggle() && canvas());
   await metric('connected', start);
@@ -100,31 +100,35 @@ async function input() {
 async function soak() {
   await phase('soak');
   await send('start');
-  const start = Date.now();
+  const start = performance.now();
   let last = start,
     prior = -1,
     gap = 0,
     changes = 0;
   const ageBuckets = new Array(12).fill(0);
-  while (Date.now() - start < durationMs) {
+  while (performance.now() - start < durationMs) {
     check(visible() && toggle().checked);
     const pixels = canvas().getContext('2d').getImageData(94, 403, 397, 1).data;
     let code = 0;
     for (let i = 0; i < 12; i++) if (pixels[36 * i * 4 + 1] > 180) code |= 1 << i;
-    const now = Date.now();
+    const now = performance.now();
+    // A resumed renderer can see a fresh code immediately. Validate the
+    // entire unobserved interval before letting that frame reset the clock.
+    gap = Math.max(gap, now - last);
+    check(gap < 8000);
     if (code !== prior) {
-      gap = Math.max(gap, now - last);
       last = now;
       prior = code;
       changes++;
-      const age = (Math.floor(now / 100) - code + 4096) % 4096;
+      const age = (Math.floor(Date.now() / 100) - code + 4096) % 4096;
       ageBuckets[Math.min(age, 11)]++;
     }
-    check(now - last < 8000);
     await wait(50);
   }
-  const elapsedMs = Date.now() - start;
-  check(changes > elapsedMs / 1000 && Date.now() - last < 8000);
+  const end = performance.now();
+  const elapsedMs = end - start;
+  gap = Math.max(gap, end - last);
+  check(changes > elapsedMs / 1000 && gap < 8000);
   await send('finish', { elapsedMs, changes, gap, ageBuckets });
 }
 async function closed() {
@@ -232,7 +236,7 @@ async function exercise() {
   await soak();
   for (const action of ['expire', 'revoke']) {
     await phase(action);
-    const start = Date.now();
+    const start = performance.now();
     await command(action);
     await closed();
     await metric(`closed-${action}`, start);

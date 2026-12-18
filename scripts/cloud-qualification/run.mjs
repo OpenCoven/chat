@@ -1,5 +1,5 @@
 // Usage and acceptance limits in docs/remote-screens.md. macOS local test only.
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes, X509Certificate } from 'node:crypto';
 import { once } from 'node:events';
 import {
@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { chromium } from '@playwright/test';
 import { prepareMacosKeychainSession } from '../phase1-macos-keychain.mjs';
@@ -85,6 +85,33 @@ function sample(main, renderer) {
   save();
 }
 
+// Check only the metadata of this build's unique service, always naming
+// the disposable Keychain. No password output or default search list.
+function checkSession(home, keychainPath, expected) {
+  if (!keychainPath || dirname(resolve(keychainPath)) !== join(home, 'Library', 'Keychains')) {
+    throw Error('Missing isolated Keychain');
+  }
+  const result = spawnSync(
+    '/usr/bin/security',
+    ['find-generic-password', '-s', service, keychainPath],
+    {
+      env: { HOME: home, CFFIXED_USER_HOME: home },
+      stdio: 'ignore',
+      timeout: 10000,
+    },
+  );
+  if (result.error || result.status !== (expected ? 0 : 44))
+    throw Error('Session metadata mismatch');
+}
+
+// macOS can pause a monotonic clock during sleep. Check both elapsed
+// clocks on each controller sample, including the trailing interval.
+function sampleGap(previous, current) {
+  const gap = Math.max(current.tick - previous.tick, current.wall - previous.wall);
+  if (!Number.isFinite(gap) || gap >= 8000) throw Error('Controller sample gap');
+  return gap;
+}
+
 async function browserLogin(origin) {
   const spki = new X509Certificate(read('cert.pem')).publicKey.export({
     type: 'spki',
@@ -153,6 +180,8 @@ async function run() {
   step('isolated-keychain');
   const session = prepareMacosKeychainSession({ home: config.cwd });
   cleanup.push(() => session.close());
+  checkSession(config.cwd, session.keychainPath, false);
+  step('keychain-empty');
   const login = await browserLogin(origin);
   const awake = spawn('/usr/bin/caffeinate', ['-i', '-w', String(process.pid)], {
     stdio: 'ignore',
@@ -164,6 +193,15 @@ async function run() {
     timer,
     restarted = false;
   let interruptedLogin = false;
+  let lastSample;
+  function sampleSoak() {
+    sample(app.pid, renderer);
+    const current = { tick: performance.now(), wall: Date.now() };
+    if (lastSample) {
+      report.maxSampleGapMs = Math.max(report.maxSampleGapMs ?? 0, sampleGap(lastSample, current));
+    }
+    lastSample = current;
+  }
   const done = Promise.withResolvers();
   const fail = () => done.reject(Error('local verification failed'));
   cleanup.push(async () => {
@@ -212,6 +250,8 @@ async function run() {
         break;
       case 'restart':
         if (restarted) throw Error('repeat');
+        checkSession(config.cwd, session.keychainPath, true);
+        step('keychain-session-present');
         restarted = true;
         setImmediate(async () => {
           app.off('exit', fail);
@@ -220,18 +260,26 @@ async function run() {
         });
         break;
       case 'start':
-        sample(app.pid, renderer);
+        sampleSoak();
         timer = setInterval(() => {
           try {
-            sample(app.pid, renderer);
+            sampleSoak();
           } catch {
             fail();
           }
-        }, 10000);
+        }, 4000);
         break;
       case 'finish':
         clearInterval(timer);
-        sample(app.pid, renderer);
+        if (
+          !lastSample ||
+          !Number.isFinite(value.elapsedMs) ||
+          value.elapsedMs < seconds * 1000 ||
+          !Number.isFinite(value.gap) ||
+          value.gap >= 8000
+        )
+          throw Error('Invalid frame observations');
+        sampleSoak();
         report.frames = value;
         save();
         break;
@@ -239,13 +287,11 @@ async function run() {
         await until(
           () => stats().logouts >= 3 && stats().activeStreams === 0 && connections() === 0,
         );
+        if (!restarted || !report.frames) throw Error('Incomplete rehearsal');
+        checkSession(config.cwd, session.keychainPath, false);
+        step('keychain-session-cleared');
         report.gateway = stats();
-        if (
-          seconds >= 3600 &&
-          (!report.gateway.renewals ||
-            !report.gateway.refreshes ||
-            report.frames.elapsedMs < 3600000)
-        )
+        if (seconds >= 3600 && (!report.gateway.renewals || !report.gateway.refreshes))
           throw Error('renewal');
         done.resolve();
         break;
@@ -300,7 +346,14 @@ for (const signal of ['SIGINT', 'SIGTERM'])
     process.exitCode = 1;
     finish().finally(() => process.exit(1));
   });
-async function finish() {
+// A signal can stop a child while the main promise is still awaiting it.
+// Join that cleanup rather than racing two teardown passes.
+let teardown;
+function finish() {
+  teardown ??= dispose();
+  return teardown;
+}
+async function dispose() {
   while (cleanup.length) {
     try {
       await cleanup.pop()();
