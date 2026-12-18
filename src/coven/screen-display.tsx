@@ -126,22 +126,26 @@ export function ScreenDisplay({
     if (!visible || !rfb || (expanded && !dialog.current?.open)) return;
     rfb.scaleViewport = fit;
     if (!fit) return;
-    // A window resize can change inspector tiers without moving this
-    // canvas. WebKit can defer both ResizeObserver and animation frames
-    // when occluded. Use a trailing resize check after React updates.
-    let timer: number | undefined;
-    const refit = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        if (client.current === rfb && frame.current?.clientWidth) rfb.scaleViewport = true;
-      }, 100);
+    // noVNC scales on animation frames. WebKit can suspend these across
+    // drawer changes even when the viewer is still connected. Remember
+    // only the local surface size and catch missed changes while in Fit.
+    const surface = frame.current;
+    if (!surface) return;
+    let width = surface.clientWidth;
+    let height = surface.clientHeight;
+    const checkSize = () => {
+      const w = surface.clientWidth;
+      const h = surface.clientHeight;
+      if (w === width && h === height) return;
+      width = w;
+      height = h;
+      if (w && h && client.current === rfb) rfb.scaleViewport = true;
     };
-    window.addEventListener('resize', refit);
-    document.addEventListener('visibilitychange', refit);
+    const timer = window.setInterval(checkSize, 1000);
+    document.addEventListener('visibilitychange', checkSize);
     return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('resize', refit);
-      document.removeEventListener('visibilitychange', refit);
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', checkSize);
     };
   }, [client, expanded, fit, visible]);
 
