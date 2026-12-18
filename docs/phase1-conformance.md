@@ -3154,6 +3154,10 @@ The v0.1.6 release preparation landed in [PR #768](https://github.com/OpenCoven/
 
 [PR #787](https://github.com/OpenCoven/chat/pull/787) merged at `f1dbd179242dbf06b76d2cd87bb4c045a1b42982`, tree `680662a5efc81b13a6043d0b805f7f2485c7d724`. The only changed production entry is `src-tauri/src/lib.rs`, which registers `coven_runtime_handoffs` for the Handoffs tab. All 25 harness files and the other nine production entries match the Read-only Missions authority. This records source identity only.
 
+## Mobile snapshot authority
+
+[PR #1009](https://github.com/OpenCoven/chat/pull/1009) merged at `778e14f60cc7282cd113828e6553ab1084f5e450`, tree `c46303cd96dc70fec1573691089ab821ec6f9759`. All 25 governed harness files match the v0.1.12 authority. Two of the ten production entries changed. The Rust manifest adds the optional mobile transport and snapshot example, and its lockfile resolves the pinned Coven library. The separate Chat reference, SDK, Cave and Coven conformance revisions stay unchanged.
+
 ## v0.1.12 package-version authority
 
 [PR #998](https://github.com/OpenCoven/chat/pull/998) merged at `fed6da7498a8a5f1c9e129f0d79adadf056ccc41`, tree `b1b1353ef04cbc541a39d44043ecea6acd8171b1`. All 25 governed files match the familiar handoffs authority. Two of the ten production entries changed: the Chat package version in `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` is now 0.1.12. The SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This entry records source identity only.
