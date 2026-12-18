@@ -23,8 +23,8 @@ use serde_json::{json, Value};
 use tauri::ipc::Channel;
 
 use crate::coven_runtime::{
-    blocking, child_env, cli_json, cli_json_with_cancel, execute_command_lines, home, resolve_cli,
-    tool_search_path, RUN_CANCELLED,
+    blocking, child_env, cli_json_with_cancel, execute_command_lines, home, resolve_cli,
+    selected_json, tool_search_path, RUN_CANCELLED,
 };
 
 /// Sign-in probes start other programs (`claude`, the engine). A probe that
@@ -357,9 +357,19 @@ impl Engine {
 }
 
 fn engine_status() -> Engine {
-    cli_json(&["engine", "status", "--json"])
-        .map(|status| Engine::read(&status))
+    resolve_cli()
+        .map(|cli| selected_engine_status(&cli))
         .unwrap_or_default()
+}
+
+fn selected_engine_status(cli: &Path) -> Engine {
+    selected_json(
+        cli,
+        &["engine", "status", "--json"],
+        &AtomicBool::new(false),
+    )
+    .map(|status| Engine::read(&status))
+    .unwrap_or_default()
 }
 
 /// The installed engine executable, as `coven engine status` reports it.
@@ -471,18 +481,32 @@ fn check() -> Result<Value, String> {
             }));
         }
     };
-    if let Err(problem) = crate::coven_runtime::audit_preflight::check() {
-        return Ok(json!({
+    // Keep the audit and all related reads on the same qualified executable.
+    // The next setup check starts from discovery again.
+    Ok(check_selected(&selected, &release, claude))
+}
+
+fn check_selected(selected: &Path, release: &str, claude: SignIn) -> Value {
+    if let Err(problem) = crate::coven_runtime::audit_preflight::check(selected) {
+        return json!({
             "platform": { "ok": true, "os": std::env::consts::OS },
             "coven": { "ok": false, "databaseProblem": problem },
             "engine": { "ok": false },
             "signIn": sign_in_report(SignIn::Missing, claude, SignIn::Missing),
             "familiar": { "ok": false, "count": 0 },
-        }));
+        });
     }
     let version =
-        Some(shown_version(&release)).filter(|version| !version.is_empty() && version.len() <= 256);
-    let installed_engine = engine_status();
+        Some(shown_version(release)).filter(|version| !version.is_empty() && version.len() <= 256);
+    let installed_engine = selected_engine_status(selected);
+    let familiars = selected_json(selected, &["familiars", "--json"], &AtomicBool::new(false))
+        .ok()
+        .and_then(|value| value.as_array().map(Vec::len));
+    let mut coven = coven_report(
+        crate::coven_runtime::selected_cli_takes_run_budgets(selected),
+        Some(selected),
+        version.as_deref(),
+    );
     let engine_path = installed_engine.path.as_deref();
     // Ask the engine directly, as `coven run` starts it, so the answer reflects
     // the sign-in a chat run will actually use.
@@ -491,18 +515,10 @@ fn check() -> Result<Value, String> {
         &["auth", "status", "--json"],
     );
     let chatgpt = exit_code_sign_in(engine_path, &["codex", "status"]);
-    let familiars = cli_json(&["familiars", "--json"])
-        .ok()
-        .and_then(|value| value.as_array().map(Vec::len));
-    let mut coven = coven_report(
-        crate::coven_runtime::cli_takes_run_budgets(),
-        Some(&selected),
-        version.as_deref(),
-    );
     if let Some(version) = version {
         coven["version"] = Value::String(version);
     }
-    Ok(json!({
+    json!({
         "platform": { "ok": true, "os": std::env::consts::OS },
         "coven": coven,
         "engine": installed_engine.report(std::env::consts::OS, std::env::consts::ARCH),
@@ -511,7 +527,7 @@ fn check() -> Result<Value, String> {
             "ok": familiars.is_some_and(|count| count > 0),
             "count": familiars.unwrap_or(0),
         },
-    }))
+    })
 }
 
 /// Reports each setup step as `{ ok, ... }`. Read-only: it starts Coven and
@@ -877,6 +893,40 @@ pub(crate) fn setup_cancel(run_id: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn setup_reads_only_the_selected_cli_and_stops_at_a_failed_audit() {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        let temp = tempfile::tempdir().unwrap();
+        let cli = temp.path().join("coven");
+        let log = temp.path().join("coven.log");
+        fs::write(&cli, r#"#!/bin/sh
+echo "$*" >> "$0.log"
+case "$*" in
+  'config paths --json') echo '{"schema":"coven.config.paths","version":1,"surfaces":[{"id":"store.session_ledger","status":"resolved","path":"'"${0%/*}"'/coven.sqlite3"}]}' ;;
+  'engine status --json') echo '{"installed":false}' ;;
+  'familiars --json') echo '[{}]' ;;
+  'adapter list --json') echo '[{"id":"coven-code","run_budget":{"version":1,"flag":"--max-turns"}}]' ;;
+  *) exit 1 ;;
+esac
+"#).unwrap();
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+        let release = format!("coven v{}", crate::coven_install::COVEN_VERSION);
+        let report = check_selected(&cli, &release, SignIn::Missing);
+        assert_eq!(report["coven"]["ok"], true);
+        assert_eq!(report["familiar"]["count"], 1);
+        assert_eq!(report["engine"]["ok"], false);
+        assert_eq!(
+            fs::read_to_string(&log).unwrap(),
+            "config paths --json\nengine status --json\nfamiliars --json\nadapter list --json\n"
+        );
+        fs::write(&log, "").unwrap();
+        fs::write(&cli, "#!/bin/sh\necho \"$*\" >> \"$0.log\"\necho '{}'\n").unwrap();
+        let report = check_selected(&cli, &release, SignIn::Missing);
+        assert!(report["coven"]["databaseProblem"].is_string());
+        assert_eq!(fs::read_to_string(&log).unwrap(), "config paths --json\n");
+    }
 
     #[test]
     fn a_coven_without_run_budgets_is_offered_the_update() {

@@ -542,8 +542,16 @@ fn resolve_release() -> Result<(PathBuf, String), String> {
 /// every Coven Code send asks for. A Coven that will not answer counts as
 /// unable: the send would fail the same way.
 pub(crate) fn cli_takes_run_budgets() -> bool {
-    cli_json(&["adapter", "list", "--json"])
-        .is_ok_and(|adapters| run_budget::takes_budgets(&adapters))
+    resolve_cli().is_ok_and(|program| selected_cli_takes_run_budgets(&program))
+}
+
+pub(crate) fn selected_cli_takes_run_budgets(program: &Path) -> bool {
+    selected_json(
+        program,
+        &["adapter", "list", "--json"],
+        &AtomicBool::new(false),
+    )
+    .is_ok_and(|adapters| run_budget::takes_budgets(&adapters))
 }
 
 /// The Coven CLI process together with whatever it started. On Unix that is
@@ -1013,7 +1021,11 @@ pub(crate) fn cli_json_with_cancel(args: &[&str], cancel: &AtomicBool) -> Result
     selected_json(&resolve_cli()?, args, cancel)
 }
 
-fn selected_json(program: &Path, args: &[&str], cancel: &AtomicBool) -> Result<Value, String> {
+pub(crate) fn selected_json(
+    program: &Path,
+    args: &[&str],
+    cancel: &AtomicBool,
+) -> Result<Value, String> {
     let args: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
     let command = prepare_selected_command(program, &args, None, None)?;
     let bytes = execute_command_bounded(command, cancel, READ_TIMEOUT, None, OUTPUT_LIMIT, None)?;
