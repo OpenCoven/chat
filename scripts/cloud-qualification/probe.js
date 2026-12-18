@@ -139,6 +139,28 @@ async function back() {
   if (button('Back to screens')) await click('Back to screens');
   await until(() => node('section[aria-label="Cloud machines"]'));
 }
+function fitted() {
+  const frame = node('.coven-screen-surface');
+  if (!visible() || !frame || button('Fit')?.getAttribute('aria-pressed') !== 'true') return false;
+  const width = Math.min(frame.clientWidth, (frame.clientHeight * 4) / 3);
+  return Math.abs(canvas().getBoundingClientRect().width - width) <= 2;
+}
+async function geometry() {
+  const frame = node('.coven-screen-surface');
+  await phase(
+    [
+      'geometry',
+      innerWidth,
+      innerHeight,
+      frame?.clientWidth,
+      frame?.clientHeight,
+      canvas()?.clientWidth,
+      !!node('.coven-screen-expanded[open]'),
+      button('Fit')?.getAttribute('aria-pressed'),
+      !!visible(),
+    ].join('-'),
+  );
+}
 async function exercise() {
   const state = await send('process');
   await phase(`opening-${state}`);
@@ -203,22 +225,29 @@ async function exercise() {
   await click('Actual size');
   await until(() => canvas().getBoundingClientRect().width === 1024);
   await click('Fit');
+  await until(fitted);
   await click('Exit expanded view');
+  await until(() => button('Expand') && fitted());
   for (const compact of [true, false]) {
     await send('resize', null, { compact });
     await until(() => (compact ? innerWidth <= 530 : innerWidth > 530));
     await wait(500);
     if (!button('Expand') && button('Show inspector')) await click('Show inspector');
     if (!button('Expand') && button('Screen')) await click('Screen');
+    await until(() => button('Expand') && fitted());
+    await geometry();
     await click('Expand');
     await until(
       () =>
-        visible() &&
+        node('.coven-screen-expanded[open]') &&
+        fitted() &&
         (compact
           ? canvas().getBoundingClientRect().width < 530
           : canvas().getBoundingClientRect().width > 530),
     );
+    await geometry();
     await click('Exit expanded view');
+    await until(() => button('Expand') && fitted());
   }
   await phase('preserve session across inspector tabs');
   const original = canvas();
@@ -274,6 +303,7 @@ async function exercise() {
   await send('done');
 }
 exercise().catch(async (error) => {
+  await geometry();
   await phase(
     `failed-${error.name}-${error.stack?.match(/probe.js:(\d+)/g)?.join('-') ?? 'unknown'}`,
   );
