@@ -67,7 +67,61 @@ fn save(data: &Path, heads: &Heads) -> Result<(), String> {
 
 pub(crate) fn head(data: &Path, familiar: &str) -> Result<Option<String>, String> {
     crate::coven_runtime::validate_id(familiar)?;
-    let head = load(data)?.remove(familiar).flatten();
+    visible_head(data, load(data)?.remove(familiar).flatten())
+}
+
+// The caller holds STORAGE_LOCK through discovery and reservation. The ledger
+// can only add unclaimed Chat transcripts or deleted sessions (see project).
+pub(crate) fn prepare_send(
+    data: &Path,
+    familiar: &str,
+    reconcile: impl FnOnce() -> Result<(), String>,
+) -> Result<Option<String>, String> {
+    crate::coven_runtime::validate_id(familiar)?;
+    let mut heads = load(data)?;
+    if let Some(id) = heads.remove(familiar) {
+        return visible_head(data, id);
+    }
+    if needs_discovery(data, &heads)? {
+        reconcile()?;
+        ensure_empty(data, familiar)?;
+        return head(data, familiar);
+    }
+    heads.insert(familiar.to_owned(), None);
+    save(data, &heads)?;
+    Ok(None)
+}
+
+fn needs_discovery(data: &Path, heads: &Heads) -> Result<bool, String> {
+    if chat_lifecycle::load(data)?
+        .values()
+        .any(|state| *state == Lifecycle::Deleted)
+    {
+        return Ok(true);
+    }
+    let directory = crate::coven_runtime::transcripts_dir(data, false)?;
+    let entries = match fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(_) => return Ok(true),
+    };
+    let claimed: HashSet<_> = heads.values().flatten().map(String::as_str).collect();
+    for entry in entries {
+        let Ok(entry) = entry else { return Ok(true) };
+        let name = entry.file_name();
+        let Some(id) = name.to_str().and_then(|name| name.strip_suffix(".jsonl")) else {
+            return Ok(true);
+        };
+        // On case-insensitive volumes a filename alone cannot prove which
+        // session the transcript names. Check its bounded origin marker.
+        if !claimed.contains(id) || !crate::chat_origin::has_chat_origin(data, id)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn visible_head(data: &Path, head: Option<String>) -> Result<Option<String>, String> {
     match head {
         Some(id) if chat_lifecycle::state(data, &id)? != Lifecycle::Deleted => Ok(Some(id)),
         _ => Ok(None),
@@ -221,6 +275,43 @@ mod tests {
             fs::remove_dir(data.join("coven-transcripts")).unwrap();
         }
         fs::remove_dir(data).unwrap();
+    }
+
+    #[test]
+    fn first_send_only_skips_discovery_when_no_other_head_is_possible() {
+        let data = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let unexpected = || panic!("unexpected session listing");
+        assert_eq!(prepare_send(&data, "f", unexpected).unwrap(), None);
+        captured(&data, "one", "2026-12-01");
+        advance(&data, "f", None, "one").unwrap();
+        assert_eq!(prepare_send(&data, "g", unexpected).unwrap(), None);
+        fs::write(data.join("coven-transcripts/one.jsonl"), b"{}").unwrap();
+        assert_eq!(
+            prepare_send(&data, "h", || Err("missing origin".into())).unwrap_err(),
+            "missing origin"
+        );
+        captured(&data, "one", "2026-12-01");
+        let orphan = owned_by(&data, "h", "two", "2026-12-02");
+        assert_eq!(
+            prepare_send(&data, "h", || {
+                project(&data, &[orphan], |_| None)?;
+                Ok(())
+            })
+            .unwrap()
+            .as_deref(),
+            Some("two")
+        );
+        assert_eq!(
+            prepare_send(&data, "h", unexpected).unwrap().as_deref(),
+            Some("two")
+        );
+        fs::write(data.join("chat-lifecycle-v1.json"), r#"{"gone":"deleted"}"#).unwrap();
+        assert_eq!(
+            prepare_send(&data, "i", || Err("listing failed".into())).unwrap_err(),
+            "listing failed"
+        );
+        assert!(!load(&data).unwrap().contains_key("i"));
+        cleanup(&data, &["one", "two"]);
     }
 
     #[test]

@@ -175,7 +175,10 @@ export function useMentionCompletion({
   suggestions: ReactNode;
 } {
   const id = `mention-${useId()}`;
-  const [selection, setSelection] = useState({ value, start: 0, end: 0, focused: false });
+  const [selection, setSelection] = useState<{
+    value: string;
+    token: NonNullable<ReturnType<typeof mentionToken>>;
+  } | null>(null);
   const [composing, setComposing] = useState(false);
   const composition = useRef(false);
   const [dismissed, setDismissed] = useState<string | null>(null);
@@ -185,19 +188,24 @@ export function useMentionCompletion({
   function readSelection() {
     const field = textareaRef.current;
     if (!field) return;
-    const next = {
-      value: field.value,
-      start: field.selectionStart,
-      end: field.selectionEnd,
-      focused: document.activeElement === field,
-    };
+    // The controlled field already holds the draft. Only track a selection
+    // that can actually show completions.
+    const text = field.value;
+    const token =
+      document.activeElement === field
+        ? mentionToken(text, field.selectionStart, field.selectionEnd)
+        : null;
+    if (!token) {
+      if (selection) setSelection(null);
+      return;
+    }
     setSelection((previous) =>
-      previous.value === next.value &&
-      previous.start === next.start &&
-      previous.end === next.end &&
-      previous.focused === next.focused
+      previous?.value === text &&
+      previous.token.start === token.start &&
+      previous.token.end === token.end &&
+      previous.token.query === token.query
         ? previous
-        : next,
+        : { value: text, token },
     );
   }
 
@@ -210,19 +218,14 @@ export function useMentionCompletion({
     readSelection();
   });
 
-  const token =
-    !disabled && !composing && selection.focused && selection.value === value
-      ? mentionToken(value, selection.start, selection.end)
-      : null;
+  const token = !disabled && !composing && selection?.value === value ? selection.token : null;
   const tokenKey = token ? JSON.stringify([token.start, token.end, token.query]) : '';
   const matches = token
     ? matchContextReferences(contextReferences(familiars, familiarId), token.query)
     : [];
-  const navigationKey = JSON.stringify([
-    value,
-    tokenKey,
-    matches.map((item) => [item.key, item.text]),
-  ]);
+  const navigationKey = token
+    ? JSON.stringify([value, tokenKey, matches.map((item) => [item.key, item.text])])
+    : '';
   const active = navigation.key === navigationKey ? navigation.index : 0;
   const open = !!token && dismissed !== tokenKey && matches.length > 0;
 
@@ -263,7 +266,7 @@ export function useMentionCompletion({
     textareaProps: {
       onSelect: readSelection,
       onFocus: readSelection,
-      onBlur: () => setSelection((previous) => ({ ...previous, focused: false })),
+      onBlur: () => setSelection(null),
       onCompositionStart: () => {
         composition.current = true;
         setComposing(true);

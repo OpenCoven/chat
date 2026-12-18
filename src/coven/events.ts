@@ -608,6 +608,7 @@ export function createLiveFrames(
   input: readonly CovenRunEvent[],
 ): () => LiveFrame {
   let consumed = 0;
+  let hasBacktick = false;
   let tail: { row: ChatMessage; session: unknown } | undefined;
   let projected: ReturnType<typeof projectEvents> | undefined;
 
@@ -632,12 +633,15 @@ export function createLiveFrames(
       if (messages.at(-1)?.id === tail.row.id) messages.pop();
       // Keep the raw tail private so a split permission fence stays hidden.
       tail = { ...tail, row: { ...tail.row, text: tail.row.text + suffix } };
-      const text = stripPermissionRequests(tail.row.text);
+      // Without a backtick no fence can start, even across frame boundaries.
+      hasBacktick ||= suffix.includes('`');
+      const text = hasBacktick ? stripPermissionRequests(tail.row.text) : tail.row.text;
       if (text) messages.push({ ...tail.row, text });
       projected = { ...projected, messages };
     } else {
       tail = undefined;
       projected = projectEvents([...history, ...prior, ...input], undefined, (row, session) => {
+        hasBacktick = row.text.includes('`');
         tail = { row, session };
       });
       consumed = end;

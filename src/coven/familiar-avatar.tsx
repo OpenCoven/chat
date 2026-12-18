@@ -1,4 +1,4 @@
-import { type CSSProperties, useState } from 'react';
+import { type CSSProperties, memo, useState } from 'react';
 import { cx } from '../design/familiars-ui';
 
 export type FamiliarAvatarProps = {
@@ -8,7 +8,12 @@ export type FamiliarAvatarProps = {
   ring?: boolean;
 };
 
-export function FamiliarAvatar({ name, avatarUrl, size, ring }: FamiliarAvatarProps) {
+export const FamiliarAvatar = memo(function FamiliarAvatar({
+  name,
+  avatarUrl,
+  size,
+  ring,
+}: FamiliarAvatarProps) {
   const [failedUrl, setFailedUrl] = useState<string>();
   const source =
     avatarUrl &&
@@ -39,4 +44,4 @@ export function FamiliarAvatar({ name, avatarUrl, size, ring }: FamiliarAvatarPr
       )}
     </span>
   );
-}
+});
