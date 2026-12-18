@@ -18,11 +18,11 @@
   },
   "harness": {
     "repository": "OpenCoven/chat",
-    "revision": "778e14f60cc7282cd113828e6553ab1084f5e450"
+    "revision": "1bb08407cb0fd0bb426d43d624e59e48b9cee632"
   },
   "harnessAuthority": {
-    "revision": "778e14f60cc7282cd113828e6553ab1084f5e450",
-    "tree": "c46303cd96dc70fec1573691089ab821ec6f9759",
+    "revision": "1bb08407cb0fd0bb426d43d624e59e48b9cee632",
+    "tree": "69684d1004f23e2d33ff72cb81290764ac8c516e",
     "files": [
       {
         "path": "scripts/phase1-conformance.mjs",
@@ -153,13 +153,13 @@
     "productionDeltas": [
       {
         "path": "src-tauri/Cargo.toml",
-        "blob": "1d5e26c5af1b78409f400836e353655b35b72c21",
-        "sha256": "b395708588c3dfbfdb47343723dc34655b4d8dd10d3d89f70d6ec8081c96bab5"
+        "blob": "b129f9d480442647a936d4971d17c65aaacc3ef7",
+        "sha256": "d82cdb22e55a0c76e61f09ab0b710599b7c57980e1cd2e842f816c282e1840a5"
       },
       {
         "path": "src-tauri/Cargo.lock",
-        "blob": "f5eded2dc3947c35024691eef1b96b56b3f65bd6",
-        "sha256": "563b3767a8667019814d9e6bf337b97f0c8fb031e453baf88e65f0204bc34eb0"
+        "blob": "abe10705174292a675412a6e05815f43e6195952",
+        "sha256": "a9053628cfcc66ed9ea9739bf76af548ba0e2c0ed5abad51b88857646d575f1c"
       },
       {
         "path": "src-tauri/src/bin/phase1-native-rpc.rs",
@@ -193,13 +193,13 @@
       },
       {
         "path": "src-tauri/src/keyring.rs",
-        "blob": "39309e546d975349df16acbca9b47dee5beab6ce",
-        "sha256": "8b143925f1796c79ad67d2dfe4b05a6396b7278875a67e7885ca7e7ae9605c54"
+        "blob": "b9c54f4eb178b89ad65c53c67b55629a74bc9e19",
+        "sha256": "94c251f8f6c3201466c14b0b61d82f378459dfc5a467f5b077a702421e268173"
       },
       {
         "path": "src-tauri/src/lib.rs",
-        "blob": "50def49cc5d5f38f6d7464db8fe8ca915c3d51ab",
-        "sha256": "280763a834ffe6d4d1366d4856a00c2f4e5121c4ba1241751c48a24bc0b4835e"
+        "blob": "bd71a288dd4e160435fb4c85803f6ccec7340851",
+        "sha256": "bab2eb0797ed1f13a3ab4bc5a8ea5d01f3d22a3c487f3772fa780038732e6d28"
       }
     ]
   },
