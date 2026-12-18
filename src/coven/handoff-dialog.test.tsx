@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { CovenHandoff } from '../lib/coven-runtime';
+import { type CovenHandoff, DamagedHandoffs } from '../lib/coven-runtime';
 import { HandoffDialog } from './handoff-dialog';
 import { HandoffPanel } from './handoff-panel';
 
@@ -150,6 +150,50 @@ function panel(listHandoffs: (id: string) => Promise<CovenHandoff[]>, extra = {}
 }
 
 describe('Handoffs tab', () => {
+  it.each(['failed', 'stopped', 'unfinished', 'interrupted'] as const)(
+    'identifies a %s reply without offering it as complete',
+    async (status) => {
+      panel(async () => [{ ...sent, status }]);
+      expect(await screen.findByRole('button', { name: 'Cody’s partial reply' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Add result to message' })).toBeNull();
+    },
+  );
+
+  it('keeps the outcome when the saved text is missing', async () => {
+    panel(async () => [{ ...withoutEvents, status: 'failed', missing: true }]);
+    expect(await screen.findByText(/saved text.*unavailable/)).toBeVisible();
+    expect(screen.getByText('Cody couldn’t finish')).toBeVisible();
+  });
+
+  it('keeps confirmation on the chosen row and clears it after five seconds', async () => {
+    panel(async () => [sent, { ...sent, runId: 'second' }]);
+    const buttons = await screen.findAllByRole('button', { name: 'Add result to message' });
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(buttons[1] as HTMLElement);
+      expect(screen.getAllByRole('listitem')[1]).toHaveTextContent('Added to your message.');
+      act(() => {
+        vi.advanceTimersByTime(5000);
+      });
+      expect(screen.queryByText('Added to your message.')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('requires a separate confirmation to back up a damaged list', async () => {
+    const list = vi
+      .fn()
+      .mockRejectedValueOnce(new DamagedHandoffs('abc'))
+      .mockResolvedValueOnce([]);
+    panel(list);
+    fireEvent.click(await screen.findByRole('button', { name: /Reset handoff/ }));
+    expect(list).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Back up and reset' }));
+    expect(list).toHaveBeenLastCalledWith('astra', 'abc');
+    expect(await screen.findByText(/backed up/)).toBeVisible();
+  });
+
   it('shows a sent handoff with its status and reply, and brings the reply back', async () => {
     const { onOpenChat, onAddResult } = panel(async () => [sent]);
     expect(await screen.findByText('To Cody')).toBeInTheDocument();
@@ -197,6 +241,7 @@ describe('Handoffs tab', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       "Chat couldn't read its handoffs, so this list may be missing some.",
     );
+    expect(screen.queryByText(/Reset handoff/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.getByText(/No handoffs yet/)).toBeInTheDocument());
   });

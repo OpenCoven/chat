@@ -198,11 +198,10 @@ another familiar.
 If a handoff doesn't start, Chat says why and keeps the brief you wrote: **Hand off…** in the same
 chat opens with it again. Like a draft, it's kept in memory only.
 
-The inspector's **Handoffs** tab lists the handoffs a familiar sent and received, each with how it
-went: still working, finished, stopped, couldn't finish, cut off because Chat closed, or its chat
-deleted. A handoff you sent shows the other familiar's reply. **Add result to message** quotes the
-reply into your draft and never sends it. If Chat can't read its handoff records, the tab says so
-and offers **Try again**, rather than showing an empty list.
+The inspector’s **Handoffs** tab shows the 20 most recent handoffs you sent or received. A missing reply keeps its recorded outcome. Only a deleted chat is labelled deleted. If a reply is partial, you can read it here. For finished replies you received back, **Add result to message** quotes the reply into your draft and never sends it. If the list can’t fit the entire turn, open the receiving chat to read it.
+
+If Chat can’t read the list, choose **Try again**. If the list is damaged or from a newer version, **Reset handoff list…** offers **Back up and reset**. This keeps a backup and starts a fresh list for all familiars. Chats and drafts stay in place.
+
 Opening the other familiar's chat from a handoff also works when that chat is archived.
 
 Chat runs one turn at a time, so a handoff waits for the current run to finish or be stopped. A
@@ -773,7 +772,7 @@ network plugin permission. The main window's capability, `src-tauri/capabilities
 lets it invoke only:
 
 - the fourteen `coven_runtime_*` commands the chat interface uses, among them
-  `coven_runtime_handoffs`, which lists a familiar's handoffs from Chat's own records (#782),
+  `coven_runtime_handoffs`, which lists a familiar’s handoffs and can back up and reset an unreadable list after confirmation (#782, #996),
 - the nine `mission_*` commands that list a familiar's own project for choosing what a mission may
   read, send one read-only mission, follow it, cancel it and remove it (#155, #967), which keep each mission's keys on the native side,
 - the four `setup_*` commands of first-run setup,

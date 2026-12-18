@@ -14,9 +14,10 @@ use std::{
     sync::Mutex,
 };
 
-use super::{read_local_events, validate_id};
+use super::{read_budgeted_events, validate_id, TOO_LARGE};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 pub(crate) const FILE: &str = "chat-handoffs-v1.json";
 /// The index never needs more than this; anything larger was not written by Chat.
@@ -25,12 +26,11 @@ const LIMIT: usize = 256 * 1024;
 const KEEP: usize = 200;
 /// Handoffs returned to the window for one familiar, newest first.
 const LISTED: usize = 20;
-/// A handoff turn whose saved events exceed this is listed without them, and the
-/// window points to the receiver's chat instead.
+/// One shared budget for all transcript reads and one for the returned event arrays.
 const EVENTS_LIMIT: usize = 512 * 1024;
 
 pub(crate) const UNREADABLE: &str =
-    "Chat's handoff records are unreadable, so they were left unchanged.";
+    "Chat couldn't read its handoff records. Open Handoffs to review recovery options.";
 const UNAVAILABLE: &str = "Chat's handoff records are unavailable.";
 const NOT_SAVED: &str = "Chat couldn't save its handoff record, so the handoff wasn't sent.";
 
@@ -78,29 +78,61 @@ fn validate(entry: &Entry) -> Result<(), String> {
 /// Every recorded handoff, oldest first. A missing index is an empty one; an
 /// index Chat can't read is an error, never an empty list.
 pub(crate) fn load(data: &Path) -> Result<Vec<Entry>, String> {
+    match inspect(data)? {
+        Index::Ready(entries) => Ok(entries),
+        Index::Damaged(_) => Err(UNREADABLE.into()),
+    }
+}
+
+enum Index {
+    Ready(Vec<Entry>),
+    Damaged(String),
+}
+
+// Only offer recovery for bytes we could actually read. Never move an
+// inaccessible file, directory or link, even if the window asks us to.
+fn inspect(data: &Path) -> Result<Index, String> {
     let path = data.join(FILE);
     let metadata = match fs::symlink_metadata(&path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(_) => return Err(UNREADABLE.into()),
+        Ok(metadata) if metadata.is_file() => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Index::Ready(Vec::new()))
+        }
+        _ => return Err(UNAVAILABLE.into()),
     };
-    if !metadata.is_file() || metadata.len() > LIMIT as u64 {
-        return Err(UNREADABLE.into());
-    }
     let mut bytes = Vec::new();
     File::open(&path)
-        .map_err(|_| UNREADABLE)?
+        .map_err(|_| UNAVAILABLE)?
         .take((LIMIT + 1) as u64)
         .read_to_end(&mut bytes)
-        .map_err(|_| UNREADABLE)?;
-    let entries: Vec<Entry> = serde_json::from_slice(&bytes).map_err(|_| UNREADABLE)?;
-    if entries.len() > KEEP {
-        return Err(UNREADABLE.into());
+        .map_err(|_| UNAVAILABLE)?;
+    if bytes.len() <= LIMIT {
+        if let Ok(entries) = serde_json::from_slice::<Vec<Entry>>(&bytes) {
+            if entries.len() <= KEEP && entries.iter().all(|entry| validate(entry).is_ok()) {
+                return Ok(Index::Ready(entries));
+            }
+        }
     }
-    for entry in &entries {
-        validate(entry)?;
+    let token = Sha256::new()
+        .chain_update(metadata.len().to_le_bytes())
+        .chain_update(&bytes)
+        .finalize();
+    Ok(Index::Damaged(format!("{token:x}")))
+}
+
+pub(crate) fn reset(data: &Path, token: &str) -> Result<Value, String> {
+    let _guard = LOCK.lock().map_err(|_| UNAVAILABLE)?;
+    if !matches!(inspect(data)?, Index::Damaged(current) if current == token) {
+        return Err("The records changed. Try again to check them first.".into());
     }
-    Ok(entries)
+    let backup = format!("chat-handoffs-{}.bak", uuid::Uuid::new_v4());
+    move_aside(data, &backup)?;
+    Ok(json!({"backup":backup}))
+}
+
+fn move_aside(data: &Path, backup: &str) -> Result<(), String> {
+    fs::rename(data.join(FILE), data.join(backup))
+        .map_err(|_| "Chat couldn't back up the handoff records. Nothing was reset.".into())
 }
 
 fn persist(data: &Path, entries: &[Entry]) -> Result<(), String> {
@@ -202,8 +234,13 @@ pub(crate) fn list(
     validate_id(familiar)?;
     let entries = {
         let _guard = LOCK.lock().map_err(|_| UNAVAILABLE)?;
-        load(data)?
+        match inspect(data)? {
+            Index::Ready(entries) => entries,
+            Index::Damaged(token) => return Ok(json!({"resetToken":token})),
+        }
     };
+    let mut remaining = EVENTS_LIMIT;
+    let mut payload = EVENTS_LIMIT;
     let lifecycle = crate::chat_lifecycle::load(data)?;
     let mut listed = Vec::new();
     for entry in entries
@@ -226,16 +263,19 @@ pub(crate) fn list(
             "status": status(entry, active, deleted),
         });
         if let (Some(session), false) = (&entry.to_session_id, deleted) {
-            match read_local_events(data, session) {
+            match read_budgeted_events(data, session, &mut remaining) {
                 Ok(Some(events)) => {
                     let size = serde_json::to_vec(&events).map_or(usize::MAX, |bytes| bytes.len());
-                    if size > EVENTS_LIMIT {
+                    if size > payload {
                         item["tooLarge"] = json!(true);
                     } else {
+                        payload -= size;
                         item["events"] = Value::Array(events);
                     }
                 }
-                Ok(None) => item["status"] = json!(if active { "working" } else { "gone" }),
+                Ok(None) if active => (),
+                Ok(None) => item["missing"] = json!(true),
+                Err(reason) if reason == TOO_LARGE => item["tooLarge"] = json!(true),
                 Err(_) => item["unreadable"] = json!(true),
             }
         }
@@ -284,10 +324,7 @@ mod tests {
         assert_eq!(load(data.path()).unwrap(), Vec::new());
         fs::write(data.path().join(FILE), b"not json").unwrap();
         assert_eq!(load(data.path()).unwrap_err(), UNREADABLE);
-        assert_eq!(
-            list(data.path(), "astra", |_| false).unwrap_err(),
-            UNREADABLE
-        );
+        assert!(list(data.path(), "astra", |_| false).unwrap()["resetToken"].is_string());
     }
 
     #[test]
@@ -386,12 +423,75 @@ mod tests {
     }
 
     #[test]
-    fn a_finished_turn_without_its_transcript_is_gone() {
+    fn missing_transcript_preserves_the_outcome() {
         let data = scratch();
         record_start(data.path(), entry("run-1", "astra", "cody")).unwrap();
         record_session(data.path(), "run-1", "missing-session").unwrap();
         record_outcome(data.path(), "run-1", "completed").unwrap();
         let listed = list(data.path(), "cody", |_| false).unwrap();
-        assert_eq!(listed["handoffs"][0]["status"], "gone");
+        assert_eq!(listed["handoffs"][0]["status"], "finished");
+        assert_eq!(listed["handoffs"][0]["missing"], true);
+        for outcome in ["stopped", "failed"] {
+            record_start(data.path(), entry("other", "astra", "cody")).unwrap();
+            record_session(data.path(), "other", "missing").unwrap();
+            record_outcome(data.path(), "other", outcome).unwrap();
+            assert_eq!(
+                list(data.path(), "astra", |_| false).unwrap()["handoffs"][0]["status"],
+                outcome
+            );
+        }
+    }
+
+    #[test]
+    fn reset_only_moves_the_damaged_index_that_was_reviewed() {
+        let data = scratch();
+        let path = data.path().join(FILE);
+        let mut newer = json!([entry("run", "astra", "cody")]);
+        newer[0]["futureField"] = json!(true);
+        let bytes = serde_json::to_vec(&newer).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        let result = list(data.path(), "astra", |_| false).unwrap();
+        let token = result["resetToken"].as_str().unwrap();
+        assert!(move_aside(data.path(), "missing/backup").is_err());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        fs::write(&path, b"[]").unwrap();
+        assert!(reset(data.path(), token).is_err());
+        fs::write(&path, &bytes).unwrap();
+        let moved = reset(data.path(), token).unwrap();
+        assert_eq!(
+            fs::read(data.path().join(moved["backup"].as_str().unwrap())).unwrap(),
+            bytes
+        );
+        assert!(reset(data.path(), token).is_err());
+        fs::create_dir(&path).unwrap();
+        assert!(list(data.path(), "astra", |_| false).is_err());
+        assert!(reset(data.path(), token).is_err());
+        fs::remove_dir(&path).unwrap();
+        record_start(data.path(), entry("new", "astra", "cody")).unwrap();
+        assert_eq!(load(data.path()).unwrap()[0].run_id, "new");
+    }
+
+    #[test]
+    fn twenty_large_turns_share_one_read_and_response_budget() {
+        let data = scratch();
+        let dir = data.path().join("coven-transcripts");
+        fs::create_dir_all(&dir).unwrap();
+        let line = format!("{{\"text\":\"{}\"}}\n", "x".repeat(250 * 1024));
+        for n in 0..LISTED {
+            let id = format!("run-{n}");
+            record_start(data.path(), entry(&id, "astra", "cody")).unwrap();
+            record_session(data.path(), &id, &id).unwrap();
+            fs::write(dir.join(format!("{id}.jsonl")), &line).unwrap();
+        }
+        let result = list(data.path(), "astra", |_| false).unwrap();
+        let rows = result["handoffs"].as_array().unwrap();
+        assert_eq!(rows.len(), 20);
+        assert_eq!(rows.iter().filter(|r| r["tooLarge"] == true).count(), 18);
+        let returned = serde_json::to_vec(&result).unwrap().len();
+        eprintln!(
+            "20 turns: {} bytes on disk, {returned} bytes returned",
+            line.len() * LISTED
+        );
+        assert!(returned < EVENTS_LIMIT);
     }
 }

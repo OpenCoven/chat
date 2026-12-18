@@ -219,7 +219,7 @@ export type ChatLayoutProps = Readonly<{
     | ((toFamiliarId: string, brief: string, options: RunOptions) => Promise<boolean>)
     | undefined;
   /** Handoffs a familiar sent or received; absent, the Handoffs tab says so. */
-  listHandoffs?: ((familiarId: string) => Promise<CovenHandoff[]>) | undefined;
+  listHandoffs?: ((familiarId: string, token?: string) => Promise<CovenHandoff[]>) | undefined;
   /** Changes when a handoff's turn starts, so an open Handoffs tab shows it working. */
   handoffsStarted?: number;
   /** The model the conversation's latest run reported; absent or empty when none did. */

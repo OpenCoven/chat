@@ -77,3 +77,22 @@
 .coven-handoff-notice {
   display: block;
 }
+
+.coven-handoff-item-title {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.coven-handoff-item-head time {
+  flex-shrink: 0;
+}
+
+.coven-handoff-item-actions .fr-btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.coven-handoff-notice:empty {
+  position: absolute;
+}

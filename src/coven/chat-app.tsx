@@ -507,7 +507,7 @@ export function ChatApp({
   /** Counts handoffs whose turn has started: by then the host has recorded them. */
   const [handoffsStarted, setHandoffsStarted] = useState(0);
   const listHandoffs = useCallback(
-    (familiarId: string) => runtime.listHandoffs(familiarId),
+    (familiarId: string, token?: string) => runtime.listHandoffs(familiarId, token),
     [runtime],
   );
   const refreshApprovals = useCallback(
