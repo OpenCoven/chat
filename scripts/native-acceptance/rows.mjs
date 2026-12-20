@@ -38,6 +38,13 @@ import {
 export const REVIEW = 'Open this link?';
 const GUIDE = 'https://docs.example.test/guide';
 
+export function runPending(node) {
+  return (
+    node.role === 'button' &&
+    (node.name === 'Stop run' || node.name === 'Send unavailable while checking saved chat')
+  );
+}
+
 export class Row {
   constructor(id, title) {
     this.id = id;
@@ -226,11 +233,7 @@ export class Lane {
         const composers = nodes.filter(
           (node) => node.role === 'textbox' && node.name?.startsWith('Message '),
         );
-        return (
-          !nodes.some((node) => node.role === 'button' && node.name === 'Stop run') &&
-          composers.length === 1 &&
-          composers[0].enabled === true
-        );
+        return !nodes.some(runPending) && composers.length === 1 && composers[0].enabled === true;
       },
       90_000,
       500,

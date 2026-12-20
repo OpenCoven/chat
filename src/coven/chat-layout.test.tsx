@@ -1443,6 +1443,49 @@ describe('run attribution', () => {
     ],
   });
 
+  it('keeps the draft editable without Stop or Send while checking a saved chat', () => {
+    const props = {
+      ...two(),
+      familiarId: 'a',
+      sessionId: 's-a',
+      runFamiliarId: 'a',
+      draft: 'next',
+    };
+    const view = render(<ChatLayout {...props} busy reconciling />);
+    const box = screen.getByRole('textbox', { name: 'Message Astra' });
+    box.focus();
+    fireEvent.keyDown(box, { key: 'Escape' });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(props.onCancel).not.toHaveBeenCalled();
+    expect(props.onSend).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Stop run' })).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Send unavailable while checking saved chat' }),
+    ).toBeDisabled();
+    expect(box).toBeEnabled();
+    expect(screen.getByText("Checking Astra's saved chat…")).toBeVisible();
+    expect(screen.queryByText(/Waiting for Astra/)).toBeNull();
+    view.rerender(<ChatLayout {...props} />);
+    expect(box).toHaveFocus();
+    expect(box).toHaveValue('next');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+
+  it('attributes a saved chat check to the original familiar after switching', () => {
+    render(
+      <ChatLayout {...two()} familiarId="b" sessionId="s-b" busy reconciling runFamiliarId="a" />,
+    );
+    expect(screen.getByRole('button', { name: 'Astra (checking saved chat)' })).toHaveTextContent(
+      'Checking…',
+    );
+    expect(screen.getByText("Checking Astra's saved chat…")).toBeVisible();
+    expect(screen.queryByText(/still responding/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
+    expect(screen.getByRole('region', { name: 'Activity' })).toHaveTextContent(
+      "Checking Astra's saved chat",
+    );
+  });
+
   it("names the run states without crediting another familiar's run to this one", () => {
     expect(runStatusText('Bram', 'Astra', true, false, undefined)).toBe('Bram is responding…');
     expect(runStatusText('Bram', 'Astra', true, false, 'Bash')).toBe('Bram is running Bash…');

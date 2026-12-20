@@ -187,6 +187,7 @@ export function ChatApp({
   // again, so Try again resends that input and nothing else. Any edit clears it.
   const [retryKey, setRetryKey] = useState('');
   const draftVersions = useRef<Record<string, number>>({});
+  const [reconciling, setReconciling] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [archived, setArchived] = useState(false);
   const archivedRef = useRef(false);
@@ -226,6 +227,7 @@ export function ChatApp({
     lifecyclePending.current = null;
     setChangingLifecycle(false);
     setBusy(false);
+    setReconciling(false);
     setRunFamiliarId('');
     setRunStartedAt(0);
     // lastRuns survives a refresh: it describes this window, not this load.
@@ -949,6 +951,7 @@ export function ChatApp({
       // The run is over here; the session reload below is not part of it.
       const finishedAt = Date.now();
       if (lifetime.current === life) {
+        setReconciling(true);
         if (!completed && outcome !== 'unfinished' && !turn.keepsDraft && !providerInterrupted) {
           const latest = navigationRef.current;
           const untouched = (draftVersions.current[key] ?? 0) === draftVersion;
@@ -980,6 +983,7 @@ export function ChatApp({
       if (activeRun.current === run) activeRun.current = null;
       if (lifetime.current === life) {
         setBusy(false);
+        setReconciling(false);
         setRunFamiliarId('');
         setRunStartedAt(0);
         setCancelling(false);
@@ -1298,7 +1302,8 @@ export function ChatApp({
       {...(lastRuns[navigation.familiarId] ? { lastRun: lastRuns[navigation.familiarId] } : {})}
       finished={finished}
       loading={loading}
-      cancelling={cancelling}
+      reconciling={reconciling && !phoneRun}
+      cancelling={cancelling && (!reconciling || Boolean(phoneRun))}
       error={error || unavailableError || runOutputs[draftKey(navigation)]?.error || ''}
       // A failed run restores what it was sent; the notice can send it again.
       {...(runOutputs[draftKey(navigation)]?.error &&
