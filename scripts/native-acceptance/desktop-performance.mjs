@@ -8,6 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { App, Native, until, walk } from './driver.mjs';
 import { startModelFixture } from './fixture.mjs';
+import { fixtureStages } from './observer-stages.mjs';
 import { Lane } from './rows.mjs';
 
 const [cli, engine, count = '4'] = process.argv.slice(2);
@@ -40,7 +41,7 @@ exec "$0.real" "$@"
   );
 }
 
-async function measure(home, port) {
+async function measure(home, port, stages) {
   const coven = join(home, '.local/bin/coven');
   const selected = join(home, '.coven/engine/0.9.4/coven-code');
   instrument(cli, coven, 'cli');
@@ -104,6 +105,7 @@ async function measure(home, port) {
       30000,
       100,
     );
+    const windowMs = performance.now() - start;
     await until(
       'Finch composer',
       async () => {
@@ -115,12 +117,21 @@ async function measure(home, port) {
       30000,
       100,
     );
+    const textboxMs = performance.now() - start;
     const lane = new Lane({ app, native });
     await lane.idle();
+    const composerMs = performance.now() - start;
     if (stage === 'reopen') {
       await until('saved replies', async () => (await app.count('heading', reply)) === 8);
     }
-    results.push({ stage, ms: performance.now() - start, processes: trace().length - offset });
+    results.push({
+      stage,
+      windowMs,
+      textboxMs,
+      composerMs,
+      ms: performance.now() - start,
+      processes: trace().length - offset,
+    });
     return { app, lane };
   }
   try {
@@ -140,6 +151,7 @@ async function measure(home, port) {
       );
       const offset = trace().length;
       const start = performance.now();
+      stages.begin(i, start);
       await native.must({ cmd: 'pressButton', label: 'Send' });
       let visible;
       await until(
@@ -169,6 +181,7 @@ async function measure(home, port) {
       results.push({
         stage: i ? 'resumed' : 'fresh',
         ms: visible,
+        ...stages.finish(visible),
         readyMs: performance.now() - start,
         processes: commands.length,
         listed: commands.includes('cli sessions --all'),
@@ -198,9 +211,10 @@ try {
   );
   for (let i = 0; i < +count; i++) {
     console.log('Sample', i + 1, 'load', loadavg());
-    const fixture = await startModelFixture();
+    const stages = fixtureStages();
+    const fixture = await startModelFixture({ onMessage: stages.request });
     try {
-      await measure(mkdtempSync(join(out, 'home-')), fixture.port);
+      await measure(mkdtempSync(join(out, 'home-')), fixture.port, stages);
     } finally {
       await fixture.close();
     }
