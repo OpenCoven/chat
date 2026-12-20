@@ -823,6 +823,57 @@ describe('canonical familiar controller', () => {
     await waitFor(() => expect(api.readSession).toHaveBeenLastCalledWith('two'));
   });
 
+  it('clears another familiar’s transcript while returning to expanded history', async () => {
+    const api = runtime();
+    const returning = deferred<CovenSessionRead>();
+    vi.mocked(api.readSession)
+      .mockResolvedValueOnce({ session: first, events: [], hasMore: true })
+      .mockResolvedValueOnce({
+        session: first,
+        events: [{ type: 'output', text: 'Older passage' }],
+      })
+      .mockResolvedValueOnce({
+        session: second,
+        events: [{ type: 'output', text: 'Private second reply' }],
+      })
+      .mockReturnValueOnce(returning.promise);
+    await ready(api);
+    click('Load earlier turns');
+    await screen.findByText('Older passage');
+    click('Other familiar');
+    await screen.findByText('Private second reply');
+    click('First familiar');
+    await waitFor(() => expect(api.readSession).toHaveBeenCalledTimes(4));
+    expect(screen.queryByText('Private second reply')).toBeNull();
+    expect(api.readSession).toHaveBeenLastCalledWith(first.id);
+    await act(async () => returning.reject(new Error('Cannot read')));
+    expect(screen.queryByText('Private second reply')).toBeNull();
+  });
+
+  it('keeps the requested depth on the single parent-verified successor read', async () => {
+    const api = runtime();
+    const next = { ...first, id: 'saved' };
+    vi.mocked(api.readSession).mockImplementation(async (id, depth) => ({
+      session: id === next.id ? next : first,
+      events: depth === 2 ? [{ type: 'output', text: 'Earlier turn', session_id: first.id }] : [],
+      hasMore: true,
+    }));
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: next.id,
+      events: [{ type: 'system', subtype: 'init', session_id: next.id }],
+    }));
+    await ready(api);
+    click('Load earlier turns');
+    await screen.findByText('Earlier turn');
+    draft('keep reading');
+    click('Send');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
+    expect(api.readSession).toHaveBeenLastCalledWith(next.id, 2, first.id);
+    expect(api.readSession).toHaveBeenCalledTimes(3);
+    expect(screen.getByText('Earlier turn')).toBeVisible();
+  });
+
   it('stops offering earlier turns at the deepest read', async () => {
     const api = runtime();
     vi.mocked(api.readSession).mockImplementation(async (id: string) => ({
