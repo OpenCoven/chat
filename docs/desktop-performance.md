@@ -33,3 +33,9 @@ The final JSON array includes each duration in milliseconds, launch count and, f
 ## Comparing runs
 
 Both checks print median and nearest-rank p95 times. With four launches p95 is the slowest sample. The native clock includes Accessibility polling and fixture work. Compare several alternating batches on the same quiet machine, with the same binaries and sample count. Investigate recurring timing shifts even when counts pass. The checks enforce work budgets because an absolute millisecond limit varies with the host. These measurements cover synthetic local workloads and cannot predict live provider or installed-app latency.
+
+## Checking the saved turn
+
+For each send, `ms` ends at the first matching visible reply and `readyMs` ends when the driver sees the enabled composer, no Stop action and the expected read attempts. The later `verifiedMs` includes an independent check through a read-only connection to the disposable ledger, the benchmark app’s canonical record and the saved transcript. All three durations use the observer’s monotonic clock from the same Send action. The verification timestamp is an upper bound on when committed state became observable. It includes observer overhead and does not measure a storage flush or power-loss resilience.
+
+The check requires exactly one new completed session for Finch, the expected conversation and captured parent, and the same final head after reopening. Run `node --test scripts/native-acceptance/successor.test.mjs` for the isolated WAL and failure cases.
