@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { compare, stats } from './compare-performance.mjs';
+
+function run(side) {
+  const hash = 'a'.repeat(64);
+  return {
+    version: 1,
+    campaign: 'synthetic',
+    revision: String(side).repeat(40),
+    binary: String(side).repeat(64),
+    cli: hash,
+    engine: hash,
+    observer: hash,
+    planned: 2,
+    environment: { os: 'fixture' },
+    profiles: [0, 1].map((i) => ({
+      order: (side + i) % 2,
+      status: 'passed',
+      rows: ['startup', 'fresh', ...Array(8).fill('resumed'), 'reopen'].map((stage, j) => ({
+        stage,
+        ms: 10 + j - side,
+        processes: 10 - side,
+        ...(j > 0 && j < 10 && { listed: false, readyMs: 20 + j, verifiedMs: 30 + j }),
+      })),
+    })),
+  };
+}
+test('nearest ranks retain slow tails and pair resumes by ordinal', () => {
+  assert.deepEqual(stats(Array.from({ length: 20 }, (_, i) => 20 - i)), {
+    n: 20,
+    min: 1,
+    median: 10.5,
+    p90: 18,
+    p95: 19,
+    max: 20,
+  });
+  const candidate = run(1);
+  candidate.profiles[1].rows[8].ms = 10000;
+  candidate.profiles[1].rows[8].readyMs = 10001;
+  candidate.profiles[1].rows[8].verifiedMs = 10002;
+  const report = compare(run(0), candidate);
+  const ms = report.metrics['resumed.ms'];
+  assert.equal(ms.candidate.n, 16);
+  assert.equal(ms.delta.max, 9982);
+  assert.equal(ms.improvedPercent, 93.75);
+  assert.equal(report.metrics['resumed.processes'].relativePercent, -10);
+  assert.equal(report.metrics['resumed.processes'].totalChange, -16);
+});
+test('missing, interrupted, invalid and failed pairs remain visible', () => {
+  for (const [key, value, expected] of [
+    ['rows', [], 'incomplete'],
+    ['status', 'failed', 'failed'],
+    ['status', 'interrupted', 'interrupted'],
+    ['order', 0, 'wrong order'],
+  ]) {
+    const b = run(1);
+    b.profiles[0][key] = value;
+    b.profiles.pop();
+    const report = compare(run(0), b);
+    assert.deepEqual(
+      report.invalid.map((item) => item.candidate),
+      [expected, 'missing'],
+    );
+    assert.deepEqual(report.metrics, {});
+  }
+  for (const [key, value] of [
+    ['listed', null],
+    ['ms', -1],
+    ['processes', 0],
+    ['readyMs', 0],
+  ]) {
+    const b = run(1);
+    b.profiles[1].rows[1][key] = value;
+    assert.equal(compare(run(0), b).invalid.length, 1);
+  }
+});
+test('reject mismatched provenance', () => {
+  for (const key of [
+    'campaign',
+    'cli',
+    'engine',
+    'observer',
+    'environment',
+    'revision',
+    'binary',
+  ]) {
+    const b = run(1);
+    b[key] = 'wrong';
+    assert.throws(() => compare(run(0), b));
+  }
+});
+test('budget failures retain slow observations and work counts', () => {
+  const b = run(1);
+  Object.assign(b.profiles[1].rows[1], {
+    ms: 9000,
+    readyMs: 9001,
+    verifiedMs: 9002,
+    processes: 15,
+    listed: true,
+  });
+  const report = compare(run(0), b);
+  assert.equal(report.violations.length, 1);
+  assert.equal(report.metrics['fresh.ms'].candidate.max, 9000);
+  assert.equal(report.metrics['fresh.processes'].candidate.max, 15);
+});
+
+test(
+  'interrupt terminates only the owned app and releases listeners',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    const { spawn } = await import('node:child_process');
+    const { EventEmitter, once } = await import('node:events');
+    const { watchProfile } = await import('./profile-interrupt.mjs');
+    const child = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore' });
+    t.after(() => child.kill());
+    await once(child, 'spawn');
+    const exit = once(child, 'exit');
+    const signals = new EventEmitter();
+    const monitor = watchProfile(() => child, signals);
+    signals.emit('SIGINT');
+    assert.throws(() => monitor.signal.throwIfAborted(), /interrupted/);
+    await exit;
+    monitor.close();
+    assert.deepEqual(signals.eventNames(), []);
+  },
+);
