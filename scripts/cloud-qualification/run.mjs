@@ -321,7 +321,9 @@ async function run() {
         if (
           !lastSample ||
           !Number.isFinite(value.elapsedMs) ||
-          value.elapsedMs < seconds * 1000 ||
+          !Number.isFinite(value.excludedMs) ||
+          value.excludedMs < 0 ||
+          value.elapsedMs - value.excludedMs < seconds * 1000 ||
           !Number.isFinite(value.gap) ||
           value.gap >= 8000
         )

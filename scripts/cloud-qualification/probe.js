@@ -119,10 +119,10 @@ async function input(verify = false) {
 }
 async function activity(repetitions = 1) {
   await phase('active interval');
+  const switching = performance.now();
   const original = canvas();
   await click('Overview');
-  await click('Screen');
-  await until(visible);
+  await restoreViewer(original);
   for (const compact of [true, false]) {
     await send('resize', null, { compact });
     await until(() => (compact ? innerWidth <= 530 : innerWidth > 530));
@@ -132,11 +132,23 @@ async function activity(repetitions = 1) {
     await until(fitted);
   }
   check(canvas() === original && toggle().checked);
+  const excluded = performance.now() - switching;
   toggle().click();
   await wait(160);
   for (let i = 0; i < repetitions; i++) await input(true);
   toggle().click();
   await wait(160);
+  return excluded;
+}
+
+// The inspector may fold when the shell changes size. A hidden but still
+// mounted viewer can return only with the same canvas, owner and permission.
+async function restoreViewer(original) {
+  check(canvas() === original && original.getBoundingClientRect().width === 0 && toggle()?.checked);
+  if (button('Show inspector')) await click('Show inspector');
+  if (!visible() && button('Screen')) await click('Screen');
+  await until(visible, 4000);
+  check(canvas() === original && toggle()?.checked);
 }
 async function soak() {
   await phase('soak');
@@ -153,9 +165,13 @@ async function soak() {
   let ahead = 0;
   // WebKit can coalesce timers while the display sleeps. Observe actual
   // noVNC flips on this synthetic canvas, independent of the watchdog.
-  const context = canvas().getContext('2d');
+  const original = canvas();
+  const context = original.getContext('2d');
   const draw = context.drawImage;
-  let timerTicks = 0;
+  let timerTicks = 0,
+    excludedMs = 0,
+    returns = 0;
+  let lastVisible = start;
   function observe() {
     const pixels = context.getImageData(94, 403, 397, 1).data;
     let code = 0;
@@ -181,23 +197,48 @@ async function soak() {
   try {
     observe();
     let nextActivity = 900000;
-    while (performance.now() - start < durationMs) {
-      if (performance.now() - start >= nextActivity) {
+    while (performance.now() - start - excludedMs < durationMs) {
+      if (!visible()) {
+        await restoreViewer(original);
+        const missing = performance.now() - lastVisible;
+        check(missing < 8000);
+        excludedMs += missing;
+        returns++;
+        await send('metric', { label: 'inspector recovery', ms: missing });
+      }
+      if (performance.now() - start - excludedMs >= nextActivity) {
         nextActivity += 900000;
-        await activity(12);
+        excludedMs += await activity(12);
       }
       check(visible() && toggle().checked && gap < 8000 && performance.now() - last < 8000);
+      lastVisible = performance.now();
       timerTicks++;
       await wait(50);
     }
+  } catch (error) {
+    await send('metric', {
+      label: 'frame gap at failure',
+      ms: Math.max(gap, performance.now() - last),
+    });
+    throw error;
   } finally {
     context.drawImage = draw;
   }
   const end = performance.now();
   const elapsedMs = end - start;
   gap = Math.max(gap, end - last);
-  check(changes > elapsedMs / 1000 && gap < 8000);
-  await send('finish', { elapsedMs, changes, gap, ageBuckets, ahead, intervalsMs, timerTicks });
+  check(visible() && toggle().checked && changes > elapsedMs / 1000 && gap < 8000);
+  await send('finish', {
+    elapsedMs,
+    excludedMs,
+    returns,
+    changes,
+    gap,
+    ageBuckets,
+    ahead,
+    intervalsMs,
+    timerTicks,
+  });
 }
 async function closed() {
   await until(() => !canvas() && !toggle(), 25000);
