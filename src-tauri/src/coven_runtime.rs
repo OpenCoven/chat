@@ -534,6 +534,7 @@ pub(crate) fn resolve_cli() -> Result<PathBuf, String> {
 }
 
 fn resolve_release() -> Result<(PathBuf, String), String> {
+    profile_stage!(resolve_release);
     cli_selection::daemon_preflight()?;
     cli_selection::select(cli_search_list())
 }
@@ -546,6 +547,7 @@ pub(crate) fn cli_takes_run_budgets() -> bool {
 }
 
 pub(crate) fn selected_cli_takes_run_budgets(program: &Path) -> bool {
+    profile_stage!(selected_cli_takes_run_budgets);
     selected_json(
         program,
         &["adapter", "list", "--json"],
@@ -586,7 +588,10 @@ impl OwnedChild {
             command.creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
         }
         #[allow(unused_mut)]
-        let mut child = command.spawn().map_err(|_| launch_error)?;
+        let mut child = {
+            profile_stage!(process_spawn);
+            command.spawn().map_err(|_| launch_error)?
+        };
         #[cfg(windows)]
         {
             let job = match crate::windows_job::contain(&child) {
@@ -706,6 +711,7 @@ fn run_process_input(
     input_file: Option<File>,
     diagnostics: Option<&mut ProcessReport>,
 ) -> Result<Vec<u8>, String> {
+    profile_stage!(run_process_input);
     execute_command_bounded(
         prepare_runtime_command(args, cwd, input_file)?,
         cancel,
@@ -798,6 +804,7 @@ fn execute_command_output(
     mut diagnostics: Option<&mut ProcessReport>,
     mut on_output: impl FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<(), String> {
+    profile_stage!(execute_command_output);
     if let Some(sink) = diagnostics.as_deref_mut() {
         *sink = ProcessReport::default();
     }
@@ -1026,6 +1033,16 @@ pub(crate) fn selected_json(
     args: &[&str],
     cancel: &AtomicBool,
 ) -> Result<Value, String> {
+    #[cfg(feature = "desktop-profile")]
+    let _query = crate::desktop_profile::begin(match args {
+        ["engine", "status", ..] => "engine_status",
+        ["adapter", "list", ..] => "adapter_list",
+        ["familiars", ..] => "familiar_list",
+        ["sessions", "show", ..] => "session_show",
+        ["sessions", ..] => "session_list",
+        ["config", "paths", ..] => "config_paths",
+        _ => "other_query",
+    });
     let args: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
     let command = prepare_selected_command(program, &args, None, None)?;
     let bytes = execute_command_bounded(command, cancel, READ_TIMEOUT, None, OUTPUT_LIMIT, None)?;
@@ -1040,6 +1057,7 @@ fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
 }
 
 fn normalize_session(value: &Value) -> Result<Value, String> {
+    profile_stage!(normalize_session);
     Ok(without_nulls(json!({
         "id": string(value, "id")?,
         "title": value.get("title").and_then(Value::as_str).unwrap_or("Untitled session"),
@@ -1065,6 +1083,7 @@ fn get_session(id: &str) -> Result<Value, String> {
 }
 
 fn selected_session(program: &Path, id: &str, cancel: &AtomicBool) -> Result<Value, String> {
+    profile_stage!(selected_session);
     let value = selected_json(program, &["sessions", "show", id, "--json"], cancel)?;
     if string(&value, "id")? != id {
         return Err("Coven session identity does not match the requested session.".into());
@@ -1232,6 +1251,7 @@ fn engine_readiness(status: &Value) -> Result<(bool, Option<&'static str>), Stri
 
 #[tauri::command]
 pub(crate) async fn coven_runtime_status() -> Result<Value, String> {
+    profile_stage!(coven_runtime_status);
     blocking(|| {
         // A missing CLI is the first setup step, not a failure to read Coven.
         let (program, version) = match resolve_release() {
@@ -1248,7 +1268,11 @@ pub(crate) async fn coven_runtime_status() -> Result<Value, String> {
         let (installed, engine_error) = engine_readiness(&engine)?;
         // The pinned SDK exposes health only. Its real daemon discovery
         // remains informative; chat uses CLI contracts, never Cave.
-        let sdk_health = if NativeCovenHealth::default().health().is_ok() {
+        let sdk_health = {
+            profile_stage!(sdk_health);
+            NativeCovenHealth::default().health()
+        };
+        let sdk_health = if sdk_health.is_ok() {
             "ok"
         } else {
             "unavailable"
@@ -1284,6 +1308,7 @@ fn attach_project_access(
 
 #[tauri::command]
 pub(crate) async fn coven_runtime_familiars() -> Result<Value, String> {
+    profile_stage!(coven_runtime_familiars);
     blocking(|| {
         let value = cli_json(&["familiars", "--json"])?;
         let familiars = value
@@ -1404,6 +1429,7 @@ fn sweep_once(
 }
 
 fn chat_session_listing(data: &Path) -> Result<Value, String> {
+    profile_stage!(chat_session_listing);
     let lifecycle = crate::chat_lifecycle::load(data)?;
     session_ledger::read(|session| {
         let id = string(session, "id")?;
@@ -1518,6 +1544,7 @@ pub(crate) async fn coven_runtime_read(
     depth: Option<u32>,
     parent: Option<String>,
 ) -> Result<Value, String> {
+    profile_stage!(coven_runtime_read);
     let catalog = state.recall.clone();
     let budget = Budget::at_depth(depth.unwrap_or(1))?;
     let data = app
@@ -1666,6 +1693,7 @@ fn assemble_history(
     budget: Budget,
     mut read: impl FnMut(&Value) -> Result<Option<(Vec<Value>, bool)>, String>,
 ) -> Result<(Vec<Value>, bool), String> {
+    profile_stage!(assemble_history);
     let mut turns: Vec<Vec<Value>> = Vec::new();
     let mut bytes = 0;
     let mut has_more = false;
@@ -1764,6 +1792,7 @@ fn read_captured_history(
     budget: Budget,
     mut resolve: impl FnMut(&str) -> Result<Value, String>,
 ) -> Result<Option<(Vec<Value>, bool)>, String> {
+    profile_stage!(read_captured_history);
     let selected_id = string(selected, "id")?;
     let Some(mut events) = read_local_events(data, selected_id)? else {
         return Ok(None);
@@ -2464,6 +2493,7 @@ fn may_carry_history(input: &SendInput, harness: &str) -> bool {
 // Qualify one CLI for the two independent, read-only capability queries.
 // Nothing is retained between turns. The eventual run still selects afresh.
 fn check_run_support(program: &Path, cancel: &AtomicBool) -> Result<(), String> {
+    profile_stage!(check_run_support);
     thread::scope(|scope| {
         let adapters = thread::Builder::new()
             .spawn_scoped(scope, || {
@@ -2503,6 +2533,7 @@ fn send_turn_with_history(
     on_event: &mut dyn FnMut(Value) -> Result<(), String>,
     migration: Option<legacy_history::Migration>,
 ) -> Result<Value, String> {
+    profile_stage!(send_turn_with_history);
     validate_input(&input)?;
     let mut input = input;
     let selected_familiar = input
@@ -2742,6 +2773,10 @@ fn send_turn_with_history(
         Ok(())
     };
     let mut observe = |mut event: Value| -> Result<(), String> {
+        #[cfg(feature = "desktop-profile")]
+        if !streamed.get() {
+            profile_stage!(first_event);
+        }
         streamed.set(true);
         // A protocol-1 recovery must first see Coven refuse the budgeted
         // command before execution. No checkpoint has been spent or supplied.
@@ -3297,6 +3332,7 @@ pub(crate) fn coven_runtime_cancel(
     state: State<'_, CovenRuntimeState>,
     run_id: String,
 ) -> Result<(), String> {
+    profile_stage!(coven_runtime_cancel);
     validate_id(&run_id)?;
     let runs = state
         .runs
