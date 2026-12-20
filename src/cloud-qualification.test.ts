@@ -53,6 +53,8 @@ test('rejects an eight-second gap even if the next observation is fresh or the s
   expect(last?.[0]).toBe('finish');
   expect(last?.[1]).toMatchObject({ elapsedMs: 2500, changes: 21, gap: 500 });
   expect(last?.[1].ageBuckets[2]).toBe(21);
+  expect(last?.[1].intervalsMs[100]).toBe(20);
+  expect(last?.[1].ahead).toBe(0);
 });
 
 test('counts real canvas changes when WebKit coalesces the timer to one tick per second', async () => {

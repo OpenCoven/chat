@@ -48,7 +48,10 @@ async function signIn(role, action = 'Sign in with WorkOS') {
     return;
   }
   await until(() =>
-    account().includes(role === 'Guest' ? 'bob@example.invalid' : 'alice@example.invalid'),
+    account().includes(
+      { Guest: 'bob', Second: 'cara', Revoked: 'drew', Subscriber: 'alice' }[role] +
+        '@example.invalid',
+    ),
   );
   await metric('authentication', start);
 }
@@ -57,11 +60,16 @@ const studio = () =>
 function green(x, y) {
   return canvas()?.getContext('2d').getImageData(x, y, 1, 1).data[1] > 180;
 }
+let lab = false;
+function ownerMarker() {
+  const [r, g] = canvas().getContext('2d').getImageData(33, 25, 1, 1).data;
+  return lab ? r > 210 && g < 165 : r < 135 && g > 180;
+}
 const visible = () =>
   canvas()?.width === 1024 &&
   canvas().height === 768 &&
   canvas().getBoundingClientRect().width > 0 &&
-  green(33, 25);
+  ownerMarker();
 async function connect(action = 'Connect') {
   await phase(action);
   const start = performance.now();
@@ -72,10 +80,13 @@ async function connect(action = 'Connect') {
   await metric(`${action} visible`, start);
   check(toggle().checked);
 }
-async function input() {
+async function input(verify = false) {
+  const pointer = green(90, 565),
+    keyboard = green(310, 565);
   const c = canvas();
   const rect = c.getBoundingClientRect();
   c.focus();
+  const pointerStart = performance.now();
   for (const x of [130, 740])
     for (const type of ['mousedown', 'mouseup']) {
       c.dispatchEvent(
@@ -90,12 +101,42 @@ async function input() {
         }),
       );
     }
+  if (verify) {
+    await until(() => green(90, 565) !== pointer, 4000);
+    await metric('pointer response', pointerStart);
+  }
   await wait(220);
+  const keyStart = performance.now();
   for (const type of ['keydown', 'keyup'])
     c.dispatchEvent(
       new KeyboardEvent(type, { key: 'k', code: 'KeyK', bubbles: true, cancelable: true }),
     );
+  if (verify) {
+    await until(() => green(310, 565) !== keyboard, 4000);
+    await metric('key response', keyStart);
+  }
   await wait(480);
+}
+async function activity(repetitions = 1) {
+  await phase('active interval');
+  const original = canvas();
+  await click('Overview');
+  await click('Screen');
+  await until(visible);
+  for (const compact of [true, false]) {
+    await send('resize', null, { compact });
+    await until(() => (compact ? innerWidth <= 530 : innerWidth > 530));
+    await wait(450);
+    if (!button('Expand') && button('Show inspector')) await click('Show inspector');
+    if (!button('Expand') && button('Screen')) await click('Screen');
+    await until(fitted);
+  }
+  check(canvas() === original && toggle().checked);
+  toggle().click();
+  await wait(160);
+  for (let i = 0; i < repetitions; i++) await input(true);
+  toggle().click();
+  await wait(160);
 }
 async function soak() {
   await phase('soak');
@@ -105,7 +146,11 @@ async function soak() {
     prior = -1,
     gap = 0,
     changes = 0;
+  // The VM clock can lead the host. Use monotonic flip intervals for
+  // responsiveness and keep signed clock skew separate from stalls.
   const ageBuckets = new Array(12).fill(0);
+  const intervalsMs = new Array(1001).fill(0);
+  let ahead = 0;
   // WebKit can coalesce timers while the display sleeps. Observe actual
   // noVNC flips on this synthetic canvas, independent of the watchdog.
   const context = canvas().getContext('2d');
@@ -120,11 +165,13 @@ async function soak() {
     // entire unobserved interval before letting that frame reset the clock.
     gap = Math.max(gap, now - last);
     if (code !== prior) {
+      if (prior !== -1) intervalsMs[Math.min(1000, Math.ceil(now - last))]++;
       last = now;
       prior = code;
       changes++;
       const age = (Math.floor(Date.now() / 100) - code + 4096) % 4096;
-      ageBuckets[Math.min(age, 11)]++;
+      if (age > 2048) ahead++;
+      else ageBuckets[Math.min(age, 11)]++;
     }
   }
   context.drawImage = function (...args) {
@@ -133,7 +180,12 @@ async function soak() {
   };
   try {
     observe();
+    let nextActivity = 900000;
     while (performance.now() - start < durationMs) {
+      if (performance.now() - start >= nextActivity) {
+        nextActivity += 900000;
+        await activity(12);
+      }
       check(visible() && toggle().checked && gap < 8000 && performance.now() - last < 8000);
       timerTicks++;
       await wait(50);
@@ -145,7 +197,7 @@ async function soak() {
   const elapsedMs = end - start;
   gap = Math.max(gap, end - last);
   check(changes > elapsedMs / 1000 && gap < 8000);
-  await send('finish', { elapsedMs, changes, gap, ageBuckets, timerTicks });
+  await send('finish', { elapsedMs, changes, gap, ageBuckets, ahead, intervalsMs, timerTicks });
 }
 async function closed() {
   await until(() => !canvas() && !toggle(), 25000);
@@ -213,14 +265,16 @@ async function exercise() {
   await phase('machine-states');
   for (const [action, status] of [
     ['sleeping', 'Sleeping'],
-    ['headless', 'Headless'],
+    ['headless', 'No display'],
     ['starting', 'Starting'],
     ['busy', 'Unavailable'],
     ['ready', 'Ready'],
   ]) {
     await command(action);
+    const started = performance.now();
     await click('Refresh cloud machines');
     await until(() => machine()?.innerText.includes(status));
+    await metric('discovery', started);
     check(machine().disabled === (action !== 'ready'));
   }
   (await studio()).click();
@@ -284,7 +338,95 @@ async function exercise() {
   await click('Disconnect');
   await closed();
   await connect('Reconnect');
+  await activity();
   await soak();
+  await phase('matched reconnects');
+  const released = [],
+    controls = [];
+  const orig = window.requestAnimationFrame.bind(window);
+  const cancel = window.cancelAnimationFrame.bind(window);
+  const ids = new Set();
+  let requested = 0,
+    cancelled = 0,
+    other = 0;
+  window.requestAnimationFrame = (fn) => {
+    const id = orig(fn);
+    if (String(fn).includes('_saveExpectedClientSize')) {
+      ids.add(id);
+      requested++;
+    } else {
+      other++;
+    }
+    return id;
+  };
+  window.cancelAnimationFrame = (id) => {
+    if (ids.delete(id)) cancelled++;
+    return cancel(id);
+  };
+  const live = (arr) => arr.map((v) => (v.deref() ? 1 : 0)).join('');
+  const reportReachability = () => ({
+    remaining: live(released),
+    controls: live(controls),
+    ticks: [requested, cancelled, other],
+  });
+  function makeControl() {
+    const c = document.createElement('canvas');
+    c.width = 1024;
+    c.height = 768;
+    const ctx = c.getContext('2d');
+    ctx.fillRect(0, 0, c.width, c.height);
+    const observer = new ResizeObserver(() => c.width);
+    c.hidden = true;
+    document.body.append(c);
+    observer.observe(c);
+    return { c, observer };
+  }
+  function dropControl(holder) {
+    holder.observer.disconnect();
+    holder.c.remove();
+    controls.push(new WeakRef(holder.c));
+  }
+  async function cycle() {
+    released.push(new WeakRef(canvas()));
+    let holder = makeControl();
+    await click('Disconnect');
+    await closed();
+    await wait(350);
+    dropControl(holder);
+    holder = null;
+    await send('observation', 'disconnected', reportReachability());
+    await connect('Reconnect');
+    await wait(480);
+    check(visible() && toggle().checked);
+    await send('observation', 'connected', reportReachability());
+  }
+  for (let i = 0; i < 30; i++) await cycle();
+  // Exercise normal JS allocation with disposable synthetic objects in
+  // separate WebKit tasks. This is a diagnostic, not the timed run.
+  for (let round = 0; round < 48; round++) {
+    const block = Array.from({ length: 360000 }, (_, i) => ({ x: i, y: round }));
+    check(block[round].y === round);
+    await wait(250);
+    if (round % 8 === 7) await send('observation', 'connected', reportReachability());
+  }
+  window.requestAnimationFrame = orig;
+  window.cancelAnimationFrame = cancel;
+
+  for (const [action, recover] of [
+    ['generation', 'ready'],
+    ['outage', 'recover'],
+  ]) {
+    await phase(action);
+    const start = performance.now();
+    await command(action);
+    await closed();
+    await metric(`closed-${action}`, start);
+    await command(recover);
+    await back();
+    await click('Refresh cloud machines');
+    (await studio()).click();
+    await connect();
+  }
   for (const action of ['expire', 'revoke']) {
     await phase(action);
     const start = performance.now();
@@ -312,7 +454,29 @@ async function exercise() {
       account().includes('Subscription required') &&
       !document.body.innerText.includes('alice@example.invalid'),
   );
+  await signIn('Revoked', 'Switch account');
+  check(!machine() && !canvas() && account().includes('Subscription required'));
+  await signIn('Second', 'Switch account');
+  lab = true;
+  await until(() => machine()?.innerText.includes('Lab') && !machine().disabled);
+  check(
+    document.querySelectorAll('section[aria-label="Cloud machines"] li').length === 1 && !canvas(),
+  );
+  machine().click();
+  await connect();
+  check(!green(90, 565) && !green(310, 565));
+  toggle().click();
+  await wait(160);
+  await input();
+  await until(() => green(90, 565) && green(310, 565));
+  await send('screenshot', canvas().toDataURL().split(',')[1]);
+  await click('Disconnect');
+  await closed();
+  await back();
   await signIn('Subscriber', 'Switch account');
+  lab = false;
+  check(!canvas() && !document.body.innerText.includes('cara@example.invalid'));
+  check(document.querySelectorAll('section[aria-label="Cloud machines"] li').length === 1);
   (await studio()).click();
   await connect();
   await click('Disconnect');
@@ -322,6 +486,8 @@ async function exercise() {
   await click('Sign out');
   await until(() => button('Sign in with WorkOS'));
   check(!machine() && !account() && !canvas());
+  await send('observation', 'signed-out', reportReachability());
+  check(!live(released).includes('1') && !live(controls).includes('1'));
   await send('done');
 }
 exercise().catch(async (error) => {
