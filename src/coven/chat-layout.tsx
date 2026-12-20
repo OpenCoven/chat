@@ -906,6 +906,120 @@ const FamiliarTime = memo(function FamiliarTime({
   ) : null;
 });
 
+type RowActions = {
+  chooseFamiliar: (id: string) => void;
+  moveRowFocus: (event: ReactKeyboardEvent, from: number) => void;
+};
+
+// A draft or stream update should only redraw rows whose own data changed.
+const FamiliarRow = memo(function FamiliarRow({
+  item,
+  thread,
+  index,
+  live,
+  cancelling,
+  draft,
+  done,
+  asks,
+  rowIdPrefix,
+  selected,
+  disabled,
+  now,
+  actions,
+}: {
+  item: ChatLayoutProps['familiars'][number];
+  thread: ChatLayoutProps['sessions'][number] | undefined;
+  index: number;
+  live: boolean;
+  cancelling: boolean;
+  draft: string;
+  done: NonNullable<ChatLayoutProps['finished']>[string] | undefined;
+  asks: boolean;
+  rowIdPrefix: string;
+  selected: boolean;
+  disabled: boolean | undefined;
+  now: number;
+  actions: RefObject<RowActions>;
+}) {
+  const doneLabel =
+    done === 'unfinished' ? 'Work unfinished' : done === 'error' ? 'Run failed' : 'New reply';
+  // The name carries what the row shows beside the familiar's
+  // name, so a screen reader moving down the list hears which
+  // familiar is busy and where a message waits unsent (#808).
+  const state = live
+    ? cancelling
+      ? 'stopping'
+      : 'responding'
+    : asks
+      ? 'asks for permission'
+      : done
+        ? doneLabel.toLowerCase()
+        : '';
+  const states = [state, draft ? 'unsent draft' : ''].filter(Boolean);
+  const previewId = `${rowIdPrefix}-${index}-preview`;
+  return (
+    <button
+      type="button"
+      className="fr-conv coven-agent-row"
+      style={{ '--coven-row': Math.min(index, 12) } as CSSProperties}
+      aria-label={states.length ? `${item.name} (${states.join(', ')})` : item.name}
+      // The draft itself, or else the last message, as the row shows it.
+      aria-describedby={previewId}
+      title={item.description}
+      aria-current={selected || undefined}
+      disabled={disabled}
+      onKeyDown={(event) => actions.current.moveRowFocus(event, index)}
+      onClick={() => actions.current.chooseFamiliar(item.id)}
+    >
+      <span
+        className="coven-agent-face"
+        data-live={live || undefined}
+        data-mark={asks ? 'asks' : done ? done : undefined}
+      >
+        <FamiliarAvatar name={item.name} avatarUrl={item.avatarUrl} size={36} />
+        {asks || done ? <span className="coven-agent-mark" aria-hidden="true" /> : null}
+      </span>
+      <span className="coven-agent-copy">
+        <span className="fr-conv-top">
+          <span className="fr-conv-title">{item.name}</span>
+          {live ? (
+            <span className="fr-conv-time coven-agent-live">
+              {cancelling ? 'Stopping…' : 'Responding…'}
+            </span>
+          ) : asks ? (
+            <span className="fr-conv-time coven-agent-asks">Asks permission</span>
+          ) : done ? (
+            <span
+              className={`fr-conv-time coven-agent-done${done === 'error' ? ' coven-agent-done--error' : ''}`}
+            >
+              {doneLabel}
+            </span>
+          ) : (
+            <FamiliarTime updatedAt={thread?.updatedAt} now={now} />
+          )}
+        </span>
+        {draft ? (
+          <span className="fr-conv-preview">
+            <span className="coven-agent-draft">Draft:</span>
+            <span id={previewId} className="fr-conv-preview-text">
+              {draft}
+            </span>
+          </span>
+        ) : (
+          <span id={previewId} className="fr-conv-preview">
+            {thread?.preview ||
+              (thread
+                ? 'Continue your conversation'
+                : live
+                  ? 'Starting your conversation'
+                  : 'Start a conversation')}
+          </span>
+        )}
+      </span>
+    </button>
+  );
+});
+
 export function ChatLayout(props: ChatLayoutProps) {
   const tier = useViewportTier();
   const [sidebar, setSidebar] = useState(false);
@@ -1581,6 +1695,12 @@ export function ChatLayout(props: ChatLayoutProps) {
     event.preventDefault();
     rows[next]?.focus();
   }
+  // Event handlers use the latest committed selection and drawer state
+  // without changing the props of every row on each keystroke.
+  const rowActions = useRef<RowActions>({ chooseFamiliar, moveRowFocus });
+  useLayoutEffect(() => {
+    rowActions.current = { chooseFamiliar, moveRowFocus };
+  });
   return (
     <ShellProviders shell={shellRef} preferences={preferences}>
       <div
@@ -1826,94 +1946,28 @@ export function ChatLayout(props: ChatLayoutProps) {
             <div className="fr-conv-scroll">
               <div className="fr-conv-list" ref={listRef}>
                 {agents.map((item, index) => {
-                  const thread = heads.get(item.id);
                   const live = props.busy && item.id === runFamiliarId;
-                  const draft = props.drafts?.[item.id]?.trim() ?? '';
+                  const thread = heads.get(item.id);
                   const done = live ? undefined : props.finished?.[item.id];
-                  const doneLabel =
-                    done === 'unfinished'
-                      ? 'Work unfinished'
-                      : done === 'error'
-                        ? 'Run failed'
-                        : 'New reply';
-                  const asks = !live && props.approvals?.some((a) => a.familiarId === item.id);
-                  // The name carries what the row shows beside the familiar's
-                  // name, so a screen reader moving down the list hears which
-                  // familiar is busy and where a message waits unsent (#808).
-                  const state = live
-                    ? props.cancelling
-                      ? 'stopping'
-                      : 'responding'
-                    : asks
-                      ? 'asks for permission'
-                      : done
-                        ? doneLabel.toLowerCase()
-                        : '';
-                  const states = [state, draft ? 'unsent draft' : ''].filter(Boolean);
-                  const previewId = `${rowIdPrefix}-${index}-preview`;
+                  const asks =
+                    !live && Boolean(props.approvals?.some((a) => a.familiarId === item.id));
                   return (
-                    <button
-                      type="button"
+                    <FamiliarRow
                       key={item.id}
-                      className="fr-conv coven-agent-row"
-                      style={{ '--coven-row': Math.min(index, 12) } as CSSProperties}
-                      aria-label={states.length ? `${item.name} (${states.join(', ')})` : item.name}
-                      // The draft itself, or else the last message, as the row shows it.
-                      aria-describedby={previewId}
-                      title={item.description}
-                      aria-current={item.id === props.familiarId || undefined}
+                      item={item}
+                      index={index}
+                      thread={thread}
+                      live={live}
+                      cancelling={live && props.cancelling}
+                      draft={props.drafts?.[item.id]?.trim() ?? ''}
+                      done={done}
+                      asks={asks}
+                      rowIdPrefix={rowIdPrefix}
+                      selected={item.id === props.familiarId}
                       disabled={props.lifecycleBusy}
-                      onKeyDown={(event) => moveRowFocus(event, index)}
-                      onClick={() => chooseFamiliar(item.id)}
-                    >
-                      <span
-                        className="coven-agent-face"
-                        data-live={live || undefined}
-                        data-mark={asks ? 'asks' : done ? done : undefined}
-                      >
-                        <FamiliarAvatar name={item.name} avatarUrl={item.avatarUrl} size={36} />
-                        {asks || done ? (
-                          <span className="coven-agent-mark" aria-hidden="true" />
-                        ) : null}
-                      </span>
-                      <span className="coven-agent-copy">
-                        <span className="fr-conv-top">
-                          <span className="fr-conv-title">{item.name}</span>
-                          {live ? (
-                            <span className="fr-conv-time coven-agent-live">
-                              {props.cancelling ? 'Stopping…' : 'Responding…'}
-                            </span>
-                          ) : asks ? (
-                            <span className="fr-conv-time coven-agent-asks">Asks permission</span>
-                          ) : done ? (
-                            <span
-                              className={`fr-conv-time coven-agent-done${done === 'error' ? ' coven-agent-done--error' : ''}`}
-                            >
-                              {doneLabel}
-                            </span>
-                          ) : (
-                            <FamiliarTime updatedAt={thread?.updatedAt} now={now} />
-                          )}
-                        </span>
-                        {draft ? (
-                          <span className="fr-conv-preview">
-                            <span className="coven-agent-draft">Draft:</span>
-                            <span id={previewId} className="fr-conv-preview-text">
-                              {draft}
-                            </span>
-                          </span>
-                        ) : (
-                          <span id={previewId} className="fr-conv-preview">
-                            {thread?.preview ||
-                              (thread
-                                ? 'Continue your conversation'
-                                : live
-                                  ? 'Starting your conversation'
-                                  : 'Start a conversation')}
-                          </span>
-                        )}
-                      </span>
-                    </button>
+                      now={!live && !asks && !done && thread?.updatedAt ? now : 0}
+                      actions={rowActions}
+                    />
                   );
                 })}
               </div>

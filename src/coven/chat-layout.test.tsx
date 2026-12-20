@@ -1443,6 +1443,94 @@ describe('run attribution', () => {
     ],
   });
 
+  it('refreshes visible timestamps without revisiting undated rows on a run tick', () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 8, 20) });
+    try {
+      const read = vi.fn();
+      const props = two();
+      render(
+        <ChatLayout
+          {...props}
+          busy
+          familiarId="a"
+          sessionId="s-a"
+          runFamiliarId="a"
+          familiars={[
+            ...props.familiars,
+            {
+              id: 'c',
+              name: 'Cy',
+              get avatarUrl() {
+                read();
+                return undefined;
+              },
+            },
+          ]}
+          sessions={props.sessions.map((s) => ({
+            ...s,
+            updatedAt: new Date(Date.now() - 59500).toISOString(),
+          }))}
+        />,
+      );
+      const bram = screen.getByRole('button', { name: 'Bram' });
+      expect(bram).toHaveTextContent('now');
+      read.mockClear();
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(bram).toHaveTextContent('1m');
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('skips unchanged familiar rows across draft edits and output updates', () => {
+    const rowReads = vi.fn();
+    const props = {
+      ...two(),
+      familiarId: 'a',
+      sessionId: 's-a',
+      busy: true,
+      runFamiliarId: 'a',
+      familiars: [
+        { id: 'a', name: 'Astra' },
+        ...Array.from({ length: 20 }, (_, i) => ({
+          id: `other-${i}`,
+          name: `Other ${i}`,
+          get avatarUrl() {
+            rowReads();
+            return undefined;
+          },
+        })),
+      ],
+    };
+    const view = render(<ChatLayout {...props} />);
+    expect(rowReads.mock.calls.length).toBeGreaterThanOrEqual(20);
+    rowReads.mockClear();
+    const edited = { ...props, draft: 'draft', drafts: { a: 'draft' } };
+    view.rerender(<ChatLayout {...edited} />);
+    expect.soft(rowReads).not.toHaveBeenCalled();
+    rowReads.mockClear();
+    const onFamiliar = vi.fn();
+    view.rerender(
+      <ChatLayout
+        {...edited}
+        onFamiliar={onFamiliar}
+        messages={[{ id: 'active', role: 'assistant', text: 'Incoming text' }]}
+      />,
+    );
+    expect(rowReads).not.toHaveBeenCalled();
+    const other = screen.getByRole('button', { name: 'Other 7' });
+    fireEvent.keyDown(other, { key: 'ArrowDown' });
+    expect(screen.getByRole('button', { name: 'Other 8' })).toHaveFocus();
+    fireEvent.click(other);
+    expect(onFamiliar).toHaveBeenCalledWith('other-7');
+    expect(
+      screen.getByRole('button', { name: 'Astra (responding, unsent draft)' }),
+    ).toHaveTextContent('Draft:');
+  });
+
   it("names the run states without crediting another familiar's run to this one", () => {
     expect(runStatusText('Bram', 'Astra', true, false, undefined)).toBe('Bram is responding…');
     expect(runStatusText('Bram', 'Astra', true, false, 'Bash')).toBe('Bram is running Bash…');
