@@ -33,3 +33,9 @@ The final JSON array includes each duration in milliseconds, launch count and, f
 ## Comparing runs
 
 Both checks print median and nearest-rank p95 times. With four launches p95 is the slowest sample. The native clock includes Accessibility polling and fixture work. Compare several alternating batches on the same quiet machine, with the same binaries and sample count. Investigate recurring timing shifts even when counts pass. The checks enforce work budgets because an absolute millisecond limit varies with the host. These measurements cover synthetic local workloads and cannot predict live provider or installed-app latency.
+
+## Observer milestones
+
+The native harness uses Node’s monotonic performance clock for window discovery, textbox discovery and an idle composer. The cumulative fields `windowMs`, `textboxMs` and `composerMs` start just before process spawn. They include Accessibility polling. On reopen the original `ms` also waits for restored replies.
+
+For each synthetic turn, `sendToFixtureMs` includes the Send button action through arrival of the model request headers. `fixtureMs` includes reading and parsing the body and preparing the reply until emission begins. `emissionToVisibleMs` ends at observation of the expected heading. Their sum equals visible latency within floating-point precision. The ordinal `turn` starts at zero in each disposable home. Count-token calls do not count as model replies. A missing or duplicate model call fails the benchmark. Run `node --test scripts/native-acceptance/observer-stages.test.mjs` to exercise both response formats over loopback.
