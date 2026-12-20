@@ -11,9 +11,9 @@ name = "opencoven_chat_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]
-desktop-profile = []
 phase1-conformance = []
 companion-fixture = []
+desktop-profile = []
 mobile-transport = ["dep:coven-mobile-transport", "dep:anyhow", "dep:p256"]
 
 [[bin]]
