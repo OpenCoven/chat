@@ -18,11 +18,11 @@ case "$1" in
   familiars) category='${kind} familiars' ;;
   sessions)
     category='${kind} sessions'
+    if [ "$2" = show ]; then category='${kind} sessions show'; fi
     for arg do
       case "$arg" in
         --) break ;;
         --all) category='${kind} sessions --all'; break ;;
-        show) category='${kind} sessions show' ;;
       esac
     done ;;
 esac

@@ -22,6 +22,7 @@ test(
         ['sessions --all', 'sessions', '--json', '--all'],
         ['sessions --all', 'sessions', '--all', '--json'],
         ['sessions show', 'sessions', 'show', 'private id', '--json'],
+        ['sessions', 'sessions', 'events', 'show', '--json'],
         ['sessions', 'sessions', '--', '--all'],
         ['run', 'run', 'secret\ncli sessions show', '--all'],
         ['other', 'private', 'data', ''],
