@@ -33,3 +33,18 @@ The final JSON array includes each duration in milliseconds, launch count and, f
 ## Comparing runs
 
 Both checks print median and nearest-rank p95 times. With four launches p95 is the slowest sample. The native clock includes Accessibility polling and fixture work. Compare several alternating batches on the same quiet machine, with the same binaries and sample count. Investigate recurring timing shifts even when counts pass. The checks enforce work budgets because an absolute millisecond limit varies with the host. These measurements cover synthetic local workloads and cannot predict live provider or installed-app latency.
+
+## Diagnostic host stages
+
+On a Mac with the prerequisites above, run one diagnostic home before comparing optimized builds.
+
+```sh
+node --test scripts/native-acceptance/native-stages.test.mjs
+CHAT_DESKTOP_STAGES=1 node scripts/native-acceptance/desktop-performance.mjs "$COVEN_BIN" "$ENGINE_BIN" 1
+```
+
+This builds with the optional Cargo feature `desktop-profile` under a separate target directory. The feature also requires a switch passed by the observer to the disposable child. Normal builds compile out the probes. The observer accepts only fixed stage names and numeric timings. It rejects missing initialization, malformed stage records and saturation at 2,048 spans per process. The diagnostic adds work, so leave the variable unset for before-and-after latency comparisons.
+
+In each version 1 `native` object, `entryObservedMs` is the Node observer's elapsed time from before spawn until receipt of the native entry marker, including pipe scheduling. Rust `offsetUs` and `durationUs` use a process-local monotonic clock starting at the first probe in the application run function. Reopening resets this clock and the synthetic sequence numbers. Never subtract offsets from observer times. After stdout drains, each launch row includes its completed spans. Group by home and launch, then order by sequence. The nine `send_turn_with_history` spans in start order correspond to the fresh turn and eight resumes. Missing or extra completed turns invalidate the diagnostic. Unfinished spans at termination are unavailable. Check stage coverage before drawing conclusions.
+
+Inspect nested intervals instead of summing durations. For example, CLI discovery includes version probes, audit includes configuration lookup, and adapter and engine support checks overlap. `process_spawn` covers the host spawn call. `execute_command_output` includes output collection and supervision. `first_event` marks the first host event callback, which can precede visible text. No span alone establishes durable storage.

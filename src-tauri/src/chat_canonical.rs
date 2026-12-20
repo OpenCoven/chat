@@ -77,6 +77,7 @@ pub(crate) fn prepare_send(
     familiar: &str,
     reconcile: impl FnOnce() -> Result<(), String>,
 ) -> Result<Option<String>, String> {
+    profile_stage!(prepare_send);
     crate::coven_runtime::validate_id(familiar)?;
     let mut heads = load(data)?;
     if let Some(id) = heads.remove(familiar) {
