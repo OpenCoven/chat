@@ -39,3 +39,17 @@ Both checks print median and nearest-rank p95 times. With four launches p95 is t
 For each send, `ms` ends at the first matching visible reply and `readyMs` ends when the driver sees the enabled composer, no Stop action and the expected read attempts. The later `verifiedMs` includes an independent check through a read-only connection to the disposable ledger, the benchmark app’s canonical record and the saved transcript. All three durations use the observer’s monotonic clock from the same Send action. The verification timestamp is an upper bound on when committed state became observable. It includes observer overhead and does not measure a storage flush or power-loss resilience.
 
 The check requires exactly one new completed session for Finch, the expected conversation and captured parent, and the same final head after reopening. Run `node --test scripts/native-acceptance/successor.test.mjs` for the isolated WAL and failure cases.
+
+## Alternating fresh profiles on macOS
+
+Prepare two clean, trusted checkouts with frozen dependencies installed and run the following from a clean observer checkout. Choose a new output directory in an ignored evidence folder. Reserve a quiet desktop and record display settings, competing workloads and the measurement window separately. The example builds both revisions once, then runs 20 fresh homes per build in alternating baseline-first and candidate-first order. Use 2 for a smoke run.
+
+```sh
+node scripts/native-acceptance/desktop-performance.mjs "$COVEN_BIN" "$ENGINE_BIN" 20 --paired "$BASELINE_ROOT" "$CANDIDATE_ROOT" "$OUTPUT"
+node scripts/native-acceptance/compare-performance.mjs "$OUTPUT/baseline.json" "$OUTPUT/candidate.json"
+node --test scripts/native-acceptance/compare-performance.test.mjs
+```
+
+The version 1 files contain revision and binary hashes, environment, load averages, profile order and per-operation measurements. Each profile starts marked interrupted. A failure leaves partial observations in the source files. The comparison lists incomplete or invalid pairs, returns a nonzero status if any are present and summarizes only matched complete pairs. Never interpret a partial run as qualification.
+
+Differences are candidate minus baseline in profile and turn order. Negative differences count as improved. Relative change uses the sum of paired observations on each side and is null for a zero baseline. The median averages the middle two values for even counts. Tail percentiles use nearest rank. Each resumed distribution has eight observations per completed pair. They share a home within each profile.
