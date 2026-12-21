@@ -502,7 +502,10 @@ import Observation
     {
       var candidate = saved!
       candidate.drafts.removeAll { $0.revision == revision }
-      if commit(candidate), record.binding == currentBinding {
+      // Keep the receipt pending until the submitted draft is durably removed.
+      // Otherwise a transient write failure can make the same text sendable again.
+      guard commit(candidate) else { return }
+      if record.binding == currentBinding {
         drafts[record.binding.familiarID] = ""
       }
     }
