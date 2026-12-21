@@ -2441,6 +2441,16 @@ fn new_chat_harness(input: &SendInput) -> String {
 /// harness or familiar once it has started; a request that names another one
 /// is refused rather than moved (#839).
 fn resumed_target(session: &Value, input: &SendInput) -> Result<(String, Option<String>), String> {
+    // The CLI can archive a head independently of Chat's lifecycle file.
+    // History remains readable, but it cannot authorize another turn.
+    if session
+        .get("archived_at")
+        .is_some_and(|marker| !marker.is_null())
+    {
+        return Err(
+            "Coven archived this session. Copy your draft before choosing another familiar.".into(),
+        );
+    }
     if let Some(requested) = &input.harness {
         if requested != string(session, "harness")? {
             return Err("A resumed session must use its original harness.".into());
@@ -5546,6 +5556,22 @@ esac
         let args = run_arguments(&phone, &new_chat_harness(&phone), Path::new("/w"), "hi").unwrap();
         assert_eq!(&args[..2], ["run", "coven-code"]);
         assert!(args.windows(2).any(|pair| pair == ["--max-turns", "50"]));
+    }
+
+    #[test]
+    fn a_resumed_chat_rechecks_the_cli_archive_marker() {
+        let input = run_input(json!({ "familiarId": "sage" }));
+        let mut session = json!({ "id": "s-1", "harness": "coven-code", "familiar_id": "sage" });
+        assert!(resumed_target(&session, &input).is_ok());
+        session["archived_at"] = Value::Null;
+        assert!(resumed_target(&session, &input).is_ok());
+        for marker in [json!("2026-12-21T13:45:00Z"), json!(false), json!("")] {
+            session["archived_at"] = marker;
+            assert_eq!(
+                resumed_target(&session, &input).unwrap_err(),
+                "Coven archived this session. Copy your draft before choosing another familiar."
+            );
+        }
     }
 
     #[test]
