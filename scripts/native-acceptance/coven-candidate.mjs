@@ -765,13 +765,15 @@ async function openChat(row) {
   shot('open-chat-refused');
   row.note('message', message);
   row.expect('model requests while refused', logged().length - before, 0);
-  await lane.idle();
-  row.note('message box after the refusal', await lane.composerValue(name));
+  const retry = await lane.app.one('button', 'Check again', { timeout: 30_000 });
+  row.expect('the unsent message while refused', await lane.composerValue(name), text);
   must(managed(), ['daemon', 'restart']);
   row.note('daemon', await daemonHealth());
-  await lane.clearComposer(name);
+  // What the message asks for. The message that wasn't sent must still be there to send.
+  await lane.app.click(retry);
+  await lane.idle();
+  row.expect('the unsent message after checking again', await lane.composerValue(name), text);
   const count = tokens('remember');
-  await lane.app.type(text);
   await lane.app.click(await lane.app.one('button', 'Send'));
   await until('the resent message', () => tokens('remember') > count, 90_000, 500);
   await lane.idle();
