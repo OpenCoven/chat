@@ -11,6 +11,8 @@ pnpm exec playwright test e2e/typing-performance.spec.ts --workers=1
 
 Playwright builds the production app and serves it on loopback. Set `COVEN_E2E_PORT` if the default port is busy. The test opens a 120-message transcript with either one or 500 familiar rows. It makes 35 plain textarea edits, verifies the draft and sidebar, and counts React commits through the next frame. Every edit must register a commit and p95 must be one. The printed milliseconds cover input dispatch through the next microtask. They exclude physical keystrokes and display latency.
 
+A third workload adds one line of streamed TypeScript before each edit with 500 familiars and 1,000 historical messages. It checks the draft, caret and focus on the next animation frame. The browser reports synchronous dispatch, elapsed time through the next microtask and elapsed time to the next frame callback separately. The callback precedes paint. The commit counter covers both streaming and editing until that callback and can miss later timer work. Only plain edits have a one-commit p95 ceiling.
+
 ## Startup, reopening and turns on macOS
 
 Use a logged-in macOS desktop with Swift, the Tauri build prerequisites and Accessibility access for the test driver. Set `COVEN_BIN` to the native Coven CLI 0.5.3 executable and `ENGINE_BIN` to the coven-code 0.9.4 executable for this Mac. Use actual binaries so the copies run without a package launcher. The check builds an optimized executable with its own app identifier. It needs no provider credentials.
