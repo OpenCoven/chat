@@ -12,7 +12,7 @@ Published Chat v0.1.5 reopened the original attachment on macOS, Windows and Ubu
 
 ## Next: v0.1.13
 
-Published Chat v0.1.12 [passed every check](https://github.com/OpenCoven/chat/issues/1046#issuecomment-7902840990) beside Coven `75fbd0de`, the 0.5.4 source with its [Linux fix](https://github.com/OpenCoven/coven/issues/2289). Two steps are left before Coven publishes 0.5.4: the Coven release owner [confirms the commit](https://github.com/OpenCoven/coven/issues/2284), and a person reviews [the record](https://github.com/OpenCoven/chat/pull/1054). A different commit needs its own check.
+Published Chat v0.1.12 [passed every check](https://github.com/OpenCoven/chat/issues/1046#issuecomment-7902840990) beside Coven `75fbd0de`, the 0.5.4 source with its [Linux fix](https://github.com/OpenCoven/coven/issues/2289). Chat's part has two steps left: the Coven release owner [confirms the commit](https://github.com/OpenCoven/coven/issues/2284), and a person reviews [the record](https://github.com/OpenCoven/chat/pull/1054). A different commit needs its own check. Coven also has release checks of its own.
 
 Don't publish another Chat release until Coven 0.5.4 is out. The check names the newest published Chat, so a new one would mean checking again. After that, Chat moves to Coven 0.5.4 and Val decides on the v0.1.13 tag. [Release preparation](https://github.com/OpenCoven/chat/issues/1048) tracks what's left.
 
