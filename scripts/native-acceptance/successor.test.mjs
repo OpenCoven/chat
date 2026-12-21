@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -50,6 +50,20 @@ test('only committed successors of the selected familiar reconcile', (t) => {
   rmSync(join(data, 'coven-transcripts/a.jsonl'));
   assert.throws(() => verifySuccessor(home, 'finch', []), missing);
   save('a', null);
+  assert.equal(verifySuccessor(home, 'finch', []), 'a');
+  // An ordinary turn, as Coven 0.5.3 with engine 0.9.4 saves it.
+  save('a', null, false);
+  const stream = (session_id, ...parts) =>
+    appendFileSync(
+      join(data, 'coven-transcripts/a.jsonl'),
+      parts.map((text) => '\n' + JSON.stringify({ type: 'text_delta', session_id, text })).join(''),
+    );
+  stream('a', ['## Marker saved']);
+  assert.throws(() => verifySuccessor(home, 'finch', []), /Invalid saved delta/);
+  save('a', null, false);
+  stream('other', '## Marker saved');
+  assert.throws(() => verifySuccessor(home, 'finch', []), /reply/);
+  stream('a', '## Marker', ' saved');
   assert.equal(verifySuccessor(home, 'finch', []), 'a');
   const resume = () => verifySuccessor(home, 'finch', ['a']);
   assert.throws(resume, /advance/);
