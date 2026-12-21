@@ -1414,6 +1414,21 @@ describe('jump to latest', () => {
     }
   });
 
+  it('keeps new messages counted when the saved history evicts the oldest passage', () => {
+    const { props, view } = readingBack();
+    const arriving = [
+      { id: '2', role: 'user', text: 'Question' },
+      { id: '3', role: 'assistant', text: 'Answer' },
+    ];
+    view.rerender(<ChatLayout {...props} messages={[...props.messages, ...arriving]} />);
+    const jump = screen.getByRole('button', { name: /Jump to latest/ });
+    expect(jump).toHaveTextContent('2 new messages');
+    view.rerender(
+      <ChatLayout {...props} sessionId="saved" verifiedParent="old" messages={arriving} />,
+    );
+    expect(jump).toHaveTextContent('2 new messages');
+  });
+
   it('excludes older turns from the unread count when restoring the viewport', () => {
     const { props, view, transcript } = readingBack();
     fireEvent.click(screen.getByRole('button', { name: 'Load earlier turns' }));

@@ -1454,7 +1454,11 @@ export function ChatLayout(props: ChatLayoutProps) {
   // messages shifts this baseline without adding unread replies.
   const [seenCount, setSeenCount] = useState<number | null>(null);
   const showLatest = seenCount !== null;
-  const previousSession = useRef({ familiar: props.familiarId, id: props.sessionId });
+  const previousSession = useRef({
+    familiar: props.familiarId,
+    id: props.sessionId,
+    count: props.messages.length,
+  });
   // biome-ignore lint/correctness/useExhaustiveDependencies: live content changes height; letting go of a quotation is no reason to scroll.
   useEffect(() => {
     if (reviewing) return;
@@ -1464,9 +1468,18 @@ export function ChatLayout(props: ChatLayoutProps) {
       if (previous.familiar !== props.familiarId || previous.id !== props.verifiedParent) {
         nearBottom.current = true;
         setSeenCount(null);
+      } else if (!nearBottom.current && props.messages.length < previous.count) {
+        // A bounded saved history can drop its oldest rows. Shift the
+        // baseline by the same amount, without losing unread arrivals.
+        const removed = previous.count - props.messages.length;
+        setSeenCount((count) => (count === null ? null : Math.max(0, count - removed)));
       }
-      previousSession.current = { familiar: props.familiarId, id: props.sessionId };
     }
+    previousSession.current = {
+      familiar: props.familiarId,
+      id: props.sessionId,
+      count: props.messages.length,
+    };
     const transcript = transcriptRef.current;
     const held = keepFromBottom.current;
     if (transcript && held && !props.loading) {

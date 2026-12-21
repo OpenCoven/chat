@@ -63,7 +63,9 @@ function MockLayout(props: ChatLayoutProps) {
         />
         Show archived
       </label>
-      <output data-testid="head">{props.sessionId}</output>
+      <output data-testid="head" data-parent={props.verifiedParent}>
+        {props.sessionId}
+      </output>
       <output data-testid="familiar">{props.familiarId}</output>
       <output data-testid="run-familiar">{props.busy ? props.runFamiliarId : 'idle'}</output>
       <output data-testid="drafts">{JSON.stringify(props.drafts ?? {})}</output>
@@ -900,6 +902,7 @@ describe('canonical familiar controller', () => {
     draft('keep reading');
     click('Send');
     await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
+    expect(screen.getByTestId('head')).toHaveAttribute('data-parent', first.id);
     expect(api.readSession).toHaveBeenLastCalledWith(next.id, 2, first.id);
     expect(api.readSession).toHaveBeenCalledTimes(3);
     expect(screen.getByText('Earlier turn')).toBeVisible();
