@@ -896,6 +896,8 @@ gh api -X POST repos/OpenCoven/chat/actions/workflows/coven-candidate.yml/dispat
   -f 'inputs[coven_version]=<x.y.z>' -f 'inputs[release]=<vX.Y.Z>'
 ```
 
-Each lane builds that commit, installs the published Chat installer, and drives the window through setup, saved chats, the daemon refusal and recovery, a missing network, the shared engine and a database the newer Coven created. Read the row table in each lane's `results.md`. The build is unsigned, and the results are automation, not checks someone ran by hand.
+It builds that commit on the runners Coven's own release would use, installs the published Chat installers, and drives the window through setup, saved chats, the daemon refusal and recovery, a missing network, the shared engine and a database the newer Coven created. Read the row table in each lane's `results.md`. The build is unsigned, and the results are automation, not checks someone ran by hand.
+
+The `starts` row says whether the build Coven would release runs on that system at all. If it fails on Linux, the other rows use the same commit built on Ubuntu 24.04, and the run still counts as failed. To rerun the lanes without building again, add `-f 'inputs[builds_from]=<run id>'`.
 
 If a Chat already in use can't open a database the new Coven has changed, stop and report it on the Coven release issue. Otherwise propose `docs/cli-qualification/<commit>.json` for a person to review. Its `contract` is what `python3 scripts/check-chat-release.py <tag> --describe` prints in the Coven checkout. Publishing another Chat release makes that record stale, and Coven then needs a new one.
