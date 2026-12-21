@@ -16,7 +16,7 @@ Published Chat v0.1.12 [passed every check](https://github.com/OpenCoven/chat/is
 
 Don't publish another Chat release until Coven 0.5.4 is out. The check names the newest published Chat, so a new one would mean checking again. After that, Chat moves to Coven 0.5.4 and Val decides on the v0.1.13 tag. [Release preparation](https://github.com/OpenCoven/chat/issues/1048) tracks what's left.
 
-On `main` since v0.1.12: finding Tailscale Macs and subscriber cloud desktops in **Screen** (#1006, #1016, #1018), **Install Update and Restart** in the Mac app menu (#1008), recovery for damaged handoff lists (#1007), wrapped long code and simpler Recall dates (#1010), encrypted chat snapshots for the iPhone companion (#1009), fewer repeated checks when you send a message (#994) or open setup (#1000). Open desktop work is tracked in [#1019](https://github.com/OpenCoven/chat/issues/1019) and [#1020](https://github.com/OpenCoven/chat/issues/1020).
+On `main` since v0.1.12: finding Tailscale Macs and subscriber cloud desktops in **Screen** (#1006, #1016, #1018), **Install Update and Restart** in the Mac app menu (#1008), recovery for damaged handoff lists (#1007), wrapped long code and simpler Recall dates (#1010), encrypted chat snapshots for the iPhone companion (#1009), fewer repeated checks when you send a message (#994) or open setup (#1000), and from [#1020](https://github.com/OpenCoven/chat/issues/1020): keeping your place when a reply is saved (#1045, #1067), a **Checking…** state after each reply and a safer late Stop (#1028, #1030), and fewer checks when Chat opens (#1063, #1064, #1065). Open desktop work is tracked in #1020.
 
 ## Settled decisions
 
