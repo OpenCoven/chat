@@ -31,6 +31,7 @@ export type CovenProjectAccess = {
 };
 export type CovenSession = {
   archived?: boolean;
+  cliArchived?: boolean;
   id: string;
   title: string;
   harness: string;
@@ -48,6 +49,7 @@ export type CovenSessionHead =
       familiarId: string;
       title: string;
       archived: boolean;
+      cliArchived?: never;
       harness?: never;
     };
 export type CovenRunEvent = { type: string; [key: string]: unknown };
@@ -164,6 +166,7 @@ function session(value: unknown): value is CovenSession {
   return (
     record(value) &&
     value.unavailable === undefined &&
+    (value.cliArchived === undefined || typeof value.cliArchived === 'boolean') &&
     (value.archived === undefined || typeof value.archived === 'boolean') &&
     ['id', 'title', 'harness', 'status', 'updatedAt', 'projectRoot'].every(
       (key) => typeof value[key] === 'string',

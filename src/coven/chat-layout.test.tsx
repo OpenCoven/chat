@@ -691,6 +691,13 @@ describe('production Familiars layout', () => {
     expect(screen.queryByText('first contents')).toBeNull();
   });
 
+  it('distinguishes a CLI archive from a local chat that can be restored', () => {
+    render(<ChatLayout {...layoutProps()} readOnly cliArchived ready={false} />);
+    expect(screen.getByText(/Coven archived this session/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Restore chat' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: /Message/ })).toBeDisabled();
+  });
+
   it('keeps cancellation available while viewing an archived chat during a run', () => {
     const props = { ...layoutProps(), ready: true, readOnly: true, busy: true };
     render(<ChatLayout {...props} />);

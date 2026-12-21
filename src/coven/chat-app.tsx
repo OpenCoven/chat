@@ -44,6 +44,14 @@ const MAX_HISTORY_DEPTH = 4;
 const APPROVAL_POLL_MS = 5000;
 type Navigation = { familiarId: string; sessionId: string; drafts: Record<string, string> };
 type LastRun = { ms: number; outcome: 'reply' | 'error' | 'stopped' | 'unfinished' };
+// A history read can report an archive after discovery. Only a refresh may
+// lift that restriction. Never replace a different head or its local archive.
+function markCliArchive(id: string) {
+  return (heads: CovenSessionHead[]) =>
+    heads.map((head) =>
+      !head.unavailable && head.id === id ? { ...head, cliArchived: true } : head,
+    );
+}
 function errorText(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
@@ -138,6 +146,7 @@ export function ChatApp({
   const [familiars, setFamiliars] = useState<CovenFamiliar[]>([]);
   const [sessions, setSessions] = useState<CovenSessionHead[]>([]);
   const selectedSession = sessions.find((session) => session.id === navigation.sessionId);
+  const cliArchived = Boolean(selectedSession?.cliArchived);
   const chatUnavailable = selectedSession?.unavailable === true;
   const [events, setEvents] = useState<CovenRunEvent[]>([]);
   // The host holds only the newest part of this chat's history; nothing failed.
@@ -338,6 +347,7 @@ export function ChatApp({
           activeRun.current
         )
           return;
+        if (result.session.cliArchived) setSessions(markCliArchive(result.session.id));
         setEvents(result.events);
         setRunOutputs((previous) => {
           const next = { ...previous };
@@ -462,6 +472,7 @@ export function ChatApp({
     void reading
       .then((result) => {
         if (readId.current !== request) return;
+        if (result.session.cliArchived) setSessions(markCliArchive(result.session.id));
         setEvents(result.events);
         setRunOutputs((previous) =>
           Object.fromEntries(
@@ -563,6 +574,10 @@ export function ChatApp({
     const session = sessions.find((item) => item.id === current.sessionId);
     if (lifecyclePending.current) return;
     if (session?.unavailable) return;
+    if (session?.cliArchived) {
+      setError('This session is archived in Coven. Choose another familiar.');
+      return;
+    }
     if (session?.archived) {
       setError('Restore this archived chat before sending a message.');
       return;
@@ -652,6 +667,10 @@ export function ChatApp({
       return false;
     }
     const receiverName = receiver.displayName || receiver.name;
+    if (sender?.cliArchived || target?.cliArchived) {
+      setError('A chat in this handoff is archived in Coven. Choose another familiar.');
+      return false;
+    }
     if (archivedRef.current || sender?.archived) {
       setError('Restore this archived chat before handing work off from it.');
       return false;
@@ -875,6 +894,7 @@ export function ChatApp({
         saved.session.id !== successor ||
         saved.session.familiarId !== current.familiarId ||
         saved.session.archived ||
+        saved.session.cliArchived ||
         saved.session.status !== 'completed' ||
         request !== readId.current ||
         lifetime.current !== life ||
@@ -1199,6 +1219,7 @@ export function ChatApp({
       phoneRunRef.current ||
       loading ||
       !available ||
+      cliArchived ||
       selectedSession?.archived
     )
       return;
@@ -1247,7 +1268,8 @@ export function ChatApp({
         navigate(selectCanonical(navigationRef.current, familiars, sessions, value));
       }}
       selectedArchived={Boolean(selectedSession?.archived)}
-      readOnly={Boolean(selectedSession?.archived)}
+      cliArchived={cliArchived}
+      readOnly={cliArchived || Boolean(selectedSession?.archived)}
       lifecycleBusy={changingLifecycle}
       lifecycleLocked={!available || chatUnavailable}
       onLifecycle={(next) => void changeLifecycle(next)}
@@ -1276,6 +1298,7 @@ export function ChatApp({
       !loading &&
       available &&
       !chatUnavailable &&
+      !cliArchived &&
       !selectedSession?.archived
         ? { onContinue: (options: RunOptions) => void continueSavedWork(options) }
         : {})}
@@ -1296,6 +1319,7 @@ export function ChatApp({
         Boolean(navigation.familiarId) &&
         !changingLifecycle &&
         !chatUnavailable &&
+        !cliArchived &&
         !selectedSession?.archived
       }
       busy={busy}
@@ -1325,6 +1349,7 @@ export function ChatApp({
       {...(runOutputs[draftKey(navigation)]?.error &&
       !busy &&
       !chatUnavailable &&
+      !cliArchived &&
       retryKey === draftKey(navigation)
         ? { onRetry: (options: RunOptions) => void send(options) }
         : {})}

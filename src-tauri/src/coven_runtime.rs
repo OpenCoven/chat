@@ -1039,9 +1039,16 @@ fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
         .ok_or_else(|| format!("Coven returned an invalid {key}."))
 }
 
+fn cli_archived(value: &Value) -> bool {
+    value
+        .get("archived_at")
+        .is_some_and(|marker| !marker.is_null())
+}
+
 fn normalize_session(value: &Value) -> Result<Value, String> {
     Ok(without_nulls(json!({
         "id": string(value, "id")?,
+        "cliArchived": cli_archived(value).then_some(true),
         "title": value.get("title").and_then(Value::as_str).unwrap_or("Untitled session"),
         "harness": string(value, "harness")?,
         "status": string(value, "status")?,
@@ -2443,10 +2450,7 @@ fn new_chat_harness(input: &SendInput) -> String {
 fn resumed_target(session: &Value, input: &SendInput) -> Result<(String, Option<String>), String> {
     // The CLI can archive a head independently of Chat's lifecycle file.
     // History remains readable, but it cannot authorize another turn.
-    if session
-        .get("archived_at")
-        .is_some_and(|marker| !marker.is_null())
-    {
+    if cli_archived(session) {
         return Err(
             "Coven archived this session. Copy your draft before choosing another familiar.".into(),
         );
@@ -5703,6 +5707,14 @@ esac
         }))
         .unwrap();
         assert!(session.get("familiarId").is_none());
+        assert!(session.get("cliArchived").is_none());
+        let archived = normalize_session(&json!({
+            "id": "session-1", "harness": "coven-code", "status": "completed",
+            "updated_at": "today", "project_root": "/workspace", "archived_at": "today"
+        }))
+        .unwrap();
+        assert_eq!(archived["cliArchived"], true);
+        assert!(archived.get("archived").is_none());
         assert_eq!(session["title"], "Untitled session");
     }
 
