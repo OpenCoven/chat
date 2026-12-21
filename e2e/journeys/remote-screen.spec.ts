@@ -257,7 +257,7 @@ for (const width of [480, 1440]) {
     await button('Back to screens').click();
     await button('Sign in with WorkOS').click();
     await expect(viewer.getByRole('button', { name: /Research/ })).toBeDisabled();
-    await expect(viewer.getByRole('button', { name: /Build worker.*Headless/ })).toBeDisabled();
+    await expect(viewer.getByRole('button', { name: /Build worker.*No display/ })).toBeDisabled();
     await snapshot('cloud');
     await viewer.getByRole('button', { name: /Design desktop/ }).click();
     await snapshot('selected');

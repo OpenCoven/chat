@@ -73,6 +73,7 @@
   font-weight: 550;
   min-width: 0;
   margin-inline-end: auto;
+  overflow-wrap: anywhere;
 }
 
 .coven-screen-account span {
@@ -80,6 +81,11 @@
   padding: 2px 8px;
   border-radius: var(--radius-control);
   font-size: 11px;
+}
+
+.coven-screen-account span[data-subscribed="true"] {
+  background: color-mix(in srgb, var(--accent-presence) 9%, var(--bg-raised));
+  color: var(--text-primary);
 }
 
 .coven-screen-account-actions .fr-btn {
