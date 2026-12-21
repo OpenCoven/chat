@@ -13,7 +13,7 @@ Newest first. Every release so far is a pre-release, because the major version i
 
 | Release | Published | What changed | Verification record |
 | --- | --- | --- | --- |
-| [v0.1.13](v0.1.13.md) | Not yet published | **Screen** lists the Macs on your Tailscale network, the Mac app menu can install an update, and a damaged handoff list can be reset. | None yet |
+| [v0.1.13](v0.1.13.md) | Not yet published | **Screen** lists the Macs on your Tailscale network, Chat keeps your place while replies arrive, the Mac app menu can install an update, and a damaged handoff list can be reset. | None yet |
 | [v0.1.12](v0.1.12.md) | 2026-12-17 | One familiar can hand work to another, Missions can be sent to Coven 0.5.3, and Recall filters by your own days. | [Published installer verification](../verification/2026-12-17-release-v0.1.12.md) |
 | [v0.1.11](v0.1.11.md) | 2026-12-16 | Recall and Missions are redesigned, a message can run for 30 minutes, typing stays quick in long chat lists, and setup headings work with Linux screen readers. | [Published installer verification](../verification/2026-12-16-release-v0.1.11.md) |
 | [v0.1.10](v0.1.10.md) | 2026-12-14 | Chat checks Coven compatibility, fixes Fedora startup and preserves the transcript when restoring a chat. | [Published installer verification](../verification/2026-12-14-release-v0.1.10.md) |
