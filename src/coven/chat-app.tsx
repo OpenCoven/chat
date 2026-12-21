@@ -44,6 +44,10 @@ const MAX_HISTORY_DEPTH = 4;
 const APPROVAL_POLL_MS = 5000;
 type Navigation = { familiarId: string; sessionId: string; drafts: Record<string, string> };
 type LastRun = { ms: number; outcome: 'reply' | 'error' | 'stopped' | 'unfinished' };
+type Notice = string | { history: string };
+function clearHistoryError(current: Notice) {
+  return typeof current === 'string' ? current : '';
+}
 function errorText(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
@@ -151,10 +155,6 @@ export function ChatApp({
   const depth = history.session === navigation.sessionId ? history.depth : 1;
   const depthRef = useRef(depth);
   depthRef.current = depth;
-  // A history read that failed can be asked for again without a full refresh.
-  // The offer is tied to that failure's own text, so dismissing it or any
-  // later, unrelated error withdraws the offer.
-  const [readError, setReadError] = useState('');
   const [reads, setReads] = useState(0);
   const [runOutputs, setRunOutputs] = useState<
     Record<string, { events: CovenRunEvent[]; frame?: LiveFrame; error: string; sessionId: string }>
@@ -163,7 +163,10 @@ export function ChatApp({
   const [available, setAvailable] = useState(false);
   const [setup, setSetup] = useState<CovenSetupStep | undefined>();
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(saved.error);
+  // A reader can leave and return while a reply streams. Replacing the history
+  // retires its read failure, even if another alert happens to use the same text.
+  const [notice, setError] = useState<Notice>(saved.error);
+  const error = typeof notice === 'string' ? notice : notice.history;
   const [localBusy, setBusy] = useState(false);
   const [phoneRun, setPhoneRun] = useState<CompanionRunEvent | null>(null);
   const phoneRunRef = useRef<CompanionRunEvent | null>(null);
@@ -225,7 +228,7 @@ export function ChatApp({
         setHistory({ session: next.sessionId, depth: 1 });
         setEvents([]);
         setPartial(false);
-        setReadError('');
+        setError(clearHistoryError);
       }
     }
     navigationRef.current = next;
@@ -373,7 +376,7 @@ export function ChatApp({
           return next;
         });
         setPartial(Boolean(result.hasMore));
-        setReadError('');
+        setError(clearHistoryError);
       } catch (failure) {
         if (ownsSync()) setError(errorText(failure));
       } finally {
@@ -472,7 +475,7 @@ export function ChatApp({
       setPartial(false);
     }
     readingSession.current = navigation.sessionId;
-    setReadError('');
+    setError(clearHistoryError);
     if (!available || !navigation.sessionId || chatUnavailable) {
       if (available) setLoading(false);
       return;
@@ -501,8 +504,7 @@ export function ChatApp({
       .catch((failure: unknown) => {
         if (readId.current !== request) return;
         const text = errorText(failure);
-        setError(text);
-        setReadError(text);
+        setError({ history: text });
       })
       .finally(() => {
         if (readId.current === request) setLoading(false);
@@ -916,7 +918,7 @@ export function ChatApp({
         settledSession.current = { id: successor, depth: requestedDepth };
         setEvents(saved.events);
         setPartial(Boolean(saved.hasMore));
-        setReadError('');
+        setError(clearHistoryError);
         setLoading(false);
         navigate({ ...latest, sessionId: successor }, requestedDepth);
       }
@@ -1346,7 +1348,7 @@ export function ChatApp({
               }),
           }
         : {})}
-      {...(readError && error === readError && !busy
+      {...(typeof notice !== 'string' && !busy
         ? {
             onReloadChat: () => {
               setError('');
