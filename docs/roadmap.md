@@ -12,7 +12,9 @@ Published Chat v0.1.5 reopened the original attachment on macOS, Windows and Ubu
 
 ## Next: v0.1.13
 
-Coven 0.5.4 waits for Chat to [check it against the published v0.1.12](https://github.com/OpenCoven/chat/issues/1046). Don't publish another Chat release until Coven 0.5.4 is out: that check names the newest published Chat release, so a new one would mean checking again. After that, Chat moves its Coven pin and prepares v0.1.13.
+Coven 0.5.4 is on hold because its Linux build doesn't start on Ubuntu 24.04. Coven is [fixing that](https://github.com/OpenCoven/coven/issues/2289). Published Chat v0.1.12 passed every other check beside it on Mac, Windows and Linux: [results](https://github.com/OpenCoven/chat/issues/1046#issuecomment-7900188291). The fix changes the commit, so Chat has to check the new one before Coven releases it.
+
+Don't publish another Chat release until Coven 0.5.4 is out. The check names the newest published Chat, so a new one would mean checking again. After that, Chat moves to Coven 0.5.4 and Val decides on the v0.1.13 tag. [Release preparation](https://github.com/OpenCoven/chat/issues/1048) tracks what's left.
 
 On `main` since v0.1.12: finding Tailscale Macs and subscriber cloud desktops in **Screen** (#1006, #1016, #1018), **Install Update and Restart** in the Mac app menu (#1008), recovery for damaged handoff lists (#1007), wrapped long code and simpler Recall dates (#1010), encrypted chat snapshots for the iPhone companion (#1009), fewer repeated checks when you send a message (#994) or open setup (#1000). Open desktop work is tracked in [#1019](https://github.com/OpenCoven/chat/issues/1019) and [#1020](https://github.com/OpenCoven/chat/issues/1020).
 
@@ -48,6 +50,9 @@ The [desktop sweep](https://github.com/OpenCoven/chat/issues/793) also delivered
 
 | Work | Decision |
 | --- | --- |
+| [v0.1.13 on Coven 0.5.3](https://github.com/OpenCoven/chat/issues/1048) | If Coven 0.5.4 takes too long, decide whether v0.1.13 ships on 0.5.3. Coven 0.5.4 would then need checking again, beside v0.1.13. |
+| [iPhone fixes](https://github.com/OpenCoven/chat/issues/692) | #896, #865 and #907 [pass together](https://github.com/OpenCoven/chat/actions/runs/50711722360) on a private branch. Merging #865 or #907 uploads a TestFlight build, so decide whether to go ahead. |
+| [Installers](https://github.com/OpenCoven/chat/issues/520) and [links](https://github.com/OpenCoven/chat/issues/515) | Move both from v0.1.3 to v0.1.13, or keep v0.1.3. The new checklist assumes v0.1.13. |
 | [Permission asking](https://github.com/OpenCoven/chat/issues/573) and [draft #575](https://github.com/OpenCoven/chat/pull/575) | Keep asking off until Val authorizes qualification. |
 | [Runtime migration](https://github.com/OpenCoven/chat/issues/839) | Decide the replacement, default and rollback with the [runtime owner](https://github.com/OpenCoven/coven/issues/1994). Preserve desktop and paired-mobile sessions, permissions and saved tool results across restarts. |
 | [Mission review](https://github.com/OpenCoven/chat/issues/154) and [local execution](https://github.com/OpenCoven/chat/issues/155) | Require an authorized build, rollback operator and budget window before staging. The producer must certify the [local runtime tuple](https://github.com/OpenCoven/coven/issues/1608). Verify remote principal, revision and usage receipts separately. |
@@ -60,7 +65,7 @@ The [desktop sweep](https://github.com/OpenCoven/chat/issues/793) also delivered
 | --- | --- |
 | [Familiar rows](https://github.com/OpenCoven/chat/issues/808) and [drawers](https://github.com/OpenCoven/chat/issues/851) | A VoiceOver user checks activity and unsent draft announcements, completed replies behind each drawer and Escape focus restoration. On the [installed Debian candidate](https://github.com/OpenCoven/chat/issues/829#issuecomment-7648236289), Orca announced the width and resize keys on first focus. |
 | [Surface claims](https://github.com/OpenCoven/chat/issues/780) | Confirm that a real Claude Code session rooted in Chat records an edit in the primary ledger. |
-| [Installers](https://github.com/OpenCoven/chat/issues/520) and [link review](https://github.com/OpenCoven/chat/issues/515) | Use the [v0.1.3 operator plan](verification/v0.1.3-operator-plan.md) on each desktop. Record browser addresses and focus. |
+| [Installers](https://github.com/OpenCoven/chat/issues/520), [link review](https://github.com/OpenCoven/chat/issues/515), [setup headings](https://github.com/OpenCoven/chat/issues/962) and [two Macs](https://github.com/OpenCoven/chat/issues/818) | Use the [v0.1.13 operator plan](verification/v0.1.13-operator-plan.md) once v0.1.13 is published. It also has the VoiceOver checks above. |
 | [Updater](https://github.com/OpenCoven/chat/issues/539) | Windows NSIS and the historical v0.1.3 “Up to date” observation remain open. Apple silicon, [Intel Mac](https://github.com/OpenCoven/chat/issues/539#issuecomment-7452888756), Windows MSI, Debian and AppImage have upgrade receipts through v0.1.5. |
 | [iPhone pairing](https://github.com/OpenCoven/chat/issues/465) and [mobile program](https://github.com/OpenCoven/chat/issues/612) | Run the five physical checks on TestFlight 0.3.0 (1910) with Chat v0.1.3. Remote access, media, sharing and notifications also need [mobile transport](https://github.com/OpenCoven/coven/issues/1744), relay and APNs configuration. |
 
