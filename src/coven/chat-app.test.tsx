@@ -1504,6 +1504,35 @@ describe('phone run synchronization', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('releases a pending selection when terminal phone synchronization takes over and fails', async () => {
+    localStorage.clear();
+    const api = runtime();
+    let receive: (value: import('../lib/companion-runs').CompanionRunEvent) => void = () => {};
+    await act(async () => {
+      render(
+        <ChatApp
+          runtime={api}
+          observePhoneRuns={async (callback) => {
+            receive = callback;
+            return () => {};
+          }}
+        />,
+      );
+    });
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    const pending = deferred<CovenSessionRead>();
+    vi.mocked(api.readSession)
+      .mockReturnValueOnce(pending.promise)
+      .mockRejectedValueOnce(new Error('Saved history unavailable'));
+    click('Other familiar');
+    expect(screen.getByRole('textbox')).toBeDisabled();
+    await act(async () => receive({ runId: 'remote', familiarId: 'g', status: 'completed' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Saved history unavailable');
+    await act(async () => pending.resolve({ session: second, events: [] }));
+    expect(screen.getByRole('textbox')).toBeEnabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Saved history unavailable');
+  });
+
   it('coalesces phone events while an authoritative history read is slow', async () => {
     localStorage.clear();
     const api = runtime();

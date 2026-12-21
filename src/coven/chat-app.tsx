@@ -316,6 +316,17 @@ export function ChatApp({
       const life = lifetime.current;
       let request = 0;
       let selected = '';
+      let requestedHead = '';
+      function ownsSync() {
+        return (
+          alive &&
+          lifetime.current === life &&
+          (!request ||
+            (readId.current === request &&
+              navigationRef.current.familiarId === selected &&
+              navigationRef.current.sessionId === requestedHead))
+        );
+      }
       try {
         const next = await runtime.listSessions();
         if (!alive || lifetime.current !== life) return;
@@ -337,16 +348,10 @@ export function ChatApp({
           return;
         }
         if (head.unavailable) return;
+        requestedHead = head.id;
         request = ++readId.current;
         const result = await runtime.readSession(head.id, depthRef.current);
-        if (
-          !alive ||
-          lifetime.current !== life ||
-          readId.current !== request ||
-          navigationRef.current.familiarId !== current.familiarId ||
-          activeRun.current
-        )
-          return;
+        if (!ownsSync() || activeRun.current) return;
         setEvents(result.events);
         setRunOutputs((previous) => {
           const next = { ...previous };
@@ -355,16 +360,11 @@ export function ChatApp({
         });
         setPartial(Boolean(result.hasMore));
         setReadError('');
-        setLoading(false);
       } catch (failure) {
-        if (
-          alive &&
-          lifetime.current === life &&
-          (!request ||
-            (readId.current === request && navigationRef.current.familiarId === selected))
-        )
-          setError(errorText(failure));
+        if (ownsSync()) setError(errorText(failure));
       } finally {
+        // A same-head sync supersedes the selection read and inherits its lock.
+        if (request && ownsSync()) setLoading(false);
         if (alive && value.status !== 'running' && phoneRunRef.current?.runId === value.runId) {
           phoneRunRef.current = null;
           setPhoneRun(null);
