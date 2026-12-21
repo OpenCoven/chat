@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 // No host VNC or websockify port. docker exec is the container's only
 // connection. Require a per-run random path before spawning a subprocess.
-export async function desktop(dir, name, cleanup) {
+export async function desktop(dir, name, cleanup, lab = false) {
   const context =
     process.env.DOCKER_CONTEXT ||
     execFileSync('docker', ['context', 'show'], { encoding: 'utf8' }).trim();
@@ -29,6 +29,8 @@ export async function desktop(dir, name, cleanup) {
     '--name',
     name,
     '--detach',
+    '--env',
+    lab ? 'DESKTOP=Lab' : 'DESKTOP=Studio',
     '--network',
     'none',
     '--cap-drop',
@@ -81,8 +83,12 @@ export async function desktop(dir, name, cleanup) {
     server.close();
     for (const socket of sockets) socket.destroy();
   });
-  writeFileSync(join(dir, 'desktop.json'), JSON.stringify({ port: server.address().port, path }), {
-    mode: 0o600,
-  });
+  writeFileSync(
+    join(dir, lab ? 'lab.json' : 'desktop.json'),
+    JSON.stringify({ port: server.address().port, path }),
+    {
+      mode: 0o600,
+    },
+  );
   return () => sockets.size;
 }
