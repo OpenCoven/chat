@@ -201,7 +201,7 @@ export function ChatApp({
   const readId = useRef(0);
   const readingSession = useRef('');
   const settledSession = useRef('');
-  const activeRun = useRef<{ id: string; cancelRequested: boolean } | null>(null);
+  const activeRun = useRef<{ id: string; cancelRequested: boolean; settled: boolean } | null>(null);
 
   function navigate(next: Navigation) {
     const previous = navigationRef.current;
@@ -277,7 +277,7 @@ export function ChatApp({
       ++lifetime.current;
       ++readId.current;
       const run = activeRun.current;
-      if (run && !run.cancelRequested) {
+      if (run && !run.settled && !run.cancelRequested) {
         run.cancelRequested = true;
         void runtime
           .cancel(run.id)
@@ -817,7 +817,7 @@ export function ChatApp({
     const current = navigationRef.current;
     const key = draftKey(current);
     const { prompt, selectedFiles } = turn;
-    const run = { id: crypto.randomUUID(), cancelRequested: false };
+    const run = { id: crypto.randomUUID(), cancelRequested: false, settled: false };
     activeRun.current = run;
     setRetryKey('');
     const draftVersion = draftVersions.current[key] ?? 0;
@@ -928,6 +928,24 @@ export function ChatApp({
       }
       if (projected.error) throw new Error(projected.error);
       publish(streamed);
+      // A settled receipt can cross Stop. A resumable budget boundary
+      // stays unfinished and must not also offer the original prompt again.
+      if (
+        run.cancelRequested &&
+        result.runId === run.id &&
+        result.sessionId &&
+        result.sessionId !== current.sessionId &&
+        result.sessionId === projected.sessionId &&
+        (projected.budget?.unfinished
+          ? projected.budget.canContinue && projected.budget.sessionId === result.sessionId
+          : result.events.some(
+              (event) =>
+                event.type === 'result' &&
+                event.session_id === result.sessionId &&
+                event.is_error === false,
+            ))
+      )
+        run.cancelRequested = false;
       completed = !run.cancelRequested && !projected.budget?.unfinished;
       if (
         completed &&
@@ -946,7 +964,8 @@ export function ChatApp({
       if (!run.cancelRequested) outcome = 'error';
     } finally {
       acceptingEvents = false;
-      // The run is over here; the session reload below is not part of it.
+      // Keep the send and lifecycle guards until reload finishes. Stop can only target a live run.
+      run.settled = true;
       const finishedAt = Date.now();
       if (lifetime.current === life) {
         if (!completed && outcome !== 'unfinished' && !turn.keepsDraft && !providerInterrupted) {
@@ -961,7 +980,9 @@ export function ChatApp({
         }
         try {
           // Initialization persists the canonical sibling even if the run fails or is cancelled.
-          const nextSessions = (await settleSuccessor()) ? null : await runtime.listSessions();
+          const settled = await settleSuccessor();
+          const nextSessions =
+            settled || lifetime.current !== life ? null : await runtime.listSessions();
           if (nextSessions && lifetime.current === life) {
             setSessions(nextSessions);
             navigate(
@@ -1007,14 +1028,14 @@ export function ChatApp({
       return;
     }
     const run = activeRun.current;
-    if (!run || run.cancelRequested) return;
+    if (!run || run.settled || run.cancelRequested) return;
     run.cancelRequested = true;
     const life = lifetime.current;
     setCancelling(true);
     try {
       await runtime.cancel(run.id);
     } catch (failure) {
-      if (lifetime.current === life && activeRun.current === run) {
+      if (lifetime.current === life && activeRun.current === run && !run.settled) {
         run.cancelRequested = false;
         setCancelling(false);
         setError(errorText(failure));
