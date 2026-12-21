@@ -135,3 +135,20 @@ test('reopening the inspector requires the same viewer and view-only mode', asyn
   state.checked = false;
   await expect(restore(original)).rejects.toThrow('identity');
 });
+
+test('a transient observation failure retries once without filling gaps with old data', () => {
+  const report = { snapshotRetries: 0 };
+  const snapshot = runInNewContext(`(${declaration(controller, 'snapshot')})`, { report });
+  const collect = vi.fn(() => {
+    throw Error('unavailable');
+  });
+  const recovered = vi.fn().mockImplementationOnce(collect).mockReturnValue({ at: 8100 });
+  const sample = snapshot(recovered);
+  expect(sample.at).toBe(8100);
+  expect(report.snapshotRetries).toBe(1);
+  const gap = runInNewContext(`(${declaration(controller, 'sampleGap')})`);
+  expect(() => gap({ tick: 0, wall: 0 }, { tick: sample.at, wall: sample.at })).toThrow();
+  collect.mockClear();
+  expect(() => snapshot(collect)).toThrow('unavailable');
+  expect(collect).toHaveBeenCalledTimes(2);
+});

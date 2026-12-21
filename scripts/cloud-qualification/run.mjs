@@ -65,20 +65,34 @@ async function stop(child) {
     child.kill('SIGKILL'),
   );
 }
+// An OS snapshot can time out during competing disk activity. Retry the
+// complete snapshot once, never reuse old values or reset the gap deadline.
+function snapshot(collect) {
+  try {
+    return collect();
+  } catch {
+    report.snapshotRetries = (report.snapshotRetries ?? 0) + 1;
+    return collect();
+  }
+}
 let gatewayPid;
 function sample(main, renderer) {
+  report.samples.push(snapshot(() => collectSample(main, renderer)));
+  if (report.samples.length % 15 === 0) save();
+}
+function collectSample(main, renderer) {
   const rows = execFileSync(
     '/bin/ps',
     ['-p', `${main},${renderer},${gatewayPid}`, '-o', 'pid=,rss=,%cpu=,time='],
-    { encoding: 'utf8' },
+    { encoding: 'utf8', timeout: 1000, stdio: ['ignore', 'pipe', 'ignore'] },
   )
     .trim()
     .split('\n');
   // Request only numeric descriptors for these processes, never socket names.
   const descriptors = execFileSync(
     '/usr/sbin/lsof',
-    ['-nP', '-a', '-p', `${main},${renderer},${gatewayPid}`, '-Fpf'],
-    { encoding: 'utf8', timeout: 2000 },
+    ['-bnP', '-a', '-p', `${main},${renderer},${gatewayPid}`, '-Fpf'],
+    { encoding: 'utf8', timeout: 1500, stdio: ['ignore', 'pipe', 'ignore'] },
   ).split(/^p/m);
   function data(pid) {
     const fds = descriptors
@@ -89,14 +103,13 @@ function sample(main, renderer) {
     if (!row) throw Error('process lost');
     return { fds, rssKiB: Number(row[1]), cpuPercent: Number(row[2]), cpuTime: row[3] };
   }
-  report.samples.push({
+  return {
     at: Date.now(),
     app: data(main),
     webview: data(renderer),
     service: data(gatewayPid),
     gateway: stats(),
-  });
-  if (report.samples.length % 15 === 0) save();
+  };
 }
 
 // Check only the metadata of this build's unique service, always naming
@@ -235,16 +248,22 @@ async function run() {
     lastSample = current;
   }
   const done = Promise.withResolvers();
-  const fail = () => done.reject(Error('local verification failed'));
+  const fail = (source) => {
+    if (disposing || report.failure) return;
+    // Fixed categories only. Process errors can include paths or arguments.
+    report.failure = { source, at: Date.now() };
+    done.reject(Error('local verification failed'));
+  };
   cleanup.push(async () => {
     clearInterval(timer);
     await stop(app);
   });
+  const exited = () => fail('app exit');
   const launch = () => {
     if (disposing) return;
     app = spawn(executable, [], config);
-    app.on('error', fail);
-    app.on('exit', fail);
+    app.on('error', () => fail('app error'));
+    app.once('exit', exited);
   };
   const command = async (action) => {
     writeFileSync(file('next'), JSON.stringify({ action }));
@@ -302,8 +321,10 @@ async function run() {
         restarted = true;
         setImmediate(() => {
           if (disposing) return;
-          app.off('exit', fail);
-          stop(app).then(launch).catch(fail);
+          app.off('exit', exited);
+          stop(app)
+            .then(launch)
+            .catch(() => fail('app restart'));
         });
         break;
       case 'start':
@@ -311,8 +332,8 @@ async function run() {
         timer = setInterval(() => {
           try {
             sampleSoak();
-          } catch {
-            fail();
+          } catch (error) {
+            fail(error.message === 'Controller sample gap' ? 'controller gap' : 'snapshot');
           }
         }, 4000);
         break;
@@ -381,17 +402,17 @@ async function run() {
         }
       } catch {
         socket.destroy();
-        fail();
+        fail('rehearsal event');
       }
     });
   });
   server.listen(file('ipc'));
   await once(server, 'listening');
   cleanup.push(() => server.close());
-  const watchdog = setTimeout(fail, (seconds + 650) * 1000);
+  const watchdog = setTimeout(() => fail('watchdog'), (seconds + 650) * 1000);
   cleanup.push(() => clearTimeout(watchdog));
   step('native');
-  gateway.on('exit', fail);
+  gateway.on('exit', () => fail('gateway exit'));
   launch();
   await done.promise;
   step('verified');
