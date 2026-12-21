@@ -751,6 +751,33 @@ describe('canonical familiar controller', () => {
     expect(api.changeChatLifecycle).not.toHaveBeenCalled();
   });
 
+  it('retires the failed parent read when a live return gets a verified successor', async () => {
+    const api = runtime();
+    const run = deferred<CovenRunResult>();
+    vi.mocked(api.send).mockReturnValue(run.promise);
+    await ready(api);
+    draft('work');
+    click('Send');
+    click('Other familiar');
+    await waitFor(() => expect(api.readSession).toHaveBeenCalledWith(second.id));
+    draft('other notes');
+    vi.mocked(api.readSession).mockRejectedValueOnce(new Error('Parent unavailable'));
+    click('First familiar');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Parent unavailable');
+    await act(async () =>
+      run.resolve({
+        runId: vi.mocked(api.send).mock.calls[0]?.[0].runId ?? 'missing',
+        sessionId: 'one-next',
+        events: [{ type: 'system', subtype: 'init', session_id: 'one-next' }],
+      }),
+    );
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent('one-next'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(api.listSessions).toHaveBeenCalledTimes(1);
+    click('Other familiar');
+    expect(screen.getByDisplayValue('other notes')).toBeVisible();
+  });
+
   it('does not pull selection back when another familiar is selected during a run', async () => {
     const api = runtime();
     const run = deferred<CovenRunResult>();
