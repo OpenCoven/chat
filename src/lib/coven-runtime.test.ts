@@ -255,6 +255,24 @@ describe('Coven runtime', () => {
     await expect(runtime.status()).rejects.toThrow('invalid');
   });
 
+  it('asks for workspace data only on request and reads fresh status on every call', async () => {
+    const workspace = { familiars: [], sessions: [] };
+    const invoke = vi
+      .fn()
+      .mockResolvedValueOnce({ available: true, workspace })
+      .mockResolvedValueOnce({ available: false, setup: 'install-cli' })
+      .mockResolvedValueOnce({ available: true });
+    const api = createCovenRuntime({ available: () => true, invoke });
+    expect(await api.status({ workspace: true })).toEqual({ available: true, workspace });
+    expect((await api.status({ workspace: true })).available).toBe(false);
+    expect(await api.status()).toEqual({ available: true });
+    expect(invoke.mock.calls).toEqual([
+      ['coven_runtime_status', { workspace: true }],
+      ['coven_runtime_status', { workspace: true }],
+      ['coven_runtime_status'],
+    ]);
+  });
+
   it('accepts a fully populated native status', async () => {
     const status = { available: true, version: '1.2.3', sdkHealth: 'ok', transport: 'cli' };
     const runtime = createCovenRuntime({

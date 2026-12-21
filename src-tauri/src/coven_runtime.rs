@@ -1237,14 +1237,16 @@ pub(crate) async fn coven_runtime_status(
 ) -> Result<Value, String> {
     blocking(move || {
         // A missing CLI is the first setup step, not a failure to read Coven.
-        let (program, version) = match resolve_release() {
+        let (program, version) = match cli_selection::daemon_preflight()
+            .and_then(|()| cli_selection::WorkspaceCli::select(cli_search_list()))
+        {
             Ok(release) => release,
             Err(error) => {
                 return Ok(json!({"available": false, "setup": "install-cli", "error": error}))
             }
         };
         let engine = selected_json(
-            &program,
+            program.initial_path(),
             &["engine", "status", "--json"],
             &AtomicBool::new(false),
         )?;
@@ -1267,7 +1269,7 @@ pub(crate) async fn coven_runtime_status(
         if workspace == Some(true) && installed && engine_error.is_none() {
             // Only this startup or refresh shares the qualified path. Selected
             // session reads, later refreshes and sends still discover afresh.
-            status["workspace"] = read_workspace(&program, |path| list_sessions(&app, Some(path)))?;
+            status["workspace"] = read_workspace(&program, |cli| list_sessions(&app, Some(cli)))?;
         }
         Ok(status)
     })
@@ -1275,12 +1277,15 @@ pub(crate) async fn coven_runtime_status(
 }
 
 fn read_workspace(
-    program: &Path,
-    listing: impl FnOnce(&Path) -> Result<Value, String>,
+    program: &cli_selection::WorkspaceCli,
+    listing: impl FnOnce(&cli_selection::WorkspaceCli) -> Result<Value, String>,
 ) -> Result<Value, String> {
     thread::scope(|scope| {
         let roster = thread::Builder::new()
-            .spawn_scoped(scope, || selected_familiars(program))
+            .spawn_scoped(scope, || {
+                cli_selection::daemon_preflight()?;
+                selected_familiars(program.checked_path()?)
+            })
             .map_err(|_| "Cannot start the familiar list.")?;
         let sessions = listing(program);
         let familiars = roster.join().map_err(|_| "Cannot read familiars.")??;
@@ -1383,7 +1388,10 @@ pub(crate) async fn coven_runtime_sessions(app: AppHandle) -> Result<Value, Stri
     blocking(move || list_sessions(&app, None)).await
 }
 
-fn list_sessions(app: &AppHandle, program: Option<&Path>) -> Result<Value, String> {
+fn list_sessions(
+    app: &AppHandle,
+    program: Option<&cli_selection::WorkspaceCli>,
+) -> Result<Value, String> {
     let state = app.state::<CovenRuntimeState>();
     let data = app
         .path()
@@ -1442,9 +1450,19 @@ fn chat_session_listing(data: &Path) -> Result<Value, String> {
     listing_with_program(data, None)
 }
 
-fn listing_with_program(data: &Path, program: Option<&Path>) -> Result<Value, String> {
+fn listing_with_program(
+    data: &Path,
+    program: Option<&cli_selection::WorkspaceCli>,
+) -> Result<Value, String> {
     let lifecycle = crate::chat_lifecycle::load(data)?;
-    session_ledger::read_with_program(program, |session| {
+    // Recheck after waiting on storage, immediately before the ledger read.
+    let path = if let Some(cli) = program {
+        cli_selection::daemon_preflight()?;
+        Some(cli.checked_path()?)
+    } else {
+        None
+    };
+    session_ledger::read_with_program(path, |session| {
         let id = string(session, "id")?;
         // The canonical projection needs Chat-owned rows and tombstones.
         // Cleanup also only removes files belonging to Chat-owned rows.
@@ -4372,6 +4390,48 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn workspace_rejects_replacement_while_waiting_for_storage() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let cli = temp.path().join("coven");
+        let install = |version: &str| {
+            let staged = cli.with_extension("new");
+            fs::write(
+                &staged,
+                format!(
+                    r#"#!/bin/sh
+if [ "$1" = "--version" ]; then echo 'coven v{version}'; exit 0; fi
+touch "$0.ran"
+echo '{{"sessions":[]}}'
+"#
+                ),
+            )
+            .unwrap();
+            fs::set_permissions(&staged, fs::Permissions::from_mode(0o700)).unwrap();
+            fs::rename(staged, &cli).unwrap();
+        };
+        install("0.5.3");
+        let (program, _) = cli_selection::WorkspaceCli::select(vec![cli.clone()]).unwrap();
+        let guard = crate::chat_lifecycle::STORAGE_LOCK.lock().unwrap();
+        thread::scope(|scope| {
+            let waiting = scope.spawn(|| {
+                let _guard = crate::chat_lifecycle::STORAGE_LOCK.lock().unwrap();
+                listing_with_program(temp.path(), Some(&program))
+            });
+            install("0.5.2");
+            drop(guard);
+            let result = waiting.join().unwrap();
+            assert!(result.unwrap_err().contains("changed during loading"));
+        });
+        assert!(!cli.with_extension("ran").exists());
+        assert!(cli_selection::WorkspaceCli::select(vec![cli.clone()]).is_err());
+        install("0.5.3");
+        let (next, _) = cli_selection::WorkspaceCli::select(vec![cli.clone()]).unwrap();
+        assert_eq!(next.checked_path().unwrap(), cli);
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn workspace_uses_the_selected_program_and_drops_partial_results() {
         use std::os::unix::fs::PermissionsExt;
         let temp = tempfile::tempdir().unwrap();
@@ -4380,6 +4440,7 @@ mod tests {
             &cli,
             r#"#!/bin/sh
 case "$*" in
+  '--version') echo 'coven v0.5.3' ;;
   'familiars --json') cat "$0.roster" ;;
   'sessions --all --json') echo '{"sessions":[]}' ;;
   *) exit 1 ;;
@@ -4388,27 +4449,29 @@ esac
         )
         .unwrap();
         fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
-        let listing = |path: &Path| {
+        let (selection, _) = cli_selection::WorkspaceCli::select(vec![cli.clone()]).unwrap();
+        let listing = |selection: &cli_selection::WorkspaceCli| {
+            let path = selection.checked_path()?;
             assert_eq!(path, cli);
             let value = session_ledger::read_with_program(Some(path), |_| Ok(true))?;
             Ok(value["sessions"].clone())
         };
         fs::write(cli.with_extension("roster"), "[]").unwrap();
         assert_eq!(
-            read_workspace(&cli, listing).unwrap(),
+            read_workspace(&selection, listing).unwrap(),
             json!({"sessions":[],"familiars":[]})
         );
         assert_eq!(
-            read_workspace(&cli, |_| Err("storage unavailable".into())).unwrap_err(),
+            read_workspace(&selection, |_| Err("storage unavailable".into())).unwrap_err(),
             "storage unavailable"
         );
         fs::write(cli.with_extension("roster"), "{}").unwrap();
         assert_eq!(
-            read_workspace(&cli, listing).unwrap_err(),
+            read_workspace(&selection, listing).unwrap_err(),
             "Coven returned invalid familiars."
         );
         fs::remove_file(&cli).unwrap();
-        assert!(read_workspace(&cli, listing).is_err());
+        assert!(read_workspace(&selection, listing).is_err());
     }
 
     #[cfg(unix)]

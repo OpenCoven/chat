@@ -123,7 +123,11 @@ pub(crate) fn validate_staged(
 }
 
 pub(super) fn select(paths: Vec<PathBuf>) -> Result<(PathBuf, String), String> {
-    match inspect(paths) {
+    selected(inspect(paths))
+}
+
+fn selected(discovery: Discovery) -> Result<(PathBuf, String), String> {
+    match discovery {
         Discovery::Ready(path, version) => Ok((path, version)),
         Discovery::Missing => Err("Coven CLI is not installed. Install Coven CLI, then retry.".into()),
         Discovery::Unverified(..) => Err(format!("Chat could not verify a compatible Coven CLI. Install Coven {COVEN_VERSION} from setup or update Chat, then choose Check again. Keep your existing data.")),
@@ -141,7 +145,68 @@ pub(crate) fn discover() -> Discovery {
     inspect(cli_search_list())
 }
 
+// Identity is scoped to one workspace request, from before the version
+// probe through the two reads. Never retain this between requests.
+pub(super) struct WorkspaceCli {
+    path: PathBuf,
+    #[cfg(unix)]
+    identity: (u64, u64, i64, i64, u64),
+}
+
+#[cfg(unix)]
+fn identity(path: &Path) -> Option<(u64, u64, i64, i64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let m = fs::metadata(path).ok()?;
+    Some((m.dev(), m.ino(), m.ctime(), m.ctime_nsec(), m.len()))
+}
+
+#[cfg(unix)]
+const CHANGED: &str = "Coven changed during loading. Refresh local data to check it again.";
+
+impl WorkspaceCli {
+    pub(super) fn select(paths: Vec<PathBuf>) -> Result<(Self, String), String> {
+        #[cfg(unix)]
+        let mut stamp = None;
+        let discovery = inspect_with(paths, |path, timeout| {
+            #[cfg(unix)]
+            {
+                stamp = identity(path);
+            }
+            version(path, timeout)
+        });
+        let (path, release) = selected(discovery)?;
+        let cli = Self {
+            path,
+            #[cfg(unix)]
+            identity: stamp.ok_or(CHANGED)?,
+        };
+        Ok((cli, release))
+    }
+
+    pub(super) fn initial_path(&self) -> &Path {
+        &self.path
+    }
+
+    pub(super) fn checked_path(&self) -> Result<&Path, String> {
+        #[cfg(unix)]
+        if identity(&self.path) != Some(self.identity) {
+            return Err(CHANGED.into());
+        }
+        // On platforms without these file identity fields, qualify again.
+        #[cfg(not(unix))]
+        select(vec![self.path.clone()])?;
+        Ok(&self.path)
+    }
+}
+
 fn inspect(paths: Vec<PathBuf>) -> Discovery {
+    inspect_with(paths, version)
+}
+
+fn inspect_with(
+    paths: Vec<PathBuf>,
+    mut probe: impl FnMut(&Path, Duration) -> Option<String>,
+) -> Discovery {
     let mut fallback = Discovery::Missing;
     let mut seen = HashSet::new();
     let deadline = Instant::now() + Duration::from_secs(8);
@@ -159,7 +224,7 @@ fn inspect(paths: Vec<PathBuf>) -> Discovery {
         if remaining.is_zero() {
             break;
         }
-        let output = version(&path, remaining.min(Duration::from_secs(3)));
+        let output = probe(&path, remaining.min(Duration::from_secs(3)));
         if let Some(release) = output.as_deref().filter(|s| qualified(s)) {
             return Discovery::Ready(path, release.trim().to_owned());
         }
