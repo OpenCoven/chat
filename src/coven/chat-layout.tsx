@@ -1,6 +1,7 @@
 import {
   type CSSProperties,
   memo,
+  PureComponent,
   type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
@@ -142,6 +143,8 @@ export type ChatLayoutProps = Readonly<{
   onRemoveAttachment?: (id: string) => void;
   familiarId: string;
   sessionId: string;
+  /** Only after a host-verified transition in the same conversation. */
+  verifiedParent?: string | undefined;
   draft: string;
   /** Unsent draft text per familiar id, so a row can remind the reader of it. */
   drafts?: Readonly<Record<string, string>>;
@@ -874,6 +877,76 @@ const TranscriptBlocks = memo(function TranscriptBlocks({
   );
 });
 
+type PassageProps = Pick<
+  ChatLayoutProps,
+  'messages' | 'sessionId' | 'familiarId' | 'verifiedParent'
+> & {
+  transcript: RefObject<HTMLDivElement | null>;
+  reading: boolean;
+};
+type Passage = { id: string; offset: number };
+
+// The bounded history can evict a prefix and renumber every event. React's
+// snapshot lifecycle lets us inspect the old DOM only at this transition,
+// without a geometry read on scroll, keystrokes or streaming frames.
+class ReadingPosition extends PureComponent<PassageProps> {
+  getSnapshotBeforeUpdate(previous: PassageProps): Passage | null {
+    const { transcript, reading, familiarId, sessionId, verifiedParent, messages } = this.props;
+    const log = transcript.current;
+    if (
+      !reading ||
+      !previous.reading ||
+      !log ||
+      previous.familiarId !== familiarId ||
+      previous.sessionId === sessionId ||
+      previous.sessionId !== verifiedParent
+    )
+      return null;
+    const bounds = log.getBoundingClientRect();
+    const rows = log.querySelectorAll<HTMLElement>('[data-block-id]');
+    let low = 0;
+    let high = rows.length;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      const row = rows[mid];
+      if (row && row.getBoundingClientRect().bottom <= bounds.top) low = mid + 1;
+      else high = mid;
+    }
+    const row = rows[low];
+    if (!row) return null;
+    const top = row.getBoundingClientRect().top;
+    if (top >= bounds.bottom) return null;
+    const old = previous.messages.find((m) => m.id === row.dataset.blockId);
+    if (!old?.text || old.tool) return null;
+    const same = (m: ChatMessage) => m.role === old.role && m.text === old.text;
+    const match = messages.find(same);
+    // Repeated replies are ambiguous. Keep the current offset in that case.
+    if (
+      !match ||
+      messages.findLast(same) !== match ||
+      previous.messages.find(same) !== old ||
+      previous.messages.findLast(same) !== old
+    )
+      return null;
+    return { id: match.id, offset: top - bounds.top };
+  }
+
+  componentDidUpdate(_previous: PassageProps, _state: unknown, passage?: Passage | null) {
+    const log = this.props.transcript.current;
+    if (!passage || !log) return;
+    const row = Array.from(log.querySelectorAll<HTMLElement>('[data-block-id]')).find(
+      (r) => r.dataset.blockId === passage.id,
+    );
+    if (row)
+      log.scrollTop +=
+        row.getBoundingClientRect().top - log.getBoundingClientRect().top - passage.offset;
+  }
+
+  render() {
+    return null;
+  }
+}
+
 /** What every part of the shell reads from above: the menu portal root and the reader's preferences. */
 function ShellProviders({
   shell,
@@ -1496,32 +1569,57 @@ export function ChatLayout(props: ChatLayoutProps) {
   });
   const nearBottom = useRef(true);
   // Distance from the bottom to hold while older turns load above the reader.
-  const keepFromBottom = useRef<number | null>(null);
-  const [showLatest, setShowLatest] = useState(false);
-  // How many messages the reader had when they last sat at the bottom, so the
-  // jump control can say how many arrived while they were reading back.
-  const seenCount = useRef(props.messages.length);
-  const previousSession = useRef(props.sessionId);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: new messages and the live row change the transcript's scroll height; a passage waiting to be quoted holds it, and letting go of one is no reason to scroll.
+  const keepFromBottom = useRef<{ distance: number; count: number } | null>(null);
+  // Freeze the baseline only when leaving the bottom. Prepending older
+  // messages shifts this baseline without adding unread replies.
+  const [seenCount, setSeenCount] = useState<number | null>(null);
+  const showLatest = seenCount !== null;
+  const previousSession = useRef({
+    familiar: props.familiarId,
+    id: props.sessionId,
+    count: props.messages.length,
+  });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: live content changes height; letting go of a quotation is no reason to scroll.
   useEffect(() => {
     if (reviewing) return;
-    if (previousSession.current !== props.sessionId) {
-      // A position held for an earlier-turns read belongs to the old chat.
+    const previous = previousSession.current;
+    if (previous.familiar !== props.familiarId || previous.id !== props.sessionId) {
       keepFromBottom.current = null;
-      nearBottom.current = true;
-      setShowLatest(false);
-      previousSession.current = props.sessionId;
+      if (previous.familiar !== props.familiarId || previous.id !== props.verifiedParent) {
+        nearBottom.current = true;
+        setSeenCount(null);
+      } else if (!nearBottom.current && props.messages.length < previous.count) {
+        // A bounded saved history can drop its oldest rows. Shift the
+        // baseline by the same amount, without losing unread arrivals.
+        const removed = previous.count - props.messages.length;
+        setSeenCount((count) => (count === null ? null : Math.max(0, count - removed)));
+      }
     }
-    if (nearBottom.current) seenCount.current = props.messages.length;
+    previousSession.current = {
+      familiar: props.familiarId,
+      id: props.sessionId,
+      count: props.messages.length,
+    };
     const transcript = transcriptRef.current;
-    if (transcript && keepFromBottom.current !== null && !props.loading) {
-      transcript.scrollTop = transcript.scrollHeight - keepFromBottom.current;
+    const held = keepFromBottom.current;
+    if (transcript && held && !props.loading) {
+      transcript.scrollTop = transcript.scrollHeight - held.distance;
       keepFromBottom.current = null;
+      const added = Math.max(0, props.messages.length - held.count);
+      if (added) setSeenCount((count) => (count === null ? null : count + added));
       return;
     }
     if (transcript && nearBottom.current && !quote.holding)
       transcript.scrollTop = transcript.scrollHeight;
-  }, [props.messages, props.sessionId, props.busy, props.loading, reviewing]);
+  }, [
+    props.messages,
+    props.sessionId,
+    props.familiarId,
+    props.verifiedParent,
+    props.busy,
+    props.loading,
+    reviewing,
+  ]);
   useEffect(() => {
     if (!visit) return;
     const node = transcriptRef.current?.querySelector<HTMLElement>(
@@ -1538,7 +1636,7 @@ export function ChatLayout(props: ChatLayoutProps) {
       node.classList.remove('recall-target');
     };
   }, [visit]);
-  const unseen = showLatest ? Math.max(0, props.messages.length - seenCount.current) : 0;
+  const unseen = showLatest ? Math.max(0, props.messages.length - seenCount) : 0;
   const lastMessage = props.messages[props.messages.length - 1];
   const counts = useMemo(() => activityCounts(props.messages), [props.messages]);
   // A run whose newest event is an unfinished tool call is running that tool,
@@ -2158,7 +2256,8 @@ export function ChatLayout(props: ChatLayoutProps) {
               const transcript = event.currentTarget;
               nearBottom.current =
                 transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop <= 80;
-              setShowLatest(!nearBottom.current);
+              if (nearBottom.current) setSeenCount(null);
+              else setSeenCount((count) => count ?? props.messages.length);
             }}
           >
             <div className="fr-column">
@@ -2185,7 +2284,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                     onClick={() => {
                       nearBottom.current = true;
                       setVisits([]);
-                      setShowLatest(false);
+                      setSeenCount(null);
                       transcriptRef.current?.focus();
                     }}
                   >
@@ -2213,7 +2312,9 @@ export function ChatLayout(props: ChatLayoutProps) {
               ) : null}
               {!reviewing && props.partialHistory ? (
                 <div className="coven-notice coven-history-notice" role="note">
-                  {props.onLoadEarlier ? (
+                  {props.loading || props.busy ? (
+                    <span>Only the most recent part of this chat is shown here.</span>
+                  ) : props.onLoadEarlier ? (
                     <>
                       <span>Only the most recent part of this chat is shown here.</span>
                       <FamButton
@@ -2222,7 +2323,10 @@ export function ChatLayout(props: ChatLayoutProps) {
                           // Older turns arrive above the reader; keep them where they are.
                           const transcript = transcriptRef.current;
                           if (transcript)
-                            keepFromBottom.current = transcript.scrollHeight - transcript.scrollTop;
+                            keepFromBottom.current = {
+                              distance: transcript.scrollHeight - transcript.scrollTop,
+                              count: props.messages.length,
+                            };
                           props.onLoadEarlier?.();
                         }}
                       >
@@ -2282,6 +2386,14 @@ export function ChatLayout(props: ChatLayoutProps) {
                 </div>
               ) : null}
               {props.loading ? <ThinkingIndicator label="Loading conversation" /> : null}
+              <ReadingPosition
+                transcript={transcriptRef}
+                reading={showLatest && !reviewing}
+                familiarId={props.familiarId}
+                sessionId={props.sessionId}
+                verifiedParent={props.verifiedParent}
+                messages={props.messages}
+              />
               <LinkReviewContext.Provider value={linkReview}>
                 <TranscriptBlocks
                   onReadAttachment={props.onReadAttachment}
@@ -2369,9 +2481,12 @@ export function ChatLayout(props: ChatLayoutProps) {
                   className="coven-jump-latest"
                   onClick={() => {
                     const transcript = transcriptRef.current;
-                    if (transcript) transcript.scrollTop = transcript.scrollHeight;
+                    if (transcript) {
+                      transcript.scrollTop = transcript.scrollHeight;
+                      transcript.focus({ preventScroll: true });
+                    }
                     nearBottom.current = true;
-                    setShowLatest(false);
+                    setSeenCount(null);
                   }}
                 >
                   Jump to latest

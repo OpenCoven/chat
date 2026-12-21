@@ -144,7 +144,10 @@ export function ChatApp({
   const [partial, setPartial] = useState(false);
   // How far back the open chat has been read. Tied to the chat, so opening
   // another one starts from the usual budget again.
-  const [history, setHistory] = useState({ session: '', depth: 1 });
+  const [history, setHistory] = useState<{ session: string; depth: number; parent?: string }>({
+    session: '',
+    depth: 1,
+  });
   const depth = history.session === navigation.sessionId ? history.depth : 1;
   const depthRef = useRef(depth);
   depthRef.current = depth;
@@ -201,7 +204,7 @@ export function ChatApp({
   const lifetime = useRef(0);
   const readId = useRef(0);
   const readingSession = useRef('');
-  const settledSession = useRef('');
+  const settledSession = useRef<{ id: string; depth: number } | null>(null);
   const activeRun = useRef<{ id: string; cancelRequested: boolean; settled: boolean } | null>(null);
 
   // Publish the lock with the selection. Waiting for the read effect exposes
@@ -211,8 +214,20 @@ export function ChatApp({
     navigate(next);
   }
 
-  function navigate(next: Navigation) {
+  function navigate(next: Navigation, verifiedDepth?: number) {
     const previous = navigationRef.current;
+    if (previous.familiarId !== next.familiarId || previous.sessionId !== next.sessionId) {
+      if (verifiedDepth !== undefined && previous.familiarId === next.familiarId) {
+        setHistory({ session: next.sessionId, depth: verifiedDepth, parent: previous.sessionId });
+      } else {
+        // Commit the selection and withdrawal of the old transcript together.
+        // A delayed or failed read must never expose another familiar's reply.
+        setHistory({ session: next.sessionId, depth: 1 });
+        setEvents([]);
+        setPartial(false);
+        setReadError('');
+      }
+    }
     navigationRef.current = next;
     setNavigation(next);
     if (
@@ -436,15 +451,15 @@ export function ChatApp({
     const request = ++readId.current;
     // A verified successor already brought its saved history with it.
     const settled = settledSession.current;
-    settledSession.current = '';
+    settledSession.current = null;
     if (
       settled &&
-      settled === navigation.sessionId &&
-      depth === 1 &&
+      settled.id === navigation.sessionId &&
+      settled.depth === depth &&
       available &&
       !chatUnavailable
     ) {
-      readingSession.current = settled;
+      readingSession.current = settled.id;
       return;
     }
     // A read for the phone's sake keeps the screen and the composer as they are,
@@ -453,7 +468,7 @@ export function ChatApp({
     quietRead.current = false;
     // Reading further back keeps what is on screen until the longer history
     // arrives; a different chat starts empty.
-    if (depth === 1 && (!quiet || readingSession.current !== navigation.sessionId)) {
+    if (readingSession.current !== navigation.sessionId || (depth === 1 && !quiet)) {
       setEvents([]);
       setPartial(false);
     }
@@ -878,7 +893,12 @@ export function ChatApp({
       const request = readId.current;
       // The stream identifies a candidate only. The host checks the current
       // head and its captured parent under the same lock as a history read.
-      const saved = await runtime.readSession(successor, 1, current.sessionId).catch(() => null);
+      // The depth on screen now. The run may have started before the reader left and returned.
+      const requestedDepth =
+        navigationRef.current.familiarId === current.familiarId ? depthRef.current : 1;
+      const saved = await runtime
+        .readSession(successor, requestedDepth, current.sessionId)
+        .catch(() => null);
       if (
         !saved ||
         saved.session.id !== successor ||
@@ -894,12 +914,12 @@ export function ChatApp({
       const latest = navigationRef.current;
       if (latest.familiarId === current.familiarId) {
         if (latest.sessionId !== current.sessionId) return false;
-        settledSession.current = successor;
+        settledSession.current = { id: successor, depth: requestedDepth };
         setEvents(saved.events);
         setPartial(Boolean(saved.hasMore));
         setReadError('');
         setLoading(false);
-        navigate({ ...latest, sessionId: successor });
+        navigate({ ...latest, sessionId: successor }, requestedDepth);
       }
       setSessions((previous) =>
         current.sessionId
@@ -1297,6 +1317,7 @@ export function ChatApp({
       onReadAttachment={readAttachment}
       familiarId={navigation.familiarId}
       sessionId={navigation.sessionId}
+      verifiedParent={history.session === navigation.sessionId ? history.parent : undefined}
       draft={navigation.drafts[draftKey(navigation)] ?? ''}
       drafts={drafts}
       status={
@@ -1319,7 +1340,11 @@ export function ChatApp({
       {...(partial && depth < MAX_HISTORY_DEPTH && !busy && !loading
         ? {
             onLoadEarlier: () =>
-              setHistory({ session: navigationRef.current.sessionId, depth: depth + 1 }),
+              setHistory({
+                ...history,
+                session: navigationRef.current.sessionId,
+                depth: depth + 1,
+              }),
           }
         : {})}
       {...(readError && error === readError && !busy
