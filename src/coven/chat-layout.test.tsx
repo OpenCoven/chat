@@ -698,6 +698,25 @@ describe('production Familiars layout', () => {
     expect(screen.getByRole('textbox', { name: /Message/ })).toBeDisabled();
   });
 
+  it('explains the scope of local Restore when the CLI session is also archived', () => {
+    render(
+      <ChatLayout
+        {...layoutProps()}
+        readOnly
+        cliArchived
+        selectedArchived
+        onLifecycle={vi.fn()}
+        familiarId="f"
+        sessionId="s"
+        familiars={[{ id: 'f', name: 'Finch' }]}
+        sessions={[{ id: 's', familiarId: 'f', title: 'Notes', archived: true }]}
+      />,
+    );
+    expect(screen.getByText('Restore to sidebar · stays read-only')).toBeVisible();
+    expect(screen.queryByText(/restore to send/i)).toBeNull();
+    expect(screen.getByText('Archived in Coven')).toBeVisible();
+  });
+
   it('keeps cancellation available while viewing an archived chat during a run', () => {
     const props = { ...layoutProps(), ready: true, readOnly: true, busy: true };
     render(<ChatLayout {...props} />);

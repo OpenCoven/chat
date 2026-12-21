@@ -2013,6 +2013,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                 id={session.id}
                 title={session.title}
                 archived={Boolean(props.selectedArchived)}
+                cliArchived={Boolean(props.cliArchived)}
                 disabled={
                   props.busy ||
                   props.loading ||
@@ -2700,9 +2701,11 @@ export function ChatLayout(props: ChatLayoutProps) {
                         <span className="fr-row-label">Chat</span>
                         <span className="fr-row-value">
                           {session
-                            ? session.archived
-                              ? 'Archived'
-                              : 'Active'
+                            ? props.cliArchived
+                              ? 'Archived in Coven'
+                              : session.archived
+                                ? 'Archived'
+                                : 'Active'
                             : runHere
                               ? 'Starting'
                               : 'Not started'}

@@ -755,6 +755,7 @@ export function ChatApp({
       !available ||
       loading ||
       session?.unavailable ||
+      session?.cliArchived ||
       approval.familiarId !== current.familiarId
     ) {
       return;
