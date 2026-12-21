@@ -137,6 +137,7 @@ export type ChatLayoutProps = Readonly<{
   messages: readonly ChatMessage[];
   onReadAttachment?: ((source: AttachmentSource) => Promise<string>) | undefined;
   attachments?: readonly ChatAttachment[];
+  onConfirmFiles?: () => void;
   attaching?: boolean;
   onAttach?: (files: File[]) => void;
   onRemoveAttachment?: (id: string) => void;
@@ -1216,6 +1217,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   const elapsed = props.busy && props.runStartedAt ? formatElapsed(now - props.runStartedAt) : '';
   const workspace = session?.projectRoot || familiar?.workspace;
   const workspaceLabel = session?.projectRoot ? 'Chat project' : 'Familiar workspace';
+  const reviewFiles = props.attachments?.some((file) => file.needsReview);
   const composerDisabled =
     !props.ready || props.loading || props.cancelling || props.attaching || props.readOnly;
   const approval = props.approvals?.find((item) => item.familiarId === props.familiarId);
@@ -2377,6 +2379,23 @@ export function ChatLayout(props: ChatLayoutProps) {
                   </FamButton>
                 </div>
               )}
+              {reviewFiles && !props.busy && (
+                <div className="coven-run-actions">
+                  <output>
+                    The previous message had files. Use them with this draft or remove them below.
+                  </output>
+                  <FamButton
+                    size="sm"
+                    disabled={composerDisabled}
+                    onClick={() => {
+                      props.onConfirmFiles?.();
+                      composerRef.current?.focus();
+                    }}
+                  >
+                    Use files
+                  </FamButton>
+                </div>
+              )}
               {/* Not a disabled fieldset: that would also turn off the details row's
                 Settings › Model button, which stays usable while the message can't be
                 edited. */}
@@ -2422,7 +2441,8 @@ export function ChatLayout(props: ChatLayoutProps) {
                       }
                     : {})}
                   running={props.busy && !checking && !composerDisabled}
-                  sendBlocked={checking}
+                  sendBlocked={checking || reviewFiles}
+                  sendLabel={checking ? 'Send unavailable while checking saved chat' : undefined}
                   onStop={() => {
                     // The Stop control goes away with the run, so its focus comes here too.
                     if (
