@@ -766,7 +766,9 @@ async function openChat(row) {
   row.note('message', message);
   row.expect('model requests while refused', logged().length - before, 0);
   const retry = await lane.app.one('button', 'Check again', { timeout: 30_000 });
-  row.expect('the unsent message while refused', await lane.composerValue(name), text);
+  // Without a usable Coven the message box is named "Message", with no familiar.
+  const locked = await lane.app.one('textbox', 'Message', { timeout: 30_000 });
+  row.expect('the unsent message while refused', String(locked.value ?? ''), text);
   must(managed(), ['daemon', 'restart']);
   row.note('daemon', await daemonHealth());
   // What the message asks for. The message that wasn't sent must still be there to send.
