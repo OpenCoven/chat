@@ -32,7 +32,6 @@ on:
         description: Optional earlier run ID of this workflow. Reuses its Coven builds instead of building again.
         required: false
         type: string
-  # Only while this workflow is being built: a dispatch needs it on main first.
   push:
     branches: [test/1046-coven-054-qualification]
 
@@ -47,27 +46,52 @@ env:
   RELEASE: ${{ inputs.release || 'v0.1.12' }}
 
 jobs:
-  build:
-    name: Build Coven (${{ matrix.target }}${{ matrix.suffix }})
-    if: github.event_name != 'push'
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        # The runners Coven's release workflow builds on.
-        include:
-          # Lets the Linux lanes go on when the build above needs a newer glibc than theirs.
-          - { runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu, suffix: -ubuntu-24.04 }
-    defaults:
-      run:
-        shell: bash
+  plan:
+    name: Read Coven's release runners
+    if: inputs.builds_from == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.runners.outputs.matrix }}
     steps:
       - name: Check the inputs
         run: |
           [[ "$COVEN_COMMIT" =~ ^[0-9a-f]{40}$ ]]
           [[ "$COVEN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: OpenCoven/coven
+          ref: ${{ env.COVEN_COMMIT }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .node-version
+      - name: Read the runners this commit would be released from
+        id: runners
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$COVEN_COMMIT"
+          node scripts/release-npm-platform-matrix.mjs post-intel | sed -n 's/^platform_matrix=//p' > release.json
+          # The extra build lets the Linux lanes go on when the release build needs a newer glibc than theirs.
+          matrix=$(jq -ce '{include: ([.include[] | {runner, target: ."rust-target", suffix: ""}]
+            + [{runner: "ubuntu-24.04", target: "x86_64-unknown-linux-gnu", suffix: "-ubuntu-24.04"}])}
+            | select(.include | length == 5)' release.json)
+          echo "$matrix" | jq .
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build Coven (${{ matrix.target }}${{ matrix.suffix }})
+    needs: plan
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: OpenCoven/coven
@@ -115,7 +139,8 @@ jobs:
   drive:
     name: Chat ${{ matrix.installer }} beside the candidate
     needs: build
-    if: always() && needs.build.result != 'cancelled'
+    # A skipped build means an earlier run's builds were named. One failed build stops only its own lanes.
+    if: always() && needs.build.result != 'cancelled' && (inputs.builds_from != '' || needs.build.result != 'skipped')
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
@@ -143,14 +168,14 @@ jobs:
         with:
           name: coven-${{ matrix.target }}
           path: coven-candidate
-          run-id: '50711131196'
+          run-id: ${{ inputs.builds_from || github.run_id }}
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: runner.os == 'Linux'
         with:
           name: coven-${{ matrix.target }}-ubuntu-24.04
           path: coven-compatible
-          run-id: '50714009510'
+          run-id: ${{ inputs.builds_from || github.run_id }}
           github-token: ${{ github.token }}
       - name: Choose the candidate
         shell: bash
