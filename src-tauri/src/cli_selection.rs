@@ -167,19 +167,21 @@ impl WorkspaceCli {
     pub(super) fn select(paths: Vec<PathBuf>) -> Result<(Self, String), String> {
         #[cfg(unix)]
         let mut stamp = None;
+        #[cfg(unix)]
         let discovery = inspect_with(paths, |path, timeout| {
-            #[cfg(unix)]
-            {
-                stamp = identity(path);
-            }
+            stamp = identity(path);
             version(path, timeout)
         });
+        #[cfg(not(unix))]
+        let discovery = inspect(paths);
         let (path, release) = selected(discovery)?;
         let cli = Self {
             path,
             #[cfg(unix)]
             identity: stamp.ok_or(CHANGED)?,
         };
+        #[cfg(unix)]
+        cli.checked_path()?;
         Ok((cli, release))
     }
 
@@ -295,6 +297,31 @@ pub(crate) fn diagnostics() -> Value {
             "state":state, "cli":found, "source":source, "recommended":COVEN_VERSION, "matchesLaunchPath":same,
         }
     })
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn workspace_rejects_a_cli_replaced_during_qualification() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let cli = temp.path().join("coven");
+    fs::write(
+        &cli,
+        r#"#!/bin/sh
+mv "$0.next" "$0" || exit 1
+echo 'coven v0.5.3'
+"#,
+    )
+    .unwrap();
+    fs::write(
+        cli.with_extension("next"),
+        "#!/bin/sh\necho 'coven v0.5.2'\n",
+    )
+    .unwrap();
+    for path in [&cli, &cli.with_extension("next")] {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    assert!(matches!(WorkspaceCli::select(vec![cli]), Err(error) if error == CHANGED));
 }
 
 #[cfg(test)]
