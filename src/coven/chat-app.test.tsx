@@ -591,64 +591,72 @@ describe('canonical familiar controller', () => {
     });
   });
 
-  it('continues only settled unfinished work through the saved head and preserves the newer draft', async () => {
-    const api = runtime();
-    const pending = deferred<CovenRunResult>();
-    const next = { ...first, id: 'unfinished-head', status: 'failed' };
-    choice.value = { ...choice.value, maxTurns: 10 };
-    const exhausted = {
-      type: 'result',
-      session_id: next.id,
-      harness_session_id: 'engine-1',
-      run_budget_version: 1,
-      num_turns: 10,
-      is_error: true,
-      outcome: 'turn_budget_exhausted',
-      turn_budget: { max_turns: 10, consumed: 10, source: 'explicit' },
-      continuation: { session_id: 'engine-1', resumable: true },
-    };
-    const events = [
-      { type: 'system', subtype: 'init', session_id: next.id },
-      { type: 'text_delta', session_id: next.id, text: 'Partial work retained' },
-      exhausted,
-      {
-        ...exhausted,
-        type: 'system',
-        subtype: 'run_budget',
-        source: 'chat-run-budget',
-        settled: true,
-      },
-    ];
-    vi.mocked(api.listSessions)
-      .mockResolvedValueOnce([first, second])
-      .mockResolvedValue([next, second]);
-    vi.mocked(api.readSession).mockImplementation(async (id) => ({
-      session: id === next.id ? next : first,
-      events: id === next.id ? events : [],
-    }));
-    vi.mocked(api.send).mockImplementationOnce((_input, onEvent) => {
-      for (const event of events) onEvent?.(event);
-      return pending.promise;
-    });
-    await ready(api);
-    draft('original work');
-    click('Send');
-    draft('newer unsent work');
-    expect(screen.queryByRole('button', { name: 'Continue saved work' })).toBeNull();
-    await act(async () => pending.resolve({ runId: 'run', events }));
-    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
-    await waitFor(() => expect(screen.getByTestId('last-run')).toHaveTextContent('unfinished'));
-    click('Continue saved work');
-    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
-    expect(vi.mocked(api.send).mock.calls[1]?.[0]).toMatchObject({
-      sessionId: next.id,
-      familiarId: 'f',
-      maxTurns: 10,
-      prompt:
-        'Continue the unfinished work from the saved tool results without repeating completed operations.',
-    });
-    expect(screen.getByRole('textbox')).toHaveValue('newer unsent work');
-  });
+  it.each([false, true])(
+    'continues only settled unfinished work without restoring submitted text (late Stop %s)',
+    async (stop) => {
+      const api = runtime();
+      const pending = deferred<CovenRunResult>();
+      const next = { ...first, id: 'unfinished-head', status: 'failed' };
+      choice.value = { ...choice.value, maxTurns: 10 };
+      const exhausted = {
+        type: 'result',
+        session_id: next.id,
+        harness_session_id: 'engine-1',
+        run_budget_version: 1,
+        num_turns: 10,
+        is_error: true,
+        outcome: 'turn_budget_exhausted',
+        turn_budget: { max_turns: 10, consumed: 10, source: 'explicit' },
+        continuation: { session_id: 'engine-1', resumable: true },
+      };
+      const events = [
+        { type: 'system', subtype: 'init', session_id: next.id },
+        { type: 'text_delta', session_id: next.id, text: 'Partial work retained' },
+        exhausted,
+        {
+          ...exhausted,
+          type: 'system',
+          subtype: 'run_budget',
+          source: 'chat-run-budget',
+          settled: true,
+        },
+      ];
+      vi.mocked(api.listSessions)
+        .mockResolvedValueOnce([first, second])
+        .mockResolvedValue([next, second]);
+      vi.mocked(api.readSession).mockImplementation(async (id) => ({
+        session: id === next.id ? next : first,
+        events: id === next.id ? events : [],
+      }));
+      vi.mocked(api.send).mockImplementationOnce((_input, onEvent) => {
+        for (const event of events) onEvent?.(event);
+        return pending.promise;
+      });
+      await ready(api);
+      draft('original work');
+      click('Send');
+      if (stop) click('Stop');
+      else draft('newer unsent work');
+      expect(screen.queryByRole('button', { name: 'Continue saved work' })).toBeNull();
+      const input = vi.mocked(api.send).mock.calls[0]?.[0];
+      if (!input) throw new Error('No send');
+      await act(async () => pending.resolve({ runId: input.runId, sessionId: next.id, events }));
+      await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
+      await waitFor(() => expect(screen.getByTestId('last-run')).toHaveTextContent('unfinished'));
+      expect(screen.getByRole('textbox')).toHaveValue(stop ? '' : 'newer unsent work');
+      expect(api.send).toHaveBeenCalledTimes(1);
+      click('Continue saved work');
+      await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+      expect(vi.mocked(api.send).mock.calls[1]?.[0]).toMatchObject({
+        sessionId: next.id,
+        familiarId: 'f',
+        maxTurns: 10,
+        prompt:
+          'Continue the unfinished work from the saved tool results without repeating completed operations.',
+      });
+      expect(screen.getByRole('textbox')).toHaveValue(stop ? '' : 'newer unsent work');
+    },
+  );
 
   it('does not clear a newly retyped identical message when the previous send finishes', async () => {
     const api = runtime();

@@ -928,21 +928,22 @@ export function ChatApp({
       }
       if (projected.error) throw new Error(projected.error);
       publish(streamed);
-      // The host rejects cancelled turns. A successful terminal receipt can
-      // cross an in-flight Stop request for a run that already finished.
+      // A settled receipt can cross Stop. A resumable budget boundary
+      // stays unfinished and must not also offer the original prompt again.
       if (
         run.cancelRequested &&
         result.runId === run.id &&
         result.sessionId &&
         result.sessionId !== current.sessionId &&
         result.sessionId === projected.sessionId &&
-        !projected.budget?.unfinished &&
-        result.events.some(
-          (event) =>
-            event.type === 'result' &&
-            event.session_id === result.sessionId &&
-            event.is_error === false,
-        )
+        (projected.budget?.unfinished
+          ? projected.budget.canContinue && projected.budget.sessionId === result.sessionId
+          : result.events.some(
+              (event) =>
+                event.type === 'result' &&
+                event.session_id === result.sessionId &&
+                event.is_error === false,
+            ))
       )
         run.cancelRequested = false;
       completed = !run.cancelRequested && !projected.budget?.unfinished;
