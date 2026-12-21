@@ -4,6 +4,7 @@ import { canUseTauriCommands, type InvokeCommand } from './desktop-host';
 /** The next install step when Coven is not ready: the CLI itself, or its engine. */
 export type CovenSetupStep = 'install-cli' | 'install-engine';
 export type CovenStatus = {
+  workspace?: { familiars: CovenFamiliar[]; sessions: CovenSessionHead[] };
   available: boolean;
   version?: string;
   error?: string;
@@ -138,7 +139,7 @@ export type PermissionLogEntry = {
 };
 export type ChatLifecycle = 'active' | 'archived' | 'deleted';
 export interface CovenRuntime {
-  status(): Promise<CovenStatus>;
+  status(options?: { workspace: true }): Promise<CovenStatus>;
   listFamiliars(): Promise<CovenFamiliar[]>;
   listSessions(): Promise<CovenSessionHead[]>;
   /** Depth 2-4 re-reads the chat with that many times the usual history budget. */
@@ -222,10 +223,25 @@ function optionalText(value: unknown, limit = 4096): boolean {
 function oneOf<const T extends readonly string[]>(value: unknown, allowed: T): boolean {
   return value === undefined || (typeof value === 'string' && allowed.includes(value));
 }
+function familiarList(v: unknown): v is CovenFamiliar[] {
+  return Array.isArray(v) && v.every(familiar);
+}
+function sessionList(v: unknown): v is CovenSessionHead[] {
+  return (
+    Array.isArray(v) &&
+    v.every(sessionHead) &&
+    new Set(v.map((item) => item.familiarId)).size === v.length
+  );
+}
 function status(value: unknown): value is CovenStatus {
   return (
     record(value) &&
     typeof value.available === 'boolean' &&
+    (value.workspace === undefined ||
+      (value.available &&
+        record(value.workspace) &&
+        familiarList(value.workspace.familiars) &&
+        sessionList(value.workspace.sessions))) &&
     optionalText(value.version, 256) &&
     optionalText(value.error, 2048) &&
     oneOf(value.sdkHealth, ['ok', 'unavailable']) &&
@@ -338,24 +354,15 @@ export function createCovenRuntime(
       : result;
   }
   return {
-    async status() {
+    async status(options) {
       if (!available()) return { available: false, error: UNAVAILABLE };
-      return checked(await call('coven_runtime_status'), status);
+      return checked(await call('coven_runtime_status', options), status);
     },
     async listFamiliars() {
-      return checked(
-        await call('coven_runtime_familiars'),
-        (v): v is CovenFamiliar[] => Array.isArray(v) && v.every(familiar),
-      );
+      return checked(await call('coven_runtime_familiars'), familiarList);
     },
     async listSessions() {
-      return checked(
-        await call('coven_runtime_sessions'),
-        (v): v is CovenSessionHead[] =>
-          Array.isArray(v) &&
-          v.every(sessionHead) &&
-          new Set(v.map((item) => item.familiarId)).size === v.length,
-      );
+      return checked(await call('coven_runtime_sessions'), sessionList);
     },
     async readSession(id, depth = 1, parent) {
       return checked(

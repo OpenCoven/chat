@@ -1231,8 +1231,11 @@ fn engine_readiness(status: &Value) -> Result<(bool, Option<&'static str>), Stri
 }
 
 #[tauri::command]
-pub(crate) async fn coven_runtime_status() -> Result<Value, String> {
-    blocking(|| {
+pub(crate) async fn coven_runtime_status(
+    app: AppHandle,
+    workspace: Option<bool>,
+) -> Result<Value, String> {
+    blocking(move || {
         // A missing CLI is the first setup step, not a failure to read Coven.
         let (program, version) = match resolve_release() {
             Ok(release) => release,
@@ -1253,16 +1256,43 @@ pub(crate) async fn coven_runtime_status() -> Result<Value, String> {
         } else {
             "unavailable"
         };
-        Ok(without_nulls(json!({
+        let mut status = without_nulls(json!({
             "available": installed && engine_error.is_none(),
             "version": version,
             "sdkHealth": sdk_health,
             "transport": "cli",
             "error": engine_error,
             "setup": if !installed { Some("install-engine") } else { None },
-        })))
+        }));
+        if workspace == Some(true) && installed && engine_error.is_none() {
+            // Only this startup or refresh shares the qualified path. Selected
+            // session reads, later refreshes and sends still discover afresh.
+            status["workspace"] = read_workspace(&program, |path| list_sessions(&app, Some(path)))?;
+        }
+        Ok(status)
     })
     .await
+}
+
+fn read_workspace(
+    program: &Path,
+    listing: impl FnOnce(&Path) -> Result<Value, String>,
+) -> Result<Value, String> {
+    thread::scope(|scope| {
+        let roster = thread::Builder::new()
+            .spawn_scoped(scope, || selected_familiars(program))
+            .map_err(|_| "Cannot start the familiar list.")?;
+        let sessions = listing(program);
+        let familiars = roster.join().map_err(|_| "Cannot read familiars.")??;
+        Ok(Value::Object(
+            [
+                ("familiars".into(), familiars),
+                ("sessions".into(), sessions?),
+            ]
+            .into_iter()
+            .collect(),
+        ))
+    })
 }
 
 /// Sets a familiar's declared project access. When the metadata could not be
@@ -1284,32 +1314,36 @@ fn attach_project_access(
 
 #[tauri::command]
 pub(crate) async fn coven_runtime_familiars() -> Result<Value, String> {
-    blocking(|| {
-        let value = cli_json(&["familiars", "--json"])?;
-        let familiars = value
-            .as_array()
-            .ok_or("Coven returned invalid familiars.")?;
-        // Project access is optional metadata read from Cave's files. A store
-        // that is unreadable, malformed, or newer than this build must cost
-        // the suggestions, never the familiar list itself.
-        let projects = match familiar_projects::ProjectAccess::load() {
-            Ok(projects) => Some(projects),
-            Err(error) => {
-                eprintln!("Coven Chat: project access unavailable ({error}).");
-                None
-            }
-        };
-        familiars
-            .iter()
-            .map(|f| {
-                let mut familiar = normalize_familiar(f, crate::familiar_avatar::read_avatar)?;
-                attach_project_access(&mut familiar, projects.as_ref(), string(f, "id")?);
-                Ok(familiar)
-            })
-            .collect::<Result<Vec<_>, String>>()
-            .map(Value::Array)
-    })
-    .await
+    blocking(|| selected_familiars(&resolve_cli()?)).await
+}
+
+fn selected_familiars(program: &Path) -> Result<Value, String> {
+    let value = selected_json(program, &["familiars", "--json"], &AtomicBool::new(false))?;
+    let familiars = value
+        .as_array()
+        .ok_or("Coven returned invalid familiars.")?;
+    if familiars.is_empty() {
+        return Ok(Value::Array(Vec::new()));
+    }
+    // Project access is optional metadata read from Cave's files. A store
+    // that is unreadable, malformed, or newer than this build must cost
+    // the suggestions, never the familiar list itself.
+    let projects = match familiar_projects::ProjectAccess::load() {
+        Ok(projects) => Some(projects),
+        Err(error) => {
+            eprintln!("Coven Chat: project access unavailable ({error}).");
+            None
+        }
+    };
+    familiars
+        .iter()
+        .map(|f| {
+            let mut familiar = normalize_familiar(f, crate::familiar_avatar::read_avatar)?;
+            attach_project_access(&mut familiar, projects.as_ref(), string(f, "id")?);
+            Ok(familiar)
+        })
+        .collect::<Result<Vec<_>, String>>()
+        .map(Value::Array)
 }
 
 fn normalize_familiar(
@@ -1345,34 +1379,35 @@ fn normalize_familiar(
 }
 
 #[tauri::command]
-pub(crate) async fn coven_runtime_sessions(
-    app: AppHandle,
-    state: State<'_, CovenRuntimeState>,
-) -> Result<Value, String> {
+pub(crate) async fn coven_runtime_sessions(app: AppHandle) -> Result<Value, String> {
+    blocking(move || list_sessions(&app, None)).await
+}
+
+fn list_sessions(app: &AppHandle, program: Option<&Path>) -> Result<Value, String> {
+    let state = app.state::<CovenRuntimeState>();
     let data = app
         .path()
         .app_local_data_dir()
         .map_err(|_| "Cannot locate local chat storage.")?;
-    let runs = state.runs.clone();
-    let shutdown = state.shutting_down.clone();
-    let catalog = state.recall.clone();
-    let swept = state.swept.clone();
-    blocking(move || {
-        let (value, visible) = {
-            let _storage = crate::chat_lifecycle::STORAGE_LOCK
-                .lock()
-                .map_err(|_| "Chat's archive and delete records are unavailable.")?;
-            let value = chat_session_listing(&data)?;
-            let visible = visible_sessions(&data, &value)?;
-            if let Ok(mut records) = catalog.lock() {
-                records.refresh(&value);
-            }
-            (value, visible)
-        };
-        sweep_once(&data, &runs, &shutdown, &swept, &value);
-        Ok(visible)
-    })
-    .await
+    let (value, visible) = {
+        let _storage = crate::chat_lifecycle::STORAGE_LOCK
+            .lock()
+            .map_err(|_| "Chat's archive and delete records are unavailable.")?;
+        let value = listing_with_program(&data, program)?;
+        let visible = visible_sessions(&data, &value)?;
+        if let Ok(mut records) = state.recall.lock() {
+            records.refresh(&value);
+        }
+        (value, visible)
+    };
+    sweep_once(
+        &data,
+        &state.runs,
+        &state.shutting_down,
+        &state.swept,
+        &value,
+    );
+    Ok(visible)
 }
 
 /// Removes what deleted chats left behind
@@ -1404,8 +1439,12 @@ fn sweep_once(
 }
 
 fn chat_session_listing(data: &Path) -> Result<Value, String> {
+    listing_with_program(data, None)
+}
+
+fn listing_with_program(data: &Path, program: Option<&Path>) -> Result<Value, String> {
     let lifecycle = crate::chat_lifecycle::load(data)?;
-    session_ledger::read(|session| {
+    session_ledger::read_with_program(program, |session| {
         let id = string(session, "id")?;
         // The canonical projection needs Chat-owned rows and tombstones.
         // Cleanup also only removes files belonging to Chat-owned rows.
@@ -4329,6 +4368,47 @@ mod tests {
             ["--", "--permission full; touch file"]
         );
         assert_eq!(args.iter().filter(|arg| *arg == "--permission").count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn workspace_uses_the_selected_program_and_drops_partial_results() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let cli = temp.path().join("coven");
+        fs::write(
+            &cli,
+            r#"#!/bin/sh
+case "$*" in
+  'familiars --json') cat "$0.roster" ;;
+  'sessions --all --json') echo '{"sessions":[]}' ;;
+  *) exit 1 ;;
+esac
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+        let listing = |path: &Path| {
+            assert_eq!(path, cli);
+            let value = session_ledger::read_with_program(Some(path), |_| Ok(true))?;
+            Ok(value["sessions"].clone())
+        };
+        fs::write(cli.with_extension("roster"), "[]").unwrap();
+        assert_eq!(
+            read_workspace(&cli, listing).unwrap(),
+            json!({"sessions":[],"familiars":[]})
+        );
+        assert_eq!(
+            read_workspace(&cli, |_| Err("storage unavailable".into())).unwrap_err(),
+            "storage unavailable"
+        );
+        fs::write(cli.with_extension("roster"), "{}").unwrap();
+        assert_eq!(
+            read_workspace(&cli, listing).unwrap_err(),
+            "Coven returned invalid familiars."
+        );
+        fs::remove_file(&cli).unwrap();
+        assert!(read_workspace(&cli, listing).is_err());
     }
 
     #[cfg(unix)]

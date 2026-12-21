@@ -240,6 +240,10 @@ describe('Coven runtime', () => {
   it.each([
     { available: false, error: {} },
     { available: true, version: 3 },
+    { available: true, workspace: null },
+    { available: false, workspace: { familiars: [], sessions: [] } },
+    { available: true, workspace: { familiars: [], sessions: [{}] } },
+    { available: true, workspace: { familiars: [{}], sessions: [] } },
     { available: true, sdkHealth: 'fine' },
     { available: true, transport: 'ipc' },
     { available: false, setup: 'install-node' },
