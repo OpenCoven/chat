@@ -71,6 +71,8 @@ export type ComposerProps = Readonly<{
   onSend?: () => void;
   allowAttachmentOnly?: boolean;
   running?: boolean;
+  /** Let the reader edit while submission is temporarily unavailable. */
+  sendBlocked?: boolean | undefined;
   onStop?: () => void;
   density?: Density;
   className?: string;
@@ -120,6 +122,7 @@ export function Composer({
   onSend,
   allowAttachmentOnly = false,
   running = false,
+  sendBlocked = false,
   onStop,
   density = 'default',
   className,
@@ -146,7 +149,8 @@ export function Composer({
 }: ComposerProps) {
   const id = useId();
   const fieldId = `composer-${id}`;
-  const ready = value.trim().length > 0 || (allowAttachmentOnly && attachments.length > 0);
+  const ready =
+    !sendBlocked && (value.trim().length > 0 || (allowAttachmentOnly && attachments.length > 0));
 
   function handleKeyDown(event: ReactKeyboardEvent<HTMLTextAreaElement>) {
     onKeyDown?.(event);
@@ -281,6 +285,7 @@ export function Composer({
             options={commands}
             onSelectOption={onSelectCommand}
             iconOnly={sendIcon}
+            sendLabel={sendBlocked ? 'Send unavailable while checking saved chat' : undefined}
             stopShortcut={stopOnEscape && onStop ? ESCAPE_SHORTCUT : undefined}
           />
         </div>
