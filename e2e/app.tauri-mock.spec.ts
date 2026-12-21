@@ -2691,3 +2691,61 @@ for (const width of [900, 480]) {
     await expect(page.locator('.coven-chat')).toHaveAttribute('data-inspector', 'closed');
   });
 }
+
+for (const width of [480, 1160]) {
+  test(`Stop keeps recovery beside the partial answer at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 480 ? 520 : 760 });
+    await installRuntimeFixture(page, {
+      stream: [{ type: 'text_delta', text: 'The route crosses a footbridge. '.repeat(120) }],
+    });
+    await page.goto('/');
+    const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
+    await composer.fill('Check the route.');
+    await composer.press('Enter');
+    await expect(page.getByText(/The route crosses a footbridge/).first()).toBeVisible();
+    await composer.fill('Keep this draft.');
+    await page.getByRole('button', { name: 'Stop run' }).click();
+    const alert = page.getByRole('alert');
+    await expect(alert).toContainText('cancelled');
+    await expect(alert).toBeInViewport({ ratio: 0.95 });
+    await expect(alert.getByRole('button', { name: 'Dismiss error' })).toBeInViewport();
+    await expect(composer).toHaveValue('Keep this draft.');
+  });
+}
+
+test('Stop keeps recovery offscreen until the reader returns to latest', async ({ page }) => {
+  await page.setViewportSize({ width: 480, height: 520 });
+  await installRuntimeFixture(page, {
+    stream: [{ type: 'text_delta', text: 'The alternate route follows the ridge. '.repeat(120) }],
+  });
+  await page.goto('/');
+  const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
+  await composer.fill('Check the ridge.');
+  await composer.press('Enter');
+  await expect(page.getByText(/The alternate route follows/).first()).toBeVisible();
+  const log = page.getByRole('log', { name: 'Messages' });
+  await log.evaluate((node) => node.scrollTo({ top: 100, behavior: 'instant' }));
+  const jump = page.getByRole('button', { name: /Jump to latest/ });
+  await expect(jump).toBeVisible();
+  // A fresh run creates its first canonical ID before Stop. Hold its first
+  // read long enough to check the transition from live to saved partial text.
+  await page.evaluate(() => {
+    window.__fixtureReadDelayMs = 800;
+  });
+  const passage = page.getByText(/The alternate route follows/).first();
+  const top = () => passage.evaluate((node) => node.getBoundingClientRect().top);
+  const before = await top();
+  await composer.press('Escape');
+  await expect(log).toHaveAttribute('aria-busy', 'true');
+  await expect(passage).toBeVisible();
+  await expect(log).toHaveAttribute('aria-busy', 'false');
+  await expect(composer).toHaveValue('Check the ridge.');
+  await expect.poll(top).toBeCloseTo(before, 0);
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('cancelled');
+  await expect(composer).toBeFocused();
+  await expect(alert).not.toBeInViewport();
+  expect(await log.evaluate((node) => node.scrollTop)).toBe(100);
+  await jump.click();
+  await expect(alert).toBeInViewport({ ratio: 0.95 });
+});

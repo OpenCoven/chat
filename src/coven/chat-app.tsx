@@ -1261,6 +1261,7 @@ export function ChatApp({
       onReadAttachment={readAttachment}
       familiarId={navigation.familiarId}
       sessionId={navigation.sessionId}
+      liveSessionId={live?.sessionId}
       draft={navigation.drafts[draftKey(navigation)] ?? ''}
       drafts={drafts}
       status={

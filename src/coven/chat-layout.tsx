@@ -142,6 +142,7 @@ export type ChatLayoutProps = Readonly<{
   onRemoveAttachment?: (id: string) => void;
   familiarId: string;
   sessionId: string;
+  liveSessionId?: string | undefined;
   draft: string;
   /** Unsent draft text per familiar id, so a row can remind the reader of it. */
   drafts?: Readonly<Record<string, string>>;
@@ -1381,17 +1382,31 @@ export function ChatLayout(props: ChatLayoutProps) {
   // How many messages the reader had when they last sat at the bottom, so the
   // jump control can say how many arrived while they were reading back.
   const seenCount = useRef(props.messages.length);
-  const previousSession = useRef(props.sessionId);
+  const previousSession = useRef({
+    familiar: props.familiarId,
+    id: props.sessionId,
+    live: props.liveSessionId,
+  });
   // biome-ignore lint/correctness/useExhaustiveDependencies: new messages and the live row change the transcript's scroll height; a passage waiting to be quoted holds it, and letting go of one is no reason to scroll.
   useEffect(() => {
     if (reviewing) return;
-    if (previousSession.current !== props.sessionId) {
+    const previous = previousSession.current;
+    const switched = previous.familiar !== props.familiarId;
+    if (switched || previous.id !== props.sessionId) {
       // A position held for an earlier-turns read belongs to the old chat.
       keepFromBottom.current = null;
-      nearBottom.current = true;
-      setShowLatest(false);
-      previousSession.current = props.sessionId;
+      // Stop can select the session whose partial text is already on screen.
+      // This comparison only preserves scroll after canonical selection.
+      if (switched || !props.sessionId || previous.live !== props.sessionId) {
+        nearBottom.current = true;
+        setShowLatest(false);
+      }
     }
+    previousSession.current = {
+      familiar: props.familiarId,
+      id: props.sessionId,
+      live: props.liveSessionId,
+    };
     if (nearBottom.current) seenCount.current = props.messages.length;
     const transcript = transcriptRef.current;
     if (transcript && keepFromBottom.current !== null && !props.loading) {
@@ -1401,7 +1416,16 @@ export function ChatLayout(props: ChatLayoutProps) {
     }
     if (transcript && nearBottom.current && !quote.holding)
       transcript.scrollTop = transcript.scrollHeight;
-  }, [props.messages, props.sessionId, props.busy, props.loading, reviewing]);
+  }, [
+    props.messages,
+    props.sessionId,
+    props.liveSessionId,
+    props.familiarId,
+    props.busy,
+    props.loading,
+    props.error,
+    reviewing,
+  ]);
   useEffect(() => {
     if (!visit) return;
     const node = transcriptRef.current?.querySelector<HTMLElement>(
@@ -2176,6 +2200,29 @@ export function ChatLayout(props: ChatLayoutProps) {
                   )}
                 </div>
               ) : null}
+              {props.loading ? <ThinkingIndicator label="Loading conversation" /> : null}
+              <LinkReviewContext.Provider value={linkReview}>
+                <TranscriptBlocks
+                  onReadAttachment={props.onReadAttachment}
+                  blocks={blocks}
+                  name={name}
+                  avatarUrl={familiar?.avatarUrl}
+                  withCard={Boolean(familiar)}
+                  cardOpen={inspector && tab === 'overview'}
+                  onShowCard={onShowCard}
+                  onDraftNextStep={composerDisabled ? undefined : draftNextStep}
+                  onResumeResearch={
+                    hasResearchActions &&
+                    props.ready &&
+                    !props.busy &&
+                    !props.loading &&
+                    onResumeResearch
+                      ? resumeResearch
+                      : undefined
+                  }
+                  onOpenFamiliar={onOpenFamiliar}
+                />
+              </LinkReviewContext.Provider>
               {props.error ? (
                 <div
                   className="coven-error"
@@ -2220,29 +2267,6 @@ export function ChatLayout(props: ChatLayoutProps) {
                   ) : null}
                 </div>
               ) : null}
-              {props.loading ? <ThinkingIndicator label="Loading conversation" /> : null}
-              <LinkReviewContext.Provider value={linkReview}>
-                <TranscriptBlocks
-                  onReadAttachment={props.onReadAttachment}
-                  blocks={blocks}
-                  name={name}
-                  avatarUrl={familiar?.avatarUrl}
-                  withCard={Boolean(familiar)}
-                  cardOpen={inspector && tab === 'overview'}
-                  onShowCard={onShowCard}
-                  onDraftNextStep={composerDisabled ? undefined : draftNextStep}
-                  onResumeResearch={
-                    hasResearchActions &&
-                    props.ready &&
-                    !props.busy &&
-                    !props.loading &&
-                    onResumeResearch
-                      ? resumeResearch
-                      : undefined
-                  }
-                  onOpenFamiliar={onOpenFamiliar}
-                />
-              </LinkReviewContext.Provider>
               {props.budget?.unfinished ? (
                 <div className="coven-notice coven-history-notice" aria-live="polite">
                   <p>
