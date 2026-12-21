@@ -361,7 +361,9 @@ function CloudMachines({
         </p>
       ) : signingIn ? (
         <>
-          <output>Finish signing in with WorkOS in your browser.</output>
+          <output>
+            Finish signing in with WorkOS in your browser. Return here to choose a desktop.
+          </output>
           <FamButton size="sm" onClick={() => void perform('cancel')}>
             Cancel sign-in
           </FamButton>
@@ -371,9 +373,11 @@ function CloudMachines({
           {problem || cloud.error ? <p role="alert">{problem || cloud.error}</p> : null}
           {account ? (
             <>
-              <div className="coven-screen-account">
+              <div className="coven-screen-account" aria-live="polite" aria-atomic="true">
                 <strong>{account.email}</strong>
-                <span>{account.subscribed ? 'Subscribed' : 'Subscription required'}</span>
+                <span data-subscribed={account.subscribed}>
+                  {account.subscribed ? 'Subscribed' : 'Subscription required'}
+                </span>
               </div>
               {account.subscribed ? (
                 machines?.length ? (
@@ -392,7 +396,11 @@ function CloudMachines({
                           <Icon name="monitor" size={17} />
                           <span>
                             <strong>{machine.name}</strong>
-                            <span>{machineStatus(machine)}</span>
+                            <span>
+                              {machine.status === 'ready'
+                                ? 'Ready · Opens in view only'
+                                : machineStatus(machine)}
+                            </span>
                           </span>
                           {machine.status === 'ready' ? (
                             <Icon name="caret-right" size={14} />
@@ -409,8 +417,8 @@ function CloudMachines({
                 )
               ) : (
                 <p>
-                  Choose Manage subscription for cloud access. Personal devices work without a
-                  subscription.
+                  Use the account with your subscription or manage it in your browser. Personal
+                  devices need no subscription.
                 </p>
               )}
               <FamButton
@@ -430,7 +438,8 @@ function CloudMachines({
             <>
               {!cloud.error ? (
                 <p>
-                  Sign in to see your assigned desktops. Personal devices work without an account.
+                  Use the account with your subscription to find your desktop. No sign-in needed for
+                  personal devices.
                 </p>
               ) : null}
               <FamButton
@@ -474,8 +483,8 @@ export function machineStatus(machine: CloudMachine) {
     sleeping: 'Sleeping · Ask your operator to start it',
     starting: 'Starting · Refresh in a moment',
     ready: 'Ready',
-    headless: 'Headless · Ask your operator for a desktop',
-    unavailable: 'Unavailable · Refresh later or ask your operator',
+    headless: 'No display · Ask your operator for a desktop',
+    unavailable: 'Unavailable · Refresh or contact your operator',
   }[machine.status];
 }
 
