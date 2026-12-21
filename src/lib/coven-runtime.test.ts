@@ -240,6 +240,10 @@ describe('Coven runtime', () => {
   it.each([
     { available: false, error: {} },
     { available: true, version: 3 },
+    { available: true, workspace: null },
+    { available: false, workspace: { familiars: [], sessions: [] } },
+    { available: true, workspace: { familiars: [], sessions: [{}] } },
+    { available: true, workspace: { familiars: [{}], sessions: [] } },
     { available: true, sdkHealth: 'fine' },
     { available: true, transport: 'ipc' },
     { available: false, setup: 'install-node' },
@@ -249,6 +253,24 @@ describe('Coven runtime', () => {
       invoke: vi.fn().mockResolvedValue(status),
     });
     await expect(runtime.status()).rejects.toThrow('invalid');
+  });
+
+  it('asks for workspace data only on request and reads fresh status on every call', async () => {
+    const workspace = { familiars: [], sessions: [] };
+    const invoke = vi
+      .fn()
+      .mockResolvedValueOnce({ available: true, workspace })
+      .mockResolvedValueOnce({ available: false, setup: 'install-cli' })
+      .mockResolvedValueOnce({ available: true });
+    const api = createCovenRuntime({ available: () => true, invoke });
+    expect(await api.status({ workspace: true })).toEqual({ available: true, workspace });
+    expect((await api.status({ workspace: true })).available).toBe(false);
+    expect(await api.status()).toEqual({ available: true });
+    expect(invoke.mock.calls).toEqual([
+      ['coven_runtime_status', { workspace: true }],
+      ['coven_runtime_status', { workspace: true }],
+      ['coven_runtime_status'],
+    ]);
   });
 
   it('accepts a fully populated native status', async () => {

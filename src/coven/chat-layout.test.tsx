@@ -1353,10 +1353,106 @@ describe('live run row', () => {
     view.rerender(<ChatLayout {...props()} cancelling messages={[tool('1', 'Bash')]} />);
     // The sidebar row marks the run as stopping too; this asserts the live row.
     expect(within(screen.getByRole('log')).getByText('Stopping…')).toBeVisible();
+    view.rerender(<ChatLayout {...props()} reconciling messages={[tool('1', 'Bash')]} />);
+    expect(screen.queryByText('running')).toBeNull();
   });
 });
 
 describe('jump to latest', () => {
+  function readingBack() {
+    const props = {
+      ...layoutProps(),
+      sessionId: 'old',
+      messages: [{ id: '1', role: 'assistant', text: 'One' }],
+      partialHistory: true,
+      onLoadEarlier: vi.fn(),
+    };
+    const view = render(<ChatLayout {...props} />);
+    const transcript = screen.getByRole('log');
+    Object.defineProperties(transcript, {
+      scrollHeight: { configurable: true, value: 1000 },
+      clientHeight: { configurable: true, value: 300 },
+    });
+    transcript.scrollTop = 100;
+    fireEvent.scroll(transcript);
+    return { props, view, transcript };
+  }
+
+  it('holds the reading position through a verified successor but resets on navigation', () => {
+    const { props, view, transcript } = readingBack();
+    view.rerender(<ChatLayout {...props} sessionId="saved" verifiedParent="old" />);
+    expect(transcript.scrollTop).toBe(100);
+    expect(screen.getByRole('button', { name: /Jump to latest/ })).toBeVisible();
+    view.rerender(
+      <ChatLayout {...props} familiarId="different" sessionId="other" verifiedParent="saved" />,
+    );
+    expect(transcript.scrollTop).toBe(1000);
+    expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+  });
+
+  it('anchors a surviving passage when a bounded successor drops the oldest turn', () => {
+    const { props, view, transcript } = readingBack();
+    const passage = { id: '2', role: 'user', text: 'The passage being read' };
+    view.rerender(<ChatLayout {...props} messages={[...props.messages, passage]} />);
+    const geometry = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const top = this.dataset.blockId === '2' ? -10 : -70;
+        if (this === transcript) return { top: 0, bottom: 300 } as DOMRect;
+        return { top, bottom: top + 60 } as DOMRect;
+      });
+    try {
+      view.rerender(
+        <ChatLayout
+          {...props}
+          sessionId="saved"
+          verifiedParent="old"
+          messages={[{ ...passage, id: '1' }]}
+        />,
+      );
+      expect(transcript.scrollTop).toBe(40);
+    } finally {
+      geometry.mockRestore();
+    }
+  });
+
+  it('keeps new messages counted when the saved history evicts the oldest passage', () => {
+    const { props, view } = readingBack();
+    const arriving = [
+      { id: '2', role: 'user', text: 'Question' },
+      { id: '3', role: 'assistant', text: 'Answer' },
+    ];
+    view.rerender(<ChatLayout {...props} messages={[...props.messages, ...arriving]} />);
+    const jump = screen.getByRole('button', { name: /Jump to latest/ });
+    expect(jump).toHaveTextContent('2 new messages');
+    view.rerender(
+      <ChatLayout {...props} sessionId="saved" verifiedParent="old" messages={arriving} />,
+    );
+    expect(jump).toHaveTextContent('2 new messages');
+  });
+
+  it('excludes older turns from the unread count when restoring the viewport', () => {
+    const { props, view, transcript } = readingBack();
+    fireEvent.click(screen.getByRole('button', { name: 'Load earlier turns' }));
+    view.rerender(<ChatLayout {...props} loading />);
+    Object.defineProperty(transcript, 'scrollHeight', { value: 1200 });
+    const messages = [{ id: '0', role: 'assistant', text: 'Earlier' }, ...props.messages];
+    view.rerender(<ChatLayout {...props} messages={messages} />);
+    expect(transcript.scrollTop).toBe(300);
+    expect(screen.getByRole('button', { name: /Jump to latest/ })).toHaveTextContent(
+      /^Jump to latest$/,
+    );
+    view.rerender(
+      <ChatLayout
+        {...props}
+        messages={[...messages, { id: '2', role: 'assistant', text: 'Next' }]}
+      />,
+    );
+    expect(screen.getByRole('button', { name: /Jump to latest/ })).toHaveTextContent(
+      '1 new message',
+    );
+  });
+
   it('counts the messages that arrived while the reader was scrolled back', () => {
     const props = { ...layoutProps(), messages: [{ id: '1', role: 'assistant', text: 'One' }] };
     const view = render(<ChatLayout {...props} />);
@@ -1386,6 +1482,7 @@ describe('jump to latest', () => {
     fireEvent.click(screen.getByRole('button', { name: /Jump to latest/ }));
     expect(screen.queryByRole('button', { name: /Jump to latest/ })).not.toBeInTheDocument();
     expect(transcript.scrollTop).toBe(1000);
+    expect(transcript).toHaveFocus();
   });
 });
 
@@ -1441,6 +1538,137 @@ describe('run attribution', () => {
       { id: 's-a', familiarId: 'a', title: 'a' },
       { id: 's-b', familiarId: 'b', title: 'b' },
     ],
+  });
+
+  it('refreshes visible timestamps without revisiting undated rows on a run tick', () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 8, 20) });
+    try {
+      const read = vi.fn();
+      const props = two();
+      render(
+        <ChatLayout
+          {...props}
+          busy
+          familiarId="a"
+          sessionId="s-a"
+          runFamiliarId="a"
+          familiars={[
+            ...props.familiars,
+            {
+              id: 'c',
+              name: 'Cy',
+              get avatarUrl() {
+                read();
+                return undefined;
+              },
+            },
+          ]}
+          sessions={props.sessions.map((s) => ({
+            ...s,
+            updatedAt: new Date(Date.now() - 59500).toISOString(),
+          }))}
+        />,
+      );
+      const bram = screen.getByRole('button', { name: 'Bram' });
+      expect(bram).toHaveTextContent('now');
+      read.mockClear();
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(bram).toHaveTextContent('1m');
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('skips unchanged familiar rows across draft edits and output updates', () => {
+    const rowReads = vi.fn();
+    const props = {
+      ...two(),
+      familiarId: 'a',
+      sessionId: 's-a',
+      busy: true,
+      runFamiliarId: 'a',
+      familiars: [
+        { id: 'a', name: 'Astra' },
+        ...Array.from({ length: 20 }, (_, i) => ({
+          id: `other-${i}`,
+          name: `Other ${i}`,
+          get avatarUrl() {
+            rowReads();
+            return undefined;
+          },
+        })),
+      ],
+    };
+    const view = render(<ChatLayout {...props} />);
+    expect(rowReads.mock.calls.length).toBeGreaterThanOrEqual(20);
+    rowReads.mockClear();
+    const edited = { ...props, draft: 'draft', drafts: { a: 'draft' } };
+    view.rerender(<ChatLayout {...edited} />);
+    expect.soft(rowReads).not.toHaveBeenCalled();
+    rowReads.mockClear();
+    const onFamiliar = vi.fn();
+    view.rerender(
+      <ChatLayout
+        {...edited}
+        onFamiliar={onFamiliar}
+        messages={[{ id: 'active', role: 'assistant', text: 'Incoming text' }]}
+      />,
+    );
+    expect(rowReads).not.toHaveBeenCalled();
+    const other = screen.getByRole('button', { name: 'Other 7' });
+    fireEvent.keyDown(other, { key: 'ArrowDown' });
+    expect(screen.getByRole('button', { name: 'Other 8' })).toHaveFocus();
+    fireEvent.click(other);
+    expect(onFamiliar).toHaveBeenCalledWith('other-7');
+    expect(
+      screen.getByRole('button', { name: 'Astra (responding, unsent draft)' }),
+    ).toHaveTextContent('Draft:');
+  });
+
+  it('keeps the draft editable without Stop or Send while checking a saved chat', () => {
+    const props = {
+      ...two(),
+      familiarId: 'a',
+      sessionId: 's-a',
+      runFamiliarId: 'a',
+      draft: 'next',
+    };
+    const view = render(<ChatLayout {...props} busy reconciling />);
+    const box = screen.getByRole('textbox', { name: 'Message Astra' });
+    box.focus();
+    fireEvent.keyDown(box, { key: 'Escape' });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(props.onCancel).not.toHaveBeenCalled();
+    expect(props.onSend).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Stop run' })).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Send unavailable while checking saved chat' }),
+    ).toBeDisabled();
+    expect(box).toBeEnabled();
+    expect(screen.getByText("Checking Astra's saved chat…")).toBeVisible();
+    expect(screen.queryByText(/Waiting for Astra/)).toBeNull();
+    view.rerender(<ChatLayout {...props} />);
+    expect(box).toHaveFocus();
+    expect(box).toHaveValue('next');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+
+  it('attributes a saved chat check to the original familiar after switching', () => {
+    render(
+      <ChatLayout {...two()} familiarId="b" sessionId="s-b" busy reconciling runFamiliarId="a" />,
+    );
+    expect(screen.getByRole('button', { name: 'Astra (checking saved chat)' })).toHaveTextContent(
+      'Checking…',
+    );
+    expect(screen.getByText("Checking Astra's saved chat…")).toBeVisible();
+    expect(screen.queryByText(/still responding/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
+    expect(screen.getByRole('region', { name: 'Activity' })).toHaveTextContent(
+      "Checking Astra's saved chat",
+    );
   });
 
   it("names the run states without crediting another familiar's run to this one", () => {
@@ -3396,6 +3624,13 @@ describe('loading earlier turns', () => {
     familiarId: 'a',
     partialHistory: true,
     messages: [{ id: 'a1', role: 'assistant', text: 'the newest reply' }],
+  });
+
+  it('does not send readers to the CLI while earlier turns are temporarily unavailable', () => {
+    const view = render(<ChatLayout {...base()} loading />);
+    expect(screen.getByRole('note')).not.toHaveTextContent('Coven CLI');
+    view.rerender(<ChatLayout {...base()} busy />);
+    expect(screen.getByRole('note')).not.toHaveTextContent('Coven CLI');
   });
 
   it('offers to load earlier turns, and names the CLI once none can be loaded', () => {

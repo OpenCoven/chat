@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { App, familiarRow, Native, outline, sleep, until, walk } from './driver.mjs';
 import { startModelFixture } from './fixture.mjs';
 import { covenCli } from './installed-cli.mjs';
+import { runPending } from './rows.mjs';
 import { waitForUpgradeSetup } from './upgrade-setup.mjs';
 
 const [phase, binary, directory, cli] = process.argv.slice(2);
@@ -153,12 +154,13 @@ async function sendAfterUpgrade(i) {
   await until(
     names[i] + ' reply after the upgrade',
     async () => {
-      const text = accessibleText(await app.snapshot());
+      const snapshot = await app.snapshot();
+      const text = accessibleText(snapshot);
       assert.ok(
         !text.includes("can't give Coven Code chats a model-round allowance"),
         'The upgraded Coven refused the run budget',
       );
-      return text.split(reply).length > before && (await app.count('button', 'Stop run')) === 0;
+      return text.split(reply).length > before && ![...walk(snapshot)].some(runPending);
     },
     180000,
   );
@@ -225,10 +227,11 @@ async function send(i) {
   await until(
     'saved copy and finished turn',
     async () => {
+      const snapshot = await app.snapshot();
       return (
         savedInputs().length === i + 1 &&
-        (await app.count('button', 'Stop run')) === 0 &&
-        accessibleText(await app.snapshot()).includes(filename)
+        ![...walk(snapshot)].some(runPending) &&
+        accessibleText(snapshot).includes(filename)
       );
     },
     180000,

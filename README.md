@@ -236,6 +236,8 @@ A run belongs to the familiar it was sent to. If you switch to another familiar 
   or is stopped;
 - the thread you're viewing doesn't claim the run.
 
+When the reply ends, the familiar's row reads **Checking…** while Chat checks the saved conversation. Send waits for that check. You can keep typing in an enabled draft. After Stop, Chat waits for the saved chat to reload before returning focus to the editor if you have not moved on.
+
 When that run ends, their row reads **New reply** (or **Run failed**) until you open them again. A
 run you stop yourself leaves no marker. While the familiar list is folded, you still see them.
 On the wide and medium tiers, each such familiar's avatar carries a dot, and the **Familiars**
@@ -434,14 +436,7 @@ ago that was. Hover over a caption for the full timestamp; the captions age on t
 window stays open. Familiars whose chats carry no readable timestamp come after the rest, in the
 CLI's order. Hovering a row shows the familiar's purpose.
 
-The search box matches a familiar's name, identity, or purpose. From the search box, **Enter**
-opens the first match, **Escape** clears the filter, and the arrow keys move into and along the
-list. A search that matches nothing offers **Clear search**. Choosing a familiar, by click or by
-**Enter**, puts the cursor in the composer as soon as their thread is ready. A row whose familiar
-has unsent text leads its preview with **Draft:** and that text. Each row's accessible name says
-what the row shows beside the familiar's name: responding, stopping, asks for permission, new reply,
-work unfinished, run failed, or unsent draft, for example "Astra (responding, unsent draft)". Its
-description is the draft, or else the last message.
+The search box matches a familiar's name, identity, or purpose. From the search box, **Enter** opens the first match, **Escape** clears the filter, and the arrow keys move into and along the list. A search that matches nothing offers **Clear search**. Choosing a familiar, by click or by **Enter**, puts the cursor in the composer as soon as their thread is ready. A row whose familiar has unsent text leads its preview with **Draft:** and that text. Each row's accessible name says what the row shows beside the familiar's name: responding, stopping, checking saved chat, asks for permission, new reply, work unfinished, run failed, or unsent draft, for example "Astra (responding, unsent draft)". Its description is the draft, or else the last message.
 
 The thread header captions the familiar's name with when their chat last moved (hover for the full
 timestamp). An empty thread shows the familiar's purpose under its heading.
@@ -466,11 +461,9 @@ took. It also counts the messages you sent, the replies, and the tool calls (wit
 breakdown by tool) in the loaded transcript. This CLI integration doesn't report tokens, cost, or
 timing.
 
-When Chat holds only the most recent part of a chat's history, a quiet line at the top of the
-thread says so. Nothing has failed, so it isn't an error notice. **Load earlier turns** reads the
-chat again with two, three, and then four times the usual budget of sessions and bytes, and keeps
-the transcript on screen, with your place in it, while it loads. Past that, the line points you to
-the Coven CLI for the rest. Opening another chat starts again from the usual budget.
+When Chat holds only the most recent part of a chat's history, a quiet line at the top of the thread says so. Nothing has failed, so it isn't an error notice. **Load earlier turns** reads the chat again with two, three, and then four times the usual budget of sessions and bytes, and keeps the transcript on screen, with your place in it, while it loads. Past that, the line points you to the Coven CLI for the rest. Opening another chat starts again from the usual budget.
+
+After a successful send from the composer, Chat keeps the history depth you are reading if it can verify the new saved turn directly. If you scrolled up, Chat keeps your place when the visible text passage is still present and unique. **Jump to latest** returns keyboard focus to the conversation. Its new-message count excludes earlier turns you loaded.
 
 Chat and Cave are separate applications. There's no Cave import action or runtime import command,
 and Cave history doesn't appear in Chat. Chat doesn't automatically delete previously saved import
