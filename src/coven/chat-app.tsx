@@ -262,7 +262,7 @@ export function ChatApp({
     setRunOutputs({});
     async function start() {
       try {
-        const health = await runtime.status();
+        const health = await runtime.status({ workspace: true });
         if (lifetime.current !== life) return;
         if (!health.available) {
           setSetup(health.setup);
@@ -273,10 +273,9 @@ export function ChatApp({
           setSessions([]);
           return;
         }
-        const [nextFamiliars, nextSessions] = await Promise.all([
-          runtime.listFamiliars(),
-          runtime.listSessions(),
-        ]);
+        const [nextFamiliars, nextSessions] = health.workspace
+          ? ([health.workspace.familiars, health.workspace.sessions] as const)
+          : await Promise.all([runtime.listFamiliars(), runtime.listSessions()]);
         if (lifetime.current !== life) return;
         setFamiliars(nextFamiliars);
         setSessions(nextSessions);

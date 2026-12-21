@@ -22,8 +22,19 @@ const OVERSIZED: &str = "A Coven session record exceeded the local safety limit.
 pub(super) fn read(
     retain: impl FnMut(&Value) -> Result<bool, String> + Send,
 ) -> Result<Value, String> {
+    read_with_program(None, retain)
+}
+
+pub(super) fn read_with_program(
+    program: Option<&std::path::Path>,
+    retain: impl FnMut(&Value) -> Result<bool, String> + Send,
+) -> Result<Value, String> {
     let args = ["sessions", "--all", "--json"].map(str::to_owned);
-    read_command(prepare_runtime_command(&args, None, None)?, retain).map(|sessions| {
+    let command = match program {
+        Some(path) => super::prepare_selected_command(path, &args, None, None)?,
+        None => prepare_runtime_command(&args, None, None)?,
+    };
+    read_command(command, retain).map(|sessions| {
         Value::Object(
             [("sessions".into(), Value::Array(sessions))]
                 .into_iter()

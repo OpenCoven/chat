@@ -296,6 +296,21 @@ describe('canonical familiar controller', () => {
     choice.value = runOptions(DEFAULT_PREFERENCES);
   });
 
+  it('uses one workspace read and still opens only its canonical selection', async () => {
+    const api = runtime();
+    vi.mocked(api.status).mockResolvedValue({
+      available: true,
+      workspace: {
+        familiars: [{ id: 'f', name: 'first', displayName: 'First familiar' }],
+        sessions: [first],
+      },
+    });
+    await ready(api);
+    expect(api.listFamiliars).not.toHaveBeenCalled();
+    expect(api.listSessions).not.toHaveBeenCalled();
+    expect(api.readSession).toHaveBeenCalledExactlyOnceWith('one');
+  });
+
   it('opens only the canonical head, replacing stale navigation without reading the older thread', async () => {
     localStorage.setItem(STORAGE, JSON.stringify({ familiarId: 'f', sessionId: 'older' }));
     const api = runtime();
