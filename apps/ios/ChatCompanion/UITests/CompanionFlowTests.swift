@@ -172,7 +172,7 @@ final class CompanionFlowTests: XCTestCase {
     let restore = app.buttons["Add to Current Draft"]
     let readyToRestore = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "enabled == true AND hittable == true"), object: restore)
-    guard XCTWaiter.wait(for: [readyToRestore], timeout: 20) == .completed else {
+    guard await XCTWaiter.fulfillment(of: [readyToRestore], timeout: 20) == .completed else {
       XCTFail("Add to Current Draft never became available\n\(app.debugDescription)")
       return
     }
@@ -263,6 +263,35 @@ final class CompanionFlowTests: XCTestCase {
     XCTAssertTrue(app.buttons["Pair with your Mac"].waitForExistence(timeout: 10))
   }
 
+  private struct ConnectionActionFrames {
+    private var previous = CGRect.null
+
+    mutating func settled(_ frame: CGRect?, enabled: Bool, in bounds: CGRect) -> CGRect? {
+      guard enabled, let frame, !frame.isEmpty, bounds.contains(frame) else {
+        previous = .null
+        return nil
+      }
+      defer { previous = frame }
+      return frame == previous ? frame : nil
+    }
+  }
+
+  func testConnectionActionNeedsConsecutiveEnabledSnapshots() {
+    let bounds = CGRect(x: 0, y: 0, width: 402, height: 874)
+    let row = CGRect(x: 136, y: 78, width: 250, height: 42)
+    var frames = ConnectionActionFrames()
+    XCTAssertNil(frames.settled(row, enabled: true, in: bounds))
+    XCTAssertNil(frames.settled(nil, enabled: false, in: bounds))
+    XCTAssertNil(frames.settled(row, enabled: true, in: bounds))
+    XCTAssertNil(frames.settled(row, enabled: false, in: bounds))
+    XCTAssertNil(frames.settled(row, enabled: true, in: bounds))
+    XCTAssertNil(frames.settled(.zero, enabled: true, in: bounds))
+    XCTAssertNil(frames.settled(row.offsetBy(dx: 100, dy: 0), enabled: true, in: bounds))
+    XCTAssertNil(frames.settled(row.offsetBy(dx: 1, dy: 0), enabled: true, in: bounds))
+    XCTAssertNil(frames.settled(row, enabled: true, in: bounds))
+    XCTAssertEqual(frames.settled(row, enabled: true, in: bounds), row)
+  }
+
   /// iOS 26.5 can expose a visible SwiftUI menu row with an invalid AX tap point
   /// (-1, -1). Use its observed on-screen centre; the following assertions must
   /// still prove that the actual privacy sheet, log or confirmation opened.
@@ -278,16 +307,16 @@ final class CompanionFlowTests: XCTestCase {
     app.buttons["Connection options"].tap()
     let row = action.firstMatch
     let appFrame = app.frame
-    var previousFrame = CGRect.null
+    var frames = ConnectionActionFrames()
     var settledFrame = CGRect.null
     let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
       // One snapshot per poll. An accessibility query has taken 2 to 3 s on hosted
       // runners, and reading exists, isEnabled and frame separately once let only
       // three polls fit in the timeout.
-      guard let snapshot = try? row.snapshot(), snapshot.isEnabled else { return false }
-      let frame = snapshot.frame
-      defer { previousFrame = frame }
-      guard !frame.isEmpty, appFrame.contains(frame), frame == previousFrame else { return false }
+      let snapshot = try? row.snapshot()
+      guard let frame = frames.settled(
+        snapshot?.frame, enabled: snapshot?.isEnabled == true, in: appFrame)
+      else { return false }
       settledFrame = frame
       return true
     }, object: nil)
