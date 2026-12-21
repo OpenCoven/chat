@@ -62,7 +62,14 @@ export function verifySuccessor(home, familiar, previous) {
     'Invalid captured parent',
   );
   const expectedReply = previous.length ? '## Recalled proof-123abc' : '## Marker saved';
-  const saved = events.slice(events.indexOf(inputs[0]) + 1).some((event) => {
+  const later = events.slice(events.indexOf(inputs[0]) + 1);
+  // The engine saves an ordinary reply as text deltas. It writes a whole assistant
+  // message only when the turn streams its input, as attachments and recovery do.
+  const streamed = later
+    .filter((event) => event?.type === 'text_delta' && event.session_id === id)
+    .map((event) => event.text)
+    .join('');
+  const answered = later.some((event) => {
     if (event?.type !== 'assistant' || (event.session_id && event.session_id !== id)) return false;
     const content = event.message?.content;
     const text = Array.isArray(content)
@@ -73,6 +80,6 @@ export function verifySuccessor(home, familiar, previous) {
       : content;
     return typeof text === 'string' && text.trim() === expectedReply;
   });
-  assert(saved, 'Missing saved fixture reply');
+  assert(answered || streamed.trim() === expectedReply, 'Missing saved fixture reply');
   return id;
 }
