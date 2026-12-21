@@ -9,6 +9,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { App, Native, until, walk } from './driver.mjs';
 import { startModelFixture } from './fixture.mjs';
 import { Lane } from './rows.mjs';
+import { verifySuccessor } from './successor.mjs';
+import { idOf } from './unavailable-row.mjs';
 
 const [cli, engine, count = '4'] = process.argv.slice(2);
 assert.equal(process.platform, 'darwin');
@@ -61,6 +63,9 @@ async function measure(home, port) {
   assert.match(call('--version'), /coven v0\.5\.3\b.*coven-code 0\.9\.4\b/);
   assert.equal(call('engine', 'which'), selected);
   call('familiars', 'create', '--json', '--', 'Finch');
+  const familiar = idOf(JSON.parse(call('familiars', '--json')), 'Finch');
+  assert(familiar, 'Missing fixture familiar');
+  const history = [];
   // The CLI initializes the session schema on the first listing.
   assert.deepEqual(JSON.parse(call('sessions', '--all', '--json')).sessions, []);
   // Exercise the large-ledger path without involving a real account.
@@ -164,18 +169,25 @@ async function measure(home, port) {
         60000,
         20,
       );
+      const readyMs = performance.now() - start;
       const commands = trace().slice(offset);
+      history.push(verifySuccessor(home, familiar, history));
 
       results.push({
         stage: i ? 'resumed' : 'fresh',
         ms: visible,
-        readyMs: performance.now() - start,
+        readyMs,
+        verifiedMs: performance.now() - start,
         processes: commands.length,
         listed: commands.includes('cli sessions --all'),
       });
     }
     await stop();
     await launch('reopen');
+    assert(
+      verifySuccessor(home, familiar, history.slice(0, -1)) === history.at(-1),
+      'Head changed on reopen',
+    );
     assert.equal(native.restarts.length, 0, 'Accessibility driver restarted');
   } finally {
     native.close();
