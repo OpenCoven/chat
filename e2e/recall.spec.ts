@@ -235,12 +235,22 @@ test('arrow keys never leave the focused result under the header', async ({ page
   await page.keyboard.press('End');
   for (let row = 10; row >= 0; row--) {
     await page.keyboard.press('ArrowUp');
-    const gap = await page.evaluate(() => {
-      const header = document.querySelector('.recall-head')?.getBoundingClientRect();
-      const focused = document.activeElement?.getBoundingClientRect();
-      return focused && header ? focused.top - header.bottom : Number.NaN;
-    });
-    expect(gap, `result ${row}`).toBeGreaterThanOrEqual(0);
+    // Linux WebKit can deliver focus before the scroll that follows it.
+    // Require both the intended result and a clear header before moving on.
+    await expect
+      .poll(
+        () =>
+          page
+            .locator('.recall-hit')
+            .nth(row)
+            .evaluate((hit) => {
+              const header = document.querySelector('.recall-head')?.getBoundingClientRect();
+              if (!header || document.activeElement !== hit) return Number.NaN;
+              return hit.getBoundingClientRect().top - header.bottom;
+            }),
+        { message: `result ${row}`, timeout: 1000, intervals: [16, 32, 64] },
+      )
+      .toBeGreaterThanOrEqual(0);
   }
 });
 
