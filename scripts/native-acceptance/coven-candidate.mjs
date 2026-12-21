@@ -305,6 +305,8 @@ let launches = 0;
 let screen;
 
 async function open(env = online) {
+  // A row that failed can leave its window up; two copies would share one profile.
+  await quit();
   launches += 1;
   const fd = openSync(join(out, `app-${launches}.log`), 'w');
   child = spawn(options.app, [], {

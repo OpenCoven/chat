@@ -885,3 +885,17 @@ The Chat release owner maintains [runtime-compatibility.json](../runtime-compati
 3. Check release archives against their published checksums and review contents. Record the versions, target assets, digests and sizes in the manifest. Run `node scripts/runtime-compatibility.mjs --write` and inspect the generated installer changes. For each qualified CLI, record the tag commit, exact Threads revision and default engine version in `reviewedSources`. The live check verifies the release tag, locked Threads package, daemon protocol, engine contract and per-target engine digests from that commit. A matching version alone cannot establish migration compatibility. Keep `scripts/ward-boundary.mjs` pinned to the historical pair. It runs four concurrent upgrade attempts against a populated profile, then checks the rejected downgrade and reopen.
 4. Run `node --test scripts/runtime-compatibility.test.mjs`, `node scripts/runtime-compatibility.mjs --live` and `node scripts/ward-boundary.mjs` on Linux x64 or macOS arm64. The live check uses GitHub REST. Discovery uses the embedded policy offline.
 5. Confirm packaged first conversations and continuation after restart on Fedora, Ubuntu, macOS and Windows. Record each exact artifact and distinguish native results from the automated CLI checks. The release workflow checks the reviewed pins against GitHub again before building. If promotion fails, keep the previous qualified pair available for stores it supports and communicate the required upgrade to anyone already on the new schema.
+
+### Checking published Chat before a Coven release
+
+People get a new Coven before they get the Chat that supports it, so a Coven release waits for a check of the newest published Chat beside the exact Coven commit. The **Coven candidate** workflow runs it on hosted Macs, Linux and Windows. Give it the full Coven commit, the version it will be released as and the published Chat tag:
+
+```bash
+gh api -X POST repos/OpenCoven/chat/actions/workflows/coven-candidate.yml/dispatches \
+  -f ref=main -f 'inputs[coven_commit]=<40-character commit>' \
+  -f 'inputs[coven_version]=<x.y.z>' -f 'inputs[release]=<vX.Y.Z>'
+```
+
+Each lane builds that commit, installs the published Chat installer, and drives the window through setup, saved chats, the daemon refusal and recovery, a missing network, the shared engine and a database the newer Coven created. Read the row table in each lane's `results.md`. The build is unsigned, and the results are automation, not checks someone ran by hand.
+
+If a Chat already in use can't open a database the new Coven has changed, stop and report it on the Coven release issue. Otherwise propose `docs/cli-qualification/<commit>.json` for a person to review. Its `contract` is what `python3 scripts/check-chat-release.py <tag> --describe` prints in the Coven checkout. Publishing another Chat release makes that record stale, and Coven then needs a new one.
