@@ -9,6 +9,8 @@ declare global {
       calls: string[];
       inputs?: unknown[];
       finish?: (nextSessionId?: string) => void;
+      /** Append to both the active channel and the eventual saved transcript. */
+      appendDelta?: (text: string) => void;
       /** Mission, screen and lifecycle requests in order, for journeys to read back. */
       requests?: FixtureRequest[];
       /**
@@ -823,8 +825,15 @@ export async function installRuntimeFixture(
                   callback({ index, message });
                 });
                 running = true;
+                window.__covenFixture.appendDelta = (text) => {
+                  const message = { type: 'text_delta', session_id: session.id, text };
+                  const index = events.length;
+                  events.push(message);
+                  callback({ index, message });
+                };
                 return new Promise((resolve, reject) => {
                   rejectRun = (error) => {
+                    delete window.__covenFixture.appendDelta;
                     running = false;
                     if (handoffRecord) {
                       handoffRecord.status = 'stopped';
@@ -833,6 +842,7 @@ export async function installRuntimeFixture(
                     reject(error);
                   };
                   window.__covenFixture.finish = (nextSessionId) => {
+                    delete window.__covenFixture.appendDelta;
                     running = false;
                     if (handoffRecord) handoffRecord.status = 'finished';
                     events.push({ type: 'result', session_id: session.id, is_error: false });
