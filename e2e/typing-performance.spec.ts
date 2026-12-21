@@ -19,6 +19,8 @@ for (const [population, history] of [
     page,
     browserName,
   }) => {
+    // The long WebKit fixture can take 40 seconds on a hosted runner.
+    if (streaming) test.setTimeout(60_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.addInitScript(
       ({ size, history }) => {
