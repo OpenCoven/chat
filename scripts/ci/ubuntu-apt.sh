@@ -5,6 +5,8 @@
 #   bash scripts/ci/ubuntu-apt.sh package...
 #   bash scripts/ci/ubuntu-apt.sh --select-only package...   # choose a mirror, install nothing
 #
+#   bash scripts/ci/ubuntu-apt.sh --bounded-fetch package...  # packaged CI only
+#
 # Hosted runners have lost a different Ubuntu mirror on different days: Azure's
 # (#597), Canonical's DNS (#598), then kernel.org's (unreachable from runners on
 # 2026-11-11). So no single mirror is pinned. A mirror is used only once apt has
@@ -12,13 +14,17 @@
 # and apt verification are unchanged; only the host serving them changes.
 set -euo pipefail
 
+bounded=0
 select_only=0
 if [ "${1:-}" = --select-only ]; then
   select_only=1
   shift
+elif [ "${1:-}" = --bounded-fetch ]; then
+  bounded=1
+  shift
 fi
 if [ "$#" -eq 0 ]; then
-  echo "usage: $0 [--select-only] package..." >&2
+  echo "usage: $0 [--select-only|--bounded-fetch] package..." >&2
   exit 2
 fi
 
@@ -67,13 +73,31 @@ for mirror in "${mirrors[@]}"; do
   echo "Ubuntu mirror: trying $mirror"
   point_at "$mirror"
   # An unreachable mirror only warns here; serves_all is what decides.
-  sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update || true
+  if [ "$bounded" = 1 ]; then
+    # Three mirrors at most, 160s each including termination grace.
+    if ! sudo timeout -k 5s 50s apt-get -o Acquire::Retries=1 update; then
+      echo "::warning::Index update through $mirror failed or timed out"
+      continue
+    fi
+  else
+    sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update || true
+  fi
   if ! serves_all "$@"; then
     echo "::warning::Ubuntu mirror $mirror did not serve the packages; trying the next one"
     continue
   fi
   if [ "$select_only" = 1 ]; then
     echo "Ubuntu mirror: using $mirror"
+    exit 0
+  fi
+  if [ "$bounded" = 1 ]; then
+    # Only bound the download. Never interrupt dpkg or an install hook.
+    if ! sudo DEBIAN_FRONTEND=noninteractive timeout -k 5s 100s apt-get --download-only install -y "$@"; then
+      echo "::warning::Downloading through $mirror failed or timed out"
+      continue
+    fi
+    sudo DEBIAN_FRONTEND=noninteractive apt-get --no-download install -y "$@"
+    echo "Ubuntu mirror: installed through $mirror"
     exit 0
   fi
   if sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=2 install -y "$@"; then
