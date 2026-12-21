@@ -1,0 +1,27 @@
+{
+  "contract": {
+    "cli": {
+      "tag": "v0.5.4",
+      "commit": "75fbd0de70d22247c16b6b2a804a3fedf8d18d53",
+      "threads": "5a4f2321419b079ce97f822b7ed3bf97d7b25017",
+      "daemon": "coven.daemon.v1",
+      "engine": "0.9.3",
+      "engineLockSha256": "1e62c1b8b22298e9027be10897dcec579cd92e2d10dcac26321cf94460296791"
+    },
+    "chat": {
+      "preview": {
+        "tag": "v0.1.12",
+        "commit": "0f54c4a506ff0320fd028a687d5a3431e212e944",
+        "releaseId": 486868095
+      }
+    }
+  },
+  "evidence": "https://github.com/OpenCoven/chat/issues/1046#issuecomment-7902840990",
+  "passed": {
+    "migration": true,
+    "daemon": true,
+    "engine": true,
+    "onboarding": true,
+    "continuity": true
+  }
+}
