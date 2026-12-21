@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   CovenRunEvent,
@@ -14,6 +14,7 @@ import { DEFAULT_PREFERENCES, type RunOptions, runOptions } from './preferences'
 
 const counters = vi.hoisted(() => ({
   layoutRenders: 0,
+  observe: vi.fn<(session: string, loading: boolean) => void>(),
   roster: [] as ChatLayoutProps['familiars'],
 }));
 /** What the mock layout hands `onSend`, as the real one hands the reader's Settings. */
@@ -29,6 +30,9 @@ vi.mock('./chat-layout', () => ({
 }));
 
 function MockLayout(props: ChatLayoutProps) {
+  useLayoutEffect(() => {
+    counters.observe(props.sessionId, Boolean(props.loading));
+  });
   return (
     <div>
       {props.familiars
@@ -1186,6 +1190,30 @@ describe('canonical familiar controller', () => {
     );
     expect(screen.queryByText('Stale response')).not.toBeInTheDocument();
   });
+
+  it.each(['failed reply', 'familiar switch'])(
+    'locks the changed head on its first commit after a %s',
+    async (reason) => {
+      const api = runtime();
+      const reading = deferred<CovenSessionRead>();
+      await ready(api);
+      const next = reason === 'failed reply' ? { ...first, id: 'failed' } : second;
+      vi.mocked(api.readSession).mockReturnValueOnce(reading.promise);
+      counters.observe.mockClear();
+      if (reason === 'failed reply') {
+        vi.mocked(api.send).mockRejectedValueOnce(new Error('engine exited'));
+        vi.mocked(api.listSessions).mockResolvedValueOnce([next, second]);
+        draft('restore after error');
+        click('Send');
+      } else {
+        click('Other familiar');
+      }
+      await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
+      expect(counters.observe.mock.calls.find(([id]) => id === next.id)).toEqual([next.id, true]);
+      await act(async () => reading.resolve({ session: next, events: [] }));
+      expect(screen.getByRole('textbox')).toBeEnabled();
+    },
+  );
 
   it('keeps the field disabled after Stop through listing and a changed head read', async () => {
     const api = runtime();

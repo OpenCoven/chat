@@ -204,6 +204,13 @@ export function ChatApp({
   const settledSession = useRef('');
   const activeRun = useRef<{ id: string; cancelRequested: boolean; settled: boolean } | null>(null);
 
+  // Publish the lock with the selection. Waiting for the read effect exposes
+  // an editable composer for one commit before the new history is available.
+  function navigateForRead(next: Navigation) {
+    if (next.sessionId && next.sessionId !== navigationRef.current.sessionId) setLoading(true);
+    navigate(next);
+  }
+
   function navigate(next: Navigation) {
     const previous = navigationRef.current;
     navigationRef.current = next;
@@ -990,15 +997,7 @@ export function ChatApp({
             setSessions(nextSessions);
             const latest = navigationRef.current;
             const selected = selectCanonical(latest, familiars, nextSessions, archivedRef.current);
-            // On Stop, transfer the disabled state to the pending read in
-            // this same commit. Never focus an editor about to disappear.
-            if (
-              run.cancelRequested &&
-              selected.sessionId &&
-              selected.sessionId !== latest.sessionId
-            )
-              setLoading(true);
-            navigate(selected);
+            navigateForRead(selected);
           }
         } catch (failure) {
           if (lifetime.current === life) {
@@ -1378,7 +1377,7 @@ export function ChatApp({
           const { [id]: _seen, ...rest } = previous;
           return rest;
         });
-        navigate(
+        navigateForRead(
           selectCanonical(
             { ...navigationRef.current, familiarId: id },
             familiars,
