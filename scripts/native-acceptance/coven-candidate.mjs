@@ -64,7 +64,7 @@ const { values: options } = parseArgs({
     facts: { type: 'string' },
   },
 });
-const { CANDIDATE_COVEN, CANDIDATE_VERSION, CANDIDATE_COMMIT } = process.env;
+const { CANDIDATE_COVEN, CANDIDATE_COMPATIBLE, CANDIDATE_VERSION, CANDIDATE_COMMIT } = process.env;
 if (!options.app || !options.out || !CANDIDATE_COVEN || !CANDIDATE_VERSION || !CANDIDATE_COMMIT) {
   console.error(
     'Usage: CANDIDATE_COVEN=<dir> CANDIDATE_VERSION=<x.y.z> CANDIDATE_COMMIT=<sha> coven-candidate.mjs --app <installed binary> --out <dir>',
@@ -76,7 +76,7 @@ mkdirSync(out, { recursive: true });
 
 /** What the qualification record asks about, and the rows that answer it. */
 const PROVES = {
-  onboarding: ['setup-offline', 'setup'],
+  onboarding: ['starts', 'setup-offline', 'setup'],
   migration: ['migrate', 'alternate', 'new-store'],
   daemon: ['daemon', 'open-chat'],
   engine: ['engine', 'offline'],
@@ -98,10 +98,26 @@ const terminalBin = join(homedir(), '.local', 'bin');
 const candidate = join(terminalBin, EXE);
 mkdirSync(terminalBin, { recursive: true });
 if (existsSync(candidate)) throw new Error(`${candidate} already exists; use a disposable runner`);
-for (const name of readdirSync(resolve(CANDIDATE_COVEN))) {
-  if (!/^coven(?:-afs-serve)?(?:\.exe)?$/.test(name)) continue;
-  copyFileSync(join(resolve(CANDIDATE_COVEN), name), join(terminalBin, name));
-  chmodSync(join(terminalBin, name), 0o755);
+function installCandidate(directory) {
+  for (const name of readdirSync(resolve(directory))) {
+    if (!/^coven(?:-afs-serve)?(?:\.exe)?$/.test(name)) continue;
+    copyFileSync(join(resolve(directory), name), join(terminalBin, name));
+    chmodSync(join(terminalBin, name), 0o755);
+  }
+  const { status, error, stdout, stderr } = spawnSync(candidate, ['--version'], {
+    encoding: 'utf8',
+    timeout: 60_000,
+  });
+  return status === 0
+    ? { ok: true, said: stdout.trim() }
+    : { ok: false, said: (stderr || error?.message || `ended with ${status}`).trim() };
+}
+const started = installCandidate(CANDIDATE_COVEN);
+// The build Coven would release may not start on this system. That is a result in
+// itself; the other rows then use the same commit built for older systems.
+if (!started.ok && CANDIDATE_COMPATIBLE) {
+  const compatible = installCandidate(CANDIDATE_COMPATIBLE);
+  if (!compatible.ok) throw new Error(`Neither candidate build starts: ${compatible.said}`);
 }
 const candidateSha = sha256(candidate);
 
@@ -180,7 +196,8 @@ function must(cli, args, settings) {
   return result.stdout;
 }
 const json = (cli, args, settings) => JSON.parse(must(cli, [...args, '--json'], settings));
-const managed = () => covenCli();
+// Chat's own copy, whether or not it is there yet.
+const managed = () => covenCli({ exists: () => false });
 const profileOf = (env) => env.COVEN_HOME || join(homedir(), '.coven');
 const database = (env = online) => join(profileOf(env), 'coven.sqlite3');
 const list = (value) => (Array.isArray(value) ? value : (value.sessions ?? value.events ?? []));
@@ -241,35 +258,50 @@ function sessionDifferences(before, after) {
     .map(([id]) => (after[id] ? `${id} reads differently` : `${id} is missing`));
 }
 
-/** One turn from a terminal, as `coven run` with the arguments Chat passes. */
-function terminalTurn(cli, familiar, prompt, { from, env = online } = {}) {
+/**
+ * One turn from a terminal, as `coven run` with the arguments Chat passes. The model
+ * stand-in answers from this process, so this waits without blocking it.
+ */
+async function terminalTurn(cli, familiar, prompt, { from, env = online } = {}) {
   const cwd = join(profileOf(env), 'workspaces', 'familiars', familiar);
-  const known = new Set(
-    list(json(cli, ['sessions', '--all'], { env })).map((session) => session.id),
-  );
-  const stdout = must(
-    cli,
-    [
-      'run',
-      'coven-code',
-      '--stream-json',
-      '--permission',
-      'full',
-      '--cwd',
-      cwd,
-      '--max-turns',
-      '50',
-      ...(from ? ['--continue', from] : []),
-      '--familiar',
-      familiar,
-      '--title=Terminal check',
-      '--',
-      prompt,
-    ],
-    { env, cwd },
-  );
-  const added = list(json(cli, ['sessions', '--all'], { env })).filter(({ id }) => !known.has(id));
-  return { stdout, id: added[0]?.id ?? from };
+  const ids = () => list(json(cli, ['sessions', '--all'], { env })).map((session) => session.id);
+  const known = new Set(ids());
+  const args = [
+    'run',
+    'coven-code',
+    '--stream-json',
+    '--permission',
+    'full',
+    '--cwd',
+    cwd,
+    '--max-turns',
+    '50',
+    ...(from ? ['--continue', from] : []),
+    '--familiar',
+    familiar,
+    '--title=Terminal check',
+    '--',
+    prompt,
+  ];
+  const child = spawn(cli, args, { env, cwd, timeout: 180_000, stdio: ['ignore', 'pipe', 'pipe'] });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.setEncoding('utf8').on('data', (chunk) => {
+    stdout += chunk;
+  });
+  child.stderr.setEncoding('utf8').on('data', (chunk) => {
+    stderr += chunk;
+  });
+  const status = await new Promise((done) => {
+    child.on('error', (error) => done(error.message));
+    // A process the run leaves behind may keep the pipes open, so don't wait for those.
+    child.on('exit', (code, signal) => setTimeout(() => done(code ?? signal), 500));
+  });
+  if (status !== 0)
+    throw new Error(
+      `${cli === candidate ? 'candidate' : 'managed'} coven run ended with ${status}: ${stderr.trim().slice(0, 600)}`,
+    );
+  return { stdout, id: ids().find((id) => !known.has(id)) ?? from };
 }
 
 // ---- The window
@@ -483,7 +515,9 @@ const facts = {
     version: must(candidate, ['--version']).trim(),
     commit: CANDIDATE_COMMIT,
     sha256: candidateSha,
-    source: 'built from the public source on a hosted runner; unsigned and unpublished',
+    source: started.ok
+      ? 'built from the public source on a hosted runner; unsigned and unpublished'
+      : 'the same commit built on an older system, because the release build did not start here',
   },
 };
 const rows = [];
@@ -508,6 +542,10 @@ async function run(id, title, work) {
     if (ok === false) console.log(`  FAILED ${label}: ${JSON.stringify(value).slice(0, 1200)}`);
   rows.push(row);
   return row;
+}
+
+async function starts(row) {
+  row.check('the build Coven would release starts on this system', started.ok, started.said);
 }
 
 async function setupOffline(row) {
@@ -603,7 +641,7 @@ async function populate(row) {
     Object.assign(saved[name], conversation(name));
   }
   terminal.familiar = idOf(json(managed(), ['familiars']), TERMINAL);
-  const first = terminalTurn(managed(), terminal.familiar, `[[remember]] ${terminal.marker}`);
+  const first = await terminalTurn(managed(), terminal.familiar, `[[remember]] ${terminal.marker}`);
   terminal.id = first.id;
   row.check('the terminal turn finished', first.stdout.includes('Marker saved'));
   shot('populated');
@@ -746,7 +784,7 @@ async function alternate(row) {
   row.check('Chat quit normally', await quit());
   const before = readStore(database());
   const sessions = readSessions(managed());
-  const second = terminalTurn(candidate, terminal.familiar, '[[recall]] Recall it.', {
+  const second = await terminalTurn(candidate, terminal.familiar, '[[recall]] Recall it.', {
     from: terminal.id,
   });
   row.check(
@@ -763,7 +801,7 @@ async function alternate(row) {
   const between = checkStore(row, 'after the candidate wrote', before);
   must(managed(), ['daemon', 'restart']);
   row.note('daemon', await daemonHealth());
-  const third = terminalTurn(managed(), terminal.familiar, '[[recall]] Recall it again.', {
+  const third = await terminalTurn(managed(), terminal.familiar, '[[recall]] Recall it again.', {
     from: second.id,
   });
   row.check(
@@ -849,7 +887,7 @@ async function newStore(row) {
   must(candidate, ['familiars', 'create', '--json', '--', NEW_STORE], { env });
   const familiar = idOf(json(candidate, ['familiars'], { env }), NEW_STORE);
   const value = marker();
-  const first = terminalTurn(candidate, familiar, `[[remember]] ${value}`, { env });
+  const first = await terminalTurn(candidate, familiar, `[[remember]] ${value}`, { env });
   must(candidate, ['daemon', 'start'], { env });
   row.note('daemon', await daemonHealth(env));
   must(candidate, ['daemon', 'stop'], { env });
@@ -863,7 +901,7 @@ async function newStore(row) {
       sessionDifferences(sessions, readSessions(managed(), env)),
       [],
     );
-    const second = terminalTurn(managed(), familiar, '[[recall]] Recall it.', {
+    const second = await terminalTurn(managed(), familiar, '[[recall]] Recall it.', {
       env,
       from: first.id,
     });
@@ -896,6 +934,7 @@ async function drive() {
   FRAME.h = Math.min(820, screen.h - 120);
   facts.screen = screen;
 
+  await run('starts', 'The candidate starts on this system', starts);
   await run('setup-offline', 'First run beside the newer Coven, without a network', setupOffline);
   await quit();
   const ready = await run('setup', 'Chat installs and selects its own Coven', setup);

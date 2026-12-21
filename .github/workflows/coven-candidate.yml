@@ -28,12 +28,18 @@ on:
         description: Published Chat tag to drive, for example v0.1.12.
         required: true
         type: string
+      builds_from:
+        description: Optional earlier run ID of this workflow. Reuses its Coven builds instead of building again.
+        required: false
+        type: string
   # Only while this workflow is being built: a dispatch needs it on main first.
   push:
     branches: [test/1046-coven-054-qualification]
 
 permissions:
   contents: read
+  # Downloads the Coven builds of an earlier run.
+  actions: read
 
 env:
   COVEN_COMMIT: ${{ inputs.coven_commit || '40484fe372db08a9bfa238adeb95a1c2fb92416c' }}
@@ -42,7 +48,8 @@ env:
 
 jobs:
   build:
-    name: Build Coven (${{ matrix.target }})
+    name: Build Coven (${{ matrix.target }}${{ matrix.suffix }})
+    if: inputs.builds_from == ''
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -54,6 +61,8 @@ jobs:
           - { runner: macos-15-intel, target: x86_64-apple-darwin }
           - { runner: ubuntu-latest, target: x86_64-unknown-linux-gnu }
           - { runner: windows-latest, target: x86_64-pc-windows-msvc }
+          # Lets the Linux lanes go on when the build above needs a newer glibc than theirs.
+          - { runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu, suffix: -ubuntu-24.04 }
     defaults:
       run:
         shell: bash
@@ -97,10 +106,13 @@ jobs:
           ./coven --version | tee version.txt
           grep -F "$COVEN_VERSION" version.txt
           { echo "commit $COVEN_COMMIT"; rustc --version; echo "$ImageOS $ImageVersion"; } | tee build.txt
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            echo "needs $(objdump -T coven | grep -v ' w ' | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)" | tee -a build.txt
+          fi
           if [[ "$RUNNER_OS" == macOS ]]; then shasum -a 256 coven*; else sha256sum coven*; fi | tee SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: coven-${{ matrix.target }}
+          name: coven-${{ matrix.target }}${{ matrix.suffix }}
           path: ${{ runner.temp }}/coven
           if-no-files-found: error
 
@@ -135,11 +147,25 @@ jobs:
         with:
           name: coven-${{ matrix.target }}
           path: coven-candidate
+          run-id: ${{ inputs.builds_from || github.run_id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: runner.os == 'Linux'
+        with:
+          name: coven-${{ matrix.target }}-ubuntu-24.04
+          path: coven-compatible
+          run-id: ${{ inputs.builds_from || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Choose the candidate
         shell: bash
         run: |
           set -euo pipefail
           { echo "CANDIDATE_VERSION=$COVEN_VERSION"; echo "CANDIDATE_COMMIT=$COVEN_COMMIT"; } >> "$GITHUB_ENV"
+          grep -qx "commit $COVEN_COMMIT" coven-candidate/build.txt
+          if [[ -d coven-compatible ]]; then
+            grep -qx "commit $COVEN_COMMIT" coven-compatible/build.txt
+            echo "CANDIDATE_COMPATIBLE=$PWD/coven-compatible" >> "$GITHUB_ENV"
+          fi
           cat coven-candidate/build.txt coven-candidate/SHA256SUMS
       - name: Choose an Ubuntu mirror that serves the lane's packages
         if: runner.os == 'Linux'
