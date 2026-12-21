@@ -192,6 +192,7 @@ export type ChatLayoutProps = Readonly<{
   onRefreshProjectAccess?: () => Promise<void>;
   loading: boolean;
   cancelling: boolean;
+  reconciling?: boolean;
   error: string;
   /** Clears the error notice; absent when the host cannot clear it. */
   onDismissError?: () => void;
@@ -1216,6 +1217,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   const name = familiar?.name ?? 'Coven';
   // A run belongs to the familiar it was sent to, not to whichever is shown.
   const runFamiliarId = props.busy ? props.runFamiliarId || props.familiarId : '';
+  const checking = props.busy && Boolean(props.reconciling);
   const runHere = props.busy && runFamiliarId === props.familiarId;
   const runName =
     props.familiars.find((item) => item.id === runFamiliarId)?.name ?? 'Another familiar';
@@ -1522,7 +1524,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   // A run whose newest event is an unfinished tool call is running that tool,
   // and the status says so instead of "responding".
   const runningTool =
-    runHere && lastMessage?.tool && lastMessage.tool.result === undefined
+    runHere && !checking && lastMessage?.tool && lastMessage.tool.result === undefined
       ? lastMessage.tool.name
       : undefined;
   // Consecutive tool rows render as one activity list; the transcript is
@@ -1584,7 +1586,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   // then the find bar, wherever focus is. Only then does it stop a run, and only
   // this chat's: a run in another chat stays with its own Stop control.
   useWindowEscape(findOpen && !scrim, closeFind);
-  useWindowEscape(runHere && !props.cancelling && !scrim && !findOpen, props.onCancel);
+  useWindowEscape(runHere && !checking && !props.cancelling && !scrim && !findOpen, props.onCancel);
   function stepFind(direction: 1 | -1) {
     if (!matches.length) return;
     setFindAt(
@@ -1624,7 +1626,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   // Streaming prose is its own sign of life; the live row covers every other
   // moment of a run, from the send until the first token or tool.
   const liveRow =
-    runHere && !(lastMessage?.role === 'assistant' && lastMessage.text)
+    runHere && !checking && !(lastMessage?.role === 'assistant' && lastMessage.text)
       ? liveRowText(
           name,
           props.cancelling,
@@ -1939,9 +1941,11 @@ export function ChatLayout(props: ChatLayoutProps) {
                   // name, so a screen reader moving down the list hears which
                   // familiar is busy and where a message waits unsent (#808).
                   const state = live
-                    ? props.cancelling
-                      ? 'stopping'
-                      : 'responding'
+                    ? checking
+                      ? 'checking saved chat'
+                      : props.cancelling
+                        ? 'stopping'
+                        : 'responding'
                     : asks
                       ? 'asks for permission'
                       : done
@@ -1979,7 +1983,11 @@ export function ChatLayout(props: ChatLayoutProps) {
                           <span className="fr-conv-title">{item.name}</span>
                           {live ? (
                             <span className="fr-conv-time coven-agent-live">
-                              {props.cancelling ? 'Stopping…' : 'Responding…'}
+                              {checking
+                                ? 'Checking…'
+                                : props.cancelling
+                                  ? 'Stopping…'
+                                  : 'Responding…'}
                             </span>
                           ) : asks ? (
                             <span className="fr-conv-time coven-agent-asks">Asks permission</span>
@@ -2451,17 +2459,23 @@ export function ChatLayout(props: ChatLayoutProps) {
               {props.busy && (
                 <p className="coven-run-status">
                   <output>
-                    {runStatusText(name, runName, runHere, props.cancelling, runningTool)}
+                    {checking
+                      ? `Checking ${runName}'s saved chat…`
+                      : runStatusText(name, runName, runHere, props.cancelling, runningTool)}
                   </output>
                   {/* Beside the live region, not in it: it would be read out every second. */}
-                  {elapsed ? <span className="coven-run-elapsed"> · {elapsed}</span> : null}
+                  {elapsed && !checking ? (
+                    <span className="coven-run-elapsed"> · {elapsed}</span>
+                  ) : null}
                 </p>
               )}
               {/* The placeholder says this until there's a draft to cover it. Always
                   rendered during a run, so the words are announced when they appear. */}
               {runHere && (
                 <p className="coven-run-note" aria-live="polite">
-                  {!props.cancelling && (props.draft.trim() || props.attachments?.length)
+                  {!checking &&
+                  !props.cancelling &&
+                  (props.draft.trim() || props.attachments?.length)
                     ? DRAFT_WAITS_NOTE
                     : null}
                 </p>
@@ -2471,7 +2485,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                   This familiar chat is archived. Restore it to continue the conversation.
                 </p>
               )}
-              {props.busy && composerDisabled && (
+              {props.busy && !checking && composerDisabled && (
                 <div className="coven-run-actions">
                   <FamButton size="sm" onClick={props.onCancel} disabled={props.cancelling}>
                     Stop run
@@ -2502,12 +2516,16 @@ export function ChatLayout(props: ChatLayoutProps) {
                   minRows={1}
                   attachmentIcon="plus"
                   sendIcon
-                  stopOnEscape={runHere}
+                  stopOnEscape={runHere && !checking}
                   value={props.draft}
                   onValueChange={props.onDraft}
                   label={composer.label}
                   placeholder={
-                    runHere && !composerDisabled ? RUNNING_PLACEHOLDER : composer.placeholder
+                    checking && !composerDisabled
+                      ? 'Draft your next message…'
+                      : runHere && !composerDisabled
+                        ? RUNNING_PLACEHOLDER
+                        : composer.placeholder
                   }
                   onSend={() => props.onSend(run)}
                   {...(oversize
@@ -2518,7 +2536,8 @@ export function ChatLayout(props: ChatLayoutProps) {
                         },
                       }
                     : {})}
-                  running={props.busy && !composerDisabled}
+                  running={props.busy && !checking && !composerDisabled}
+                  sendBlocked={checking}
                   onStop={() => {
                     // The Stop control goes away with the run, so its focus comes here too.
                     if (
@@ -2813,9 +2832,11 @@ export function ChatLayout(props: ChatLayoutProps) {
                             ? session.archived
                               ? 'Archived'
                               : 'Active'
-                            : runHere
-                              ? 'Starting'
-                              : 'Not started'}
+                            : runHere && checking
+                              ? 'Checking saved chat'
+                              : runHere
+                                ? 'Starting'
+                                : 'Not started'}
                         </span>
                       </div>
                       <div className="fr-row">
@@ -2900,13 +2921,15 @@ export function ChatLayout(props: ChatLayoutProps) {
                       <span className="fr-row-value">
                         {!props.busy
                           ? 'Idle'
-                          : !runHere
-                            ? `${runName} is responding in another chat`
-                            : props.cancelling
-                              ? 'Stopping'
-                              : runningTool
-                                ? `Running ${runningTool}`
-                                : `${name} is responding`}
+                          : checking
+                            ? `Checking ${runName}'s saved chat`
+                            : !runHere
+                              ? `${runName} is responding in another chat`
+                              : props.cancelling
+                                ? 'Stopping'
+                                : runningTool
+                                  ? `Running ${runningTool}`
+                                  : `${name} is responding`}
                       </span>
                     </div>
                     {props.lastRun ? (
@@ -3039,8 +3062,9 @@ export function ChatLayout(props: ChatLayoutProps) {
             initialBrief={unsentBriefs.current.get(familiar.id) ?? props.draft}
             {...(props.busy
               ? {
-                  blocked:
-                    'A run is going. Chat runs one at a time, so wait for it to finish or stop it, then send the handoff.',
+                  blocked: checking
+                    ? 'Wait for Chat to finish checking the saved conversation before sending the handoff.'
+                    : 'A run is going. Chat runs one at a time, so wait for it to finish or stop it, then send the handoff.',
                 }
               : {})}
             onSend={(to, brief) => {
