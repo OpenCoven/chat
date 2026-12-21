@@ -884,7 +884,9 @@ export function ChatApp({
       const request = readId.current;
       // The stream identifies a candidate only. The host checks the current
       // head and its captured parent under the same lock as a history read.
-      const requestedDepth = navigationRef.current.familiarId === current.familiarId ? depth : 1;
+      // The depth on screen now. The run may have started before the reader left and returned.
+      const requestedDepth =
+        navigationRef.current.familiarId === current.familiarId ? depthRef.current : 1;
       const saved = await runtime
         .readSession(successor, requestedDepth, current.sessionId)
         .catch(() => null);

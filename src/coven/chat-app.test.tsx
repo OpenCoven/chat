@@ -850,6 +850,37 @@ describe('canonical familiar controller', () => {
     expect(screen.queryByText('Private second reply')).toBeNull();
   });
 
+  it('reads the saved turn at the depth on screen after leaving and returning', async () => {
+    const api = runtime();
+    const next = { ...first, id: 'saved' };
+    const sending = deferred<void>();
+    vi.mocked(api.readSession).mockImplementation(async (id, depth) => ({
+      session: id === next.id ? next : id === second.id ? second : first,
+      events: depth === 2 ? [{ type: 'output', text: 'Earlier turn', session_id: first.id }] : [],
+      hasMore: true,
+    }));
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => {
+      await sending.promise;
+      return {
+        runId,
+        sessionId: next.id,
+        events: [{ type: 'system', subtype: 'init', session_id: next.id }],
+      };
+    });
+    await ready(api);
+    click('Load earlier turns');
+    await screen.findByText('Earlier turn');
+    draft('keep reading');
+    click('Send');
+    click('Other familiar');
+    click('First familiar');
+    await waitFor(() => expect(screen.queryByText('Earlier turn')).toBeNull());
+    await act(async () => sending.resolve());
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
+    expect(api.readSession).toHaveBeenCalledWith(next.id, 1, first.id);
+    expect(screen.queryByText('Earlier turn')).toBeNull();
+  });
+
   it('keeps the requested depth on the single parent-verified successor read', async () => {
     const api = runtime();
     const next = { ...first, id: 'saved' };
