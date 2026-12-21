@@ -152,3 +152,29 @@ test('a transient observation failure retries once without filling gaps with old
   expect(() => snapshot(collect)).toThrow('unavailable');
   expect(collect).toHaveBeenCalledTimes(2);
 });
+
+test('interruptions record only the signal and always run cleanup even if saving fails', async () => {
+  const handlers = new Map<string, () => void>();
+  const finish = vi.fn(async () => {});
+  const exit = vi.fn();
+  const report = {};
+  const save = vi.fn(() => {
+    throw Error('disk full');
+  });
+  runInNewContext(
+    controller.slice(controller.indexOf('let interrupted ='), controller.indexOf('// A signal')),
+    {
+      process: { once: handlers.set.bind(handlers), exit },
+      report,
+      save,
+      console: { error: vi.fn() },
+      finish,
+    },
+  );
+  handlers.get('SIGTERM')?.();
+  await Promise.resolve();
+  expect(report).toEqual({ failure: { source: 'SIGTERM', at: expect.any(Number) } });
+  expect(save).toHaveBeenCalledOnce();
+  expect(finish).toHaveBeenCalledOnce();
+  expect(exit).toHaveBeenCalledWith(1);
+});

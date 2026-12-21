@@ -423,6 +423,13 @@ for (const signal of ['SIGINT', 'SIGTERM'])
   process.once(signal, () => {
     interrupted = true;
     process.exitCode = 1;
+    report.failure ??= { source: signal, at: Date.now() };
+    try {
+      save();
+    } catch {
+      // A full disk must not prevent cleanup.
+      console.error('Could not save the interruption record');
+    }
     finish().finally(() => process.exit(1));
   });
 // A signal can stop a child while the main promise is still awaiting it.
