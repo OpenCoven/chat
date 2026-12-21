@@ -499,22 +499,33 @@ fn check_selected(selected: &Path, release: &str, claude: SignIn) -> Value {
     let version =
         Some(shown_version(release)).filter(|version| !version.is_empty() && version.len() <= 256);
     let installed_engine = selected_engine_status(selected);
-    let familiars = selected_json(selected, &["familiars", "--json"], &AtomicBool::new(false))
-        .ok()
-        .and_then(|value| value.as_array().map(Vec::len));
-    let mut coven = coven_report(
-        crate::coven_runtime::selected_cli_takes_run_budgets(selected),
-        Some(selected),
-        version.as_deref(),
-    );
-    let engine_path = installed_engine.path.as_deref();
-    // Ask the engine directly, as `coven run` starts it, so the answer reflects
-    // the sign-in a chat run will actually use.
-    let engine = json_sign_in(
-        engine_path.map(child_env::managed_engine_command),
-        &["auth", "status", "--json"],
-    );
-    let chatgpt = exit_code_sign_in(engine_path, &["codex", "status"]);
+    // The audit and engine lookup finish before either branch starts. Keep
+    // each executable's probes in order and join both before reporting.
+    let (familiars, takes_budgets, (engine, chatgpt)) = std::thread::scope(|scope| {
+        let sign_in = || {
+            let path = installed_engine.path.as_deref();
+            let engine = json_sign_in(
+                path.map(child_env::managed_engine_command),
+                &["auth", "status", "--json"],
+            );
+            (engine, exit_code_sign_in(path, &["codex", "status"]))
+        };
+        let worker = installed_engine.path.as_ref().and_then(|_| {
+            std::thread::Builder::new()
+                .spawn_scoped(scope, sign_in)
+                .ok()
+        });
+        let familiars = selected_json(selected, &["familiars", "--json"], &AtomicBool::new(false))
+            .ok()
+            .and_then(|value| value.as_array().map(Vec::len));
+        let takes_budgets = crate::coven_runtime::selected_cli_takes_run_budgets(selected);
+        let result = match worker {
+            Some(handle) => handle.join().unwrap_or((SignIn::Unknown, SignIn::Unknown)),
+            None => sign_in(),
+        };
+        (familiars, takes_budgets, result)
+    });
+    let mut coven = coven_report(takes_budgets, Some(selected), version.as_deref());
     if let Some(version) = version {
         coven["version"] = Value::String(version);
     }
@@ -893,6 +904,41 @@ pub(crate) fn setup_cancel(run_id: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn setup_joins_independent_probes_and_preserves_sign_in() {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        let temp = tempfile::tempdir().unwrap();
+        let cli = temp.path().join("coven");
+        fs::write(&cli, r#"#!/bin/sh
+wait_for() {
+  n=0
+  until [ -f "$1" ]; do
+    n=$((n+1))
+    [ "$n" -le 150 ] || exit 2
+    sleep 0.02
+  done
+}
+case "$*" in
+  'config paths --json') echo '{"schema":"coven.config.paths","version":1,"surfaces":[{"id":"store.session_ledger","status":"resolved","path":"'"$0"'.sqlite3"}]}' ;;
+  'engine status --json') echo '{"installed":true,"path":"'"$0"'","version":"0.9.4"}' ;;
+  'familiars --json') touch "$0.list"; wait_for "$0.auth"; echo '[{}]' ;;
+  'adapter list --json') echo '[{"id":"coven-code","run_budget":{"version":1,"flag":"--max-turns"}}]' ;;
+  'auth status --json') touch "$0.auth"; wait_for "$0.list"; echo '{"loggedIn":true}' ;;
+  'codex status') exit 1 ;;
+  *) exit 2 ;;
+esac
+"#).unwrap();
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+        let release = format!("coven v{}", crate::coven_install::COVEN_VERSION);
+        let report = check_selected(&cli, &release, SignIn::Unknown);
+        assert_eq!(report["familiar"]["count"], 1);
+        assert_eq!(report["coven"]["ok"], true);
+        assert_eq!(report["signIn"]["engine"], "signed-in");
+        assert_eq!(report["signIn"]["chatgpt"], "signed-out");
+        assert_eq!(report["signIn"]["claude"], "unknown");
+    }
 
     #[cfg(unix)]
     #[test]
