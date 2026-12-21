@@ -466,11 +466,9 @@ took. It also counts the messages you sent, the replies, and the tool calls (wit
 breakdown by tool) in the loaded transcript. This CLI integration doesn't report tokens, cost, or
 timing.
 
-When Chat holds only the most recent part of a chat's history, a quiet line at the top of the
-thread says so. Nothing has failed, so it isn't an error notice. **Load earlier turns** reads the
-chat again with two, three, and then four times the usual budget of sessions and bytes, and keeps
-the transcript on screen, with your place in it, while it loads. Past that, the line points you to
-the Coven CLI for the rest. Opening another chat starts again from the usual budget.
+When Chat holds only the most recent part of a chat's history, a quiet line at the top of the thread says so. Nothing has failed, so it isn't an error notice. **Load earlier turns** reads the chat again with two, three, and then four times the usual budget of sessions and bytes, and keeps the transcript on screen, with your place in it, while it loads. Past that, the line points you to the Coven CLI for the rest. Opening another chat starts again from the usual budget.
+
+If you scroll up during a reply, Chat keeps the same history budget when it verifies the saved conversation. It keeps your place when the passage is still present and can be identified uniquely. **Jump to latest** returns keyboard focus to the conversation. Its new-message count excludes earlier turns you loaded.
 
 Chat and Cave are separate applications. There's no Cave import action or runtime import command,
 and Cave history doesn't appear in Chat. Chat doesn't automatically delete previously saved import
