@@ -6,18 +6,26 @@ type LifecycleProps = {
   id: string;
   title: string;
   archived: boolean;
+  cliArchived?: boolean;
   disabled: boolean;
   pending: boolean;
   error: string;
   onChange: (next: ChatLifecycle) => void;
 };
 
-/** The header's share of the lifecycle: only what lets an archived chat send again. */
-export function ChatLifecycleControls({ archived, disabled, onChange }: LifecycleProps) {
+/** The header's share of the lifecycle: restore a locally archived chat to the sidebar. */
+export function ChatLifecycleControls({
+  archived,
+  cliArchived,
+  disabled,
+  onChange,
+}: LifecycleProps) {
   if (!archived) return null;
   return (
     <div className="coven-lifecycle">
-      <span className="coven-archived-label">Archived · restore to send</span>
+      <span className="coven-archived-label">
+        {cliArchived ? 'Restore to sidebar · stays read-only' : 'Archived · restore to send'}
+      </span>
       <button
         type="button"
         className="fr-btn fr-btn--secondary"

@@ -1461,6 +1461,42 @@ describe('handing off to another familiar', () => {
     );
   });
 
+  it('keeps the editor locked when the selected read newly reports a CLI archive', async () => {
+    const api = runtime();
+    vi.mocked(api.readSession).mockResolvedValueOnce({
+      session: { ...first, cliArchived: true },
+      events: [{ type: 'text_delta', text: 'Preserved history' }],
+    });
+    await act(async () => {
+      render(<ChatApp runtime={api} />);
+    });
+    await screen.findByText('Preserved history');
+    expect(screen.getByRole('textbox')).toBeDisabled();
+  });
+
+  it('keeps CLI-archived history readable without offering a send or local restore', async () => {
+    const api = runtime();
+    vi.mocked(api.listSessions).mockResolvedValue([{ ...first, cliArchived: true }, second]);
+    await act(async () => {
+      render(<ChatApp runtime={api} />);
+    });
+    await waitFor(() => expect(api.readSession).toHaveBeenCalledWith(first.id));
+    expect(screen.getByRole('textbox')).toBeDisabled();
+    expect(screen.getByTestId('head')).toHaveTextContent(first.id);
+    click('Other familiar');
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    expect(api.send).not.toHaveBeenCalled();
+  });
+
+  it('rejects a handoff to a CLI-archived receiver', async () => {
+    const api = runtime();
+    vi.mocked(api.listSessions).mockResolvedValue([first, { ...second, cliArchived: true }]);
+    await ready(api);
+    click('Hand off to other');
+    expect(screen.getByTestId('error')).toHaveTextContent('archived in Coven');
+    expect(api.send).not.toHaveBeenCalled();
+  });
+
   it('refuses to hand work to an archived chat', async () => {
     const api = runtime();
     vi.mocked(api.listSessions).mockResolvedValue([first, { ...second, archived: true }]);
