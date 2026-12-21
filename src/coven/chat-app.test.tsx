@@ -66,6 +66,7 @@ function MockLayout(props: ChatLayoutProps) {
       <output data-testid="head">{props.sessionId}</output>
       <output data-testid="familiar">{props.familiarId}</output>
       <output data-testid="run-familiar">{props.busy ? props.runFamiliarId : 'idle'}</output>
+      <output data-testid="checking">{String(props.reconciling)}</output>
       <output data-testid="drafts">{JSON.stringify(props.drafts ?? {})}</output>
       <output data-testid="finished">{JSON.stringify(props.finished ?? {})}</output>
       <output data-testid="last-run">{props.lastRun ? props.lastRun.outcome : 'none'}</output>
@@ -89,7 +90,7 @@ function MockLayout(props: ChatLayoutProps) {
       <textarea
         aria-label="Draft"
         value={props.draft}
-        disabled={!props.ready || props.loading}
+        disabled={!props.ready || props.loading || props.cancelling}
         onChange={(event) => props.onDraft(event.target.value)}
       />
       <button type="button" onClick={() => props.onHandOff?.('g', 'Take this on.', choice.value)}>
@@ -1062,6 +1063,33 @@ describe('canonical familiar controller', () => {
       pending.resolve({ session: first, events: [{ type: 'text_delta', text: 'Stale response' }] }),
     );
     expect(screen.queryByText('Stale response')).not.toBeInTheDocument();
+  });
+
+  it('keeps the field disabled after Stop through listing and a changed head read', async () => {
+    const api = runtime();
+    const pending = deferred<CovenRunResult>();
+    const listing = deferred<CovenSession[]>();
+    const reading = deferred<CovenSessionRead>();
+    const next = { ...first, id: 'stopped', status: 'failed' };
+    await ready(api);
+    vi.mocked(api.send).mockReturnValueOnce(pending.promise);
+    vi.mocked(api.listSessions).mockReturnValueOnce(listing.promise);
+    vi.mocked(api.readSession).mockReturnValueOnce(reading.promise);
+    draft('restore on stop');
+    click('Send');
+    click('Stop');
+    await act(async () => pending.reject(new Error('Cancelled')));
+    expect(screen.getByTestId('checking')).toHaveTextContent('true');
+    expect(screen.getByRole('textbox')).toBeDisabled();
+    const file = new File(['abc'], 'blocked.txt');
+    fireEvent.change(screen.getByLabelText('Attach'), { target: { files: [file] } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Wait for Chat to finish checking');
+    await act(async () => listing.resolve([next, second]));
+    expect(screen.getByRole('textbox')).toBeDisabled();
+    await act(async () => reading.resolve({ session: next, events: [] }));
+    expect(screen.getByRole('textbox')).toBeEnabled();
+    expect(screen.getByRole('textbox')).toHaveValue('restore on stop');
+    expect(api.send).toHaveBeenCalledTimes(1);
   });
 
   it('explains blocked attachment attempts during a reply without reading the file', async () => {

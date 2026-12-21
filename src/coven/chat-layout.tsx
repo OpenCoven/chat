@@ -1426,7 +1426,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   // A run whose newest event is an unfinished tool call is running that tool,
   // and the status says so instead of "responding".
   const runningTool =
-    runHere && lastMessage?.tool && lastMessage.tool.result === undefined
+    runHere && !checking && lastMessage?.tool && lastMessage.tool.result === undefined
       ? lastMessage.tool.name
       : undefined;
   // Consecutive tool rows render as one activity list; the transcript is

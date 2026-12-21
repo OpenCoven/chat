@@ -967,9 +967,17 @@ export function ChatApp({
           const nextSessions = (await settleSuccessor()) ? null : await runtime.listSessions();
           if (nextSessions && lifetime.current === life) {
             setSessions(nextSessions);
-            navigate(
-              selectCanonical(navigationRef.current, familiars, nextSessions, archivedRef.current),
-            );
+            const latest = navigationRef.current;
+            const selected = selectCanonical(latest, familiars, nextSessions, archivedRef.current);
+            // On Stop, transfer the disabled state to the pending read in
+            // this same commit. Never focus an editor about to disappear.
+            if (
+              run.cancelRequested &&
+              selected.sessionId &&
+              selected.sessionId !== latest.sessionId
+            )
+              setLoading(true);
+            navigate(selected);
           }
         } catch (failure) {
           if (lifetime.current === life) {
@@ -1031,7 +1039,11 @@ export function ChatApp({
     // A blocked attach used to return silently, leaving no chip and no banner —
     // the "I can't tell if it attached" case. Surface the reason instead.
     if (activeRun.current) {
-      setError('Finish or stop the current reply before attaching a file.');
+      setError(
+        reconciling
+          ? 'Wait for Chat to finish checking the saved chat before attaching a file.'
+          : 'Finish or stop the current reply before attaching a file.',
+      );
       return;
     }
     if (lifecyclePending.current || selecting.current) return;
@@ -1303,7 +1315,7 @@ export function ChatApp({
       finished={finished}
       loading={loading}
       reconciling={reconciling && !phoneRun}
-      cancelling={cancelling && (!reconciling || Boolean(phoneRun))}
+      cancelling={cancelling}
       error={error || unavailableError || runOutputs[draftKey(navigation)]?.error || ''}
       // A failed run restores what it was sent; the notice can send it again.
       {...(runOutputs[draftKey(navigation)]?.error &&

@@ -1353,6 +1353,8 @@ describe('live run row', () => {
     view.rerender(<ChatLayout {...props()} cancelling messages={[tool('1', 'Bash')]} />);
     // The sidebar row marks the run as stopping too; this asserts the live row.
     expect(within(screen.getByRole('log')).getByText('Stopping…')).toBeVisible();
+    view.rerender(<ChatLayout {...props()} reconciling messages={[tool('1', 'Bash')]} />);
+    expect(screen.queryByText('running')).toBeNull();
   });
 });
 
