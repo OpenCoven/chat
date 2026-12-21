@@ -12,6 +12,7 @@ import { instrument } from './launch-trace.mjs';
 import { pairedProfiles } from './paired-profiles.mjs';
 import { watchProfile } from './profile-interrupt.mjs';
 import { fixtureStages } from './observer-stages.mjs';
+import { nativeStages } from './native-stages.mjs';
 import { Lane, runPending } from './rows.mjs';
 import { verifySuccessor } from './successor.mjs';
 import { idOf } from './unavailable-row.mjs';
@@ -21,7 +22,10 @@ assert.equal(process.platform, 'darwin');
 assert(cli && engine, 'Pass paths to the Coven 0.5.3 and coven-code 0.9.4 binaries');
 assert(Number.isSafeInteger(+count) && +count > 0, 'Expected a positive sample count');
 
-const target = resolve(process.env.CARGO_TARGET_DIR || 'src-tauri/target');
+const profile = process.env.CHAT_DESKTOP_STAGES === '1';
+assert(!profile || !mode, 'Host stages cannot be mixed with a paired comparison');
+const root = resolve(process.env.CARGO_TARGET_DIR || 'src-tauri/target');
+const target = profile ? join(root, 'synthetic-stages') : root;
 const binary = join(target, 'release/opencoven-chat');
 const out = mkdtempSync('/tmp/chat-perf-');
 const driver = join(out, 'driver');
@@ -77,6 +81,27 @@ async function measure(home, port, binary, results, save, stages) {
     monitor.signal.throwIfAborted();
     return callDriver(...args);
   };
+  let probes;
+  let launchStart;
+  let drained;
+  let launchRow;
+  async function finishLaunch(expectedTurns) {
+    await stop();
+    if (!probes) return;
+    let timer;
+    try {
+      await Promise.race([
+        drained,
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Native profile drain timed out')), 3000);
+        }),
+      ]);
+      launchRow.native = probes.finish(launchStart, expectedTurns);
+    } finally {
+      clearTimeout(timer);
+      child.stdout.destroy();
+    }
+  }
   async function stop() {
     if (!child || child.exitCode !== null || child.signalCode) return;
     const exit = once(child, 'exit');
@@ -91,8 +116,21 @@ async function measure(home, port, binary, results, save, stages) {
   async function launch(stage) {
     const offset = trace().length;
     const start = performance.now();
+    launchStart = start;
+    if (profile) {
+      probes = nativeStages();
+      env.CHAT_SYNTHETIC_PROFILE = '1';
+    }
     monitor.signal.throwIfAborted();
-    child = spawn(binary, [], { cwd: home, env, stdio: 'ignore' });
+    child = spawn(binary, [], {
+      cwd: home,
+      env,
+      stdio: profile ? ['ignore', 'pipe', 'ignore'] : 'ignore',
+    });
+    if (profile) {
+      drained = new Promise((resolve) => child.stdout.once('end', resolve));
+      child.stdout.on('data', probes.write);
+    }
     await once(child, 'spawn');
     const app = new App(native, child.pid);
     await until(
@@ -133,6 +171,7 @@ async function measure(home, port, binary, results, save, stages) {
       ms: performance.now() - start,
       processes: trace().length - offset,
     });
+    launchRow = results.at(-1);
     save();
     return { app, lane };
   }
@@ -193,12 +232,13 @@ async function measure(home, port, binary, results, save, stages) {
       });
       save();
     }
-    await stop();
+    await finishLaunch(9);
     await launch('reopen');
     assert(
       verifySuccessor(home, familiar, history.slice(0, -1)) === history.at(-1),
       'Head changed on reopen',
     );
+    await finishLaunch(0);
     assert.equal(native.restarts.length, 0, 'Accessibility driver restarted');
   } finally {
     try {
@@ -240,6 +280,7 @@ try {
         'pnpm',
         'app:build',
         '--no-bundle',
+        ...(profile ? ['--features', 'desktop-profile'] : []),
         '--config',
         '{"identifier":"ai.opencoven.chat.performance"}',
       ],

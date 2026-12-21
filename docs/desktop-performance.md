@@ -59,3 +59,18 @@ Differences are candidate minus baseline in profile and turn order. Negative dif
 The native harness uses Node’s monotonic performance clock for window discovery, textbox discovery and an idle composer. The cumulative fields `windowMs`, `textboxMs` and `composerMs` start just before process spawn. They include Accessibility polling. On reopen the original `ms` also waits for restored replies.
 
 For each synthetic turn, `sendToFixtureMs` includes the Send button action through arrival of the model request headers. `fixtureMs` includes reading and parsing the body and preparing the reply until emission begins. `emissionToVisibleMs` ends at observation of the expected heading. Their sum equals visible latency within floating-point precision. The ordinal `turn` starts at zero in each disposable home. Count-token calls do not count as model replies. A missing or duplicate model call fails the benchmark. Run `node --test scripts/native-acceptance/observer-stages.test.mjs` to exercise both response formats over loopback.
+
+## Diagnostic host stages
+
+On a Mac with the prerequisites above, run one diagnostic home before comparing optimized builds.
+
+```sh
+node --test scripts/native-acceptance/native-stages.test.mjs
+CHAT_DESKTOP_STAGES=1 node scripts/native-acceptance/desktop-performance.mjs "$COVEN_BIN" "$ENGINE_BIN" 1
+```
+
+This builds with the optional Cargo feature `desktop-profile` under a separate target directory. The feature also requires a switch passed by the observer to the disposable child. Normal builds compile out the probes. The observer accepts only fixed stage names and numeric timings. It rejects missing initialization, malformed stage records and saturation at 2,048 spans per process. The diagnostic adds work, so leave the variable unset for before-and-after latency comparisons.
+
+In each version 1 `native` object, `entryObservedMs` is the Node observer's elapsed time from before spawn until receipt of the native entry marker, including pipe scheduling. Rust `offsetUs` and `durationUs` use a process-local monotonic clock starting at the first probe in the application run function. Reopening resets this clock and the synthetic sequence numbers. Never subtract offsets from observer times. After stdout drains, each launch row includes its completed spans. Group by home and launch, then order by sequence. The nine `send_turn_with_history` spans in start order correspond to the fresh turn and eight resumes. Missing or extra completed turns invalidate the diagnostic. Unfinished spans at termination are unavailable. Check stage coverage before drawing conclusions.
+
+Inspect nested intervals instead of summing durations. For example, CLI discovery includes version probes, audit includes configuration lookup, and adapter and engine support checks overlap. `process_spawn` covers the host spawn call. `execute_command_output` includes output collection and supervision. `first_event` marks the first host event callback, which can precede visible text. No span alone establishes durable storage.

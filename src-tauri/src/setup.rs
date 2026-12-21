@@ -161,6 +161,7 @@ fn logged_in(report: &str) -> Option<bool> {
 }
 
 fn json_sign_in(program: Option<Command>, args: &[&str]) -> SignIn {
+    profile_stage!(json_sign_in);
     let Some(program) = program else {
         return SignIn::Missing;
     };
@@ -173,6 +174,7 @@ fn json_sign_in(program: Option<Command>, args: &[&str]) -> SignIn {
 
 /// `coven-code codex status` answers with its exit code alone.
 fn exit_code_sign_in(program: Option<&Path>, args: &[&str]) -> SignIn {
+    profile_stage!(exit_code_sign_in);
     let Some(program) = program else {
         return SignIn::Missing;
     };
@@ -363,6 +365,7 @@ fn engine_status() -> Engine {
 }
 
 fn selected_engine_status(cli: &Path) -> Engine {
+    profile_stage!(selected_engine_status);
     selected_json(
         cli,
         &["engine", "status", "--json"],
@@ -487,6 +490,7 @@ fn check() -> Result<Value, String> {
 }
 
 fn check_selected(selected: &Path, release: &str, claude: SignIn) -> Value {
+    profile_stage!(check_selected);
     if let Err(problem) = crate::coven_runtime::audit_preflight::check(selected) {
         return json!({
             "platform": { "ok": true, "os": std::env::consts::OS },
