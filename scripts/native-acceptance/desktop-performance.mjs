@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { App, Native, until, walk } from './driver.mjs';
 import { startModelFixture } from './fixture.mjs';
+import { instrument } from './launch-trace.mjs';
 import { Lane, runPending } from './rows.mjs';
 
 const [cli, engine, count = '4'] = process.argv.slice(2);
@@ -25,20 +26,6 @@ const reply = 'Recalled proof-123abc';
 const budgets = { startup: 19, reopen: 22, fresh: 14, resumed: 14 };
 const run = (command, args, options) =>
   execFileSync(command, args, { stdio: 'inherit', ...options });
-
-// Count only CLI and engine launches. Do not log prompts or full arguments.
-function instrument(source, destination, kind) {
-  mkdirSync(dirname(destination), { recursive: true });
-  copyFileSync(source, `${destination}.real`);
-  writeFileSync(
-    destination,
-    `#!/bin/sh
-printf '%s %s %s\\n' '${kind}' "$1" "$2" >> "$HOME/launches"
-exec "$0.real" "$@"
-`,
-    { mode: 0o700 },
-  );
-}
 
 async function measure(home, port) {
   const coven = join(home, '.local/bin/coven');
