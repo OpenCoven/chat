@@ -11,6 +11,7 @@ import { startModelFixture } from './fixture.mjs';
 import { instrument } from './launch-trace.mjs';
 import { pairedProfiles } from './paired-profiles.mjs';
 import { watchProfile } from './profile-interrupt.mjs';
+import { fixtureStages } from './observer-stages.mjs';
 import { Lane, runPending } from './rows.mjs';
 import { verifySuccessor } from './successor.mjs';
 import { idOf } from './unavailable-row.mjs';
@@ -31,7 +32,7 @@ const budgets = { startup: 19, reopen: 22, fresh: 14, resumed: 14 };
 const run = (command, args, options) =>
   execFileSync(command, args, { stdio: 'inherit', ...options });
 
-async function measure(home, port, binary, results, save) {
+async function measure(home, port, binary, results, save, stages) {
   const coven = join(home, '.local/bin/coven');
   const selected = join(home, '.coven/engine/0.9.4/coven-code');
   instrument(cli, coven, 'cli');
@@ -105,6 +106,7 @@ async function measure(home, port, binary, results, save) {
       30000,
       100,
     );
+    const windowMs = performance.now() - start;
     await until(
       'Finch composer',
       async () => {
@@ -116,12 +118,21 @@ async function measure(home, port, binary, results, save) {
       30000,
       100,
     );
+    const textboxMs = performance.now() - start;
     const lane = new Lane({ app, native });
     await lane.idle();
+    const composerMs = performance.now() - start;
     if (stage === 'reopen') {
       await until('saved replies', async () => (await app.count('heading', reply)) === 8);
     }
-    results.push({ stage, ms: performance.now() - start, processes: trace().length - offset });
+    results.push({
+      stage,
+      windowMs,
+      textboxMs,
+      composerMs,
+      ms: performance.now() - start,
+      processes: trace().length - offset,
+    });
     save();
     return { app, lane };
   }
@@ -142,6 +153,7 @@ async function measure(home, port, binary, results, save) {
       );
       const offset = trace().length;
       const start = performance.now();
+      stages.begin(i, start);
       await native.must({ cmd: 'pressButton', label: 'Send' });
       let visible;
       await until(
@@ -173,6 +185,7 @@ async function measure(home, port, binary, results, save) {
       results.push({
         stage: i ? 'resumed' : 'fresh',
         ms: visible,
+        ...stages.finish(visible),
         readyMs,
         verifiedMs: performance.now() - start,
         processes: commands.length,
@@ -201,9 +214,10 @@ async function measure(home, port, binary, results, save) {
 try {
   run('swiftc', ['-O', '-o', driver, 'scripts/native-acceptance/mac/NativeDriver.swift']);
   async function sample(executable, rows, save) {
-    const fixture = await startModelFixture();
+    const stages = fixtureStages();
+    const fixture = await startModelFixture({ onMessage: stages.request });
     try {
-      await measure(mkdtempSync(join(out, 'home-')), fixture.port, executable, rows, save);
+      await measure(mkdtempSync(join(out, 'home-')), fixture.port, executable, rows, save, stages);
     } finally {
       await fixture.close();
     }

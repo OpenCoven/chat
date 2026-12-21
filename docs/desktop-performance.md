@@ -53,3 +53,9 @@ node --test scripts/native-acceptance/compare-performance.test.mjs
 The version 1 files contain revision and binary hashes, environment, load averages, profile order and per-operation measurements. Each profile starts marked interrupted. A failure leaves partial observations in the source files. The comparison lists incomplete or invalid pairs, returns a nonzero status if any are present and summarizes only matched complete pairs. Never interpret a partial run as qualification.
 
 Differences are candidate minus baseline in profile and turn order. Negative differences count as improved. Relative change uses the sum of paired observations on each side and is null for a zero baseline. The median averages the middle two values for even counts. Tail percentiles use nearest rank. Each resumed distribution has eight observations per completed pair. They share a home within each profile.
+
+## Observer milestones
+
+The native harness uses Node’s monotonic performance clock for window discovery, textbox discovery and an idle composer. The cumulative fields `windowMs`, `textboxMs` and `composerMs` start just before process spawn. They include Accessibility polling. On reopen the original `ms` also waits for restored replies.
+
+For each synthetic turn, `sendToFixtureMs` includes the Send button action through arrival of the model request headers. `fixtureMs` includes reading and parsing the body and preparing the reply until emission begins. `emissionToVisibleMs` ends at observation of the expected heading. Their sum equals visible latency within floating-point precision. The ordinal `turn` starts at zero in each disposable home. Count-token calls do not count as model replies. A missing or duplicate model call fails the benchmark. Run `node --test scripts/native-acceptance/observer-stages.test.mjs` to exercise both response formats over loopback.
