@@ -199,8 +199,8 @@ export function ScreenDisplay({
             <FamButton size="sm" onClick={() => client.current?.sendKey(0xff1b, 'Escape')}>
               Send Escape
             </FamButton>
-            <span className="coven-screen-hint">
-              <strong>Control on.</strong> Escape returns to controls.
+            <span className="coven-screen-hint" aria-live="polite">
+              <strong>Control on.</strong> Press Escape to return to the controls.
             </span>
           </>
         ) : null}

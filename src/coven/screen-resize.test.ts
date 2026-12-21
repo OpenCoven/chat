@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import RFB, { type RawChannel } from '../vendor/novnc/core/rfb.js';
+import { forgetCapture, releaseCapture, setCapture } from '../vendor/novnc/core/util/events.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -64,3 +65,34 @@ it.each([false, true])(
     expect(queued).toEqual([paint ? 1 : 0]);
   },
 );
+
+it('forgets queued mouse targets at disconnect without dropping a newer capture', () => {
+  const first = document.createElement('canvas'),
+    second = document.createElement('canvas');
+  const received = vi.fn();
+  first.addEventListener('contextmenu', received);
+  second.addEventListener('contextmenu', received);
+  setCapture(first);
+  const proxy = document.getElementById('noVNC_mouse_capture_elem');
+  const queued = () => proxy?.dispatchEvent(new MouseEvent('contextmenu'));
+  try {
+    releaseCapture();
+    queued();
+    expect(received).toHaveBeenCalledTimes(1);
+    forgetCapture(first);
+    queued();
+    expect(received).toHaveBeenCalledTimes(1);
+    setCapture(second);
+    forgetCapture(first);
+    queued();
+    expect(received).toHaveBeenCalledTimes(2);
+    forgetCapture(second);
+    queued();
+    expect(received).toHaveBeenCalledTimes(2);
+    expect(proxy?.style.display).toBe('none');
+  } finally {
+    forgetCapture(first);
+    forgetCapture(second);
+    proxy?.remove();
+  }
+});
