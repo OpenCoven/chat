@@ -137,6 +137,7 @@ export type ChatLayoutProps = Readonly<{
   messages: readonly ChatMessage[];
   onReadAttachment?: ((source: AttachmentSource) => Promise<string>) | undefined;
   attachments?: readonly ChatAttachment[];
+  onConfirmFiles?: () => void;
   attaching?: boolean;
   onAttach?: (files: File[]) => void;
   onRemoveAttachment?: (id: string) => void;
@@ -1215,6 +1216,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   const elapsed = props.busy && props.runStartedAt ? formatElapsed(now - props.runStartedAt) : '';
   const workspace = session?.projectRoot || familiar?.workspace;
   const workspaceLabel = session?.projectRoot ? 'Chat project' : 'Familiar workspace';
+  const reviewFiles = props.attachments?.some((file) => file.needsReview);
   const composerDisabled =
     !props.ready || props.loading || props.cancelling || props.attaching || props.readOnly;
   const approval = props.approvals?.find((item) => item.familiarId === props.familiarId);
@@ -2387,12 +2389,28 @@ export function ChatLayout(props: ChatLayoutProps) {
                   </FamButton>
                 </div>
               )}
+              {reviewFiles && !props.busy && (
+                <div className="coven-file-review">
+                  <output>Use the previous files with this draft?</output>
+                  <FamButton
+                    size="sm"
+                    disabled={composerDisabled}
+                    onClick={() => {
+                      props.onConfirmFiles?.();
+                      composerRef.current?.focus();
+                    }}
+                  >
+                    Use files
+                  </FamButton>
+                </div>
+              )}
               {/* Not a disabled fieldset: that would also turn off the details row's
                 Settings › Model button, which stays usable while the message can't be
                 edited. */}
               <div className="coven-composer-wrap">
                 <Composer
                   disabled={composerDisabled}
+                  sendBlocked={reviewFiles}
                   textareaRef={composerRef}
                   textareaProps={mentionCompletion.textareaProps}
                   onKeyDown={(event) => {
@@ -2569,7 +2587,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                       line was permanent noise under the composer. */}
                     {props.attaching ? (
                       <p className="coven-attachment-note">Reading files…</p>
-                    ) : props.attachments?.length ? (
+                    ) : props.attachments?.length && !reviewFiles ? (
                       <p className="coven-attachment-note">Text/code · 4 files max · 64 KiB each</p>
                     ) : null}
                   </>

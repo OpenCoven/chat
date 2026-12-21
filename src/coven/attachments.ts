@@ -2,7 +2,7 @@ export const MAX_ATTACHMENT_BYTES = 64 * 1024;
 export const MAX_ATTACHMENTS = 4;
 export const ATTACHMENT_ACCEPT =
   '.txt,.md,.csv,.json,.yaml,.yml,.xml,.html,.css,.js,.ts,.tsx,.jsx,.py,.rs,.go,.sh,.log,.toml';
-export type ChatAttachment = { id: string; name: string; bytes: number[] };
+export type ChatAttachment = { id: string; name: string; bytes: number[]; needsReview?: boolean };
 export type AttachmentSource = { session: string; index: number };
 export type AttachmentMetadata = { name: string; size: number; source?: AttachmentSource };
 

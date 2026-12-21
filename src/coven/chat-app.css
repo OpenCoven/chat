@@ -1524,6 +1524,19 @@
   font-size: 12px;
 }
 
+.coven-file-review {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+/* Keep the project and settings row reachable alongside a restored file. */
+.coven-chat .fr-composer-wrap:has(.coven-file-review) {
+  max-height: calc(50dvh + 24px);
+}
+
 .coven-run-actions {
   display: flex;
   justify-content: flex-end;

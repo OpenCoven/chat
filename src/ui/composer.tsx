@@ -71,6 +71,7 @@ export type ComposerProps = Readonly<{
   onSend?: () => void;
   allowAttachmentOnly?: boolean;
   running?: boolean;
+  sendBlocked?: boolean | undefined;
   onStop?: () => void;
   density?: Density;
   className?: string;
@@ -120,6 +121,7 @@ export function Composer({
   onSend,
   allowAttachmentOnly = false,
   running = false,
+  sendBlocked = false,
   onStop,
   density = 'default',
   className,
@@ -146,7 +148,8 @@ export function Composer({
 }: ComposerProps) {
   const id = useId();
   const fieldId = `composer-${id}`;
-  const ready = value.trim().length > 0 || (allowAttachmentOnly && attachments.length > 0);
+  const ready =
+    !sendBlocked && (value.trim().length > 0 || (allowAttachmentOnly && attachments.length > 0));
 
   function handleKeyDown(event: ReactKeyboardEvent<HTMLTextAreaElement>) {
     onKeyDown?.(event);
