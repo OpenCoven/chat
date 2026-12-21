@@ -1,6 +1,6 @@
 # Roadmap
 
-> **Status (2026-12-16).** Each issue’s latest owner update takes precedence over this roadmap. Refresh the release section when the candidate or its publication status changes.
+> **Status (2026-12-20).** Each issue’s latest owner update takes precedence over this roadmap. Refresh the release section when the candidate or its publication status changes.
 
 Use this plan to distinguish published features, work on main and remaining acceptance checks. See the [September conformance log](archive/2026-09-conformance-log.md) for the earlier consolidation work.
 
@@ -10,13 +10,19 @@ Run budgets shipped in v0.1.4 and v0.1.5. Published-runtime verification complet
 
 Published Chat v0.1.5 reopened the original attachment on macOS, Windows and Ubuntu, completing [#700](https://github.com/OpenCoven/chat/issues/700). [Cave acceptance record](https://github.com/OpenCoven/coven-cave/issues/4781#issuecomment-7289900541)
 
-## v0.1.12 candidate
+## Next: v0.1.13
 
-[Release preparation](https://github.com/OpenCoven/chat/issues/997) covers familiar handoffs (#782), Missions on Coven 0.5.3 (#967), less repeated work while typing and streaming (#972), Recall filters in your own days and focus return (#944), and three window fixes (#799). Verify the upgrade from v0.1.11 before marking the release verified. A finished mission report still needs a paid model run that Val approves.
+Coven 0.5.4 waits for Chat to [check it against the published v0.1.12](https://github.com/OpenCoven/chat/issues/1046). Don't publish another Chat release until Coven 0.5.4 is out: that check names the newest published Chat release, so a new one would mean checking again. After that, Chat moves its Coven pin and prepares v0.1.13.
+
+On `main` since v0.1.12: finding Tailscale Macs and subscriber cloud desktops in **Screen** (#1006, #1016, #1018), **Install Update and Restart** in the Mac app menu (#1008), recovery for damaged handoff lists (#1007), wrapped long code and simpler Recall dates (#1010), encrypted chat snapshots for the iPhone companion (#1009), fewer repeated checks when you send a message (#994) or open setup (#1000). Open desktop work is tracked in [#1019](https://github.com/OpenCoven/chat/issues/1019) and [#1020](https://github.com/OpenCoven/chat/issues/1020).
+
+## Settled decisions
 
 Val settled these on 2026-12-16: handoff results return only through **Add result to message**, only people start handoffs, one run at a time, and old records stay as they are (#782); Chat doesn't restart a one-message legacy chat on its own (#870); the [design review](https://github.com/OpenCoven/chat/issues/533) values stay.
 
 ## Shipped
+
+GitHub published [v0.1.12](https://github.com/OpenCoven/chat/releases/tag/v0.1.12) on December 17. One familiar can hand work to another (#782), Missions are sent in Coven 0.5.3’s format (#967), Recall filters by your own days and returns to the result you were reading (#944), and typing and streaming repeat less work (#972). It also has three window fixes (#799) and accepts large active databases during setup on a Mac (#992). No mission has been seen to finish with a report yet. [Release verification](verification/2026-12-17-release-v0.1.12.md)
 
 GitHub published [v0.1.11](https://github.com/OpenCoven/chat/releases/tag/v0.1.11) on December 16. It redesigns Recall and Missions (#944), lets a message run for 30 minutes (#968), keeps typing quick in long chat lists (#893), handles damaged mission dates (#894) and exposes the AppImage's setup headings to screen readers (#962). Read-only missions still can't run. [Release verification](verification/2026-12-16-release-v0.1.11.md)
 
