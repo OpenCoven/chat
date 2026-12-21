@@ -20,15 +20,15 @@ import { desktop } from './desktop.mjs';
 import { build, certificates, profile } from './native.mjs';
 
 process.umask(0o077);
-const seconds = Number(process.argv[3] ?? 3600);
+const seconds = Number(process.argv[3] ?? 14400);
 if (
   process.platform !== 'darwin' ||
   !process.argv[2] ||
   !Number.isSafeInteger(seconds) ||
   seconds < 3 ||
-  seconds > 5400
+  seconds > 21600
 )
-  throw Error('On macOS supply an Agents checkout and optionally 3 to 5400 seconds');
+  throw Error('On macOS supply an Agents checkout and optionally 3 to 21600 seconds');
 const agents = resolve(process.argv[2]);
 const dir = mkdtempSync('/tmp/chat-qa-');
 const id = randomBytes(10).toString('hex');
@@ -41,7 +41,9 @@ const read = (name) => readFileSync(file(name), 'utf8');
 const stats = () => JSON.parse(read('stats.json'));
 const report = { seconds, phases: [], samples: [], passed: false };
 function save() {
-  writeFileSync(join(output, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
+  const target = join(output, 'report.json');
+  writeFileSync(`${target}.tmp`, `${JSON.stringify(report, null, 2)}\n`);
+  renameSync(`${target}.tmp`, target);
 }
 function step(label) {
   console.log(new Date().toISOString(), label);
@@ -59,30 +61,55 @@ async function until(test, limit = 15000) {
 async function stop(child) {
   if (!child?.pid || child.exitCode !== null || child.signalCode) return;
   child.kill();
-  await until(() => child.exitCode !== null || child.signalCode, 4000).catch(() =>
+  await until(() => child.exitCode !== null || child.signalCode, 15000).catch(() =>
     child.kill('SIGKILL'),
   );
 }
+// An OS snapshot can time out during competing disk activity. Retry the
+// complete snapshot once, never reuse old values or reset the gap deadline.
+function snapshot(collect) {
+  try {
+    return collect();
+  } catch {
+    report.snapshotRetries = (report.snapshotRetries ?? 0) + 1;
+    return collect();
+  }
+}
+let gatewayPid;
 function sample(main, renderer) {
+  report.samples.push(snapshot(() => collectSample(main, renderer)));
+  if (report.samples.length % 15 === 0) save();
+}
+function collectSample(main, renderer) {
   const rows = execFileSync(
     '/bin/ps',
-    ['-p', `${main},${renderer}`, '-o', 'pid=,rss=,%cpu=,time='],
-    { encoding: 'utf8' },
+    ['-p', `${main},${renderer},${gatewayPid}`, '-o', 'pid=,rss=,%cpu=,time='],
+    { encoding: 'utf8', timeout: 1000, stdio: ['ignore', 'pipe', 'ignore'] },
   )
     .trim()
     .split('\n');
+  // Request only numeric descriptors for these processes, never socket names.
+  const descriptors = execFileSync(
+    '/usr/sbin/lsof',
+    ['-bnP', '-a', '-p', `${main},${renderer},${gatewayPid}`, '-Fpf'],
+    { encoding: 'utf8', timeout: 1500, stdio: ['ignore', 'pipe', 'ignore'] },
+  ).split(/^p/m);
   function data(pid) {
+    const fds = descriptors
+      .find((section) => section.startsWith(`${pid}\n`))
+      ?.match(/^f\d+/gm)?.length;
+    if (!fds) throw Error('Descriptor observation unavailable');
     const row = rows.map((line) => line.trim().split(/\s+/)).find(([id]) => Number(id) === pid);
     if (!row) throw Error('process lost');
-    return { rssKiB: Number(row[1]), cpuPercent: Number(row[2]), cpuTime: row[3] };
+    return { fds, rssKiB: Number(row[1]), cpuPercent: Number(row[2]), cpuTime: row[3] };
   }
-  report.samples.push({
+  return {
     at: Date.now(),
     app: data(main),
     webview: data(renderer),
+    service: data(gatewayPid),
     gateway: stats(),
-  });
-  save();
+  };
 }
 
 // Check only the metadata of this build's unique service, always naming
@@ -158,7 +185,9 @@ async function run() {
   const config = profile(dir);
   certificates(dir);
   step('offline-desktop');
-  const connections = await desktop(dir, `chat-${id}`, cleanup);
+  const studioPeers = await desktop(dir, `chat-${id}`, cleanup);
+  const labPeers = await desktop(dir, `lab-${id}`, cleanup, true);
+  const connections = () => studioPeers() + labPeers();
   step('gateway');
   const gateway = spawn(
     process.execPath,
@@ -169,11 +198,27 @@ async function run() {
       'scripts/fixtures/cloud-qualification.ts',
       '--local-qualification',
       dir,
+      '--database',
     ],
-    { cwd: agents, env: { HOME: dir, PATH: process.env.PATH, NODE_ENV: 'test' }, stdio: 'ignore' },
+    {
+      cwd: agents,
+      env: {
+        HOME: dir,
+        PATH: process.env.PATH,
+        NODE_ENV: 'test',
+        DOCKER_CONFIG: process.env.DOCKER_CONFIG || join(process.env.HOME, '.docker'),
+        DOCKER_CONTEXT: process.env.DOCKER_CONTEXT,
+      },
+      stdio: 'ignore',
+    },
   );
-  cleanup.push(() => stop(gateway));
-  await until(() => existsSync(file('ready.json')));
+  cleanup.push(async () => {
+    await stop(gateway);
+    if (gateway.exitCode !== 0) throw Error('Gateway teardown failed');
+  });
+  await until(() => existsSync(file('ready.json')) || gateway.exitCode !== null, 180000);
+  if (!stats().migrations) throw Error('Postgres required');
+  gatewayPid = gateway.pid;
   const origin = `https://127.0.0.1:${JSON.parse(read('ready.json')).port}`;
   step('debug-build');
   const executable = await build({ dir, service, origin, seconds });
@@ -203,23 +248,29 @@ async function run() {
     lastSample = current;
   }
   const done = Promise.withResolvers();
-  const fail = () => done.reject(Error('local verification failed'));
+  const fail = (source) => {
+    if (disposing || report.failure) return;
+    // Fixed categories only. Process errors can include paths or arguments.
+    report.failure = { source, at: Date.now() };
+    done.reject(Error('local verification failed'));
+  };
   cleanup.push(async () => {
     clearInterval(timer);
     await stop(app);
   });
+  const exited = () => fail('app exit');
   const launch = () => {
     if (disposing) return;
     app = spawn(executable, [], config);
-    app.on('error', fail);
-    app.on('exit', fail);
+    app.on('error', () => fail('app error'));
+    app.once('exit', exited);
   };
   const command = async (action) => {
     writeFileSync(file('next'), JSON.stringify({ action }));
     renameSync(file('next'), file('command.json'));
     await until(() => !existsSync(file('command.json')));
   };
-  async function event({ kind, value, pid }) {
+  async function event({ kind, value, pid, remaining, controls, ticks }) {
     switch (kind) {
       case 'renderer':
         renderer = pid;
@@ -244,8 +295,22 @@ async function run() {
         await command(value);
         break;
       case 'screenshot':
-        writeFileSync(join(output, 'studio.png'), Buffer.from(value, 'base64'));
+        writeFileSync(
+          join(output, role === 'Second' ? 'lab.png' : 'studio.png'),
+          Buffer.from(value, 'base64'),
+        );
         break;
+      case 'observation': {
+        sample(app.pid, renderer);
+        const record = report.samples.pop();
+        const expected = value === 'connected' ? 1 : 0;
+        if (record.gateway.activeStreams !== expected || connections() !== expected)
+          throw Error('stream count');
+        report.observations ??= [];
+        report.observations.push({ ...record, phase: value, remaining, controls, ticks });
+        save();
+        break;
+      }
       case 'idle':
         await until(() => stats().activeStreams === 0 && connections() === 0);
         break;
@@ -256,8 +321,10 @@ async function run() {
         restarted = true;
         setImmediate(() => {
           if (disposing) return;
-          app.off('exit', fail);
-          stop(app).then(launch).catch(fail);
+          app.off('exit', exited);
+          stop(app)
+            .then(launch)
+            .catch(() => fail('app restart'));
         });
         break;
       case 'start':
@@ -265,8 +332,8 @@ async function run() {
         timer = setInterval(() => {
           try {
             sampleSoak();
-          } catch {
-            fail();
+          } catch (error) {
+            fail(error.message === 'Controller sample gap' ? 'controller gap' : 'snapshot');
           }
         }, 4000);
         break;
@@ -275,7 +342,9 @@ async function run() {
         if (
           !lastSample ||
           !Number.isFinite(value.elapsedMs) ||
-          value.elapsedMs < seconds * 1000 ||
+          !Number.isFinite(value.excludedMs) ||
+          value.excludedMs < 0 ||
+          value.elapsedMs - value.excludedMs < seconds * 1000 ||
           !Number.isFinite(value.gap) ||
           value.gap >= 8000
         )
@@ -286,7 +355,7 @@ async function run() {
         break;
       case 'done':
         await until(
-          () => stats().logouts >= 3 && stats().activeStreams === 0 && connections() === 0,
+          () => stats().logouts >= 5 && stats().activeStreams === 0 && connections() === 0,
         );
         if (!restarted || !report.frames) throw Error('Incomplete rehearsal');
         checkSession(config.cwd, session.keychainPath, false);
@@ -333,17 +402,17 @@ async function run() {
         }
       } catch {
         socket.destroy();
-        fail();
+        fail('rehearsal event');
       }
     });
   });
   server.listen(file('ipc'));
   await once(server, 'listening');
   cleanup.push(() => server.close());
-  const watchdog = setTimeout(fail, (seconds + 220) * 1000);
+  const watchdog = setTimeout(() => fail('watchdog'), (seconds + 650) * 1000);
   cleanup.push(() => clearTimeout(watchdog));
   step('native');
-  gateway.on('exit', fail);
+  gateway.on('exit', () => fail('gateway exit'));
   launch();
   await done.promise;
   step('verified');
@@ -354,6 +423,13 @@ for (const signal of ['SIGINT', 'SIGTERM'])
   process.once(signal, () => {
     interrupted = true;
     process.exitCode = 1;
+    report.failure ??= { source: signal, at: Date.now() };
+    try {
+      save();
+    } catch {
+      // A full disk must not prevent cleanup.
+      console.error('Could not save the interruption record');
+    }
     finish().finally(() => process.exit(1));
   });
 // A signal can stop a child while the main promise is still awaiting it.
