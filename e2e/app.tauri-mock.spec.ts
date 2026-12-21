@@ -2734,6 +2734,15 @@ test('Stop keeps recovery offscreen until the reader returns to latest', async (
   });
   const passage = page.getByText(/The alternate route follows/).first();
   const top = () => passage.evaluate((node) => node.getBoundingClientRect().top);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getTiming().iterations === 1)
+        .map((a) => a.finished.catch(() => {})),
+    );
+  });
   const before = await top();
   await composer.press('Escape');
   await expect(log).toHaveAttribute('aria-busy', 'true');
@@ -2748,4 +2757,45 @@ test('Stop keeps recovery offscreen until the reader returns to latest', async (
   expect(await log.evaluate((node) => node.scrollTop)).toBe(100);
   await jump.click();
   await expect(alert).toBeInViewport({ ratio: 0.95 });
+});
+
+test('Stop preserves a resumed reader’s passage through a delayed sibling read', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 480, height: 520 });
+  await installRuntimeFixture(page, {
+    stream: [{ type: 'text_delta', text: 'The marked trail passes an old oak. '.repeat(120) }],
+  });
+  await page.goto('/');
+  const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
+  await composer.fill('Trace the first section.');
+  await composer.press('Enter');
+  const paragraphs = page.getByText(/The marked trail passes/);
+  await expect(paragraphs.first()).toBeVisible();
+  await page.evaluate(() => window.__covenFixture.finish?.());
+  await expect(page.getByRole('button', { name: 'Stop run' })).toHaveCount(0);
+  await page.evaluate(() => {
+    window.__fixtureSiblingId = 'stopped-sibling';
+  });
+  await composer.fill('Trace the second section.');
+  await composer.press('Enter');
+  await expect(paragraphs).toHaveCount(2);
+  const log = page.getByRole('log', { name: 'Messages' });
+  await log.evaluate((node) => node.scrollTo({ top: 160, behavior: 'instant' }));
+  const jump = page.getByRole('button', { name: /Jump to latest/ });
+  await expect(jump).toBeVisible();
+  const top = () => paragraphs.first().evaluate((node) => node.getBoundingClientRect().top);
+  const before = await top();
+  await page.evaluate(() => {
+    window.__fixtureReadDelayMs = 800;
+  });
+  await composer.press('Escape');
+  await expect(log).toHaveAttribute('aria-busy', 'true');
+  await expect(paragraphs).toHaveCount(2);
+  expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
+  await expect(log).toHaveAttribute('aria-busy', 'false');
+  await expect(jump).toBeVisible();
+  expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
+  await expect(composer).toHaveValue('Trace the second section.');
+  await expect(composer).toBeFocused();
 });

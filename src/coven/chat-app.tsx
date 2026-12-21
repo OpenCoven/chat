@@ -201,6 +201,7 @@ export function ChatApp({
   const readId = useRef(0);
   const readingSession = useRef('');
   const settledSession = useRef('');
+  const interruptedRead = useRef<{ parent: string; successor: string } | null>(null);
   const activeRun = useRef<{ id: string; cancelRequested: boolean; settled: boolean } | null>(null);
 
   function navigate(next: Navigation) {
@@ -444,7 +445,15 @@ export function ChatApp({
     quietRead.current = false;
     // Reading further back keeps what is on screen until the longer history
     // arrives; a different chat starts empty.
-    if (depth === 1 && (!quiet || readingSession.current !== navigation.sessionId)) {
+    const transition = interruptedRead.current;
+    interruptedRead.current = null;
+    const continuing =
+      transition &&
+      available &&
+      !chatUnavailable &&
+      transition.parent === readingSession.current &&
+      transition.successor === navigation.sessionId;
+    if (!continuing && depth === 1 && (!quiet || readingSession.current !== navigation.sessionId)) {
       setEvents([]);
       setPartial(false);
     }
@@ -984,10 +993,33 @@ export function ChatApp({
           const nextSessions =
             settled || lifetime.current !== life ? null : await runtime.listSessions();
           if (nextSessions && lifetime.current === life) {
+            const latest = navigationRef.current;
+            const selected = selectCanonical(latest, familiars, nextSessions, archivedRef.current);
+            const head = nextSessions.find((item) => item.familiarId === current.familiarId);
+            // A different writer may have advanced this familiar while Stop was settling.
+            // Never project our partial answer or retry onto that unrelated head.
+            if (head && head.id !== current.sessionId && head.id !== streamedSession) {
+              setRunOutputs((previous) => {
+                const remaining = { ...previous };
+                delete remaining[key];
+                return remaining;
+              });
+              setRetryKey('');
+            } else if (
+              current.sessionId &&
+              streamedSession &&
+              streamedSession !== current.sessionId &&
+              selected.familiarId === current.familiarId &&
+              latest.familiarId === current.familiarId &&
+              latest.sessionId === current.sessionId &&
+              selected.sessionId === streamedSession &&
+              !head?.archived &&
+              !head?.unavailable
+            ) {
+              interruptedRead.current = { parent: current.sessionId, successor: streamedSession };
+            }
             setSessions(nextSessions);
-            navigate(
-              selectCanonical(navigationRef.current, familiars, nextSessions, archivedRef.current),
-            );
+            navigate(selected);
           }
         } catch (failure) {
           if (lifetime.current === life) {

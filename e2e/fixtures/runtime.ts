@@ -20,6 +20,8 @@ declare global {
     /** Overrides the first familiar's name, for layout tests with long names. */
     __fixtureFamiliarName?: string;
     __fixtureReadDelayMs?: number;
+    /** Publish a new canonical sibling on init, including turns that are stopped. */
+    __fixtureSiblingId?: string;
     /** Addresses the window asked the host to open, in order. */
     __openedLinks?: unknown[];
     /**
@@ -742,7 +744,9 @@ export async function installRuntimeFixture(
                 // started after a delete gets a new one, as the CLI would.
                 const started = state.started?.[familiarId] ?? 0;
                 if (!current && state.started) state.started[familiarId] = started + 1;
-                const session = current?.session ?? {
+                const session = (current && window.__fixtureSiblingId
+                  ? { ...current.session, id: window.__fixtureSiblingId }
+                  : current?.session) ?? {
                   id: started ? `head-${familiarId}-${started + 1}` : `head-${familiarId}`,
                   title: 'A real runtime boundary fixture',
                   harness:

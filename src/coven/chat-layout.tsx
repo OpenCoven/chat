@@ -2200,7 +2200,6 @@ export function ChatLayout(props: ChatLayoutProps) {
                   )}
                 </div>
               ) : null}
-              {props.loading ? <ThinkingIndicator label="Loading conversation" /> : null}
               <LinkReviewContext.Provider value={linkReview}>
                 <TranscriptBlocks
                   onReadAttachment={props.onReadAttachment}
@@ -2223,6 +2222,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                   onOpenFamiliar={onOpenFamiliar}
                 />
               </LinkReviewContext.Provider>
+              {props.loading ? <ThinkingIndicator label="Loading conversation" /> : null}
               {props.error ? (
                 <div
                   className="coven-error"

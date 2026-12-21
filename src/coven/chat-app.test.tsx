@@ -728,6 +728,53 @@ describe('canonical familiar controller', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Provider failed');
   });
 
+  it.each([true, false])(
+    'keeps stopped history only for the observed successor (match %s)',
+    async (match) => {
+      const api = runtime();
+      const next = { ...first, id: match ? 'observed' : 'unrelated' };
+      const pending = deferred<CovenRunResult>();
+      const read = deferred<{ session: CovenSession; events: CovenRunEvent[] }>();
+      const prefix: CovenRunEvent[] = [
+        { type: 'text_delta', text: 'Older passage', session_id: first.id },
+      ];
+      const events: CovenRunEvent[] = [
+        { type: 'system', subtype: 'init', session_id: 'observed' },
+        { type: 'text_delta', session_id: 'observed', text: 'Private partial' },
+      ];
+      vi.mocked(api.listSessions)
+        .mockResolvedValueOnce([first, second])
+        .mockResolvedValue([next, second]);
+      vi.mocked(api.readSession)
+        .mockResolvedValueOnce({ session: first, events: prefix })
+        .mockReturnValue(read.promise);
+      vi.mocked(api.send).mockImplementation((_input, onEvent) => {
+        for (const event of events) onEvent?.(event);
+        return pending.promise;
+      });
+      await ready(api);
+      await screen.findByText('Older passage');
+      draft('keep my work');
+      click('Send');
+      click('Stop');
+      await act(async () => pending.reject(new Error('Stopped this turn')));
+      await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
+      if (match) expect(screen.getByText('Older passage')).toBeInTheDocument();
+      else expect(screen.queryByText('Private partial')).not.toBeInTheDocument();
+      await act(async () =>
+        read.resolve({ session: next, events: match ? [...prefix, ...events] : [] }),
+      );
+      expect(screen.getByRole('textbox')).toHaveValue('keep my work');
+      if (match) expect(screen.getAllByText('Private partial')).toHaveLength(1);
+      else {
+        expect(screen.queryByText('Private partial')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+        expect(screen.queryByText('Stopped this turn')).not.toBeInTheDocument();
+      }
+      expect(api.send).toHaveBeenCalledOnce();
+    },
+  );
+
   it('blocks lifecycle changes until cancelled native work and head refresh both settle', async () => {
     const api = runtime();
     const run = deferred<CovenRunResult>();
