@@ -2366,10 +2366,8 @@ export function ChatLayout(props: ChatLayoutProps) {
                 </div>
               )}
               {reviewFiles && !props.busy && (
-                <div className="coven-run-actions">
-                  <output>
-                    The previous message had files. Use them with this draft or remove them below.
-                  </output>
+                <div className="coven-file-review">
+                  <output>Use the previous files with this draft?</output>
                   <FamButton
                     size="sm"
                     disabled={composerDisabled}
@@ -2565,7 +2563,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                       line was permanent noise under the composer. */}
                     {props.attaching ? (
                       <p className="coven-attachment-note">Reading files…</p>
-                    ) : props.attachments?.length ? (
+                    ) : props.attachments?.length && !reviewFiles ? (
                       <p className="coven-attachment-note">Text/code · 4 files max · 64 KiB each</p>
                     ) : null}
                   </>
