@@ -1191,6 +1191,41 @@ describe('canonical familiar controller', () => {
     expect(screen.queryByText('Stale response')).not.toBeInTheDocument();
   });
 
+  it.each(['deleted', 'replaced'])(
+    'keeps failed files pending review when the original head was %s',
+    async (ending) => {
+      const api = runtime();
+      const run = deferred<CovenRunResult>();
+      const next = ending === 'deleted' ? [] : [{ ...first, id: 'another-writer' }];
+      vi.mocked(api.listSessions)
+        .mockResolvedValueOnce([first, second])
+        .mockResolvedValue([...next, second]);
+      vi.mocked(api.send).mockImplementationOnce((_input, onEvent) => {
+        onEvent?.({ type: 'system', subtype: 'init', session_id: 'interrupted' });
+        onEvent?.({ type: 'text_delta', session_id: 'interrupted', text: 'Old incomplete output' });
+        return run.promise;
+      });
+      await ready(api);
+      await attachNote();
+      draft('keep my note');
+      click('Send');
+      click('Stop');
+      await act(async () => run.reject(new Error('Stopped')));
+      await waitFor(() => expect(screen.getByTestId('run-familiar')).toHaveTextContent('idle'));
+      expect(screen.getByRole('textbox')).toHaveValue('keep my note');
+      expect(screen.getByRole('button', { name: 'note.txt' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Use files' })).toBeInTheDocument();
+      expect(screen.queryByText('Try again')).toBeNull();
+      expect(screen.queryByText('Old incomplete output')).toBeNull();
+      click('Send');
+      expect(api.send).toHaveBeenCalledOnce();
+      click('note.txt');
+      click('Send');
+      await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+      expect(vi.mocked(api.send).mock.calls[1]?.[0].attachments).toBeUndefined();
+    },
+  );
+
   it('explains blocked attachment attempts during a reply without reading the file', async () => {
     const api = runtime();
     const pending = deferred<Awaited<ReturnType<CovenRuntime['send']>>>();

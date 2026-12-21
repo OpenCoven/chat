@@ -839,6 +839,7 @@ export function ChatApp({
     let acceptingEvents = true;
     let streamedSession = '';
     let successor = '';
+    let targetLost = false;
     let flush: ReturnType<typeof setTimeout> | null = null;
     let completed = false;
     let providerInterrupted = false;
@@ -985,6 +986,20 @@ export function ChatApp({
           const nextSessions =
             settled || lifetime.current !== life ? null : await runtime.listSessions();
           if (nextSessions && lifetime.current === life) {
+            const head = nextSessions.find((item) => item.familiarId === current.familiarId);
+            // Drafts belong to the familiar. An interrupted reply and permission
+            // to send the same files belong only to the original conversation.
+            targetLost = head
+              ? head.id !== current.sessionId && head.id !== streamedSession
+              : Boolean(current.sessionId || streamedSession);
+            if (targetLost) {
+              setRunOutputs((previous) => {
+                const remaining = { ...previous };
+                delete remaining[key];
+                return remaining;
+              });
+              setRetryKey('');
+            }
             setSessions(nextSessions);
             navigate(
               selectCanonical(navigationRef.current, familiars, nextSessions, archivedRef.current),
@@ -992,6 +1007,8 @@ export function ChatApp({
           }
         } catch (failure) {
           if (lifetime.current === life) {
+            targetLost = true;
+            setRetryKey('');
             setError(
               `Could not reload chats. Refresh local data in the details panel before sending again. ${errorText(failure)}`,
             );
@@ -1006,7 +1023,7 @@ export function ChatApp({
         if (
           selectedFiles.length &&
           attachmentRef.current[key] === selectedFiles &&
-          (draftVersions.current[key] ?? 0) !== draftVersion
+          (targetLost || (draftVersions.current[key] ?? 0) !== draftVersion)
         ) {
           attachmentRef.current = {
             ...attachmentRef.current,
