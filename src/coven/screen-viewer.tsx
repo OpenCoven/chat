@@ -474,7 +474,7 @@ function ScreenSession({
             ? 'Checking access and connecting to the desktop…'
             : 'Connecting…'
         : phase.kind === 'connected'
-          ? `Connected to ${phase.name}${viewOnly ? ' · view only' : ''}`
+          ? `Connected to ${phase.name}${viewOnly ? ' · view only' : ' · control on'}`
           : phase.reason;
 
   const fields = (
@@ -634,8 +634,11 @@ function ScreenSession({
               <span>{machineStatus(machine)}</span>
             ) : null}
           </div>
+          {machine.status === 'ready' && phase.kind === 'ended' ? (
+            <p>Reconnect checks access again and starts in view only.</p>
+          ) : null}
           {machine.status === 'ready' && phase.kind === 'idle' ? (
-            <p>Connect to check access. You’ll start in view only.</p>
+            <p>You’ll start in view only. Uncheck it to control the desktop.</p>
           ) : null}
         </>
       ) : null}

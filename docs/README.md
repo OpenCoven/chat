@@ -29,6 +29,7 @@ to the history table.
 | [packaged-acceptance.md](packaged-acceptance.md) | The installed-app acceptance workflow and its rows |
 | [phase1-conformance.md](phase1-conformance.md) | Protected Phase 1 procedure and dated run history. Check the [current lock](../phase1-conformance.lock.json) and [evidence](../manual/requirements.ts) before applying historical status to a new revision. |
 | [releasing.md](releasing.md) | How to cut, verify and roll back a release: the whole path from prep PR to verification record |
+| [v0.1.13 operator plan](verification/v0.1.13-operator-plan.md) | The checks only a person can do on v0.1.13: VoiceOver, Orca, two Macs, installers and links |
 | [v0.1.3 operator plan](verification/v0.1.3-operator-plan.md) | Hand-run installer, link review and updater checks on each desktop |
 | [roadmap.md](roadmap.md) | The plan: the next release and what each open issue waits on |
 
@@ -58,6 +59,7 @@ row in [release-notes/README.md](release-notes/README.md) links its record.
 | --- | --- | --- |
 | [Missions on Coven 0.5.3](verification/2026-12-16-missions-scoped-read.md) | 2026-12-16 | The published mission contract, the app driven against it, and the paid check that is still open |
 | [Recall and runtime](verification/2026-12-12-recall-runtime.md) | 2026-12-12 | Draft preservation, CLI compatibility and remaining release checks |
+| [v0.1.12](verification/2026-12-17-release-v0.1.12.md) | 2026-12-17 | Familiar handoffs, Missions on Coven 0.5.3, local-day Recall filters, signed installers and Debian upgrades |
 | [v0.1.11](verification/2026-12-16-release-v0.1.11.md) | 2026-12-16 | Recall and Missions, the 30-minute message limit, signed installers and Debian upgrades |
 | [v0.1.10](verification/2026-12-14-release-v0.1.10.md) | 2026-12-14 | CLI selection, Fedora startup, signed installers and updater verification |
 | [v0.1.9](verification/2026-12-13-release-v0.1.9.md) | 2026-12-13 | Long histories, signed release recovery and installed results |
