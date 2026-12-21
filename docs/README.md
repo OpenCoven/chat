@@ -29,6 +29,7 @@ to the history table.
 | [packaged-acceptance.md](packaged-acceptance.md) | The installed-app acceptance workflow and its rows |
 | [phase1-conformance.md](phase1-conformance.md) | Protected Phase 1 procedure and dated run history. Check the [current lock](../phase1-conformance.lock.json) and [evidence](../manual/requirements.ts) before applying historical status to a new revision. |
 | [releasing.md](releasing.md) | How to cut, verify and roll back a release: the whole path from prep PR to verification record |
+| [v0.1.13 operator plan](verification/v0.1.13-operator-plan.md) | The checks only a person can do on v0.1.13: VoiceOver, Orca, two Macs, installers and links |
 | [v0.1.3 operator plan](verification/v0.1.3-operator-plan.md) | Hand-run installer, link review and updater checks on each desktop |
 | [roadmap.md](roadmap.md) | The plan: the next release and what each open issue waits on |
 
