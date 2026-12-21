@@ -49,7 +49,7 @@ env:
 jobs:
   build:
     name: Build Coven (${{ matrix.target }}${{ matrix.suffix }})
-    if: inputs.builds_from == ''
+    if: github.event_name != 'push'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -150,7 +150,7 @@ jobs:
         with:
           name: coven-${{ matrix.target }}-ubuntu-24.04
           path: coven-compatible
-          run-id: ${{ inputs.builds_from || github.run_id }}
+          run-id: '50714009510'
           github-token: ${{ github.token }}
       - name: Choose the candidate
         shell: bash
