@@ -136,7 +136,7 @@ describe('ScreenViewer', () => {
     expect(screen.getByText('Connected to sandbox:1 · view only')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: 'View only' }));
     expect(rfb.viewOnly).toBe(false);
-    expect(screen.getByText('Connected to sandbox:1')).toBeInTheDocument();
+    expect(screen.getByText('Connected to sandbox:1 · control on')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Disconnect' })).toBeInTheDocument();
     expect(screen.getByLabelText('Screen address')).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
@@ -901,7 +901,7 @@ describe('Screen destinations', () => {
     await show(true);
     expect(channels[0]?.close).toHaveBeenCalledOnce();
     expect(screen.getByRole('button', { name: 'Reconnect' })).toBeDisabled();
-    expect(screen.getByText(/Headless.*operator/)).toBeVisible();
+    expect(screen.getByText(/No display.*operator/)).toBeVisible();
     directory.account.mockResolvedValue(account);
     await click('Refresh');
     expect(channels).toHaveLength(1);
@@ -933,7 +933,7 @@ describe('Screen destinations', () => {
     for (const name of [
       /Paint desktop.*Starting/,
       /Office desktop.*Sleeping.*operator/,
-      /Worker.*Headless.*operator/,
+      /Worker.*No display.*operator/,
       /Guest desktop.*Unavailable/,
     ]) {
       expect(screen.getByRole('button', { name })).toBeDisabled();
