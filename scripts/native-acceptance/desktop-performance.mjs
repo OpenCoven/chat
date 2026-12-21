@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { App, Native, until, walk } from './driver.mjs';
 import { startModelFixture } from './fixture.mjs';
-import { Lane } from './rows.mjs';
+import { Lane, runPending } from './rows.mjs';
 
 const [cli, engine, count = '4'] = process.argv.slice(2);
 assert.equal(process.platform, 'darwin');
@@ -154,7 +154,7 @@ async function measure(home, port) {
             return false;
           visible ??= performance.now() - start;
           return (
-            !nodes.some((n) => n.name === 'Stop run') &&
+            !nodes.some((n) => n.name === 'Stop run' || runPending(n)) &&
             nodes.some((n) => n.name === 'Message Finch' && n.enabled) &&
             trace()
               .slice(offset)

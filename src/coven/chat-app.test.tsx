@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   CovenRunEvent,
@@ -14,6 +14,7 @@ import { DEFAULT_PREFERENCES, type RunOptions, runOptions } from './preferences'
 
 const counters = vi.hoisted(() => ({
   layoutRenders: 0,
+  observe: vi.fn<(session: string, loading: boolean) => void>(),
   roster: [] as ChatLayoutProps['familiars'],
 }));
 /** What the mock layout hands `onSend`, as the real one hands the reader's Settings. */
@@ -29,6 +30,9 @@ vi.mock('./chat-layout', () => ({
 }));
 
 function MockLayout(props: ChatLayoutProps) {
+  useLayoutEffect(() => {
+    counters.observe(props.sessionId, Boolean(props.loading));
+  });
   return (
     <div>
       {props.familiars
@@ -66,6 +70,7 @@ function MockLayout(props: ChatLayoutProps) {
       <output data-testid="head">{props.sessionId}</output>
       <output data-testid="familiar">{props.familiarId}</output>
       <output data-testid="run-familiar">{props.busy ? props.runFamiliarId : 'idle'}</output>
+      <output data-testid="checking">{String(props.reconciling)}</output>
       <output data-testid="drafts">{JSON.stringify(props.drafts ?? {})}</output>
       <output data-testid="finished">{JSON.stringify(props.finished ?? {})}</output>
       <output data-testid="last-run">{props.lastRun ? props.lastRun.outcome : 'none'}</output>
@@ -89,7 +94,7 @@ function MockLayout(props: ChatLayoutProps) {
       <textarea
         aria-label="Draft"
         value={props.draft}
-        disabled={!props.ready || props.loading}
+        disabled={!props.ready || props.loading || props.cancelling}
         onChange={(event) => props.onDraft(event.target.value)}
       />
       <button type="button" onClick={() => props.onHandOff?.('g', 'Take this on.', choice.value)}>
@@ -1201,6 +1206,57 @@ describe('canonical familiar controller', () => {
     expect(screen.queryByText('Stale response')).not.toBeInTheDocument();
   });
 
+  it.each(['failed reply', 'familiar switch'])(
+    'locks the changed head on its first commit after a %s',
+    async (reason) => {
+      const api = runtime();
+      const reading = deferred<CovenSessionRead>();
+      await ready(api);
+      const next = reason === 'failed reply' ? { ...first, id: 'failed' } : second;
+      vi.mocked(api.readSession).mockReturnValueOnce(reading.promise);
+      counters.observe.mockClear();
+      if (reason === 'failed reply') {
+        vi.mocked(api.send).mockRejectedValueOnce(new Error('engine exited'));
+        vi.mocked(api.listSessions).mockResolvedValueOnce([next, second]);
+        draft('restore after error');
+        click('Send');
+      } else {
+        click('Other familiar');
+      }
+      await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
+      expect(counters.observe.mock.calls.find(([id]) => id === next.id)).toEqual([next.id, true]);
+      await act(async () => reading.resolve({ session: next, events: [] }));
+      expect(screen.getByRole('textbox')).toBeEnabled();
+    },
+  );
+
+  it('keeps the field disabled after Stop through listing and a changed head read', async () => {
+    const api = runtime();
+    const pending = deferred<CovenRunResult>();
+    const listing = deferred<CovenSession[]>();
+    const reading = deferred<CovenSessionRead>();
+    const next = { ...first, id: 'stopped', status: 'failed' };
+    await ready(api);
+    vi.mocked(api.send).mockReturnValueOnce(pending.promise);
+    vi.mocked(api.listSessions).mockReturnValueOnce(listing.promise);
+    vi.mocked(api.readSession).mockReturnValueOnce(reading.promise);
+    draft('restore on stop');
+    click('Send');
+    click('Stop');
+    await act(async () => pending.reject(new Error('Cancelled')));
+    expect(screen.getByTestId('checking')).toHaveTextContent('true');
+    expect(screen.getByRole('textbox')).toBeDisabled();
+    const file = new File(['abc'], 'blocked.txt');
+    fireEvent.change(screen.getByLabelText('Attach'), { target: { files: [file] } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Wait for Chat to finish checking');
+    await act(async () => listing.resolve([next, second]));
+    expect(screen.getByRole('textbox')).toBeDisabled();
+    await act(async () => reading.resolve({ session: next, events: [] }));
+    expect(screen.getByRole('textbox')).toBeEnabled();
+    expect(screen.getByRole('textbox')).toHaveValue('restore on stop');
+    expect(api.send).toHaveBeenCalledTimes(1);
+  });
+
   it('explains blocked attachment attempts during a reply without reading the file', async () => {
     const api = runtime();
     const pending = deferred<Awaited<ReturnType<CovenRuntime['send']>>>();
@@ -1461,6 +1517,35 @@ describe('phone run synchronization', () => {
       expect(screen.getByTestId('finished')).toHaveTextContent('"g":"unfinished"'),
     );
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('releases a pending selection when terminal phone synchronization takes over and fails', async () => {
+    localStorage.clear();
+    const api = runtime();
+    let receive: (value: import('../lib/companion-runs').CompanionRunEvent) => void = () => {};
+    await act(async () => {
+      render(
+        <ChatApp
+          runtime={api}
+          observePhoneRuns={async (callback) => {
+            receive = callback;
+            return () => {};
+          }}
+        />,
+      );
+    });
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    const pending = deferred<CovenSessionRead>();
+    vi.mocked(api.readSession)
+      .mockReturnValueOnce(pending.promise)
+      .mockRejectedValueOnce(new Error('Saved history unavailable'));
+    click('Other familiar');
+    expect(screen.getByRole('textbox')).toBeDisabled();
+    await act(async () => receive({ runId: 'remote', familiarId: 'g', status: 'completed' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Saved history unavailable');
+    await act(async () => pending.resolve({ session: second, events: [] }));
+    expect(screen.getByRole('textbox')).toBeEnabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Saved history unavailable');
   });
 
   it('coalesces phone events while an authoritative history read is slow', async () => {

@@ -187,6 +187,7 @@ export function ChatApp({
   // again, so Try again resends that input and nothing else. Any edit clears it.
   const [retryKey, setRetryKey] = useState('');
   const draftVersions = useRef<Record<string, number>>({});
+  const [reconciling, setReconciling] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [archived, setArchived] = useState(false);
   const archivedRef = useRef(false);
@@ -202,6 +203,13 @@ export function ChatApp({
   const readingSession = useRef('');
   const settledSession = useRef('');
   const activeRun = useRef<{ id: string; cancelRequested: boolean; settled: boolean } | null>(null);
+
+  // Publish the lock with the selection. Waiting for the read effect exposes
+  // an editable composer for one commit before the new history is available.
+  function navigateForRead(next: Navigation) {
+    if (next.sessionId && next.sessionId !== navigationRef.current.sessionId) setLoading(true);
+    navigate(next);
+  }
 
   function navigate(next: Navigation) {
     const previous = navigationRef.current;
@@ -226,6 +234,7 @@ export function ChatApp({
     lifecyclePending.current = null;
     setChangingLifecycle(false);
     setBusy(false);
+    setReconciling(false);
     setRunFamiliarId('');
     setRunStartedAt(0);
     // lastRuns survives a refresh: it describes this window, not this load.
@@ -306,6 +315,17 @@ export function ChatApp({
       const life = lifetime.current;
       let request = 0;
       let selected = '';
+      let requestedHead = '';
+      function ownsSync() {
+        return (
+          alive &&
+          lifetime.current === life &&
+          (!request ||
+            (readId.current === request &&
+              navigationRef.current.familiarId === selected &&
+              navigationRef.current.sessionId === requestedHead))
+        );
+      }
       try {
         const next = await runtime.listSessions();
         if (!alive || lifetime.current !== life) return;
@@ -327,16 +347,10 @@ export function ChatApp({
           return;
         }
         if (head.unavailable) return;
+        requestedHead = head.id;
         request = ++readId.current;
         const result = await runtime.readSession(head.id, depthRef.current);
-        if (
-          !alive ||
-          lifetime.current !== life ||
-          readId.current !== request ||
-          navigationRef.current.familiarId !== current.familiarId ||
-          activeRun.current
-        )
-          return;
+        if (!ownsSync() || activeRun.current) return;
         setEvents(result.events);
         setRunOutputs((previous) => {
           const next = { ...previous };
@@ -345,16 +359,11 @@ export function ChatApp({
         });
         setPartial(Boolean(result.hasMore));
         setReadError('');
-        setLoading(false);
       } catch (failure) {
-        if (
-          alive &&
-          lifetime.current === life &&
-          (!request ||
-            (readId.current === request && navigationRef.current.familiarId === selected))
-        )
-          setError(errorText(failure));
+        if (ownsSync()) setError(errorText(failure));
       } finally {
+        // A same-head sync supersedes the selection read and inherits its lock.
+        if (request && ownsSync()) setLoading(false);
         if (alive && value.status !== 'running' && phoneRunRef.current?.runId === value.runId) {
           phoneRunRef.current = null;
           setPhoneRun(null);
@@ -967,6 +976,7 @@ export function ChatApp({
       run.settled = true;
       const finishedAt = Date.now();
       if (lifetime.current === life) {
+        setReconciling(true);
         if (!completed && outcome !== 'unfinished' && !turn.keepsDraft && !providerInterrupted) {
           const latest = navigationRef.current;
           const untouched = (draftVersions.current[key] ?? 0) === draftVersion;
@@ -984,9 +994,9 @@ export function ChatApp({
             settled || lifetime.current !== life ? null : await runtime.listSessions();
           if (nextSessions && lifetime.current === life) {
             setSessions(nextSessions);
-            navigate(
-              selectCanonical(navigationRef.current, familiars, nextSessions, archivedRef.current),
-            );
+            const latest = navigationRef.current;
+            const selected = selectCanonical(latest, familiars, nextSessions, archivedRef.current);
+            navigateForRead(selected);
           }
         } catch (failure) {
           if (lifetime.current === life) {
@@ -1000,6 +1010,7 @@ export function ChatApp({
       if (activeRun.current === run) activeRun.current = null;
       if (lifetime.current === life) {
         setBusy(false);
+        setReconciling(false);
         setRunFamiliarId('');
         setRunStartedAt(0);
         setCancelling(false);
@@ -1047,7 +1058,11 @@ export function ChatApp({
     // A blocked attach used to return silently, leaving no chip and no banner —
     // the "I can't tell if it attached" case. Surface the reason instead.
     if (activeRun.current) {
-      setError('Finish or stop the current reply before attaching a file.');
+      setError(
+        reconciling
+          ? 'Wait for Chat to finish checking the saved chat before attaching a file.'
+          : 'Finish or stop the current reply before attaching a file.',
+      );
       return;
     }
     if (lifecyclePending.current || selecting.current) return;
@@ -1318,6 +1333,7 @@ export function ChatApp({
       {...(lastRuns[navigation.familiarId] ? { lastRun: lastRuns[navigation.familiarId] } : {})}
       finished={finished}
       loading={loading}
+      reconciling={reconciling && !phoneRun}
       cancelling={cancelling}
       error={error || unavailableError || runOutputs[draftKey(navigation)]?.error || ''}
       // A failed run restores what it was sent; the notice can send it again.
@@ -1360,7 +1376,7 @@ export function ChatApp({
           const { [id]: _seen, ...rest } = previous;
           return rest;
         });
-        navigate(
+        navigateForRead(
           selectCanonical(
             { ...navigationRef.current, familiarId: id },
             familiars,
