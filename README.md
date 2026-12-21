@@ -14,7 +14,7 @@ happen. You don't need Cave, a Cave pairing, or a separate demo build.
 
 ### Availability
 
-Download the installers and checksums for the [v0.1.11 prerelease](https://github.com/OpenCoven/chat/releases/tag/v0.1.11). From v0.1.3 or later, save your work and choose **Settings › About › Check for updates**, then **Restart to update**.
+Download the installers and checksums for the [v0.1.12 prerelease](https://github.com/OpenCoven/chat/releases/tag/v0.1.12). From v0.1.3 or later, save your work and choose **Settings › About › Check for updates**, then **Restart to update**.
 
 If you saw “unsupported ward_audit schema fingerprint”, keep your database, familiars and conversations in place. Choose **Update Coven** if prompted. Chat can install its own compatible CLI without replacing your terminal copy. If the error persists, finish any active work, update other apps sharing the same database and choose **Check again**. Share the version report without local paths or messages. Avoid downgrading or deleting any database files.
 
@@ -617,7 +617,7 @@ Missions need all of these:
 
 Coven also won't start a mission on a computer where an organization manages Claude Code's settings, or with a Claude Code 2.1.305 that isn't Anthropic's own build. It doesn't say which check failed, so Chat lists what to try.
 
-Chat v0.1.10 and v0.1.11 ask for the older format, so their tab says read-only missions are unavailable. Keep Coven 0.5.3: downgrading can make the local database unreadable.
+Chat v0.1.10 and v0.1.11 ask for the older format, so their tab says read-only missions are unavailable. Update to v0.1.12 or newer. Keep Coven 0.5.3: downgrading can make the local database unreadable.
 
 We haven't yet seen a mission finish with a report on Coven 0.5.3, because that takes a paid model run. [What was checked](docs/verification/2026-12-16-missions-scoped-read.md)
 
@@ -676,7 +676,7 @@ Chat keeps each mission's recovery keys in a private folder. After restart, the 
 Open **Screen** in a familiar’s inspector. The desktop app lists **My devices** automatically. Search by name or operating system, choose an online Mac, enter your Mac account’s user name and password and choose **Connect**. Use the destination Mac’s local account name and login password. Each field must fit in 63 UTF-8 bytes. If the Mac refuses a saved sign-in, Chat switches to manual entry and retains the saved record until you update or forget it. Local Chat and personal devices work without a subscription or WorkOS account.
 
 - **My devices** uses your local Tailscale connection. Online means Tailscale sees the computer. Compatible means Chat supports its operating system for direct viewing. Chat checks Screen Sharing only when you connect. Turn on System Settings → General → Sharing → Screen Sharing on the Mac and allow your account. Check Tailscale on both computers and use **Refresh devices** if a Mac is missing. The list also refreshes automatically.
-- **Cloud machines** is optional. In a [configured build](docs/remote-screens.md), choose **Sign in with WorkOS** and finish in your system browser. Chat shows your subscription status and assigned desktops. Choose a ready machine and **Connect**. A sleeping or headless machine needs the operator’s help. Chat never provisions or wakes a sandbox. Use **Switch account** or **Sign out** to change accounts.
+- **Cloud machines** is optional. In a [configured build](docs/remote-screens.md), choose **Sign in with WorkOS** and finish in your system browser. Chat shows your subscription status and assigned desktops. Choose a ready machine and **Connect**. For **Sleeping**, ask your operator to start the machine. For **No display**, ask your operator for a graphical desktop. Chat never provisions or wakes a sandbox. Use **Switch account** or **Sign out** to change accounts.
 - **Add a connection** accepts a manual `vnc://` Mac Tailscale name or address with an optional port (default 5900), or a VNC WebSocket bridge. Use a trusted `wss://` bridge for other operating systems. Plain `ws://` has no transport encryption. Check the destination before entering credentials.
 
 Every connection and reconnection starts in **View only**. Clear it to send keyboard and pointer input. Choose **Fit**, **Actual size** or **Expand** to adjust the display. Moving between inspector tabs or hiding the inspector preserves the same familiar’s session. Choosing another familiar, **Close screen** or closing the window ends it. Use **Disconnect** to stay on Screen and **Reconnect** to try again. A familiar cannot see or drive your screen. Engine work is tracked in [OpenCoven/coven-code#647](https://github.com/OpenCoven/coven-code/issues/647) and [OpenCoven/coven#1970](https://github.com/OpenCoven/coven/issues/1970).

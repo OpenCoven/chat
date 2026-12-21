@@ -131,7 +131,8 @@ log "ibus engines: $(ibus list-engine 2>/dev/null | grep -E 'anthy|mozc|xkb:us::
 ibus engine xkb:us::eng 2>>"$out/environment.txt"
 log "default browser: $(xdg-settings get default-web-browser 2>&1)"
 
-node "$here/run.mjs" --app "$LANE_APP" --out "$out" \
+# LANE_DRIVER names another driver for this lane, such as coven-candidate.mjs (#1046).
+node "$here/${LANE_DRIVER:-run.mjs}" --app "$LANE_APP" --out "$out" \
   --lane "$(. /etc/os-release && echo "$PRETTY_NAME"), $(case "$release" in candidate-*) echo "candidate ${kind} built from ${release#candidate-}, not a published release" ;; *) echo "published ${kind} ${release}" ;; esac)" \
   --facts "$out/facts.json" ${LANE_JAPANESE:+--japanese "$LANE_JAPANESE" --ime-on Hiragana} --latin xkb:us::eng
 exit $?

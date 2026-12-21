@@ -3,5 +3,7 @@ declare module '*novnc/core/util/logging.js' {
 }
 
 declare module '*novnc/core/util/events.js' {
+  export function setCapture(target: HTMLElement): void;
+  export function forgetCapture(target: HTMLElement): void;
   export function releaseCapture(): void;
 }
