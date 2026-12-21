@@ -12,7 +12,7 @@ function declaration(source: string, name: string) {
   return source.slice(start, source.indexOf('\n}', start) + 2);
 }
 
-async function observeFrames(durationMs: number, pause: number, batch = 1) {
+async function observeFrames(durationMs: number, pause: number, batch = 1, fold = 0) {
   let time = 0;
   const pixels = new Uint8Array(397 * 4);
   const image = () => {
@@ -23,6 +23,7 @@ async function observeFrames(durationMs: number, pause: number, batch = 1) {
   const original = vi.fn();
   const context = { drawImage: original, getImageData: image };
   const send = vi.fn();
+  let folded = false;
   await runInNewContext(`(async ${declaration(probe, 'soak')})()`, {
     durationMs,
     performance: { now: () => time },
@@ -35,7 +36,11 @@ async function observeFrames(durationMs: number, pause: number, batch = 1) {
     },
     phase: () => {},
     send,
-    visible: () => true,
+    visible: () => !fold || folded || time < 500,
+    restoreViewer: () => {
+      folded = true;
+      time += fold;
+    },
     toggle: () => ({ checked: true }),
     canvas: () => ({ getContext: () => context }),
     check: (ok: boolean) => {
@@ -53,6 +58,8 @@ test('rejects an eight-second gap even if the next observation is fresh or the s
   expect(last?.[0]).toBe('finish');
   expect(last?.[1]).toMatchObject({ elapsedMs: 2500, changes: 21, gap: 500 });
   expect(last?.[1].ageBuckets[2]).toBe(21);
+  expect(last?.[1].intervalsMs[100]).toBe(20);
+  expect(last?.[1].ahead).toBe(0);
 });
 
 test('counts real canvas changes when WebKit coalesces the timer to one tick per second', async () => {
@@ -96,4 +103,35 @@ test('the disposable service must be present before restart and absent after log
   expect(() => check(home, path, true)).toThrow();
   spawnSync.mockReturnValue({ status: 1 });
   expect(() => check(home, path, false)).toThrow();
+});
+
+test('excludes inspector recovery time and rejects an eight-second interruption', async () => {
+  const last = await observeFrames(2500, 100, 1, 300);
+  expect(last?.[1]).toMatchObject({ excludedMs: 400, returns: 1, elapsedMs: 2900 });
+  await expect(observeFrames(2500, 100, 1, 7900)).rejects.toThrow('gap');
+});
+
+test('reopening the inspector requires the same viewer and view-only mode', async () => {
+  const original = { getBoundingClientRect: () => ({ width: 0 }) };
+  const state = { active: original, checked: true };
+  let open = false;
+  const restore = runInNewContext(`(async ${declaration(probe, 'restoreViewer')})`, {
+    canvas: () => state.active,
+    toggle: () => state,
+    button: () => true,
+    click: () => {
+      open = true;
+    },
+    visible: () => open,
+    until: (fn: () => boolean) => expect(fn()).toBe(true),
+    check: (ok: boolean) => {
+      if (!ok) throw Error('identity');
+    },
+  });
+  await restore(original);
+  state.active = { ...original };
+  await expect(restore(original)).rejects.toThrow('identity');
+  state.active = original;
+  state.checked = false;
+  await expect(restore(original)).rejects.toThrow('identity');
 });
