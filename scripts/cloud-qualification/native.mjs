@@ -120,6 +120,7 @@ export async function build({ dir, service, origin, seconds }) {
   update('tauri.conf.json', (config) => {
     config.identifier = service;
     config.productName = 'Chat Rehearsal';
+    config.app.windows[0].title = 'Chat Rehearsal · Automated desktop test';
     delete config.build.devUrl;
     config.plugins.updater.endpoints = [`${origin}/no-updates`];
   });
