@@ -773,6 +773,42 @@ describe('canonical familiar controller', () => {
     expect(api.changeChatLifecycle).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])(
+    'retires only the failed parent read on a verified return (new alert: %s)',
+    async (replaced) => {
+      const api = runtime();
+      const run = deferred<CovenRunResult>();
+      vi.mocked(api.send).mockReturnValue(run.promise);
+      await ready(api);
+      draft('work');
+      click('Send');
+      click('Other familiar');
+      await waitFor(() => expect(api.readSession).toHaveBeenCalledWith(second.id));
+      draft('other notes');
+      vi.mocked(api.readSession).mockRejectedValueOnce(new Error('Parent unavailable'));
+      click('First familiar');
+      expect(await screen.findByRole('alert')).toHaveTextContent('Parent unavailable');
+      if (replaced) click('Open a removed familiar');
+      await act(async () =>
+        run.resolve({
+          runId: vi.mocked(api.send).mock.calls[0]?.[0].runId ?? 'missing',
+          sessionId: 'one-next',
+          events: [{ type: 'system', subtype: 'init', session_id: 'one-next' }],
+        }),
+      );
+      await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent('one-next'));
+      if (replaced) {
+        expect(screen.getByRole('alert')).toHaveTextContent('no longer in Coven');
+      } else {
+        expect(screen.queryByRole('alert')).toBeNull();
+      }
+      expect(screen.queryByRole('button', { name: 'Reload chat' })).toBeNull();
+      expect(api.listSessions).toHaveBeenCalledTimes(1);
+      click('Other familiar');
+      expect(screen.getByDisplayValue('other notes')).toBeVisible();
+    },
+  );
+
   it('does not pull selection back when another familiar is selected during a run', async () => {
     const api = runtime();
     const run = deferred<CovenRunResult>();
