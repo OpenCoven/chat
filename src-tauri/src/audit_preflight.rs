@@ -9,7 +9,8 @@ use rusqlite::{Connection, OpenFlags};
 use std::{
     fs,
     io::{self, Read},
-    path::Path,
+    path::{Path, PathBuf},
+    sync::Mutex,
     time::SystemTime,
 };
 
@@ -176,8 +177,54 @@ fn snapshot_file(
     copy_exact(source, target, len).map_err(|_| UNVERIFIED)
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CachedInspection {
+    root: PathBuf,
+    stamps: [Option<Stamp>; 3],
+    state: &'static str,
+}
+
+static INSPECT_CACHE: Mutex<Option<CachedInspection>> = Mutex::new(None);
+
 fn inspect(path: &Path) -> Result<&'static str, &'static str> {
-    inspect_with(path, snapshot_file)
+    let parent = path.parent().ok_or(UNVERIFIED)?;
+    let wal = parent.join("coven.sqlite3-wal");
+    let journal = parent.join("coven.sqlite3-journal");
+    let before = [
+        stamp(path).map_err(|_| UNVERIFIED)?,
+        stamp(&wal).map_err(|_| UNVERIFIED)?,
+        stamp(&journal).map_err(|_| UNVERIFIED)?,
+    ];
+    let root = parent.canonicalize().ok();
+    if let (Some(ref root), Some(Stamp { len, .. })) = (&root, before[0]) {
+        if len > 0 && before[2].is_none_or(|s| s.len == 0) {
+            if let Ok(guard) = INSPECT_CACHE.lock() {
+                if let Some(cached) = guard.as_ref() {
+                    if &cached.root == root && cached.stamps == before {
+                        return Ok(cached.state);
+                    }
+                }
+            }
+        }
+    }
+    let result = inspect_with(path, snapshot_file);
+    if let (Ok(state), Some(root)) = (result, root) {
+        let after = [
+            stamp(path).ok().flatten(),
+            stamp(&wal).ok().flatten(),
+            stamp(&journal).ok().flatten(),
+        ];
+        if after == before && before[0].is_some_and(|s| s.len > 0) {
+            if let Ok(mut guard) = INSPECT_CACHE.lock() {
+                *guard = Some(CachedInspection {
+                    root,
+                    stamps: before,
+                    state,
+                });
+            }
+        }
+    }
+    result
 }
 
 fn inspect_with(

@@ -363,13 +363,9 @@ fn engine_status() -> Engine {
 }
 
 fn selected_engine_status(cli: &Path) -> Engine {
-    selected_json(
-        cli,
-        &["engine", "status", "--json"],
-        &AtomicBool::new(false),
-    )
-    .map(|status| Engine::read(&status))
-    .unwrap_or_default()
+    crate::coven_runtime::cached_engine_status_json(cli, &AtomicBool::new(false))
+        .map(|status| Engine::read(&status))
+        .unwrap_or_default()
 }
 
 /// The installed engine executable, as `coven engine status` reports it.
@@ -482,7 +478,6 @@ fn check() -> Result<Value, String> {
         }
     };
     // Keep the audit and all related reads on the same qualified path.
-    // The next setup check starts from discovery again.
     Ok(check_selected(&selected, &release, claude))
 }
 

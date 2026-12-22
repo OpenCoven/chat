@@ -122,8 +122,165 @@ pub(crate) fn validate_staged(
     }
 }
 
+/// Cross-platform filesystem identity for an executable or data file.
+///
+/// Used for zero-TTL, stat-keyed qualification caches: any replacement,
+/// truncation, rewrite, or symlink retarget changes the identity and causes
+/// immediate re-qualification without relying on wall-clock TTLs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FileIdentity {
+    canonical_path: PathBuf,
+    len: u64,
+    #[cfg(unix)]
+    unix: (u64, u64, i64, i64, i64, i64),
+    #[cfg(windows)]
+    windows: (u32, u32, u32, u32, u32, u32, u32),
+    #[cfg(not(any(unix, windows)))]
+    modified: Option<std::time::SystemTime>,
+}
+
+pub(crate) fn file_identity(path: &Path) -> Option<FileIdentity> {
+    let canonical_path = path.canonicalize().ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let m = fs::metadata(&canonical_path).ok()?;
+        Some(FileIdentity {
+            canonical_path,
+            len: m.len(),
+            unix: (
+                m.dev(),
+                m.ino(),
+                m.ctime(),
+                m.ctime_nsec(),
+                m.mtime(),
+                m.mtime_nsec(),
+            ),
+        })
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Foundation::HANDLE;
+        use windows_sys::Win32::Storage::FileSystem::{
+            GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+        };
+        let file = fs::File::open(&canonical_path).ok()?;
+        let mut info = unsafe { std::mem::zeroed::<BY_HANDLE_FILE_INFORMATION>() };
+        // SAFETY: `file` owns a valid open handle for the duration of the call,
+        // and `info` is a properly aligned output struct.
+        if unsafe { GetFileInformationByHandle(file.as_raw_handle() as HANDLE, &mut info) } == 0 {
+            return None;
+        }
+        let len = ((info.nFileSizeHigh as u64) << 32) | info.nFileSizeLow as u64;
+        Some(FileIdentity {
+            canonical_path,
+            len,
+            windows: (
+                info.dwVolumeSerialNumber,
+                info.nFileIndexHigh,
+                info.nFileIndexLow,
+                info.ftLastWriteTime.dwHighDateTime,
+                info.ftLastWriteTime.dwLowDateTime,
+                info.ftCreationTime.dwHighDateTime,
+                info.ftCreationTime.dwLowDateTime,
+            ),
+        })
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let m = fs::metadata(&canonical_path).ok()?;
+        Some(FileIdentity {
+            canonical_path,
+            len: m.len(),
+            modified: m.modified().ok(),
+        })
+    }
+}
+
+#[derive(Clone, Debug)]
+struct CachedSelection {
+    paths: Vec<PathBuf>,
+    selected_index: usize,
+    selected_path: PathBuf,
+    identity: FileIdentity,
+    version: String,
+}
+
+const MAX_SELECTION_CACHE_ENTRIES: usize = 8;
+
+static SELECTION_CACHE: Mutex<Vec<CachedSelection>> = Mutex::new(Vec::new());
+
+fn lookup_cached_selection(paths: &[PathBuf]) -> Option<(PathBuf, String, FileIdentity)> {
+    let cached = SELECTION_CACHE
+        .lock()
+        .ok()?
+        .iter()
+        .find(|entry| entry.paths == paths)?
+        .clone();
+    if cached.selected_index >= paths.len() {
+        return None;
+    }
+    // Any higher-priority executable appearing before the cached entry must
+    // immediately invalidate the cache so managed/PATH installs take effect.
+    if paths[..cached.selected_index]
+        .iter()
+        .any(|candidate| executable(candidate))
+    {
+        return None;
+    }
+    if !executable(&cached.selected_path) {
+        return None;
+    }
+    if file_identity(&cached.selected_path).as_ref() != Some(&cached.identity) {
+        return None;
+    }
+    Some((cached.selected_path, cached.version, cached.identity))
+}
+
+fn store_cached_selection(
+    paths: Vec<PathBuf>,
+    selected_index: usize,
+    selected_path: PathBuf,
+    identity: FileIdentity,
+    version: String,
+) {
+    if let Ok(mut guard) = SELECTION_CACHE.lock() {
+        guard.retain(|entry| entry.paths != paths);
+        if guard.len() >= MAX_SELECTION_CACHE_ENTRIES {
+            guard.remove(0);
+        }
+        guard.push(CachedSelection {
+            paths,
+            selected_index,
+            selected_path,
+            identity,
+            version,
+        });
+    }
+}
+
 pub(super) fn select(paths: Vec<PathBuf>) -> Result<(PathBuf, String), String> {
-    selected(inspect(paths))
+    if let Some((path, version, _)) = lookup_cached_selection(&paths) {
+        return Ok((path, version));
+    }
+    let mut selected_meta: Option<(usize, FileIdentity)> = None;
+    let discovery = inspect_with_index(&paths, |index, path, timeout| {
+        let before = file_identity(path);
+        let output = version(path, timeout);
+        if output.as_deref().is_some_and(qualified) {
+            if let Some(before) = before.filter(|stamp| file_identity(path).as_ref() == Some(stamp))
+            {
+                selected_meta = Some((index, before));
+            }
+        }
+        output
+    });
+    let (path, release) = selected(discovery)?;
+    if let Some((index, identity)) = selected_meta {
+        store_cached_selection(paths, index, path.clone(), identity, release.clone());
+    }
+    Ok((path, release))
 }
 
 fn selected(discovery: Discovery) -> Result<(PathBuf, String), String> {
@@ -142,78 +299,89 @@ pub(crate) enum Discovery {
 }
 
 pub(crate) fn discover() -> Discovery {
-    inspect(cli_search_list())
+    let paths = cli_search_list();
+    if let Some((path, version, _)) = lookup_cached_selection(&paths) {
+        return Discovery::Ready(path, version);
+    }
+    let mut selected_meta: Option<(usize, FileIdentity)> = None;
+    let discovery = inspect_with_index(&paths, |index, path, timeout| {
+        let before = file_identity(path);
+        let output = version(path, timeout);
+        if output.as_deref().is_some_and(qualified) {
+            if let Some(before) = before.filter(|stamp| file_identity(path).as_ref() == Some(stamp))
+            {
+                selected_meta = Some((index, before));
+            }
+        }
+        output
+    });
+    if let Discovery::Ready(ref path, ref release) = discovery {
+        if let Some((index, identity)) = selected_meta {
+            store_cached_selection(paths, index, path.clone(), identity, release.clone());
+        }
+    }
+    discovery
 }
 
 // Identity is scoped to one workspace request, from before the version
-// probe through the two reads. Never retain this between requests.
-pub(super) struct WorkspaceCli {
+// probe through the reads that share it. Cross-request caching re-verifies
+// prefix absence and file identity before returning a cached selection.
+pub(crate) struct WorkspaceCli {
     path: PathBuf,
-    #[cfg(unix)]
-    identity: (u64, u64, i64, i64, u64),
+    identity: FileIdentity,
 }
 
-#[cfg(unix)]
-fn identity(path: &Path) -> Option<(u64, u64, i64, i64, u64)> {
-    use std::os::unix::fs::MetadataExt;
-    let m = fs::metadata(path).ok()?;
-    Some((m.dev(), m.ino(), m.ctime(), m.ctime_nsec(), m.len()))
-}
-
-#[cfg(unix)]
 const CHANGED: &str = "Coven changed during loading. Refresh local data to check it again.";
 
 impl WorkspaceCli {
-    pub(super) fn select(paths: Vec<PathBuf>) -> Result<(Self, String), String> {
-        #[cfg(unix)]
-        let mut stamp = None;
-        #[cfg(unix)]
-        let discovery = inspect_with(paths, |path, timeout| {
-            stamp = identity(path);
+    pub(crate) fn select(paths: Vec<PathBuf>) -> Result<(Self, String), String> {
+        if let Some((path, release, identity)) = lookup_cached_selection(&paths) {
+            return Ok((Self { path, identity }, release));
+        }
+        let mut stamp: Option<(usize, FileIdentity)> = None;
+        let discovery = inspect_with_index(&paths, |index, path, timeout| {
+            stamp = file_identity(path).map(|id| (index, id));
             version(path, timeout)
         });
-        #[cfg(not(unix))]
-        let discovery = inspect(paths);
         let (path, release) = selected(discovery)?;
-        let cli = Self {
-            path,
-            #[cfg(unix)]
-            identity: stamp.ok_or(CHANGED)?,
-        };
-        #[cfg(unix)]
+        let (index, identity) = stamp.ok_or(CHANGED)?;
+        let cli = Self { path, identity };
         cli.checked_path()?;
+        store_cached_selection(
+            paths,
+            index,
+            cli.path.clone(),
+            cli.identity.clone(),
+            release.clone(),
+        );
         Ok((cli, release))
     }
 
-    pub(super) fn initial_path(&self) -> &Path {
+    pub(crate) fn initial_path(&self) -> &Path {
         &self.path
     }
 
-    pub(super) fn checked_path(&self) -> Result<&Path, String> {
-        #[cfg(unix)]
-        if identity(&self.path) != Some(self.identity) {
+    pub(crate) fn checked_path(&self) -> Result<&Path, String> {
+        if file_identity(&self.path).as_ref() != Some(&self.identity) {
             return Err(CHANGED.into());
         }
-        // On platforms without these file identity fields, qualify again.
-        #[cfg(not(unix))]
-        select(vec![self.path.clone()])?;
         Ok(&self.path)
     }
 }
 
 fn inspect(paths: Vec<PathBuf>) -> Discovery {
-    inspect_with(paths, version)
+    inspect_with_index(&paths, |_, path, timeout| version(path, timeout))
 }
 
-fn inspect_with(
-    paths: Vec<PathBuf>,
-    mut probe: impl FnMut(&Path, Duration) -> Option<String>,
+fn inspect_with_index(
+    paths: &[PathBuf],
+    mut probe: impl FnMut(usize, &Path, Duration) -> Option<String>,
 ) -> Discovery {
     let mut fallback = Discovery::Missing;
     let mut seen = HashSet::new();
     let deadline = Instant::now() + Duration::from_secs(8);
-    for path in paths {
-        if !executable(&path) {
+    for (index, path) in paths.iter().enumerate() {
+        if !executable(path) {
             continue;
         }
         let Ok(identity) = path.canonicalize() else {
@@ -226,9 +394,9 @@ fn inspect_with(
         if remaining.is_zero() {
             break;
         }
-        let output = probe(&path, remaining.min(Duration::from_secs(3)));
+        let output = probe(index, path, remaining.min(Duration::from_secs(3)));
         if let Some(release) = output.as_deref().filter(|s| qualified(s)) {
-            return Discovery::Ready(path, release.trim().to_owned());
+            return Discovery::Ready(path.clone(), release.trim().to_owned());
         }
         if matches!(fallback, Discovery::Missing) {
             // Never forward arbitrary subprocess output to setup.
@@ -240,7 +408,7 @@ fn inspect_with(
                     v.len() <= 64 && v.bytes().all(|b| b.is_ascii_digit() || b".v".contains(&b))
                 })
                 .map(|v| format!("coven {v}"));
-            fallback = Discovery::Unverified(path, label);
+            fallback = Discovery::Unverified(path.clone(), label);
         }
     }
     fallback
@@ -381,6 +549,59 @@ mod tests {
         assert!(qualified(&format!(
             "coven v{COVEN_VERSION} (engine not installed, pinned 0.9.3)\n"
         )));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stat_cache_reuses_unchanged_cli_and_invalidates_on_higher_priority_candidate() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let higher = temp.path().join("managed-coven");
+        let lower = temp.path().join("path-coven");
+        let answer = format!("coven v{COVEN_VERSION} (engine coven-code 0.9.4, pinned 0.9.4)");
+        let write_stub = |path: &Path, tag: &str| {
+            fs::write(
+                path,
+                format!(
+                    "#!/bin/sh\n[ \"$*\" = --version ] || exit 1\necho {tag} >> \"$0.log\"\necho '{answer}'\n"
+                ),
+            )
+            .unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+        };
+        write_stub(&lower, "lower");
+        let candidates = vec![higher.clone(), lower.clone()];
+
+        // First call probes `lower` once; second call with unchanged files hits the stat cache.
+        let (first_path, _) = select(candidates.clone()).unwrap();
+        assert_eq!(first_path, lower);
+        let (second_path, _) = select(candidates.clone()).unwrap();
+        assert_eq!(second_path, lower);
+        assert_eq!(
+            fs::read_to_string(lower.with_extension("log")).unwrap(),
+            "lower\n"
+        );
+
+        // Installing a higher-priority candidate invalidates the cached lower-priority entry.
+        write_stub(&higher, "higher");
+        let (third_path, _) = select(candidates).unwrap();
+        assert_eq!(third_path, higher);
+        assert_eq!(
+            fs::read_to_string(higher.with_extension("log")).unwrap(),
+            "higher\n"
+        );
+    }
+
+    #[test]
+    fn file_identity_detects_content_replacement() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("bin");
+        fs::write(&file, b"v1").unwrap();
+        let id1 = file_identity(&file).unwrap();
+        assert_eq!(file_identity(&file), Some(id1.clone()));
+        fs::write(&file, b"v2-longer").unwrap();
+        let id2 = file_identity(&file).unwrap();
+        assert_ne!(id1, id2);
     }
 
     #[test]
