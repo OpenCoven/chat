@@ -1499,62 +1499,8 @@ pub(crate) async fn coven_runtime_familiars() -> Result<Value, String> {
     blocking(|| selected_familiars(&resolve_cli()?)).await
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct FamiliarsHandoffKey {
-    cli: cli_selection::FileIdentity,
-    coven_home_env: Option<std::ffi::OsString>,
-    home_dir: Option<PathBuf>,
-    familiars_toml: Option<cli_selection::FileIdentity>,
-}
-
-static SETUP_FAMILIARS_HANDOFF: Mutex<Option<(FamiliarsHandoffKey, Value)>> = Mutex::new(None);
-
-fn familiars_handoff_key(program: &Path) -> Option<FamiliarsHandoffKey> {
-    let cli = cli_selection::file_identity(program)?;
-    let familiars_toml = coven_profile_dir()
-        .and_then(|dir| cli_selection::file_identity(&dir.join("familiars.toml")));
-    Some(FamiliarsHandoffKey {
-        cli,
-        coven_home_env: std::env::var_os("COVEN_HOME"),
-        home_dir: home().ok(),
-        familiars_toml,
-    })
-}
-
-/// Stashes the raw `coven familiars --json` response just read during
-/// `setup_check` so the immediately following `ChatApp` mount can hydrate
-/// without spawning a duplicate `coven familiars --json` process.
-pub(crate) fn stash_setup_familiars(program: &Path, value: Value) {
-    if !value.is_array() {
-        return;
-    }
-    if let Some(key) = familiars_handoff_key(program) {
-        if let Ok(mut guard) = SETUP_FAMILIARS_HANDOFF.lock() {
-            *guard = Some((key, value));
-        }
-    }
-}
-
-fn take_setup_familiars(program: &Path) -> Option<Value> {
-    let key = familiars_handoff_key(program)?;
-    let mut guard = SETUP_FAMILIARS_HANDOFF.lock().ok()?;
-    let (cached_key, value) = guard.take()?;
-    if cached_key == key {
-        Some(value)
-    } else {
-        None
-    }
-}
-
 fn selected_familiars(program: &Path) -> Result<Value, String> {
-    let value = match take_setup_familiars(program) {
-        Some(stashed) => stashed,
-        None => selected_json(program, &["familiars", "--json"], &AtomicBool::new(false))?,
-    };
-    hydrate_familiars_value(&value)
-}
-
-fn hydrate_familiars_value(value: &Value) -> Result<Value, String> {
+    let value = selected_json(program, &["familiars", "--json"], &AtomicBool::new(false))?;
     let familiars = value
         .as_array()
         .ok_or("Coven returned invalid familiars.")?;
@@ -7097,23 +7043,5 @@ esac
         })
         .unwrap();
         assert_eq!(probes.get(), 3);
-    }
-
-    #[test]
-    fn setup_familiars_handoff_is_one_shot_and_invalidates_on_cli_change() {
-        let temp = tempfile::tempdir().unwrap();
-        let cli = temp.path().join("coven");
-        fs::write(&cli, b"cli-v1").unwrap();
-        let payload = json!([{"id": "finch", "name": "finch", "display_name": "Finch"}]);
-
-        stash_setup_familiars(&cli, payload.clone());
-        assert_eq!(take_setup_familiars(&cli), Some(payload.clone()));
-        // Consumed once; a subsequent refresh must re-probe fresh.
-        assert_eq!(take_setup_familiars(&cli), None);
-
-        // Modifying the CLI binary before take invalidates the stashed handoff.
-        stash_setup_familiars(&cli, payload);
-        fs::write(&cli, b"cli-v2-changed").unwrap();
-        assert_eq!(take_setup_familiars(&cli), None);
     }
 }
