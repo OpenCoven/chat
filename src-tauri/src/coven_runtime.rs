@@ -1065,6 +1065,17 @@ fn get_session(id: &str) -> Result<Value, String> {
 }
 
 fn selected_session(program: &Path, id: &str, cancel: &AtomicBool) -> Result<Value, String> {
+    if cancel.cancelled() {
+        return Err(RUN_CANCELLED.into());
+    }
+    if let Some(store) = audit_preflight::verified_current_store(program) {
+        if let Some(value) = session_ledger::read_session_sqlite(&store, id) {
+            if string(&value, "id")? != id {
+                return Err("Coven session identity does not match the requested session.".into());
+            }
+            return Ok(value);
+        }
+    }
     let value = selected_json(program, &["sessions", "show", id, "--json"], cancel)?;
     if string(&value, "id")? != id {
         return Err("Coven session identity does not match the requested session.".into());
@@ -1450,6 +1461,42 @@ fn chat_session_listing(data: &Path) -> Result<Value, String> {
     listing_with_program(data, None)
 }
 
+fn collect_chat_candidate_ids(
+    data: &Path,
+    lifecycle: &std::collections::BTreeMap<String, crate::chat_lifecycle::Lifecycle>,
+) -> Vec<String> {
+    let mut ids = std::collections::HashSet::new();
+    for (id, state) in lifecycle {
+        if *state == crate::chat_lifecycle::Lifecycle::Deleted && validate_id(id).is_ok() {
+            ids.insert(id.clone());
+        }
+    }
+    let dir = data.join("coven-transcripts");
+    if let Ok(meta) = fs::symlink_metadata(&dir) {
+        if meta.is_dir() && !meta.file_type().is_symlink() {
+            if let Ok(entries) = fs::read_dir(&dir) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if let Ok(item_meta) = fs::symlink_metadata(&path) {
+                        if item_meta.is_file() && !item_meta.file_type().is_symlink() {
+                            if let Some(stem) = path
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .and_then(|n| n.strip_suffix(".jsonl"))
+                            {
+                                if validate_id(stem).is_ok() {
+                                    ids.insert(stem.to_owned());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    ids.into_iter().collect()
+}
+
 fn listing_with_program(
     data: &Path,
     program: Option<&cli_selection::WorkspaceCli>,
@@ -1462,6 +1509,26 @@ fn listing_with_program(
     } else {
         None
     };
+    let resolved_cli = match path {
+        Some(p) => Ok(p.to_path_buf()),
+        None => resolve_cli(),
+    };
+    if let Ok(ref cli_path) = resolved_cli {
+        if let Some(store) = audit_preflight::verified_current_store(cli_path) {
+            let candidates = collect_chat_candidate_ids(data, &lifecycle);
+            if let Some(value) =
+                session_ledger::list_sessions_sqlite(&store, &candidates, |session| {
+                    let id = string(session, "id")?;
+                    Ok(
+                        lifecycle.get(id) == Some(&crate::chat_lifecycle::Lifecycle::Deleted)
+                            || crate::chat_origin::has_chat_origin(data, id)?,
+                    )
+                })?
+            {
+                return Ok(value);
+            }
+        }
+    }
     session_ledger::read_with_program(path, |session| {
         let id = string(session, "id")?;
         // The canonical projection needs Chat-owned rows and tombstones.
@@ -1673,14 +1740,29 @@ fn read_saved_history(
         let workspace = string(selected, "project_root")?;
         let harness = string(selected, "harness")?;
         let selected_id = string(selected, "id")?;
-        let listing = session_ledger::read(|candidate| {
-            let id = string(candidate, "id")?;
-            Ok((id == selected_id
-                || id == group
-                || candidate["conversation_id"].as_str() == Some(group))
-                && candidate["project_root"].as_str() == Some(workspace)
-                && candidate["harness"].as_str() == Some(harness))
-        })?;
+        let listing = resolve_cli()
+            .ok()
+            .and_then(|cli| audit_preflight::verified_current_store(&cli))
+            .and_then(|store| {
+                session_ledger::list_conversation_sqlite(
+                    &store,
+                    selected_id,
+                    group,
+                    workspace,
+                    harness,
+                )
+            })
+            .map(Ok)
+            .unwrap_or_else(|| {
+                session_ledger::read(|candidate| {
+                    let id = string(candidate, "id")?;
+                    Ok((id == selected_id
+                        || id == group
+                        || candidate["conversation_id"].as_str() == Some(group))
+                        && candidate["project_root"].as_str() == Some(workspace)
+                        && candidate["harness"].as_str() == Some(harness))
+                })
+            })?;
         history_sessions(
             selected,
             listing
