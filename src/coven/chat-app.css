@@ -678,8 +678,6 @@
   gap: 10px;
   min-height: 64px;
   padding: 10px;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 64px;
 }
 
 .coven-agent-row[aria-current="true"] {
@@ -787,8 +785,6 @@
 
 .coven-chat .fr-msg {
   animation: none;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 120px;
 }
 
 .coven-agent-row .coven-avatar-image {
