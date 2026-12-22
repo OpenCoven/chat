@@ -1322,8 +1322,99 @@ pub(crate) async fn coven_runtime_familiars() -> Result<Value, String> {
     blocking(|| selected_familiars(&resolve_cli()?)).await
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct HandoffFileStamp {
+    canonical: PathBuf,
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+    #[cfg(unix)]
+    unix_identity: (u64, u64, i64, i64),
+}
+
+fn handoff_file_stamp(path: &Path) -> Option<HandoffFileStamp> {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    let canonical = fs::canonicalize(path).ok()?;
+    let meta = fs::metadata(&canonical).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    Some(HandoffFileStamp {
+        canonical,
+        len: meta.len(),
+        modified: meta.modified().ok(),
+        #[cfg(unix)]
+        unix_identity: (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec()),
+    })
+}
+
+fn coven_profile_dir_for_handoff() -> Option<PathBuf> {
+    if let Some(explicit) = std::env::var_os("COVEN_HOME") {
+        if !explicit.is_empty() {
+            return Some(PathBuf::from(explicit));
+        }
+    }
+    home().ok().map(|dir| dir.join(".coven"))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct FamiliarsHandoffKey {
+    cli: HandoffFileStamp,
+    coven_home_env: Option<std::ffi::OsString>,
+    home_dir: Option<PathBuf>,
+    familiars_toml: Option<HandoffFileStamp>,
+}
+
+static SETUP_FAMILIARS_HANDOFF: Mutex<Option<(FamiliarsHandoffKey, Value)>> = Mutex::new(None);
+
+fn familiars_handoff_key(program: &Path) -> Option<FamiliarsHandoffKey> {
+    let cli = handoff_file_stamp(program)?;
+    let familiars_toml = coven_profile_dir_for_handoff()
+        .and_then(|dir| handoff_file_stamp(&dir.join("familiars.toml")));
+    Some(FamiliarsHandoffKey {
+        cli,
+        coven_home_env: std::env::var_os("COVEN_HOME"),
+        home_dir: home().ok(),
+        familiars_toml,
+    })
+}
+
+/// Stashes the raw `coven familiars --json` response just read during
+/// `setup_check` so the immediately following initial `ChatApp` mount can
+/// hydrate within the same startup without spawning a duplicate
+/// `coven familiars --json` process. Consumed strictly once; later refreshes
+/// always re-probe fresh.
+pub(crate) fn stash_setup_familiars(program: &Path, value: Value) {
+    if !value.is_array() {
+        return;
+    }
+    if let Some(key) = familiars_handoff_key(program) {
+        if let Ok(mut guard) = SETUP_FAMILIARS_HANDOFF.lock() {
+            *guard = Some((key, value));
+        }
+    }
+}
+
+fn take_setup_familiars(program: &Path) -> Option<Value> {
+    let key = familiars_handoff_key(program)?;
+    let mut guard = SETUP_FAMILIARS_HANDOFF.lock().ok()?;
+    let (cached_key, value) = guard.take()?;
+    if cached_key == key {
+        Some(value)
+    } else {
+        None
+    }
+}
+
 fn selected_familiars(program: &Path) -> Result<Value, String> {
-    let value = selected_json(program, &["familiars", "--json"], &AtomicBool::new(false))?;
+    let value = match take_setup_familiars(program) {
+        Some(stashed) => stashed,
+        None => selected_json(program, &["familiars", "--json"], &AtomicBool::new(false))?,
+    };
+    hydrate_familiars_value(&value)
+}
+
+fn hydrate_familiars_value(value: &Value) -> Result<Value, String> {
     let familiars = value
         .as_array()
         .ok_or("Coven returned invalid familiars.")?;
@@ -6779,5 +6870,23 @@ esac
             .find(|path| executable(path));
         std::fs::remove_dir_all(&root).unwrap();
         assert_eq!(found, Some(native));
+    }
+
+    #[test]
+    fn setup_familiars_handoff_is_one_shot_and_invalidates_on_cli_change() {
+        let temp = tempfile::tempdir().unwrap();
+        let cli = temp.path().join("coven");
+        fs::write(&cli, b"cli-v1").unwrap();
+        let payload = json!([{"id": "finch", "name": "finch", "display_name": "Finch"}]);
+
+        stash_setup_familiars(&cli, payload.clone());
+        assert_eq!(take_setup_familiars(&cli), Some(payload.clone()));
+        // Consumed once; a subsequent refresh must re-probe fresh.
+        assert_eq!(take_setup_familiars(&cli), None);
+
+        // Modifying the CLI binary before take invalidates the stashed handoff.
+        stash_setup_familiars(&cli, payload);
+        fs::write(&cli, b"cli-v2-changed").unwrap();
+        assert_eq!(take_setup_familiars(&cli), None);
     }
 }
