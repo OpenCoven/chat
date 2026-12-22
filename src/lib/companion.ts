@@ -1,21 +1,33 @@
 import { invoke } from '@tauri-apps/api/core';
 import { canUseTauriCommands, type InvokeCommand } from './desktop-host';
 
-export type CompanionStatus = { enabled: boolean; pairingLink?: string; error?: string };
+export type CompanionNetwork = 'lan' | 'tailscale';
+export type CompanionStatus = {
+  enabled: boolean;
+  pairingLink?: string;
+  error?: string;
+  /** The saved network choice. */
+  network?: CompanionNetwork;
+  /** Whether this Mac has a Tailscale address right now. */
+  tailscaleAvailable?: boolean;
+};
 export interface Companion {
   status(): Promise<CompanionStatus>;
   enable(): Promise<CompanionStatus>;
   disable(): Promise<CompanionStatus>;
   forget(): Promise<CompanionStatus>;
+  setNetwork(network: CompanionNetwork): Promise<CompanionStatus>;
 }
 
 export function createCompanion(
   options: { available?: () => boolean; invoke?: InvokeCommand } = {},
 ): Companion {
-  async function call(command: string): Promise<CompanionStatus> {
+  async function call(command: string, args?: Record<string, unknown>): Promise<CompanionStatus> {
     if (!(options.available ?? canUseTauriCommands)())
       throw new Error('iPhone pairing requires the desktop app.');
-    const value = await (options.invoke ?? invoke)(command);
+    const value = await (args
+      ? (options.invoke ?? invoke)(command, args)
+      : (options.invoke ?? invoke)(command));
     if (
       typeof value !== 'object' ||
       value === null ||
@@ -25,7 +37,9 @@ export function createCompanion(
         (typeof value.pairingLink !== 'string' ||
           value.pairingLink.length > 2048 ||
           !value.pairingLink.startsWith('coven-chat://pair?'))) ||
-      ('error' in value && (typeof value.error !== 'string' || value.error.length > 2048))
+      ('error' in value && (typeof value.error !== 'string' || value.error.length > 2048)) ||
+      ('network' in value && value.network !== 'lan' && value.network !== 'tailscale') ||
+      ('tailscaleAvailable' in value && typeof value.tailscaleAvailable !== 'boolean')
     )
       throw new Error('The desktop returned an invalid companion status.');
     return value as CompanionStatus;
@@ -35,6 +49,7 @@ export function createCompanion(
     enable: () => call('companion_enable'),
     disable: () => call('companion_disable'),
     forget: () => call('companion_forget'),
+    setNetwork: (network) => call('companion_set_network', { network }),
   };
 }
 export const defaultCompanion = createCompanion();

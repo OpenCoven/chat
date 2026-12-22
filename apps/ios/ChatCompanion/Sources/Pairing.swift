@@ -41,7 +41,20 @@ struct Pairing: Codable, Equatable, Sendable {
     let bytes = octets.compactMap { UInt8($0) }
     guard bytes.count == 4 else { return false }
     return bytes[0] == 10 || (bytes[0] == 192 && bytes[1] == 168)
-      || (bytes[0] == 172 && (16...31).contains(bytes[1]))
+      || (bytes[0] == 172 && (16...31).contains(bytes[1])) || tailnet(bytes)
+  }
+
+  /// Tailscale's `100.64.0.0/10`. The Mac offers it only from its Tailscale interface,
+  /// and the pinned certificate still decides whether the phone trusts the answer.
+  static func tailnet(_ bytes: [UInt8]) -> Bool {
+    bytes.count == 4 && bytes[0] == 100 && (bytes[1] & 0xC0) == 0x40
+  }
+
+  /// Whether a saved endpoint is reached over Tailscale rather than the local network.
+  static func isTailnet(_ url: URL) -> Bool {
+    guard let host = url.host else { return false }
+    let parts = host.split(separator: ".", omittingEmptySubsequences: false).compactMap { UInt8($0) }
+    return parts.count == 4 && tailnet(parts)
   }
 }
 

@@ -256,6 +256,7 @@ mod tests;
 pub(crate) mod backend;
 mod credentials;
 mod host;
+mod network;
 use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
@@ -276,6 +277,11 @@ pub(crate) struct Status {
     pairing_link: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
+    /// The saved network choice: `lan` or `tailscale`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    network: Option<&'static str>,
+    /// Whether this Mac has a Tailscale address right now.
+    tailscale_available: bool,
 }
 impl Status {
     fn off(error: Option<String>) -> Self {
@@ -283,6 +289,8 @@ impl Status {
             enabled: false,
             pairing_link: None,
             error,
+            network: None,
+            tailscale_available: false,
         }
     }
     fn on(host: &host::Host) -> Self {
@@ -290,7 +298,34 @@ impl Status {
             enabled: true,
             pairing_link: Some(host.pairing_link()),
             error: None,
+            network: None,
+            tailscale_available: false,
         }
+    }
+    fn described(mut self, app: &tauri::AppHandle) -> Self {
+        self.network = Some(chosen_network(app).as_str());
+        self.tailscale_available = network::tailnet_ip().is_ok();
+        self
+    }
+}
+fn companion_data(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    let data = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|_| "Cannot locate companion storage.")?;
+    std::fs::create_dir_all(&data).map_err(|_| "Cannot create companion storage.")?;
+    Ok(data.join("iphone-companion"))
+}
+fn chosen_network(app: &tauri::AppHandle) -> network::Network {
+    companion_data(app)
+        .map(|data| network::Network::load(&data))
+        .unwrap_or_default()
+}
+/// The address to listen on for the saved network choice.
+fn listen_ip(app: &tauri::AppHandle) -> Result<std::net::Ipv4Addr, String> {
+    match chosen_network(app) {
+        network::Network::Lan => lan_ip(),
+        network::Network::Tailscale => network::tailnet_ip(),
     }
 }
 impl CompanionState {
@@ -334,7 +369,7 @@ impl CompanionState {
                 {
                     break;
                 }
-                let Ok(ip) = lan_ip() else {
+                let Ok(ip) = listen_ip(&app) else {
                     continue;
                 };
                 let current = state.host.lock().ok().and_then(|host| host.clone());
@@ -397,18 +432,24 @@ impl Drop for CompanionState {
     }
 }
 #[tauri::command]
-pub(crate) fn companion_status(state: tauri::State<'_, CompanionState>) -> Status {
-    match state.host.lock() {
+pub(crate) fn companion_status(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, CompanionState>,
+) -> Status {
+    let status = match state.host.lock() {
         Ok(host) => host.as_ref().map_or_else(
             || Status {
                 enabled: state.requested.load(std::sync::atomic::Ordering::SeqCst),
                 pairing_link: None,
                 error: state.error.lock().ok().and_then(|error| error.clone()),
+                network: None,
+                tailscale_available: false,
             },
             |h| Status::on(h),
         ),
         Err(_) => Status::off(Some("Companion unavailable.".into())),
-    }
+    };
+    status.described(&app)
 }
 fn start_native(app: &tauri::AppHandle, state: &CompanionState) -> Status {
     let Ok(mut host) = state.host.lock() else {
@@ -424,14 +465,9 @@ fn start_native(app: &tauri::AppHandle, state: &CompanionState) -> Status {
         return Status::on(host);
     }
     let result = (|| {
-        let data = app
-            .path()
-            .app_local_data_dir()
-            .map_err(|_| "Cannot locate companion storage.")?;
-        std::fs::create_dir_all(&data).map_err(|_| "Cannot create companion storage.")?;
         host::Host::start(
-            &data.join("iphone-companion"),
-            lan_ip()?,
+            &companion_data(app)?,
+            listen_ip(app)?,
             Arc::new(backend::NativeBackend { app: app.clone() }),
         )
     })();
@@ -452,7 +488,7 @@ pub(crate) async fn companion_enable(app: tauri::AppHandle) -> Status {
     if status.enabled {
         state.start_monitor(app.clone());
     }
-    status
+    status.described(&app)
 }
 #[tauri::command]
 pub(crate) async fn companion_disable(app: tauri::AppHandle) -> Status {
@@ -464,7 +500,7 @@ pub(crate) async fn companion_disable(app: tauri::AppHandle) -> Status {
     if let Ok(mut error) = state.error.lock() {
         *error = None;
     }
-    Status::off(None)
+    Status::off(None).described(&app)
 }
 #[tauri::command]
 pub(crate) async fn companion_forget(app: tauri::AppHandle) -> Status {
@@ -485,7 +521,7 @@ pub(crate) async fn companion_forget(app: tauri::AppHandle) -> Status {
         identity.token = credentials::random_token()?;
         identity.save(&data)
     })();
-    match result {
+    let status = match result {
         Ok(()) if enabled => {
             let status = start_native(&app, &state);
             if status.enabled {
@@ -495,7 +531,35 @@ pub(crate) async fn companion_forget(app: tauri::AppHandle) -> Status {
         }
         Ok(()) => Status::off(None),
         Err(error) => Status::off(Some(error)),
+    };
+    status.described(&app)
+}
+/// Saves the network choice. A running companion moves to the new address;
+/// phones paired on the other network need the new pairing code.
+#[tauri::command]
+pub(crate) async fn companion_set_network(app: tauri::AppHandle, network: String) -> Status {
+    let Some(choice) = network::Network::parse(&network) else {
+        return Status::off(Some("Unknown companion network.".into())).described(&app);
+    };
+    let state = app.state::<CompanionState>();
+    let _operation = state.operations.lock().await;
+    let enabled = state.requested.load(std::sync::atomic::Ordering::SeqCst);
+    if let Err(error) = companion_data(&app).and_then(|data| choice.save(&data)) {
+        return Status::off(Some(error)).described(&app);
     }
+    if !enabled {
+        return Status::off(None).described(&app);
+    }
+    state.stop_monitor();
+    state.stop().await;
+    let status = start_native(&app, &state);
+    // Keep watching even when the chosen network isn't up yet, so the
+    // companion starts once it is.
+    state.start_monitor(app.clone());
+    if let Ok(mut error) = state.error.lock() {
+        *error = status.error.clone();
+    }
+    status.described(&app)
 }
 #[tauri::command]
 pub(crate) fn companion_active_run(

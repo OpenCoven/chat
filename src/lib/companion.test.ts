@@ -15,12 +15,22 @@ describe('companion native boundary', () => {
     await client.enable();
     await client.disable();
     await client.forget();
+    await client.setNetwork('tailscale');
     expect(invoke.mock.calls.map(([name]) => name)).toEqual([
       'companion_status',
       'companion_enable',
       'companion_disable',
       'companion_forget',
+      'companion_set_network',
     ]);
+    expect(invoke.mock.calls.at(-1)).toEqual(['companion_set_network', { network: 'tailscale' }]);
+  });
+  it('rejects an unknown network in native state', async () => {
+    const client = createCompanion({
+      available: () => true,
+      invoke: vi.fn().mockResolvedValue({ enabled: true, network: 'wifi' }),
+    });
+    await expect(client.status()).rejects.toThrow('invalid');
   });
   it('rejects malformed native state and never repeats a secret in an error', async () => {
     const client = createCompanion({

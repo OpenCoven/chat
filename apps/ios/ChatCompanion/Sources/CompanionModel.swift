@@ -393,7 +393,9 @@ import Observation
   }
   /// Discovery reports whether iOS allows Local Network access while the phone is paired.
   func localNetworkAccess(allowed: Bool) {
-    guard pairing != nil, localNetworkDenied == allowed else { return }
+    // Tailscale traffic doesn't need Local Network access.
+    guard let saved = pairing, !Pairing.isTailnet(saved.endpoint), localNetworkDenied == allowed
+    else { return }
     localNetworkDenied = !allowed
     guard !connected else { return }
     if allowed {

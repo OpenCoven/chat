@@ -22,8 +22,19 @@ final class PairingTests: XCTestCase {
     XCTAssertEqual(p.endpoint.host, "192.168.1.2")
     XCTAssertEqual(p.token, token)
   }
+  func testAcceptsTailscalePairing() throws {
+    let p = try Pairing.parse(link("https://100.101.102.103:8443"))
+    XCTAssertEqual(p.endpoint.host, "100.101.102.103")
+    XCTAssertTrue(Pairing.isTailnet(p.endpoint))
+    XCTAssertFalse(Pairing.isTailnet(URL(string: "https://192.168.1.2:8443")!))
+    for edge in ["https://100.64.0.1:8443", "https://100.127.255.254:8443"] {
+      XCTAssertNoThrow(try Pairing.parse(link(edge)), edge)
+    }
+  }
   func testRejectsPublicMalformedAndCredentialEndpoints() {
     for endpoint in [
+      "https://100.63.255.255:8443", "https://100.128.0.1:8443", "https://100.1.2.3:8443",
+      "http://100.101.102.103:8443",
       "http://192.168.1.2", "https://192.168.1.2.evil.test", "https://8.8.8.8",
       "https://user:pass@192.168.1.2", "https://192.168.1.2/path", "https://192.168.1.2?x=1",
       "https://192.168.1.2#frag", "https://192.168.1.2:0", "https://127.0.0.1", "https://[::1]",

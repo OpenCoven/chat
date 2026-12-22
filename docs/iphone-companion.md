@@ -1,6 +1,6 @@
 # iPhone companion
 
-The iPhone companion, **Coven Chat** on your home screen (source in `apps/ios/ChatCompanion`), connects to a running Mac Chat app on the same private IPv4 network. Coven runs on the Mac with the same full access and one-run-at-a-time limit as desktop chats. Familiar runs can change files and run commands as the desktop user without per-turn approval. You don't need Cave. This supersedes earlier plans that routed the phone through Cave.
+The iPhone companion, **Coven Chat** on your home screen (source in `apps/ios/ChatCompanion`), connects to a running Mac Chat app on the same private IPv4 network, or over Tailscale from anywhere (see [Connect over Tailscale](#connect-over-tailscale)). Coven runs on the Mac with the same full access and one-run-at-a-time limit as desktop chats. Familiar runs can change files and run commands as the desktop user without per-turn approval. You don't need Cave. This supersedes earlier plans that routed the phone through Cave.
 
 ## Connect
 
@@ -14,6 +14,22 @@ The iPhone companion, **Coven Chat** on your home screen (source in `apps/ios/Ch
    elsewhere fills the field but still waits for **Connect**.
 
 A link grants access to Chat conversations and full-access familiar runs on the Mac. It contains an HTTPS address, a random bearer token and the SHA-256 fingerprint of the Mac's certificate. Before sending credentials, the phone checks that the Mac presents that exact certificate. Bonjour (local network discovery) supplies addresses to try. Credentials stay in the phone's Keychain on that device alone and never sync to your other devices. Native drafts and recent history use protected phone storage as described below. Chat continues to save authoritative history on the Mac.
+
+### Connect over Tailscale
+
+When the Mac is connected to Tailscale, the iPhone companion panel shows
+**Connect over**: **Local network** (the default) or **Tailscale**. With
+**Tailscale**, Chat listens on the Mac's Tailscale address (`100.64.0.0/10`,
+taken only from a `utun` tunnel interface, since carriers use the same range)
+and admits only phones with a Tailscale address. The pairing code then carries
+that address, so a phone with the Tailscale app on the same tailnet reaches the
+Mac from any network. Chat doesn't advertise the Tailscale address over Bonjour,
+and iOS doesn't ask for Local Network access for it.
+
+Switching networks moves the listener, so phones paired on the other network
+need the new code. The choice is saved. The pinned certificate and bearer token
+work the same way on both networks; Tailscale's own access controls decide which
+devices can reach the Mac at all.
 
 **Turn off** closes the listener and its connections without revoking pairing.
 Turn it on again to let saved phones back in. **Forget paired phones** rotates
