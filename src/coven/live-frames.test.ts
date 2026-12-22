@@ -109,4 +109,57 @@ describe('live event frames', () => {
     });
     expect(frame()(history)).toEqual(projectEvents([...history, ...input]));
   });
+
+  it('folds tool_start, tool_end, and tool_result incrementally without re-reading prior history', () => {
+    let historyReads = 0;
+    const trackedHistory: CovenRunEvent[] = [
+      {
+        type: 'user',
+        get message() {
+          historyReads += 1;
+          return { content: 'Saved question' };
+        },
+      },
+    ];
+    const input: CovenRunEvent[] = [];
+    const frame = createLiveFrames(trackedHistory, [], input);
+    frame();
+    const afterInitial = historyReads;
+
+    input.push({ type: 'tool_start', tool_name: 'Read', tool_id: 't1', input: { path: 'a.ts' } });
+    const snap1 = frame()(trackedHistory);
+    input.push({ type: 'tool_end', tool_id: 't1', result: 'ok' });
+    const snap2 = frame()(trackedHistory);
+    input.push({ type: 'tool_start', tool_name: 'Bash', tool_id: 't2', input: { command: 'ls' } });
+    const snap3 = frame()(trackedHistory);
+    input.push({ type: 'tool_result', tool_use_id: 't2', content: 'done', is_error: true });
+    const snap4 = frame()(trackedHistory);
+
+    expect(historyReads).toBe(afterInitial);
+    expect(snap1.messages.at(-1)?.tool?.result).toBeUndefined();
+    expect(snap2.messages.at(-1)?.tool?.result).toBe('ok');
+    expect(snap3.messages.at(-1)?.tool?.result).toBeUndefined();
+    expect(snap4.messages.at(-1)?.tool?.result).toBe('done');
+    expect(snap4.messages.at(-1)?.tool?.isError).toBe(true);
+    expect(snap4).toEqual(projectEvents([...trackedHistory, ...input]));
+  });
+
+  it('avoids rescanning from offset 0 after ordinary code fences arrive', () => {
+    const input: CovenRunEvent[] = [delta('```ts\nconst x = 1;\n```\n')];
+    const frame = createLiveFrames(history, [], input);
+    frame();
+    const search = vi.spyOn(String.prototype, 'lastIndexOf');
+    let scans = 0;
+    try {
+      for (let i = 0; i < 20; i += 1) {
+        input.push(delta('plain prose chunk without backticks '));
+        frame()(history);
+      }
+      scans = search.mock.calls.filter(([needle]) => needle === '```').length;
+    } finally {
+      search.mockRestore();
+    }
+    expect(scans).toBe(0);
+    expect(frame()(history)).toEqual(projectEvents([...history, ...input]));
+  });
 });

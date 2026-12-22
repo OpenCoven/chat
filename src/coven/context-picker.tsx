@@ -1,4 +1,4 @@
-import { type RefObject, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type RefObject, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   type ContextFamiliar,
   type ContextReference,
@@ -39,7 +39,14 @@ export function ContextPicker({
   const input = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLElement>(null);
   const activeOption = useRef<HTMLButtonElement>(null);
-  const matches = matchContextReferences(contextReferences(familiars, familiarId), query);
+  const references = useMemo(
+    () => (open && !disabled ? contextReferences(familiars, familiarId) : []),
+    [open, disabled, familiars, familiarId],
+  );
+  const matches = useMemo(
+    () => (open && !disabled ? matchContextReferences(references, query) : []),
+    [open, disabled, references, query],
+  );
   const activeIndex = Math.min(active, Math.max(0, matches.length - 1));
 
   useLayoutEffect(() => {

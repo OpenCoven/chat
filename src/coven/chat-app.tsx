@@ -92,6 +92,8 @@ function writeNavigation(navigation: Navigation) {
     JSON.stringify({ familiarId: navigation.familiarId, sessionId: navigation.sessionId }),
   );
 }
+const EMPTY_ATTACHMENTS: ChatAttachment[] = [];
+
 function draftKey(navigation: Navigation) {
   return JSON.stringify([navigation.familiarId, '']);
 }
@@ -1208,12 +1210,19 @@ export function ChatApp({
   // Rows remind the reader of unsent text; keys are per familiar (see draftKey).
   const drafts = useMemo(() => {
     const byFamiliar: Record<string, string> = {};
-    for (const familiar of familiars) {
-      const text = navigation.drafts[draftKey({ ...navigation, familiarId: familiar.id })];
-      if (text?.trim()) byFamiliar[familiar.id] = text;
+    for (const [key, text] of Object.entries(navigation.drafts)) {
+      if (!text?.trim()) continue;
+      try {
+        const parsed: unknown = JSON.parse(key);
+        if (Array.isArray(parsed) && typeof parsed[0] === 'string' && parsed[1] === '') {
+          byFamiliar[parsed[0]] = text;
+        }
+      } catch {
+        // Ignore non-canonical draft keys.
+      }
     }
     return byFamiliar;
-  }, [familiars, navigation]);
+  }, [navigation.drafts]);
   const live = runOutputs[draftKey(navigation)];
   const projection = useMemo(
     () =>
@@ -1263,6 +1272,11 @@ export function ChatApp({
         ),
     });
   }
+  const continueSavedWorkRef = useRef(continueSavedWork);
+  continueSavedWorkRef.current = continueSavedWork;
+  const handleResumeResearch = useCallback((task: ResearchAction, options: RunOptions) => {
+    void continueSavedWorkRef.current(options, task);
+  }, []);
   const unavailableError =
     available && chatUnavailable
       ? "Coven couldn't load this chat. Refresh local data in the details panel to try again."
@@ -1287,7 +1301,7 @@ export function ChatApp({
       lifecycleBusy={changingLifecycle}
       lifecycleLocked={!available || chatUnavailable}
       onLifecycle={(next) => void changeLifecycle(next)}
-      attachments={attachments[draftKey(navigation)] ?? []}
+      attachments={attachments[draftKey(navigation)] ?? EMPTY_ATTACHMENTS}
       attaching={attaching}
       onAttach={(files) => void attach(files)}
       onRemoveAttachment={(id) => {
@@ -1438,7 +1452,7 @@ export function ChatApp({
         navigate({ ...latest, drafts: { ...latest.drafts, [key]: value } });
         return true;
       }}
-      onResumeResearch={(task, options) => void continueSavedWork(options, task)}
+      onResumeResearch={handleResumeResearch}
       onSend={(options) => void send(options)}
       onHandOff={handOff}
       listHandoffs={listHandoffs}

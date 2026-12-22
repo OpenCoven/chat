@@ -252,11 +252,12 @@ export function projectEvents(
   const submitted = new Map<string, string>();
   const recoveryCards = new Map<string, ChatMessage>();
   const messages: ChatMessage[] = [];
+  const pendingToolsById = new Map<string, ChatMessage[]>();
   let deltaMessage: (typeof messages)[number] | undefined;
   let deltaSession: unknown;
   const toolCall = (id: string, name: string, input: unknown, toolUseId?: string): ChatMessage => {
     const summary = summarizeToolInput(input);
-    return {
+    const message: ChatMessage = {
       id,
       role: 'tool',
       text: name,
@@ -267,13 +268,37 @@ export function projectEvents(
         ...(summary.raw ? { raw: summary.raw } : {}),
       },
     };
+    if (toolUseId) {
+      const bucket = pendingToolsById.get(toolUseId);
+      if (bucket) bucket.push(message);
+      else pendingToolsById.set(toolUseId, [message]);
+    }
+    return message;
   };
-  const settle = (match: (tool: ToolCall) => boolean, result: string, isError: boolean) => {
+  const settleById = (id: string, result: string, isError: boolean) => {
+    const bucket = pendingToolsById.get(id);
+    if (!bucket?.length) return;
+    const message = bucket.pop();
+    if (!bucket.length) pendingToolsById.delete(id);
+    if (message?.tool) {
+      message.tool.result = result;
+      if (isError) message.tool.isError = true;
+    }
+  };
+  const settleByName = (name: string, result: string, isError: boolean) => {
     for (let index = messages.length - 1; index >= 0; index -= 1) {
       const tool = messages[index]?.tool;
-      if (tool && tool.result === undefined && match(tool)) {
+      if (tool && tool.result === undefined && tool.name === name) {
         tool.result = result;
         if (isError) tool.isError = true;
+        if (tool.id) {
+          const bucket = pendingToolsById.get(tool.id);
+          if (bucket) {
+            const at = bucket.lastIndexOf(messages[index] as ChatMessage);
+            if (at >= 0) bucket.splice(at, 1);
+            if (!bucket.length) pendingToolsById.delete(tool.id);
+          }
+        }
         return;
       }
     }
@@ -427,17 +452,16 @@ export function projectEvents(
     if (event.type === 'tool_end') {
       const name = typeof event.tool_name === 'string' ? event.tool_name : '';
       const id = typeof event.tool_id === 'string' ? event.tool_id : '';
-      settle(
-        (tool) => (id ? tool.id === id : tool.name === name),
-        typeof event.result === 'string' ? event.result : contentText(event.result, '\n'),
-        event.is_error === true,
-      );
+      const result =
+        typeof event.result === 'string' ? event.result : contentText(event.result, '\n');
+      const isError = event.is_error === true;
+      if (id) settleById(id, result, isError);
+      else settleByName(name, result, isError);
       continue;
     }
     // The Coven CLI protocol's tool outcome frame, keyed by the tool_use id.
     if (event.type === 'tool_result' && typeof event.tool_use_id === 'string') {
-      const id = event.tool_use_id;
-      settle((tool) => tool.id === id, contentText(event.content, '\n'), event.is_error === true);
+      settleById(event.tool_use_id, contentText(event.content, '\n'), event.is_error === true);
       continue;
     }
     deltaMessage = undefined;
@@ -526,12 +550,7 @@ export function projectEvents(
           block.type === 'tool_result' &&
           typeof block.tool_use_id === 'string'
         ) {
-          const id = block.tool_use_id;
-          settle(
-            (tool) => tool.id === id,
-            contentText(block.content, '\n'),
-            block.is_error === true,
-          );
+          settleById(block.tool_use_id, contentText(block.content, '\n'), block.is_error === true);
         }
       }
     }
@@ -597,6 +616,66 @@ export function projectEvents(
   };
 }
 
+/**
+ * Fast-path visibility check for streaming deltas: only invokes full
+ * `stripPermissionRequests` when a complete permission-request fence exists or
+ * a partial prefix of `REQUEST_FENCE` sits at the trailing edge of `raw`.
+ */
+function stripTailPermissionRequests(
+  raw: string,
+  prevLen: number,
+  hadPermissionFence: boolean,
+): { text: string; hasPermissionFence: boolean } {
+  let hasPermissionFence = hadPermissionFence;
+  if (!hasPermissionFence) {
+    const overlapStart = Math.max(0, prevLen - REQUEST_FENCE.length);
+    if (raw.indexOf(REQUEST_FENCE, overlapStart) >= 0) {
+      hasPermissionFence = true;
+    }
+  }
+  if (hasPermissionFence) {
+    return { text: stripPermissionRequests(raw), hasPermissionFence: true };
+  }
+  // Check only the trailing window (<= REQUEST_FENCE.length chars) for an
+  // incomplete ```coven-permission-request prefix, avoiding an O(L) scan on
+  // messages that contain ordinary code fences.
+  const windowStart = Math.max(0, raw.length - REQUEST_FENCE.length);
+  const trailing = raw.slice(windowStart);
+  if (trailing.includes('`')) {
+    const fenceOffset = trailing.lastIndexOf('```');
+    if (fenceOffset >= 0) {
+      const partial = trailing.slice(fenceOffset);
+      if (partial.length > 3 && REQUEST_FENCE.startsWith(partial)) {
+        return {
+          text: raw.slice(0, windowStart + fenceOffset).trimEnd(),
+          hasPermissionFence: false,
+        };
+      }
+    }
+  }
+  return { text: raw, hasPermissionFence: false };
+}
+
+function buildLiveToolCall(
+  id: string,
+  name: string,
+  input: unknown,
+  toolUseId?: string,
+): ChatMessage {
+  const summary = summarizeToolInput(input);
+  return {
+    id,
+    role: 'tool',
+    text: name,
+    tool: {
+      ...(toolUseId ? { id: toolUseId } : {}),
+      name,
+      args: summary.args,
+      ...(summary.raw ? { raw: summary.raw } : {}),
+    },
+  };
+}
+
 // A frame is a read-only view of the append-only IPC buffer at a fixed length.
 // A different history (for example, after returning to this chat) must use
 // that history's row IDs. The terminal result always goes through projectEvents.
@@ -607,46 +686,196 @@ export function createLiveFrames(
   prior: readonly CovenRunEvent[],
   input: readonly CovenRunEvent[],
 ): () => LiveFrame {
+  const baseOffset = history.length + prior.length;
   let consumed = 0;
-  let hasBacktick = false;
-  let tail: { row: ChatMessage; session: unknown } | undefined;
+  let tail: { row: ChatMessage; session: unknown; hasPermissionFence: boolean } | undefined;
   let projected: ReturnType<typeof projectEvents> | undefined;
+  let interruptedSessions = new Set<string>();
+  let pendingToolsById = new Map<string, number[]>();
+
+  const indexPendingTools = (messages: readonly ChatMessage[]) => {
+    const map = new Map<string, number[]>();
+    for (let index = 0; index < messages.length; index += 1) {
+      const tool = messages[index]?.tool;
+      if (tool && tool.result === undefined && tool.id) {
+        const bucket = map.get(tool.id);
+        if (bucket) bucket.push(index);
+        else map.set(tool.id, [index]);
+      }
+    }
+    return map;
+  };
+
+  const fullRebuild = (end: number) => {
+    tail = undefined;
+    const combined = [...history, ...prior, ...input.slice(0, end)];
+    const interruptions = providerInterruptions(combined);
+    interruptedSessions = new Set(interruptions.keys());
+    projected = projectEvents(combined, undefined, (row, session) => {
+      tail = {
+        row: { ...row },
+        session,
+        hasPermissionFence: row.text.includes(REQUEST_FENCE),
+      };
+    });
+    pendingToolsById = indexPendingTools(projected.messages);
+    consumed = end;
+  };
 
   return () => {
     const end = input.length;
-    // Tools, recovery and provider errors can change earlier rows. Only extend
-    // an uninterrupted run of text from the same session.
-    let suffix = '';
-    while (tail && consumed < end) {
-      const event = input[consumed];
-      if (
-        event?.type !== 'text_delta' ||
-        event.session_id !== tail.session ||
-        typeof event.text !== 'string'
-      )
+    if (!projected) {
+      fullRebuild(end);
+    } else if (consumed < end) {
+      // Incrementally fold text_delta, tool_start, tool_end, and tool_result
+      // in O(1) per event using copy-on-write on the message list so earlier
+      // snapshots remain strictly immutable. Rare structural events (system,
+      // result, provider_limit, user/assistant blocks) fall back to fullRebuild.
+      let messages: ChatMessage[] | undefined;
+      const ensureMessages = () => {
+        if (!messages) messages = (projected as ReturnType<typeof projectEvents>).messages.slice();
+        return messages;
+      };
+      const settleIndex = (target: number, result: string, isError: boolean) => {
+        const list = ensureMessages();
+        const existing = list[target];
+        if (!existing?.tool) return;
+        list[target] = {
+          ...existing,
+          tool: {
+            ...existing.tool,
+            result,
+            ...(isError ? { isError: true } : {}),
+          },
+        };
+      };
+      let needsRebuild = false;
+      const startConsumed = consumed;
+      while (consumed < end) {
+        const event = input[consumed];
+        const eventIndex = baseOffset + consumed;
+        if (!event) {
+          consumed += 1;
+          continue;
+        }
+        if (event.type === 'text_delta' && typeof event.text === 'string') {
+          if (typeof event.session_id === 'string' && interruptedSessions.has(event.session_id)) {
+            needsRebuild = true;
+            break;
+          }
+          if (!event.text) {
+            consumed += 1;
+            continue;
+          }
+          // Coalesce consecutive text_delta events for the same session.
+          let suffix = event.text;
+          consumed += 1;
+          while (consumed < end) {
+            const next = input[consumed];
+            if (
+              next?.type !== 'text_delta' ||
+              next.session_id !== event.session_id ||
+              typeof next.text !== 'string'
+            ) {
+              break;
+            }
+            suffix += next.text;
+            consumed += 1;
+          }
+          const list = ensureMessages();
+          if (tail && tail.session === event.session_id) {
+            if (list.at(-1)?.id === tail.row.id) list.pop();
+            const prevLen = tail.row.text.length;
+            const raw = tail.row.text + suffix;
+            const stripped = stripTailPermissionRequests(raw, prevLen, tail.hasPermissionFence);
+            tail = {
+              row: { ...tail.row, text: raw },
+              session: tail.session,
+              hasPermissionFence: stripped.hasPermissionFence,
+            };
+            if (stripped.text) list.push({ ...tail.row, text: stripped.text });
+          } else {
+            const stripped = stripTailPermissionRequests(suffix, 0, false);
+            const row: ChatMessage = { id: String(eventIndex), role: 'assistant', text: suffix };
+            tail = {
+              row,
+              session: event.session_id,
+              hasPermissionFence: stripped.hasPermissionFence,
+            };
+            if (stripped.text) list.push({ ...row, text: stripped.text });
+          }
+          continue;
+        }
+        if (event.type === 'tool_start') {
+          const name = typeof event.tool === 'string' ? event.tool : event.tool_name;
+          consumed += 1;
+          if (typeof name !== 'string' || !name) continue;
+          tail = undefined;
+          const toolUseId = typeof event.tool_id === 'string' ? event.tool_id : undefined;
+          const list = ensureMessages();
+          const idx = list.length;
+          list.push(buildLiveToolCall(String(eventIndex), name, event.input, toolUseId));
+          if (toolUseId) {
+            const bucket = pendingToolsById.get(toolUseId);
+            if (bucket) bucket.push(idx);
+            else pendingToolsById.set(toolUseId, [idx]);
+          }
+          continue;
+        }
+        if (event.type === 'tool_end') {
+          consumed += 1;
+          const id = typeof event.tool_id === 'string' ? event.tool_id : '';
+          const name = typeof event.tool_name === 'string' ? event.tool_name : '';
+          const result =
+            typeof event.result === 'string' ? event.result : contentText(event.result, '\n');
+          const isError = event.is_error === true;
+          if (id) {
+            const bucket = pendingToolsById.get(id);
+            const idx = bucket?.pop();
+            if (bucket && !bucket.length) pendingToolsById.delete(id);
+            if (idx !== undefined) settleIndex(idx, result, isError);
+          } else {
+            const list = messages ?? projected.messages;
+            for (let idx = list.length - 1; idx >= 0; idx -= 1) {
+              const tool = list[idx]?.tool;
+              if (tool && tool.result === undefined && tool.name === name) {
+                settleIndex(idx, result, isError);
+                if (tool.id) {
+                  const bucket = pendingToolsById.get(tool.id);
+                  if (bucket) {
+                    const at = bucket.lastIndexOf(idx);
+                    if (at >= 0) bucket.splice(at, 1);
+                    if (!bucket.length) pendingToolsById.delete(tool.id);
+                  }
+                }
+                break;
+              }
+            }
+          }
+          continue;
+        }
+        if (event.type === 'tool_result' && typeof event.tool_use_id === 'string') {
+          consumed += 1;
+          const bucket = pendingToolsById.get(event.tool_use_id);
+          const idx = bucket?.pop();
+          if (bucket && !bucket.length) pendingToolsById.delete(event.tool_use_id);
+          if (idx !== undefined) {
+            settleIndex(idx, contentText(event.content, '\n'), event.is_error === true);
+          }
+          continue;
+        }
+        needsRebuild = true;
         break;
-      suffix += event.text;
-      consumed++;
+      }
+      if (needsRebuild) {
+        // Re-project cleanly whenever a non-incremental event arrived.
+        consumed = startConsumed;
+        fullRebuild(end);
+      } else if (messages) {
+        projected = { ...projected, messages };
+      }
     }
-    if (projected && tail && consumed === end) {
-      const messages = projected.messages.slice();
-      if (messages.at(-1)?.id === tail.row.id) messages.pop();
-      // Keep the raw tail private so a split permission fence stays hidden.
-      tail = { ...tail, row: { ...tail.row, text: tail.row.text + suffix } };
-      // Without a backtick no fence can start, even across frame boundaries.
-      hasBacktick ||= suffix.includes('`');
-      const text = hasBacktick ? stripPermissionRequests(tail.row.text) : tail.row.text;
-      if (text) messages.push({ ...tail.row, text });
-      projected = { ...projected, messages };
-    } else {
-      tail = undefined;
-      projected = projectEvents([...history, ...prior, ...input], undefined, (row, session) => {
-        hasBacktick = row.text.includes('`');
-        tail = { row, session };
-      });
-      consumed = end;
-    }
-    const snapshot = projected;
+    const snapshot = projected as ReturnType<typeof projectEvents>;
     return (current) =>
       current === history
         ? snapshot
