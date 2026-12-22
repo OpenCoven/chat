@@ -1,11 +1,13 @@
 import {
   type CSSProperties,
+  lazy,
   memo,
   PureComponent,
   type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type RefObject,
+  Suspense,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -53,16 +55,14 @@ import { CompanionPanel } from './companion-panel';
 import { ContextPicker } from './context-picker';
 import { CopyButton } from './copy-button';
 import type { ChatMessage, ResearchAction, RunBudgetEvidence } from './events';
-import { LinkReviewContext } from './external-link-review';
+import { LinkReviewContext, LinkReviewScope } from './external-link-review';
 import { FamiliarAvatar } from './familiar-avatar';
 import { FamiliarPortrait } from './familiar-portrait';
 import { FormattedMessage, REVEAL_EVENT, ToolActivity, type ToolRow } from './formatted-message';
 import { HandoffDialog } from './handoff-dialog';
-import { HandoffPanel } from './handoff-panel';
 import { InspectorResizer } from './inspector-resizer';
 import { inspectorRoom, settleInspectorWidth } from './inspector-width';
 import { useMentionCompletion } from './mention-completion';
-import { MissionPanel } from './mission-panel';
 import {
   canAttach,
   harnessLabel,
@@ -92,7 +92,16 @@ import {
   useTypeToCompose,
   useWindowEscape,
 } from './rail-shortcuts';
-import { type Location, Recall } from './recall';
+import type { Location } from './recall';
+
+const LazyRecall = lazy(() => import('./recall').then((m) => ({ default: m.Recall })));
+const LazyMissionPanel = lazy(() =>
+  import('./mission-panel').then((m) => ({ default: m.MissionPanel })),
+);
+const LazyHandoffPanel = lazy(() =>
+  import('./handoff-panel').then((m) => ({ default: m.HandoffPanel })),
+);
+
 import { dayLabel } from './recall-dates';
 import {
   activityTime,
@@ -856,23 +865,206 @@ export function findMatches(
   return hits;
 }
 
+const VIRTUALIZE_THRESHOLD = 150;
+const VIRTUAL_OVERSCAN = 20;
+const DEFAULT_BLOCK_HEIGHT = 96;
+const PINNED_TAIL_COUNT = 5;
+
+export type VirtualWindow = Readonly<{
+  indices: readonly number[];
+  topPadding: number;
+  bottomPadding: number;
+}>;
+
+/**
+ * Compute the mounted slice of a long transcript given per-block heights, the
+ * scroll viewport, and any indices that must stay mounted (e.g. Find match,
+ * Recall jump target, streaming tail).
+ */
+export function computeVirtualWindow(
+  count: number,
+  heights: readonly number[],
+  scrollTop: number,
+  viewportHeight: number,
+  overscan = VIRTUAL_OVERSCAN,
+  pinned: readonly number[] = [],
+): VirtualWindow {
+  if (count <= 0) return { indices: [], topPadding: 0, bottomPadding: 0 };
+  const offsets = new Array<number>(count + 1);
+  offsets[0] = 0;
+  for (let i = 0; i < count; i++) {
+    offsets[i + 1] = (offsets[i] ?? 0) + (heights[i] ?? DEFAULT_BLOCK_HEIGHT);
+  }
+  const totalHeight = offsets[count] ?? 0;
+
+  // Binary search first block whose bottom > scrollTop.
+  let lo = 0;
+  let hi = count;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if ((offsets[mid + 1] ?? 0) <= scrollTop) lo = mid + 1;
+    else hi = mid;
+  }
+  const visibleStart = lo;
+
+  // Binary search first block whose top >= scrollTop + viewportHeight.
+  const viewBottom = scrollTop + viewportHeight;
+  hi = count;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if ((offsets[mid] ?? 0) < viewBottom) lo = mid + 1;
+    else hi = mid;
+  }
+  const visibleEnd = lo;
+
+  const start = Math.max(0, visibleStart - overscan);
+  let end = Math.min(count, Math.max(visibleEnd + overscan, start + 1));
+
+  // Keep a single contiguous range covering the viewport overscan, and collect
+  // any out-of-range pinned indices separately (or expand when adjacent).
+  const pinnedBefore: number[] = [];
+  const pinnedAfter: number[] = [];
+  const seen = new Set<number>();
+  for (const idx of pinned) {
+    if (idx < 0 || idx >= count || seen.has(idx)) continue;
+    seen.add(idx);
+    if (idx >= start && idx < end) continue;
+    if (idx < start) pinnedBefore.push(idx);
+    else pinnedAfter.push(idx);
+  }
+  pinnedBefore.sort((a, b) => a - b);
+  pinnedAfter.sort((a, b) => a - b);
+
+  // If the streaming tail is close to `end`, merge it cleanly into the range.
+  const tailStart = Math.max(0, count - PINNED_TAIL_COUNT);
+  if (tailStart <= end + overscan) {
+    end = count;
+    pinnedAfter.length = 0;
+  }
+
+  const indices: number[] = [...pinnedBefore];
+  for (let i = start; i < end; i++) indices.push(i);
+  for (const idx of pinnedAfter) indices.push(idx);
+
+  let topPadding = offsets[start] ?? 0;
+  for (const idx of pinnedBefore)
+    topPadding = Math.max(0, topPadding - (heights[idx] ?? DEFAULT_BLOCK_HEIGHT));
+
+  let bottomPadding = Math.max(0, totalHeight - (offsets[end] ?? totalHeight));
+  for (const idx of pinnedAfter)
+    bottomPadding = Math.max(0, bottomPadding - (heights[idx] ?? DEFAULT_BLOCK_HEIGHT));
+
+  return { indices, topPadding, bottomPadding };
+}
+
+function blockKey(block: TranscriptBlockData): string {
+  return block.kind === 'tools' ? block.id : block.message.id;
+}
+
 /**
  * The whole history. Its props do not change while the reader types, so a
- * keystroke does not even walk the list, however long the chat is.
+ * keystroke does not even walk the list, however long the chat is. When a
+ * transcript grows past 150 blocks in a laid-out scroll container, only a
+ * padded viewport window (plus pinned Find/Recall/tail targets) is mounted.
  */
 const TranscriptBlocks = memo(function TranscriptBlocks({
   blocks,
+  transcriptRef,
+  pinnedBlockIds,
   ...shared
-}: Omit<TranscriptBlockProps, 'block'> & Readonly<{ blocks: readonly TranscriptBlockData[] }>) {
+}: Omit<TranscriptBlockProps, 'block'> &
+  Readonly<{
+    blocks: readonly TranscriptBlockData[];
+    transcriptRef?: RefObject<HTMLDivElement | null> | undefined;
+    pinnedBlockIds?: readonly string[] | undefined;
+  }>) {
+  const heightCache = useRef(new Map<string, number>());
+  const [viewport, setViewport] = useState<{ top: number; height: number }>({
+    top: 0,
+    height: 0,
+  });
+  const virtualize = blocks.length > VIRTUALIZE_THRESHOLD;
+
+  useEffect(() => {
+    const node = transcriptRef?.current;
+    if (!virtualize || !node) return;
+    let raf = 0;
+    const sync = () => {
+      raf = 0;
+      setViewport((prev) =>
+        prev.top === node.scrollTop && prev.height === node.clientHeight
+          ? prev
+          : { top: node.scrollTop, height: node.clientHeight },
+      );
+    };
+    sync();
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(sync);
+    };
+    node.addEventListener('scroll', onScroll, { passive: true });
+    const observer =
+      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(onScroll);
+    observer?.observe(node);
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      node.removeEventListener('scroll', onScroll);
+      observer?.disconnect();
+    };
+  }, [virtualize, transcriptRef]);
+
+  // Update measured heights for currently mounted rows after commit.
+  useLayoutEffect(() => {
+    const node = transcriptRef?.current;
+    if (!virtualize || !node) return;
+    for (const el of node.querySelectorAll<HTMLElement>('[data-block-id]')) {
+      const id = el.dataset.blockId;
+      const h = el.offsetHeight;
+      if (id && h > 0) heightCache.current.set(id, h);
+    }
+  });
+
+  if (!virtualize || viewport.height <= 0) {
+    return (
+      <>
+        {blocks.map((block) => (
+          <TranscriptBlock key={blockKey(block)} block={block} {...shared} />
+        ))}
+      </>
+    );
+  }
+
+  const heights = blocks.map((b) => heightCache.current.get(blockKey(b)) ?? DEFAULT_BLOCK_HEIGHT);
+  const pinned: number[] = [];
+  for (let i = Math.max(0, blocks.length - PINNED_TAIL_COUNT); i < blocks.length; i++) {
+    pinned.push(i);
+  }
+  if (pinnedBlockIds?.length) {
+    for (let i = 0; i < blocks.length; i++) {
+      const block = blocks[i];
+      if (block && pinnedBlockIds.includes(blockKey(block))) pinned.push(i);
+    }
+  }
+  const win = computeVirtualWindow(
+    blocks.length,
+    heights,
+    viewport.top,
+    viewport.height,
+    VIRTUAL_OVERSCAN,
+    pinned,
+  );
+
   return (
     <>
-      {blocks.map((block) => (
-        <TranscriptBlock
-          key={block.kind === 'tools' ? block.id : block.message.id}
-          block={block}
-          {...shared}
-        />
-      ))}
+      {win.topPadding > 0 ? (
+        <div aria-hidden="true" style={{ height: win.topPadding, flexShrink: 0 }} />
+      ) : null}
+      {win.indices.map((index) => {
+        const block = blocks[index];
+        return block ? <TranscriptBlock key={blockKey(block)} block={block} {...shared} /> : null;
+      })}
+      {win.bottomPadding > 0 ? (
+        <div aria-hidden="true" style={{ height: win.bottomPadding, flexShrink: 0 }} />
+      ) : null}
     </>
   );
 });
@@ -1685,6 +1877,13 @@ export function ChatLayout(props: ChatLayoutProps) {
   const matches = useMemo(() => findMatches(blocks, findQuery), [blocks, findQuery]);
   const activeMatch =
     findOpen && matches.length ? matches[Math.min(findAt, matches.length - 1)] : undefined;
+  const pinnedBlockIds = useMemo(() => {
+    const ids: string[] = [];
+    if (activeMatch?.group) ids.push(activeMatch.group);
+    if (visit?.first) ids.push(visit.first);
+    return ids.length ? ids : undefined;
+  }, [activeMatch?.group, visit?.first]);
+  const hasLifecycle = Boolean(session && props.onLifecycle);
   const openFind = useCallback(() => {
     // The find bar is part of the chat, so a drawer covering it closes first.
     if (drawers) setSidebar(false);
@@ -2114,6 +2313,7 @@ export function ChatLayout(props: ChatLayoutProps) {
           className="fr-thread"
           {...dropProps}
           data-dragging={dragging || undefined}
+          data-has-lifecycle={hasLifecycle || undefined}
           // A drawer covers the chat: its controls leave the Tab order until it closes.
           inert={scrim}
         >
@@ -2126,7 +2326,7 @@ export function ChatLayout(props: ChatLayoutProps) {
               </span>
             </div>
           ) : null}
-          <header className="fr-thread-header">
+          <header className="fr-thread-header" data-has-lifecycle={hasLifecycle || undefined}>
             <div className="fr-thread-header-lead">
               {!drawers && !inspector ? (
                 <FamIconButton
@@ -2395,26 +2595,30 @@ export function ChatLayout(props: ChatLayoutProps) {
                 messages={props.messages}
               />
               <LinkReviewContext.Provider value={linkReview}>
-                <TranscriptBlocks
-                  onReadAttachment={props.onReadAttachment}
-                  blocks={blocks}
-                  name={name}
-                  avatarUrl={familiar?.avatarUrl}
-                  withCard={Boolean(familiar)}
-                  cardOpen={inspector && tab === 'overview'}
-                  onShowCard={onShowCard}
-                  onDraftNextStep={composerDisabled ? undefined : draftNextStep}
-                  onResumeResearch={
-                    hasResearchActions &&
-                    props.ready &&
-                    !props.busy &&
-                    !props.loading &&
-                    onResumeResearch
-                      ? resumeResearch
-                      : undefined
-                  }
-                  onOpenFamiliar={onOpenFamiliar}
-                />
+                <LinkReviewScope>
+                  <TranscriptBlocks
+                    onReadAttachment={props.onReadAttachment}
+                    blocks={blocks}
+                    transcriptRef={transcriptRef}
+                    pinnedBlockIds={pinnedBlockIds}
+                    name={name}
+                    avatarUrl={familiar?.avatarUrl}
+                    withCard={Boolean(familiar)}
+                    cardOpen={inspector && tab === 'overview'}
+                    onShowCard={onShowCard}
+                    onDraftNextStep={composerDisabled ? undefined : draftNextStep}
+                    onResumeResearch={
+                      hasResearchActions &&
+                      props.ready &&
+                      !props.busy &&
+                      !props.loading &&
+                      onResumeResearch
+                        ? resumeResearch
+                        : undefined
+                    }
+                    onOpenFamiliar={onOpenFamiliar}
+                  />
+                </LinkReviewScope>
               </LinkReviewContext.Provider>
               {props.budget?.unfinished ? (
                 <div className="coven-notice coven-history-notice" aria-live="polite">
@@ -2796,21 +3000,23 @@ export function ChatLayout(props: ChatLayoutProps) {
             <section className="fr-inspector-panel" aria-label={titleCase(tab)}>
               {tab === 'recall' &&
                 (session && familiar && !session.unavailable ? (
-                  <Recall
-                    key={`${familiar.id}:${session.id}`}
-                    familiar={familiar.id}
-                    head={session.id}
-                    draft={props.draft}
-                    archived={!!session.archived}
-                    onOpen={(location) => {
-                      setVisits((v) => [...v.slice(-4), location]);
-                      if (inspectorOverlay) closeDrawers();
-                    }}
-                    onDraft={(draft) => {
-                      props.onDraft(draft);
-                      if (inspectorOverlay) closeDrawers();
-                    }}
-                  />
+                  <Suspense fallback={null}>
+                    <LazyRecall
+                      key={`${familiar.id}:${session.id}`}
+                      familiar={familiar.id}
+                      head={session.id}
+                      draft={props.draft}
+                      archived={!!session.archived}
+                      onOpen={(location) => {
+                        setVisits((v) => [...v.slice(-4), location]);
+                        if (inspectorOverlay) closeDrawers();
+                      }}
+                      onDraft={(draft) => {
+                        props.onDraft(draft);
+                        if (inspectorOverlay) closeDrawers();
+                      }}
+                    />
+                  </Suspense>
                 ) : (
                   <p>Open a saved conversation to explore its history.</p>
                 ))}
@@ -3047,26 +3253,28 @@ export function ChatLayout(props: ChatLayoutProps) {
               ) : null}
               {tab === 'handoffs' ? (
                 familiar && props.listHandoffs ? (
-                  <HandoffPanel
-                    key={familiar.id}
-                    familiarId={familiar.id}
-                    familiars={props.familiars}
-                    listHandoffs={props.listHandoffs}
-                    refreshKey={`${props.busy}:${props.handoffsStarted ?? 0}`}
-                    onOpenChat={onOpenFamiliar}
-                    onAddResult={(result) => {
-                      const quoted = appendQuote(props.draft, result, PROMPT_LIMIT_BYTES);
-                      if (quoted.kind === 'ready') {
-                        props.onDraft(quoted.draft);
-                        return undefined;
-                      }
-                      if (quoted.kind === 'too-long')
-                        return 'The reply is too long to quote. Copy the part you need from the reply above.';
-                      if (quoted.kind === 'draft-too-long')
-                        return 'Your message would be too long with the reply added. Shorten it first.';
-                      return 'There was no reply text to add.';
-                    }}
-                  />
+                  <Suspense fallback={null}>
+                    <LazyHandoffPanel
+                      key={familiar.id}
+                      familiarId={familiar.id}
+                      familiars={props.familiars}
+                      listHandoffs={props.listHandoffs}
+                      refreshKey={`${props.busy}:${props.handoffsStarted ?? 0}`}
+                      onOpenChat={onOpenFamiliar}
+                      onAddResult={(result) => {
+                        const quoted = appendQuote(props.draft, result, PROMPT_LIMIT_BYTES);
+                        if (quoted.kind === 'ready') {
+                          props.onDraft(quoted.draft);
+                          return undefined;
+                        }
+                        if (quoted.kind === 'too-long')
+                          return 'The reply is too long to quote. Copy the part you need from the reply above.';
+                        if (quoted.kind === 'draft-too-long')
+                          return 'Your message would be too long with the reply added. Shorten it first.';
+                        return 'There was no reply text to add.';
+                      }}
+                    />
+                  </Suspense>
                 ) : (
                   <div className="coven-details fr-card fr-card--lift">
                     <p>Select a familiar to see its handoffs.</p>
@@ -3075,7 +3283,9 @@ export function ChatLayout(props: ChatLayoutProps) {
               ) : null}
               {tab === 'missions' ? (
                 familiar ? (
-                  <MissionPanel key={familiar.id} familiar={familiar} name={name} />
+                  <Suspense fallback={null}>
+                    <LazyMissionPanel key={familiar.id} familiar={familiar} name={name} />
+                  </Suspense>
                 ) : (
                   <div className="coven-details fr-card fr-card--lift">
                     <p>{missionsEmptyText(props.connected, props.familiars.length > 0)}</p>

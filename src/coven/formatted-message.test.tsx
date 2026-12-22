@@ -6,6 +6,7 @@ import {
   FormattedMessage,
   REVEAL_EVENT,
   resultSize,
+  splitMarkdownBlocks,
   TOOL_FOLD_KEEP,
   ToolActivity,
   toolFoldLabel,
@@ -462,5 +463,59 @@ describe('grouped tool calls', () => {
     });
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
     expect(row).toBeVisible();
+  });
+});
+
+describe('splitMarkdownBlocks', () => {
+  test('splits paragraphs at blank lines and keeps completed prefixes stable while streaming', () => {
+    const first = 'First paragraph.\n\nSecond paragraph.\n\nThird ';
+    const next = `${first}paragraph keeps growing`;
+    const a = splitMarkdownBlocks(first);
+    const b = splitMarkdownBlocks(next);
+    expect(a).toEqual(['First paragraph.', 'Second paragraph.', 'Third ']);
+    expect(b.slice(0, 2)).toEqual(a.slice(0, 2));
+    expect(b[2]).toBe('Third paragraph keeps growing');
+  });
+
+  test('does not split inside fenced code blocks containing blank lines', () => {
+    const md = 'Intro\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```\n\nOutro';
+    expect(splitMarkdownBlocks(md)).toEqual([
+      'Intro',
+      '```ts\nconst a = 1;\n\nconst b = 2;\n```',
+      'Outro',
+    ]);
+  });
+
+  test('keeps an unclosed streaming fence intact as a single block', () => {
+    const md = 'Before\n\n```rust\nfn main() {\n\n  println!("hi");';
+    expect(splitMarkdownBlocks(md)).toEqual([
+      'Before',
+      '```rust\nfn main() {\n\n  println!("hi");',
+    ]);
+  });
+
+  test('falls back to a single block when reference link or footnote definitions are present', () => {
+    const md = 'See [docs][ref].\n\n[ref]: https://example.com\n\nMore text';
+    expect(splitMarkdownBlocks(md)).toEqual([md]);
+    const fnMd = 'Claim[^1].\n\n[^1]: Footnote body.';
+    expect(splitMarkdownBlocks(fnMd)).toEqual([fnMd]);
+  });
+
+  test('keeps multi-paragraph list items together', () => {
+    const md = '1. First item\n\n   Continuation paragraph\n\n2. Second item\n\nAfter list';
+    const blocks = splitMarkdownBlocks(md);
+    expect(blocks).toEqual([
+      '1. First item\n\n   Continuation paragraph\n\n2. Second item',
+      'After list',
+    ]);
+  });
+
+  test('keeps GFM tables intact with exact source slices for table copy', () => {
+    const md = 'Summary\n\n| Name | Value |\n| --- | --- |\n| Alpha | 1 |\n\nDone';
+    expect(splitMarkdownBlocks(md)).toEqual([
+      'Summary',
+      '| Name | Value |\n| --- | --- |\n| Alpha | 1 |',
+      'Done',
+    ]);
   });
 });

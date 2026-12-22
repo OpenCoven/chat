@@ -54,7 +54,6 @@
   font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
   transition: grid-template-columns 200ms cubic-bezier(0.3, 0, 0, 1);
 }
 

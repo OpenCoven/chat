@@ -1,4 +1,3 @@
-import QRCode from 'qrcode';
 import { useEffect, useRef, useState } from 'react';
 import { Disclosure, FamButton } from '../design/familiars-ui';
 import { type Companion, type CompanionStatus, defaultCompanion } from '../lib/companion';
@@ -77,7 +76,10 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
     let current = true;
     setQr('');
     if (link)
-      void QRCode.toString(link, { type: 'svg', width: 280, margin: 4, errorCorrectionLevel: 'M' })
+      void import('qrcode')
+        .then(({ default: QRCode }) =>
+          QRCode.toString(link, { type: 'svg', width: 280, margin: 4, errorCorrectionLevel: 'M' }),
+        )
         .then((value) => {
           if (current) setQr(`data:image/svg+xml,${encodeURIComponent(value)}`);
         })

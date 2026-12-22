@@ -1,9 +1,9 @@
-import { memo, type ReactNode, useEffect, useRef, useState } from 'react';
+import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import Markdown, { type Components, defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Disclosure } from '../design/familiars-ui';
 import { CopyButton } from './copy-button';
-import { LinkReviewScope, ReviewLink } from './external-link-review';
+import { LinkReviewScope, ReviewLink, useLinkReviewHost } from './external-link-review';
 import './formatted-message.css';
 import { MarkdownTable, ProseSourceContext } from './markdown-table';
 import { usePreferences } from './preferences';
@@ -34,7 +34,7 @@ function codeLanguage(code: TreeNode | undefined): string | undefined {
   return list.find((name) => name.startsWith('language-'))?.slice('language-'.length);
 }
 
-function CodeBlock({
+const CodeBlock = memo(function CodeBlock({
   language,
   text,
   children,
@@ -63,7 +63,7 @@ function CodeBlock({
       <pre>{children}</pre>
     </div>
   );
-}
+});
 
 const components: Components = {
   a({ href, children, title }) {
@@ -99,23 +99,114 @@ const components: Components = {
 };
 const plugins = [remarkGfm];
 
-function Prose({ text }: { text: string }) {
+function markdownUrlTransform(url: string, key: string): string | undefined {
+  return key === 'href' && /^(https?:\/\/|#)/i.test(url) ? defaultUrlTransform(url) : undefined;
+}
+
+const REFERENCE_OR_FOOTNOTE_DEF = /^\s{0,3}\[[^\]]+\]:/m;
+const FENCE_OPEN = /^\s{0,3}(`{3,}|~{3,})/;
+const LIST_ITEM = /^\s{0,3}(?:[-*+]|\d+[.)])\s/;
+
+/**
+ * Splits a Markdown document into independent top-level blocks at safe blank-line
+ * boundaries outside fenced code blocks, tables, list continuations, and
+ * reference-link/footnote documents. Completed prefix blocks stay referentially
+ * identical across 16 ms streaming frames so only the growing tail re-parses.
+ */
+export function splitMarkdownBlocks(text: string): readonly string[] {
+  if (!text.includes('\n\n') || REFERENCE_OR_FOOTNOTE_DEF.test(text)) {
+    return [text];
+  }
+  const lines = text.split('\n');
+  const blocks: string[] = [];
+  let blockStart = 0;
+  let fenceChar: '`' | '~' | null = null;
+  let fenceLen = 0;
+  let inList = false;
+  let inBlockquote = false;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i] ?? '';
+    if (fenceChar) {
+      const trimmed = line.trim();
+      if (
+        trimmed.length >= fenceLen &&
+        trimmed.startsWith(fenceChar.repeat(fenceLen)) &&
+        trimmed.replaceAll(fenceChar, '') === ''
+      ) {
+        fenceChar = null;
+        fenceLen = 0;
+      }
+      continue;
+    }
+    const openFence = FENCE_OPEN.exec(line);
+    if (openFence?.[1]) {
+      const marker = openFence[1];
+      const char = marker[0] as '`' | '~';
+      // Backtick info strings cannot contain backticks in CommonMark.
+      if (char === '~' || !line.slice(openFence.index + openFence[0].length).includes('`')) {
+        fenceChar = char;
+        fenceLen = marker.length;
+        continue;
+      }
+    }
+    if (line.trim() === '') {
+      // Find the next non-blank line to decide if a top-level split is safe.
+      let nextIdx = i + 1;
+      while (nextIdx < lines.length && (lines[nextIdx] ?? '').trim() === '') nextIdx += 1;
+      if (nextIdx >= lines.length) break;
+      const nextLine = lines[nextIdx] ?? '';
+      const indented = nextLine.startsWith('  ') || nextLine.startsWith('\t');
+      const listContinuation = inList && LIST_ITEM.test(nextLine);
+      const quoteContinuation = inBlockquote && nextLine.trimStart().startsWith('>');
+      if (!indented && !listContinuation && !quoteContinuation) {
+        const chunk = lines.slice(blockStart, i).join('\n');
+        if (chunk.trim()) blocks.push(chunk);
+        blockStart = nextIdx;
+        inList = false;
+        inBlockquote = false;
+        i = nextIdx - 1;
+      }
+      continue;
+    }
+    if (LIST_ITEM.test(line)) inList = true;
+    else if (!line.startsWith('  ') && !line.startsWith('\t')) inList = false;
+    inBlockquote = line.trimStart().startsWith('>');
+  }
+
+  const tail = lines.slice(blockStart).join('\n');
+  if (tail.trim() || !blocks.length) blocks.push(tail);
+  return blocks;
+}
+
+const MemoProseBlock = memo(function MemoProseBlock({ text }: { text: string }) {
   return (
-    // Tables resolve their source positions against exactly this text.
+    // Tables resolve their source positions against exactly this block's text.
     <ProseSourceContext.Provider value={text}>
       <Markdown
         remarkPlugins={plugins}
         components={components}
         skipHtml
-        urlTransform={(url, key) =>
-          key === 'href' && /^(https?:\/\/|#)/i.test(url) ? defaultUrlTransform(url) : undefined
-        }
+        urlTransform={markdownUrlTransform}
       >
         {text}
       </Markdown>
     </ProseSourceContext.Provider>
   );
-}
+});
+
+const Prose = memo(function Prose({ text }: { text: string }) {
+  const blocks = useMemo(() => (text.length < 256 ? [text] : splitMarkdownBlocks(text)), [text]);
+  if (blocks.length === 1) return <MemoProseBlock text={blocks[0] ?? text} />;
+  return (
+    <>
+      {blocks.map((block, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: prefix blocks are append-only during streaming and never reorder.
+        <MemoProseBlock key={index} text={block} />
+      ))}
+    </>
+  );
+});
 
 /**
  * One tool call. Prose-derived rows carry only `name` and `args`; rows the
@@ -147,8 +238,20 @@ export function toolFoldLabel(hidden: number, failed: number): string {
 
 /** How much a reported result holds, so a collapsed row says whether it is worth opening. */
 export function resultSize(result: string): string {
-  if (!result.trim()) return 'no output';
-  const lines = result.replace(/\n$/, '').split('\n').length;
+  let hasNonSpace = false;
+  for (let i = 0; i < result.length; i += 1) {
+    const code = result.charCodeAt(i);
+    if (code !== 32 && code !== 9 && code !== 10 && code !== 13) {
+      hasNonSpace = true;
+      break;
+    }
+  }
+  if (!hasNonSpace) return 'no output';
+  const end = result.endsWith('\n') ? result.length - 1 : result.length;
+  let lines = 1;
+  for (let i = 0; i < end; i += 1) {
+    if (result.charCodeAt(i) === 10) lines += 1;
+  }
   return lines === 1 ? '1 line' : `${lines} lines`;
 }
 
@@ -165,19 +268,21 @@ const TOOL_PIPS = 12;
  * ("Ran 4 commands and read 2 files") or are doing ("Running 1 command"), with a pip per call so a failure or the
  * live call shows without opening it; the line expands to the rows.
  */
-export function ToolActivity({ rows }: { rows: readonly ToolRow[] }) {
+export const ToolActivity = memo(function ToolActivity({ rows }: { rows: readonly ToolRow[] }) {
   const { groupTools } = usePreferences();
   const [open, setOpen] = useState(false);
   const group = useRef<HTMLDivElement>(null);
+  const grouped = groupTools && rows.length >= TOOL_GROUP_AT;
   // Find in the conversation asks a folded group to show the call it landed on.
   useEffect(() => {
+    if (!grouped) return;
     const node = group.current;
     if (!node) return;
     const reveal = () => setOpen(true);
     node.addEventListener(REVEAL_EVENT, reveal);
     return () => node.removeEventListener(REVEAL_EVENT, reveal);
-  });
-  if (!groupTools || rows.length < TOOL_GROUP_AT) return <ToolRows rows={rows} />;
+  }, [grouped]);
+  if (!grouped) return <ToolRows rows={rows} />;
   const failed = rows.filter((row) => row.isError).length;
   const running = rows.find((row) => row.running);
   const pips = rows.slice(-TOOL_PIPS);
@@ -229,9 +334,9 @@ export function ToolActivity({ rows }: { rows: readonly ToolRow[] }) {
       </Disclosure>
     </div>
   );
-}
+});
 
-function ToolRowItem({ row }: { row: ToolRow }) {
+const ToolRowItem = memo(function ToolRowItem({ row }: { row: ToolRow }) {
   const name = toolLabel(row.name);
   return (
     <li
@@ -282,20 +387,21 @@ function ToolRowItem({ row }: { row: ToolRow }) {
       </Disclosure>
     </li>
   );
-}
+});
 
-function ToolRows({ rows }: { rows: readonly ToolRow[] }) {
+const ToolRows = memo(function ToolRows({ rows }: { rows: readonly ToolRow[] }) {
   const [open, setOpen] = useState(false);
   const earlier = useRef<HTMLDivElement>(null);
+  const folds = rows.length > TOOL_FOLD_AT;
   // Find in the conversation asks a folded run to show the call it landed on.
   useEffect(() => {
+    if (!folds) return;
     const node = earlier.current;
     if (!node) return;
     const reveal = () => setOpen(true);
     node.addEventListener(REVEAL_EVENT, reveal);
     return () => node.removeEventListener(REVEAL_EVENT, reveal);
-  });
-  const folds = rows.length > TOOL_FOLD_AT;
+  }, [folds]);
   const first = folds ? rows.length - TOOL_FOLD_KEEP : 0;
   const hiddenFailed = rows.slice(0, first).filter((row) => row.isError).length;
   return (
@@ -323,10 +429,12 @@ function ToolRows({ rows }: { rows: readonly ToolRow[] }) {
       ))}
     </ul>
   );
-}
+});
 
 export const FormattedMessage = memo(function FormattedMessage({ text }: { text: string }) {
-  const segments = segmentToolCalls(text);
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const hasParentScope = useLinkReviewHost(hostRef);
+  const segments = useMemo(() => segmentToolCalls(text), [text]);
   const blocks: ReactNode[] = [];
   let pendingTools: ToolRow[] = [];
   const flushTools = () => {
@@ -344,9 +452,10 @@ export const FormattedMessage = memo(function FormattedMessage({ text }: { text:
     blocks.push(<Prose text={segment.text} key={`prose-${blocks.length}`} />);
   }
   flushTools();
-  return (
-    <LinkReviewScope>
-      <div className="coven-formatted">{blocks}</div>
-    </LinkReviewScope>
+  const content = (
+    <div className="coven-formatted" ref={hostRef}>
+      {blocks}
+    </div>
   );
+  return hasParentScope ? content : <LinkReviewScope>{content}</LinkReviewScope>;
 });

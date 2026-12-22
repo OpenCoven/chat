@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -82,13 +83,34 @@ export const LinkReviewContext = createContext<LinkReviewContextValue>({
 });
 
 type ReviewRequest = (destination: string, label: string, origin: HTMLElement) => void;
-const RequestContext = createContext<ReviewRequest | null>(null);
+type ReviewScopeApi = Readonly<{
+  request: ReviewRequest;
+  onHostUnmount: (host: Element) => void;
+}>;
+const RequestContext = createContext<ReviewScopeApi | null>(null);
+
+/**
+ * Registers a message container with an ancestor `LinkReviewScope` so any review
+ * opened from a link inside that message closes synchronously if the message
+ * leaves the transcript (while staying open if a link redraws inside the same
+ * message). Returns `true` when an ancestor scope exists.
+ */
+export function useLinkReviewHost(hostRef: { current: Element | null }): boolean {
+  const scope = useContext(RequestContext);
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!scope || !host) return;
+    return () => scope.onHostUnmount(host);
+  }, [scope, hostRef]);
+  return scope !== null;
+}
 
 type Pending = Readonly<{
   review: AddressReview;
   destination: string;
   label: string;
   origin: HTMLElement;
+  originHost: Element | null;
   key: string;
   fallback: () => HTMLElement | null;
 }>;
@@ -111,19 +133,24 @@ export function LinkReviewScope({ children }: Readonly<{ children: ReactNode }>)
             destination,
             label,
             origin,
+            originHost: origin.closest('.coven-formatted'),
             key: context.key,
             fallback: context.fallback,
           },
       ),
     [context],
   );
+  const onHostUnmount = useCallback((host: Element) => {
+    setPending((current) => (current?.originHost === host ? null : current));
+  }, []);
+  const scope = useMemo(() => ({ request, onHostUnmount }), [request, onHostUnmount]);
   // Another conversation never inherits this one's review.
   useEffect(() => {
     setPending((current) => (current && current.key !== context.key ? null : current));
   }, [context.key]);
   const current = pending?.key === context.key ? pending : null;
   return (
-    <RequestContext.Provider value={request}>
+    <RequestContext.Provider value={scope}>
       {children}
       {current ? <LinkReviewDialog pending={current} onDone={() => setPending(null)} /> : null}
     </RequestContext.Provider>
@@ -407,11 +434,11 @@ export function ReviewLink({
   destination,
   children,
 }: Readonly<{ destination: string; children: ReactNode }>) {
-  const request = useContext(RequestContext);
-  if (!request) return <span>{children}</span>;
+  const scope = useContext(RequestContext);
+  if (!scope) return <span>{children}</span>;
   const activate = (event: SyntheticEvent<HTMLElement>) => {
     event.preventDefault();
-    request(destination, event.currentTarget.textContent ?? '', event.currentTarget);
+    scope.request(destination, event.currentTarget.textContent ?? '', event.currentTarget);
   };
   return (
     // biome-ignore lint/a11y/useSemanticElements: an <a href> would let the webview open the address without review.

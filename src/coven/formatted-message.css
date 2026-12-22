@@ -319,6 +319,7 @@
 }
 
 .coven-tool-glyph {
+  position: relative;
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -330,22 +331,30 @@
   background: var(--color-danger);
 }
 
-.coven-tool[data-running] .coven-tool-glyph {
+.coven-tool[data-running] .coven-tool-glyph::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: color-mix(in oklch, var(--accent-presence) 30%, transparent);
   animation: coven-tool-pulse 1.2s ease-in-out infinite;
+  pointer-events: none;
 }
 
 @keyframes coven-tool-pulse {
   0%,
   100% {
-    box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent-presence) 18%, transparent);
+    transform: scale(0.8);
+    opacity: 0.6;
   }
   50% {
-    box-shadow: 0 0 0 5px color-mix(in oklch, var(--accent-presence) 30%, transparent);
+    transform: scale(1.2);
+    opacity: 1;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .coven-tool[data-running] .coven-tool-glyph {
+  .coven-tool[data-running] .coven-tool-glyph::after {
     animation: none;
   }
 }
