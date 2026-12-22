@@ -9,7 +9,9 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     fs::{self, OpenOptions},
+    ops::{Deref, DerefMut},
     path::{Path, PathBuf},
+    sync::Mutex,
 };
 use tauri::{AppHandle, Manager, State};
 
@@ -111,9 +113,65 @@ fn path(data: &Path, familiar: &str) -> PathBuf {
     ))
 }
 
+static CACHED_DB: Mutex<Option<(PathBuf, Connection)>> = Mutex::new(None);
+
+fn evict_cached_db(target: &Path) {
+    if let Ok(mut guard) = CACHED_DB.lock() {
+        if guard.as_ref().is_some_and(|(p, _)| p == target) {
+            *guard = None;
+        }
+    }
+}
+
+#[cfg(test)]
+fn evict_cached_under(root: &Path) {
+    if let Ok(mut guard) = CACHED_DB.lock() {
+        if guard.as_ref().is_some_and(|(p, _)| p.starts_with(root)) {
+            *guard = None;
+        }
+    }
+}
+
+struct CachedConnection {
+    path: PathBuf,
+    conn: Option<Connection>,
+}
+
+impl Deref for CachedConnection {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        self.conn.as_ref().expect("Recall connection active")
+    }
+}
+
+impl DerefMut for CachedConnection {
+    fn deref_mut(&mut self) -> &mut Connection {
+        self.conn.as_mut().expect("Recall connection active")
+    }
+}
+
+impl Drop for CachedConnection {
+    fn drop(&mut self) {
+        if let Some(conn) = self.conn.take() {
+            if fs::symlink_metadata(&self.path).is_ok_and(|m| m.is_file()) {
+                if let Ok(mut guard) = CACHED_DB.lock() {
+                    *guard = Some((self.path.clone(), conn));
+                }
+            }
+        }
+    }
+}
+
 pub(crate) fn forget(data: &Path, familiar: &str) -> Result<()> {
     let db = path(data, familiar);
-    for file in [db.with_extension("sqlite-journal"), db] {
+    // Always close any cached connection before unlinking the DB and WAL sidecars.
+    evict_cached_db(&db);
+    for file in [
+        db.with_extension("sqlite-journal"),
+        db.with_extension("sqlite-wal"),
+        db.with_extension("sqlite-shm"),
+        db,
+    ] {
         match fs::remove_file(file) {
             Ok(()) => (),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
@@ -121,6 +179,27 @@ pub(crate) fn forget(data: &Path, familiar: &str) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn open_cached(data: &Path, familiar: &str) -> Result<CachedConnection> {
+    let file = path(data, familiar);
+    if fs::symlink_metadata(&file).is_ok_and(|m| m.is_file()) {
+        if let Ok(mut guard) = CACHED_DB.lock() {
+            if guard.as_ref().is_some_and(|(p, _)| p == &file) {
+                if let Some((path, conn)) = guard.take() {
+                    return Ok(CachedConnection {
+                        path,
+                        conn: Some(conn),
+                    });
+                }
+            }
+        }
+    }
+    let conn = open(data, familiar)?;
+    Ok(CachedConnection {
+        path: file,
+        conn: Some(conn),
+    })
 }
 
 fn open(data: &Path, familiar: &str) -> Result<Connection> {
@@ -140,7 +219,7 @@ fn open(data: &Path, familiar: &str) -> Result<Connection> {
         }
     }
     let db = Connection::open(file).map_err(|_| STORE)?;
-    db.execute_batch("PRAGMA temp_store=MEMORY; PRAGMA secure_delete=ON; PRAGMA max_page_count=131072; PRAGMA cache_size=-4096;").map_err(|_|STORE)?;
+    db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA temp_store=MEMORY; PRAGMA secure_delete=ON; PRAGMA max_page_count=131072; PRAGMA cache_size=-4096;").map_err(|_|STORE)?;
     let version = db
         .query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))
         .map_err(|_| STORE)?;
@@ -161,8 +240,11 @@ fn open(data: &Path, familiar: &str) -> Result<Connection> {
 
 fn digest(events: &[Value]) -> String {
     let mut hash = Sha256::new();
+    let mut buf = Vec::with_capacity(4096);
     for event in events {
-        serde_json::to_writer(&mut hash, event).expect("JSON value");
+        buf.clear();
+        serde_json::to_writer(&mut buf, event).expect("JSON value");
+        hash.update(&buf);
     }
     format!("{:x}", hash.finalize())
 }
@@ -312,7 +394,7 @@ fn date_bound(value: &str) -> Result<&str> {
 
 struct Library<'a> {
     data: &'a Path,
-    db: Connection,
+    db: CachedConnection,
     catalog: &'a Catalog,
     head: &'a Record,
     epoch: String,
@@ -363,7 +445,7 @@ impl<'a> Library<'a> {
             .get(&q.head)
             .filter(|h| h.familiar_id == q.familiar)
             .ok_or(STALE)?;
-        let db = open(data, &q.familiar)?;
+        let db = open_cached(data, &q.familiar)?;
         let mut epoch = format!("{}:{}", catalog.generation, head.id);
         if let Some(prior) = sql(db
             .query_row(
@@ -649,6 +731,7 @@ impl<'a> Library<'a> {
         let lifecycle = chat_lifecycle::load(self.data)?;
         let mut previous: Option<(String, String, Vec<Passage>)> = None;
         let mut hits = vec![];
+        let mut hit_passage_ids: Vec<i64> = Vec::new();
         let mut stale = false;
         let mut more = false;
         let mut count = 0;
@@ -693,13 +776,31 @@ impl<'a> Library<'a> {
                 hit["suggestion"] = json!(sql(row.get::<_, Option<String>>(8))?);
             }
             if q.view == "Topics" {
-                let mut topics = sql(self.db.prepare_cached("SELECT DISTINCT name FROM groups_view WHERE passage=? AND axis='topic' AND name!='' ORDER BY name"))?;
-                let names = sql(
-                    topics.query_map([sql(row.get::<_, i64>(11))?], |r| r.get::<_, String>(0))
-                )?;
-                hit["topics"] = json!(sql(names.collect::<rusqlite::Result<Vec<_>>>())?);
+                hit_passage_ids.push(sql(row.get::<_, i64>(11))?);
             }
             hits.push(hit);
+        }
+        drop(rows);
+        if q.view == "Topics" && !hit_passage_ids.is_empty() {
+            let placeholders = std::iter::repeat_n("?", hit_passage_ids.len())
+                .collect::<Vec<_>>()
+                .join(",");
+            let topic_sql = format!(
+                "SELECT DISTINCT passage, name FROM groups_view WHERE axis='topic' AND name!='' AND passage IN ({placeholders}) ORDER BY passage, name"
+            );
+            let mut topic_stmt = sql(self.db.prepare(&topic_sql))?;
+            let topic_rows = sql(topic_stmt
+                .query_map(rusqlite::params_from_iter(hit_passage_ids.iter()), |r| {
+                    Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+                }))?;
+            let mut by_passage: HashMap<i64, Vec<String>> = HashMap::new();
+            for item in topic_rows {
+                let (pid, name) = sql(item)?;
+                by_passage.entry(pid).or_default().push(name);
+            }
+            for (hit, pid) in hits.iter_mut().zip(hit_passage_ids) {
+                hit["topics"] = json!(by_passage.remove(&pid).unwrap_or_default());
+            }
         }
         Ok(json!({"hits":hits,"more":more,"stale":stale,"workspace":self.head.project_root}))
     }
@@ -848,6 +949,7 @@ mod tests {
     }
     impl Drop for Fixture {
         fn drop(&mut self) {
+            evict_cached_under(&self.root);
             let _ = fs::remove_dir_all(&self.root);
         }
     }
@@ -1467,6 +1569,25 @@ mod tests {
             "\u{2026}\u{2026}\u{2026}2",
         ] {
             assert_eq!(date_bound(value).unwrap_err(), CHECK_DATES, "{value}");
+        }
+    }
+
+    #[test]
+    fn forget_closes_cached_connection_and_removes_wal_and_shm_sidecars() {
+        let f = Fixture::new(3);
+        f.sync();
+        let db = path(&f.root, "fox");
+        assert!(db.exists());
+        // Simulate lingering sidecars alongside WAL files and confirm forget() cleans all four.
+        let _ = fs::write(db.with_extension("sqlite-journal"), b"j");
+        let _ = fs::write(db.with_extension("sqlite-wal"), b"w");
+        let _ = fs::write(db.with_extension("sqlite-shm"), b"s");
+        forget(&f.root, "fox").unwrap();
+        for suffix in ["sqlite", "sqlite-journal", "sqlite-wal", "sqlite-shm"] {
+            assert!(
+                !db.with_extension(suffix).exists(),
+                "{suffix} must be deleted"
+            );
         }
     }
 }

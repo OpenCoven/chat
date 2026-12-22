@@ -1,8 +1,10 @@
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs::{self, File},
     io::Read,
-    path::Path,
+    path::{Path, PathBuf},
+    sync::Mutex,
+    time::SystemTime,
 };
 
 use crate::chat_lifecycle::{self, Lifecycle};
@@ -12,6 +14,38 @@ const FILE: &str = "chat-canonical-v1.json";
 const LIMIT: usize = 2 * 1024 * 1024;
 const ENTRY_LIMIT: usize = 10_000;
 type Heads = BTreeMap<String, Option<String>>;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct FileStamp {
+    len: u64,
+    modified: Option<SystemTime>,
+    #[cfg(unix)]
+    unix: (u64, u64, i64, i64),
+}
+
+fn file_stamp(metadata: &fs::Metadata) -> FileStamp {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    FileStamp {
+        len: metadata.len(),
+        modified: metadata.modified().ok(),
+        #[cfg(unix)]
+        unix: (
+            metadata.dev(),
+            metadata.ino(),
+            metadata.ctime(),
+            metadata.ctime_nsec(),
+        ),
+    }
+}
+
+struct CachedHeads {
+    path: PathBuf,
+    stamp: FileStamp,
+    heads: Heads,
+}
+
+static CANONICAL_CACHE: Mutex<Option<CachedHeads>> = Mutex::new(None);
 
 pub(crate) fn load(data: &Path) -> Result<Heads, String> {
     let path = data.join(FILE);
@@ -27,8 +61,16 @@ pub(crate) fn load(data: &Path) -> Result<Heads, String> {
     if !metadata.is_file() || metadata.len() > LIMIT as u64 {
         return Err("Chat's record of which chat belongs to each familiar is unreadable or larger than 2 MiB; it was left unchanged.".into());
     }
+    let stamp = file_stamp(&metadata);
+    if let Ok(guard) = CANONICAL_CACHE.lock() {
+        if let Some(cached) = guard.as_ref() {
+            if cached.path == path && cached.stamp == stamp {
+                return Ok(cached.heads.clone());
+            }
+        }
+    }
     let mut bytes = Vec::new();
-    File::open(path)
+    File::open(&path)
         .map_err(|_| "Chat's record of which chat belongs to each familiar could not be opened.")?
         .take((LIMIT + 1) as u64)
         .read_to_end(&mut bytes)
@@ -42,6 +84,17 @@ pub(crate) fn load(data: &Path) -> Result<Heads, String> {
         "Chat's record of which chat belongs to each familiar is unreadable; it was left unchanged."
     })?;
     validate(&heads)?;
+    if let Ok(after) = fs::symlink_metadata(&path) {
+        if after.is_file() && file_stamp(&after) == stamp {
+            if let Ok(mut guard) = CANONICAL_CACHE.lock() {
+                *guard = Some(CachedHeads {
+                    path,
+                    stamp,
+                    heads: heads.clone(),
+                });
+            }
+        }
+    }
     Ok(heads)
 }
 
@@ -62,7 +115,13 @@ fn save(data: &Path, heads: &Heads) -> Result<(), String> {
     validate(heads)?;
     let bytes = serde_json::to_vec(heads)
         .map_err(|_| "Chat's record of which chat belongs to each familiar could not be saved.")?;
-    chat_lifecycle::persist(data, FILE, &bytes)
+    let result = chat_lifecycle::persist(data, FILE, &bytes);
+    if result.is_ok() {
+        if let Ok(mut guard) = CANONICAL_CACHE.lock() {
+            *guard = None;
+        }
+    }
+    result
 }
 
 pub(crate) fn head(data: &Path, familiar: &str) -> Result<Option<String>, String> {
@@ -167,6 +226,13 @@ pub(crate) fn project(
         save(data, &heads)?;
     }
     let states = chat_lifecycle::load(data)?;
+    let mut by_key: HashMap<(&str, &str), &Value> = HashMap::with_capacity(sessions.len());
+    for session in sessions {
+        if let (Some(id), Some(familiar)) = (session["id"].as_str(), session["familiarId"].as_str())
+        {
+            by_key.entry((id, familiar)).or_insert(session);
+        }
+    }
     let mut result = Vec::new();
     for (familiar, id) in heads {
         let Some(id) = id else { continue };
@@ -178,9 +244,9 @@ pub(crate) fn project(
         };
         // Check the exact identity before reporting a missing head. Keep an
         // unavailable head visible so it cannot be mistaken for a fresh chat.
-        let mut session = sessions
-            .iter()
-            .find(|session| matches_head(session))
+        let mut session = by_key
+            .get(&(id.as_str(), familiar.as_str()))
+            .copied()
             .cloned()
             .or_else(|| lookup(&id).filter(matches_head))
             .unwrap_or_else(|| {
