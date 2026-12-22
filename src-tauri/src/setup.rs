@@ -205,10 +205,30 @@ fn find_claude(search: &std::ffi::OsStr, home: Option<&Path>) -> Option<PathBuf>
 }
 
 /// Claude Code, if it is installed where Chat can find it.
+///
+/// Caches positive lookups keyed by `(search, home)` and verifies the cached
+/// executable still exists with a single `is_file()` stat instead of scanning
+/// every PATH directory on each CLI spawn. Missing results are not cached
+/// across calls so a newly installed `claude` binary is found immediately.
 pub(crate) fn claude_path() -> Option<PathBuf> {
-    tool_search_path()
-        .ok()
-        .and_then(|search| find_claude(&search, home().ok().as_deref()))
+    type CachedClaude = ((std::ffi::OsString, Option<PathBuf>), PathBuf);
+    static CACHE: Mutex<Option<CachedClaude>> = Mutex::new(None);
+    let search = tool_search_path().ok()?;
+    let current_home = home().ok();
+    if let Ok(guard) = CACHE.lock() {
+        if let Some(((cached_search, cached_home), cached_bin)) = guard.as_ref() {
+            if cached_search == &search && cached_home == &current_home && cached_bin.is_file() {
+                return Some(cached_bin.clone());
+            }
+        }
+    }
+    let found = find_claude(&search, current_home.as_deref());
+    if let Ok(mut guard) = CACHE.lock() {
+        *guard = found
+            .as_ref()
+            .map(|bin| ((search, current_home), bin.clone()));
+    }
+    found
 }
 
 /// Shown where an older engine stops a chat outside the setup screen.

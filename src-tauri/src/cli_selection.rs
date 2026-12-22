@@ -42,9 +42,15 @@ pub(crate) fn qualified(output: &str) -> bool {
     })
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DaemonStatus {
+    Absent,
+    Healthy,
+}
+
 // A v1 daemon can still have an older store writer. A compatible API alone
 // cannot make it safe for a newer CLI to migrate a shared profile.
-fn check_daemon(home: &Path) -> Result<(), String> {
+fn check_daemon(home: &Path) -> Result<DaemonStatus, String> {
     use coven_client::{DaemonClient, DaemonEndpoint};
     #[cfg(unix)]
     let marker = home.join("coven.sock");
@@ -54,13 +60,13 @@ fn check_daemon(home: &Path) -> Result<(), String> {
         matches!(fs::symlink_metadata(&marker), Err(e) if e.kind()==std::io::ErrorKind::NotFound);
     #[cfg(unix)]
     if absent {
-        return Ok(());
+        return Ok(DaemonStatus::Absent);
     }
     let unavailable = "Chat could not verify the local Coven daemon. Check its status and retry. Leave active sessions running.";
     let endpoint = match DaemonEndpoint::discover(home) {
         Ok(endpoint) => endpoint,
         #[cfg(windows)]
-        Err(_) if absent => return Ok(()),
+        Err(_) if absent => return Ok(DaemonStatus::Absent),
         Err(_) => return Err(unavailable.into()),
     };
     let health = DaemonClient::new(endpoint)
@@ -71,10 +77,10 @@ fn check_daemon(home: &Path) -> Result<(), String> {
     {
         return Err(format!("The running Coven daemon is incompatible with Chat. Finish active sessions, then restart the daemon using Coven {COVEN_VERSION} and choose Check again. Keep your existing data."));
     }
-    Ok(())
+    Ok(DaemonStatus::Healthy)
 }
 
-pub(crate) fn daemon_preflight() -> Result<(), String> {
+pub(crate) fn daemon_preflight_status() -> Result<DaemonStatus, String> {
     let profile = match std::env::var_os("COVEN_HOME").filter(|value| !value.is_empty()) {
         Some(value) => PathBuf::from(value),
         None => home()?.join(".coven"),
@@ -83,6 +89,10 @@ pub(crate) fn daemon_preflight() -> Result<(), String> {
         return Err("Set COVEN_HOME to an absolute folder and reopen Chat.".into());
     }
     check_daemon(&profile)
+}
+
+pub(crate) fn daemon_preflight() -> Result<(), String> {
+    daemon_preflight_status().map(|_| ())
 }
 
 fn version(path: &Path, timeout: Duration) -> Option<String> {

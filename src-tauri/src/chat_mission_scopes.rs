@@ -260,12 +260,8 @@ pub(super) fn list(project: &Path, folder: &str) -> Result<ReadableFolder, Strin
             path,
         });
     }
-    entries.sort_by(|a, b| {
-        b.folder
-            .cmp(&a.folder)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-            .then_with(|| a.name.cmp(&b.name))
-    });
+    entries
+        .sort_by_cached_key(|entry| (!entry.folder, entry.name.to_lowercase(), entry.name.clone()));
     let more = scanned > SCAN_LIMIT || entries.len() > LISTING_LIMIT;
     entries.truncate(LISTING_LIMIT);
     Ok(ReadableFolder {
