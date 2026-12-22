@@ -545,13 +545,194 @@ pub(crate) fn cli_takes_run_budgets() -> bool {
     resolve_cli().is_ok_and(|program| selected_cli_takes_run_budgets(&program))
 }
 
-pub(crate) fn selected_cli_takes_run_budgets(program: &Path) -> bool {
-    selected_json(
+fn coven_profile_dir() -> Option<PathBuf> {
+    if let Some(value) = std::env::var_os("COVEN_HOME").filter(|value| !value.is_empty()) {
+        return Some(PathBuf::from(value));
+    }
+    home().ok().map(|dir| dir.join(".coven"))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct EngineStatusKey {
+    cli: cli_selection::FileIdentity,
+    engine_bin_env: Option<std::ffi::OsString>,
+    coven_home_env: Option<std::ffi::OsString>,
+    home_dir: Option<PathBuf>,
+    path_env: Option<std::ffi::OsString>,
+    engine_current: Option<cli_selection::FileIdentity>,
+}
+
+#[derive(Clone, Debug)]
+struct CachedEngineStatus {
+    key: EngineStatusKey,
+    resolved_engine_path: PathBuf,
+    resolved_engine_id: cli_selection::FileIdentity,
+    status: Value,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct AdapterListKey {
+    cli: cli_selection::FileIdentity,
+    coven_home_env: Option<std::ffi::OsString>,
+    home_dir: Option<PathBuf>,
+    adapters_dir: Option<cli_selection::FileIdentity>,
+}
+
+#[derive(Clone, Debug)]
+struct CachedAdapterList {
+    key: AdapterListKey,
+    adapters: Value,
+}
+
+static ENGINE_STATUS_CACHE: Mutex<Option<CachedEngineStatus>> = Mutex::new(None);
+static ADAPTER_LIST_CACHE: Mutex<Option<CachedAdapterList>> = Mutex::new(None);
+
+fn engine_status_key(program: &Path) -> Option<EngineStatusKey> {
+    let cli = cli_selection::file_identity(program)?;
+    let engine_current = coven_profile_dir()
+        .and_then(|dir| cli_selection::file_identity(&dir.join("engine").join("current")));
+    Some(EngineStatusKey {
+        cli,
+        engine_bin_env: std::env::var_os("COVEN_ENGINE_BIN"),
+        coven_home_env: std::env::var_os("COVEN_HOME"),
+        home_dir: home().ok(),
+        path_env: child_env::var_os("PATH"),
+        engine_current,
+    })
+}
+
+fn adapter_list_key(program: &Path) -> Option<AdapterListKey> {
+    let cli = cli_selection::file_identity(program)?;
+    let adapters_dir =
+        coven_profile_dir().and_then(|dir| cli_selection::file_identity(&dir.join("adapters")));
+    Some(AdapterListKey {
+        cli,
+        coven_home_env: std::env::var_os("COVEN_HOME"),
+        home_dir: home().ok(),
+        adapters_dir,
+    })
+}
+
+/// Stat-keyed cache for positive `coven engine status --json` readiness.
+///
+/// Only caches a verified ready engine (`engine_readiness == Ok((true, None))`)
+/// whose CLI identity, environment overrides, `engine/current`, and resolved
+/// engine executable identity remain identical before and after probing.
+/// Failures, missing engines, outdated engines, and cancellations are never
+/// cached.
+pub(crate) fn cached_engine_status_json(
+    program: &Path,
+    cancel: &dyn Cancellation,
+) -> Result<Value, String> {
+    cached_engine_status_with(
         program,
-        &["adapter", "list", "--json"],
-        &AtomicBool::new(false),
+        cancel,
+        &ENGINE_STATUS_CACHE,
+        engine_status_key,
+        |prog, c| selected_json(prog, &["engine", "status", "--json"], c),
     )
-    .is_ok_and(|adapters| run_budget::takes_budgets(&adapters))
+}
+
+fn cached_engine_status_with(
+    program: &Path,
+    cancel: &dyn Cancellation,
+    cache: &Mutex<Option<CachedEngineStatus>>,
+    key_fn: impl Fn(&Path) -> Option<EngineStatusKey>,
+    probe: impl FnOnce(&Path, &dyn Cancellation) -> Result<Value, String>,
+) -> Result<Value, String> {
+    if cancel.cancelled() {
+        return Err(RUN_CANCELLED.into());
+    }
+    let before = key_fn(program);
+    if let Some(ref key) = before {
+        if let Ok(guard) = cache.lock() {
+            if let Some(cached) = guard.as_ref() {
+                if &cached.key == key
+                    && cli_selection::file_identity(&cached.resolved_engine_path).as_ref()
+                        == Some(&cached.resolved_engine_id)
+                {
+                    return Ok(cached.status.clone());
+                }
+            }
+        }
+    }
+    let status = probe(program, cancel)?;
+    if let Some(key) = before {
+        if matches!(engine_readiness(&status), Ok((true, None))) {
+            if let Some(engine_path) = status
+                .get("path")
+                .and_then(Value::as_str)
+                .map(PathBuf::from)
+            {
+                if let Some(engine_id) = cli_selection::file_identity(&engine_path) {
+                    if key_fn(program).as_ref() == Some(&key) {
+                        if let Ok(mut guard) = cache.lock() {
+                            *guard = Some(CachedEngineStatus {
+                                key,
+                                resolved_engine_path: engine_path,
+                                resolved_engine_id: engine_id,
+                                status: status.clone(),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(status)
+}
+
+/// Stat-keyed cache for positive `coven adapter list --json` run-budget support.
+pub(crate) fn cached_adapter_list_json(
+    program: &Path,
+    cancel: &dyn Cancellation,
+) -> Result<Value, String> {
+    cached_adapter_list_with(
+        program,
+        cancel,
+        &ADAPTER_LIST_CACHE,
+        adapter_list_key,
+        |prog, c| selected_json(prog, &["adapter", "list", "--json"], c),
+    )
+}
+
+fn cached_adapter_list_with(
+    program: &Path,
+    cancel: &dyn Cancellation,
+    cache: &Mutex<Option<CachedAdapterList>>,
+    key_fn: impl Fn(&Path) -> Option<AdapterListKey>,
+    probe: impl FnOnce(&Path, &dyn Cancellation) -> Result<Value, String>,
+) -> Result<Value, String> {
+    if cancel.cancelled() {
+        return Err(RUN_CANCELLED.into());
+    }
+    let before = key_fn(program);
+    if let Some(ref key) = before {
+        if let Ok(guard) = cache.lock() {
+            if let Some(cached) = guard.as_ref() {
+                if &cached.key == key {
+                    return Ok(cached.adapters.clone());
+                }
+            }
+        }
+    }
+    let adapters = probe(program, cancel)?;
+    if let Some(key) = before {
+        if run_budget::takes_budgets(&adapters) && key_fn(program).as_ref() == Some(&key) {
+            if let Ok(mut guard) = cache.lock() {
+                *guard = Some(CachedAdapterList {
+                    key,
+                    adapters: adapters.clone(),
+                });
+            }
+        }
+    }
+    Ok(adapters)
+}
+
+pub(crate) fn selected_cli_takes_run_budgets(program: &Path) -> bool {
+    cached_adapter_list_json(program, &AtomicBool::new(false))
+        .is_ok_and(|adapters| run_budget::takes_budgets(&adapters))
 }
 
 /// The Coven CLI process together with whatever it started. On Unix that is
@@ -698,18 +879,18 @@ fn runtime_command(program: &Path, args: &[String]) -> Command {
 }
 
 fn run_process_input(
+    program: &Path,
     args: &[String],
     cwd: Option<&Path>,
     cancel: &AtomicBool,
-    timeout: Duration,
     on_event: Option<&mut dyn FnMut(Value) -> Result<(), String>>,
     input_file: Option<File>,
     diagnostics: Option<&mut ProcessReport>,
 ) -> Result<Vec<u8>, String> {
     execute_command_bounded(
-        prepare_runtime_command(args, cwd, input_file)?,
+        prepare_selected_command(program, args, cwd, input_file)?,
         cancel,
-        timeout,
+        RUN_TIMEOUT,
         on_event,
         OUTPUT_LIMIT,
         diagnostics,
@@ -1245,11 +1426,7 @@ pub(crate) async fn coven_runtime_status(
                 return Ok(json!({"available": false, "setup": "install-cli", "error": error}))
             }
         };
-        let engine = selected_json(
-            program.initial_path(),
-            &["engine", "status", "--json"],
-            &AtomicBool::new(false),
-        )?;
+        let engine = cached_engine_status_json(program.initial_path(), &AtomicBool::new(false))?;
         let (installed, engine_error) = engine_readiness(&engine)?;
         // The pinned SDK exposes health only. Its real daemon discovery
         // remains informative; chat uses CLI contracts, never Cave.
@@ -1322,8 +1499,62 @@ pub(crate) async fn coven_runtime_familiars() -> Result<Value, String> {
     blocking(|| selected_familiars(&resolve_cli()?)).await
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct FamiliarsHandoffKey {
+    cli: cli_selection::FileIdentity,
+    coven_home_env: Option<std::ffi::OsString>,
+    home_dir: Option<PathBuf>,
+    familiars_toml: Option<cli_selection::FileIdentity>,
+}
+
+static SETUP_FAMILIARS_HANDOFF: Mutex<Option<(FamiliarsHandoffKey, Value)>> = Mutex::new(None);
+
+fn familiars_handoff_key(program: &Path) -> Option<FamiliarsHandoffKey> {
+    let cli = cli_selection::file_identity(program)?;
+    let familiars_toml = coven_profile_dir()
+        .and_then(|dir| cli_selection::file_identity(&dir.join("familiars.toml")));
+    Some(FamiliarsHandoffKey {
+        cli,
+        coven_home_env: std::env::var_os("COVEN_HOME"),
+        home_dir: home().ok(),
+        familiars_toml,
+    })
+}
+
+/// Stashes the raw `coven familiars --json` response just read during
+/// `setup_check` so the immediately following `ChatApp` mount can hydrate
+/// without spawning a duplicate `coven familiars --json` process.
+pub(crate) fn stash_setup_familiars(program: &Path, value: Value) {
+    if !value.is_array() {
+        return;
+    }
+    if let Some(key) = familiars_handoff_key(program) {
+        if let Ok(mut guard) = SETUP_FAMILIARS_HANDOFF.lock() {
+            *guard = Some((key, value));
+        }
+    }
+}
+
+fn take_setup_familiars(program: &Path) -> Option<Value> {
+    let key = familiars_handoff_key(program)?;
+    let mut guard = SETUP_FAMILIARS_HANDOFF.lock().ok()?;
+    let (cached_key, value) = guard.take()?;
+    if cached_key == key {
+        Some(value)
+    } else {
+        None
+    }
+}
+
 fn selected_familiars(program: &Path) -> Result<Value, String> {
-    let value = selected_json(program, &["familiars", "--json"], &AtomicBool::new(false))?;
+    let value = match take_setup_familiars(program) {
+        Some(stashed) => stashed,
+        None => selected_json(program, &["familiars", "--json"], &AtomicBool::new(false))?,
+    };
+    hydrate_familiars_value(&value)
+}
+
+fn hydrate_familiars_value(value: &Value) -> Result<Value, String> {
     let familiars = value
         .as_array()
         .ok_or("Coven returned invalid familiars.")?;
@@ -2567,7 +2798,7 @@ fn resume_preflight(
     thread::scope(|scope| {
         let worker = if input.max_turns.is_some() {
             thread::Builder::new()
-                .spawn_scoped(scope, || check_run_support(program, &stop))
+                .spawn_scoped(scope, || check_run_support_cached(program, &stop))
                 .ok()
         } else {
             None
@@ -2587,7 +2818,7 @@ fn resume_preflight(
         });
         let (session, harness, familiar, workspace) = selected?;
         if harness == "coven-code" {
-            support.unwrap_or_else(|| check_run_support(program, cancel))?;
+            support.unwrap_or_else(|| check_run_support_cached(program, cancel))?;
         }
         Ok(ResumePreflight {
             session,
@@ -2607,7 +2838,7 @@ struct ResumePreflight {
 }
 
 // Qualify one CLI for the two independent, read-only capability queries.
-// Nothing is retained between turns. The eventual run still selects afresh.
+#[cfg(test)]
 fn check_run_support(program: &Path, cancel: &dyn Cancellation) -> Result<(), String> {
     thread::scope(|scope| {
         let adapters = thread::Builder::new()
@@ -2616,6 +2847,25 @@ fn check_run_support(program: &Path, cancel: &dyn Cancellation) -> Result<(), St
             })
             .map_err(|_| "Could not start the Coven compatibility check.")?;
         let engine = selected_json(program, &["engine", "status", "--json"], cancel);
+        let adapters = adapters
+            .join()
+            .map_err(|_| "Could not check Coven compatibility.")?;
+        if let (_, Some(problem)) = engine_readiness(&engine?)? {
+            return Err(problem.into());
+        }
+        run_budget::require_adapter(&adapters?)
+    })
+}
+
+fn check_run_support_cached(program: &Path, cancel: &dyn Cancellation) -> Result<(), String> {
+    if cancel.cancelled() {
+        return Err(RUN_CANCELLED.into());
+    }
+    thread::scope(|scope| {
+        let adapters = thread::Builder::new()
+            .spawn_scoped(scope, || cached_adapter_list_json(program, cancel))
+            .map_err(|_| "Could not start the Coven compatibility check.")?;
+        let engine = cached_engine_status_json(program, cancel);
         let adapters = adapters
             .join()
             .map_err(|_| "Could not check Coven compatibility.")?;
@@ -2694,16 +2944,17 @@ fn send_turn_with_history(
             crate::chat_approvals::now_ms(),
         )?;
     }
-    // One qualified CLI for the read-only preflight. Dispatch and the
-    // post-run read independently verify the executable again.
-    let program = resolve_cli()?;
+    // Qualify one CLI and re-verify its FileIdentity right before dispatch.
+    let (workspace_cli, _) = cli_selection::daemon_preflight()
+        .and_then(|()| cli_selection::WorkspaceCli::select(cli_search_list()))?;
+    let program = workspace_cli.initial_path();
     let (harness, workspace, resumed) = if let Some(id) = &input.session_id {
-        let checked = resume_preflight(&program, id, &input, cancel)?;
+        let checked = resume_preflight(program, id, &input, cancel)?;
         input.familiar_id = checked.familiar;
         (checked.harness, checked.workspace, Some(checked.session))
     } else if let Some(id) = &input.familiar_id {
         validate_id(id)?;
-        let familiars = selected_json(&program, &["familiars", "--json"], cancel)?;
+        let familiars = selected_json(program, &["familiars", "--json"], cancel)?;
         let familiar = familiars
             .as_array()
             .ok_or("Coven returned invalid familiars.")?
@@ -2719,11 +2970,15 @@ fn send_turn_with_history(
         return Err("Select a familiar before sending a message.".into());
     };
     if resumed.is_none() && harness == "coven-code" {
-        check_run_support(&program, cancel)?;
+        check_run_support_cached(program, cancel)?;
     }
     let handoff = match &input.handoff {
         Some(handoff) => Some(handoff_sender(
-            &cli_json(&["familiars", "--json"])?,
+            &selected_json(
+                workspace_cli.checked_path()?,
+                &["familiars", "--json"],
+                cancel,
+            )?,
             handoff,
         )?),
         None => None,
@@ -2997,11 +3252,12 @@ fn send_turn_with_history(
     };
     let mut admission = None;
     let mut process_report = ProcessReport::default();
+    let run_program = workspace_cli.checked_path()?.to_path_buf();
     let mut run = run_process_input(
+        &run_program,
         &args,
         Some(&workspace),
         cancel,
-        RUN_TIMEOUT,
         Some(&mut observe),
         input_file()?,
         Some(&mut process_report),
@@ -3035,11 +3291,12 @@ fn send_turn_with_history(
         } else {
             input_file()?
         };
+        let retry_program = workspace_cli.checked_path()?.to_path_buf();
         run = run_process_input(
+            &retry_program,
             &run_budget::without_budget(&args),
             Some(&workspace),
             cancel,
-            RUN_TIMEOUT,
             Some(&mut observe),
             retry_input,
             Some(&mut process_report),
@@ -6779,5 +7036,84 @@ esac
             .find(|path| executable(path));
         std::fs::remove_dir_all(&root).unwrap();
         assert_eq!(found, Some(native));
+    }
+
+    #[test]
+    fn engine_status_cache_invalidates_on_env_override_and_engine_replacement() {
+        let temp = tempfile::tempdir().unwrap();
+        let cli = temp.path().join("coven");
+        let engine = temp.path().join("coven-code");
+        fs::write(&cli, b"cli-v1").unwrap();
+        fs::write(&engine, b"engine-v1").unwrap();
+
+        let cache: Mutex<Option<CachedEngineStatus>> = Mutex::new(None);
+        let probes = std::cell::Cell::new(0usize);
+        let override_bin = std::cell::RefCell::new(None::<std::ffi::OsString>);
+        let key_fn = |p: &Path| {
+            Some(EngineStatusKey {
+                cli: cli_selection::file_identity(p)?,
+                engine_bin_env: override_bin.borrow().clone(),
+                coven_home_env: None,
+                home_dir: Some(temp.path().to_path_buf()),
+                path_env: None,
+                engine_current: None,
+            })
+        };
+        let ready = || {
+            json!({
+                "installed": true,
+                "path": engine,
+                "version": "0.9.4",
+                "source": "managed (~/.coven/engine)"
+            })
+        };
+        let cancel = AtomicBool::new(false);
+
+        // First probe populates the cache; second call with unchanged stamps hits the cache.
+        for _ in 0..2 {
+            let val = cached_engine_status_with(&cli, &cancel, &cache, key_fn, |_, _| {
+                probes.set(probes.get() + 1);
+                Ok(ready())
+            })
+            .unwrap();
+            assert_eq!(val["version"], "0.9.4");
+        }
+        assert_eq!(probes.get(), 1);
+
+        // Changing COVEN_ENGINE_BIN invalidates the cache immediately.
+        *override_bin.borrow_mut() = Some(engine.as_os_str().to_os_string());
+        cached_engine_status_with(&cli, &cancel, &cache, key_fn, |_, _| {
+            probes.set(probes.get() + 1);
+            Ok(ready())
+        })
+        .unwrap();
+        assert_eq!(probes.get(), 2);
+
+        // Replacing the resolved engine executable invalidates the cache immediately.
+        fs::write(&engine, b"engine-v2-modified").unwrap();
+        cached_engine_status_with(&cli, &cancel, &cache, key_fn, |_, _| {
+            probes.set(probes.get() + 1);
+            Ok(ready())
+        })
+        .unwrap();
+        assert_eq!(probes.get(), 3);
+    }
+
+    #[test]
+    fn setup_familiars_handoff_is_one_shot_and_invalidates_on_cli_change() {
+        let temp = tempfile::tempdir().unwrap();
+        let cli = temp.path().join("coven");
+        fs::write(&cli, b"cli-v1").unwrap();
+        let payload = json!([{"id": "finch", "name": "finch", "display_name": "Finch"}]);
+
+        stash_setup_familiars(&cli, payload.clone());
+        assert_eq!(take_setup_familiars(&cli), Some(payload.clone()));
+        // Consumed once; a subsequent refresh must re-probe fresh.
+        assert_eq!(take_setup_familiars(&cli), None);
+
+        // Modifying the CLI binary before take invalidates the stashed handoff.
+        stash_setup_familiars(&cli, payload);
+        fs::write(&cli, b"cli-v2-changed").unwrap();
+        assert_eq!(take_setup_familiars(&cli), None);
     }
 }
