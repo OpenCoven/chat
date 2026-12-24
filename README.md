@@ -600,7 +600,7 @@ provider reports calls as text only, so those rows carry the one-line summary al
 
 ## Missions
 
-The inspector's **Missions** tab asks a familiar to look into something in a project. The familiar reads only the files and folders you choose, and gets no tools to change files or run commands.
+The inspector's **Missions** tab asks a familiar to look into something in a project. Coven limits model read requests to your chosen paths and offers the model no editing or command tools. Claude Code runs under your Mac account. This mode relies on the approved Claude Code build and provides no OS sandbox for files, processes or network access. Use trusted projects and review the paths before sending.
 
 Missions need all of these:
 
