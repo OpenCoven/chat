@@ -991,11 +991,6 @@
 }
 
 /* The footer's shortcut reference, folded until asked for. */
-.coven-shortcuts summary {
-  cursor: pointer;
-  width: fit-content;
-}
-
 /* Keep utility controls in the header; the familiar list has no settings footer. */
 .coven-sidebar-heading {
   flex: none;
@@ -1413,7 +1408,7 @@
 }
 
 @media (pointer: coarse) {
-  .coven-chat :is(.fr-btn, .fr-icon-btn, .oc-button, .coven-settings-close) {
+  .coven-chat :is(.fr-btn, .fr-icon-btn) {
     min-width: 44px;
     min-height: 44px;
   }
