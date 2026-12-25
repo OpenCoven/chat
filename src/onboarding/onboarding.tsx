@@ -2,7 +2,9 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import chatIconUrl from '../../assets/brand/chat-app-icon-rounded.svg';
 import { CopyButton } from '../coven/copy-button';
 import { RuntimeDetails } from '../coven/runtime-details';
-import { Disclosure, FamButton } from '../design/familiars-ui';
+import { TextInput } from '../design/controls';
+import { Disclosure, FamButton, ThinkingIndicator } from '../design/familiars-ui';
+import { Notice } from '../design/inspector';
 import { Icon } from '../design/minimal-icons';
 import {
   chatReachable,
@@ -44,6 +46,15 @@ type Runner = {
   stop: () => void;
   available: boolean;
 };
+
+/**
+ * How a step reads at a glance. `next` is the first one still needed and holds
+ * the only main button; `waiting` steps come after it; a `problem` is one Chat
+ * can't get past by itself, or one that just failed.
+ */
+type StepState = 'done' | 'next' | 'waiting' | 'problem';
+/** Where a step sits: its number, and whether it is the first one still needed. */
+type Place = { number: number; next: boolean };
 
 /** The native message for a stopped run. */
 const RUN_CANCELLED = 'Coven run cancelled.';
@@ -153,6 +164,14 @@ export function Onboarding({
   };
 
   if (phase.kind === 'chat') return children;
+  const report = phase.kind === 'report' ? phase.report : null;
+  const held = Boolean(report?.coven.databaseProblem ?? report?.coven.daemonProblem);
+  const next = report
+    ? [report.coven, report.engine, report.signIn, report.familiar].findIndex((step) => !step.ok)
+    : -1;
+  const place = (index: number): Place => ({ number: index + 1, next: index === next });
+  // With no step to act on, checking again is what moves setup on.
+  const onlyCheck = phase.kind === 'failed' || held;
   return (
     <main className="fr-shell coven-onboarding" aria-busy={rechecking}>
       <div className="coven-onboarding-card">
@@ -160,23 +179,31 @@ export function Onboarding({
           <img src={chatIconUrl} alt="" width={56} height={56} />
           <h1>Set up Coven Chat</h1>
           <p>
-            Coven Chat talks to familiars that run on this computer. Here is what it still needs.
+            Coven Chat talks to familiars that run on this computer.
+            {phase.kind === 'failed' ? null : ' Here is what it still needs.'}
           </p>
         </header>
         {phase.kind === 'checking' ? (
-          <output className="coven-onboarding-status">Checking your setup…</output>
+          <div className="coven-onboarding-checking">
+            <ThinkingIndicator label="Checking your setup…" />
+          </div>
         ) : phase.kind === 'failed' ? (
-          <p className="coven-onboarding-status" role="alert">
-            Chat could not check your setup: {phase.message}
-          </p>
+          <Notice tone="danger" alert title="Chat could not check your setup">
+            {phase.message}
+          </Notice>
         ) : (
-          <ol className="coven-onboarding-steps">
-            <CovenStep report={phase.report} runner={runner} />
-            {!phase.report.coven.databaseProblem && !phase.report.coven.daemonProblem && (
+          <ol className="fr-card coven-onboarding-steps">
+            <CovenStep report={phase.report} runner={runner} place={place(0)} />
+            {held ? null : (
               <>
-                <EngineStep report={phase.report} runner={runner} />
-                <SignInStep report={phase.report} runner={runner} />
-                <FamiliarStep report={phase.report} setup={setup} onCreated={() => void check()} />
+                <EngineStep report={phase.report} runner={runner} place={place(1)} />
+                <SignInStep report={phase.report} runner={runner} place={place(2)} />
+                <FamiliarStep
+                  report={phase.report}
+                  setup={setup}
+                  place={place(3)}
+                  onCreated={() => void check()}
+                />
               </>
             )}
           </ol>
@@ -184,7 +211,7 @@ export function Onboarding({
         {phase.kind === 'checking' ? null : (
           <footer className="coven-onboarding-actions">
             <FamButton
-              variant="primary"
+              variant={onlyCheck ? 'primary' : 'secondary'}
               disabled={rechecking || run !== null}
               onClick={() => void check()}
             >
@@ -200,10 +227,41 @@ export function Onboarding({
   );
 }
 
-function Step({ title, done, children }: { title: string; done: boolean; children: ReactNode }) {
+/** Whether one of these runs just failed. Stopping one on purpose isn't a failure. */
+function failed(runner: Runner, ...steps: SetupRunStep[]) {
+  const { failure } = runner;
+  return failure !== null && steps.includes(failure.step) && failure.message !== RUN_CANCELLED;
+}
+
+function Step({
+  title,
+  done = false,
+  problem = false,
+  place,
+  children,
+}: {
+  title: string;
+  done?: boolean;
+  problem?: boolean;
+  place: Place;
+  children: ReactNode;
+}) {
+  const state: StepState = done ? 'done' : problem ? 'problem' : place.next ? 'next' : 'waiting';
   return (
-    <li className="coven-onboarding-step" data-done={done}>
-      <Icon name={done ? 'check-circle-fill' : 'warning-circle-fill'} size={18} />
+    <li
+      className="coven-onboarding-step"
+      data-state={state}
+      aria-current={place.next ? 'step' : undefined}
+    >
+      <span className="coven-onboarding-mark" aria-hidden="true">
+        {state === 'done' ? (
+          <Icon name="check-circle-fill" size={24} />
+        ) : state === 'problem' ? (
+          <Icon name="warning-circle-fill" size={24} />
+        ) : (
+          place.number
+        )}
+      </span>
       <section aria-label={title}>
         <h2>
           {title}
@@ -249,10 +307,13 @@ function RunControls({
   step,
   label,
   runner,
+  lead,
 }: {
   step: SetupRunStep;
   label: string;
   runner: Runner;
+  /** Whether this is the one thing to do next. */
+  lead: boolean;
 }) {
   const active = runner.run?.step === step ? runner.run : null;
   const failure = runner.failure?.step === step ? runner.failure.message : null;
@@ -261,50 +322,61 @@ function RunControls({
   }
   if (active) {
     const measured = active.stage === 'download' && active.total;
+    // A sign-in waits on the person, in their browser, so it has no progress to draw.
+    const waiting = step === 'sign_in_claude' || step === 'sign_in_chatgpt';
     return (
       <div className="coven-onboarding-run">
-        <progress
-          aria-label={`${label} progress`}
-          {...(measured ? { value: active.received ?? 0, max: active.total } : {})}
-        />
-        <output className="coven-onboarding-run-status">{describe(active)}</output>
+        {waiting ? (
+          <ThinkingIndicator label={describe(active)} />
+        ) : (
+          <>
+            <span className="coven-onboarding-bar">
+              <progress
+                aria-label={`${label} progress`}
+                {...(measured ? { value: active.received ?? 0, max: active.total } : {})}
+              />
+            </span>
+            <output className="coven-onboarding-run-status">{describe(active)}</output>
+          </>
+        )}
+        <FamButton size="sm" onClick={runner.stop}>
+          Cancel
+        </FamButton>
         {active.link ? (
           <div className="coven-onboarding-link">
             <p>If your browser did not open, copy this link into it:</p>
             <Command command={active.link} />
           </div>
         ) : null}
-        <FamButton size="sm" onClick={runner.stop}>
-          Cancel
-        </FamButton>
       </div>
     );
   }
   return (
     <>
-      <span>
-        <FamButton
-          variant="primary"
-          size="sm"
-          disabled={runner.run !== null}
-          onClick={() => runner.start(step)}
-        >
-          {failure ? 'Try again' : label}
-        </FamButton>
-      </span>
-      {failure ? (
+      {failure === RUN_CANCELLED ? (
+        <p role="alert">Stopped. You can start it again.</p>
+      ) : failure ? (
         <p className="coven-onboarding-failure" role="alert">
-          {failure === RUN_CANCELLED ? 'Stopped. You can start it again.' : failure}
+          {failure}
         </p>
       ) : null}
+      <FamButton
+        variant={lead ? 'primary' : 'secondary'}
+        disabled={runner.run !== null}
+        onClick={() => runner.start(step)}
+      >
+        {failure ? 'Try again' : label}
+      </FamButton>
     </>
   );
 }
 
-function CovenStep({ report, runner }: { report: SetupReport; runner: Runner }) {
+type StepProps = { report: SetupReport; runner: Runner; place: Place };
+
+function CovenStep({ report, runner, place }: StepProps) {
   if (!report.platform.ok) {
     return (
-      <Step title="Coven" done={false}>
+      <Step title="Coven" problem place={place}>
         <p>Coven Chat does not support this computer yet.</p>
       </Step>
     );
@@ -312,7 +384,7 @@ function CovenStep({ report, runner }: { report: SetupReport; runner: Runner }) 
   const problem = report.coven.databaseProblem ?? report.coven.daemonProblem;
   if (problem) {
     return (
-      <Step title="Coven" done={false}>
+      <Step title="Coven" problem place={place}>
         <p role="alert">{problem}</p>
         <RuntimeDetails />
       </Step>
@@ -325,7 +397,7 @@ function CovenStep({ report, runner }: { report: SetupReport; runner: Runner }) 
       : 'npm install -g @opencoven/cli';
   if (covenOutdated(report)) {
     return (
-      <Step title="Coven" done={false}>
+      <Step title="Coven" problem={failed(runner, 'install_coven')} place={place}>
         <p>
           {version ? `This computer has ${version}.` : 'Chat could not verify the installed Coven.'}
           {required ? ` Chat supports Coven ${required}.` : null}
@@ -341,7 +413,12 @@ function CovenStep({ report, runner }: { report: SetupReport; runner: Runner }) 
         </p>
         <RuntimeDetails />
         {runner.available ? (
-          <RunControls step="install_coven" label="Update Coven" runner={runner} />
+          <RunControls
+            step="install_coven"
+            label="Update Coven"
+            runner={runner}
+            lead={place.next}
+          />
         ) : (
           <>
             <p>
@@ -355,7 +432,12 @@ function CovenStep({ report, runner }: { report: SetupReport; runner: Runner }) 
     );
   }
   return (
-    <Step title="Coven" done={report.coven.ok}>
+    <Step
+      title="Coven"
+      done={report.coven.ok}
+      problem={failed(runner, 'install_coven')}
+      place={place}
+    >
       {report.coven.ok ? (
         <>
           <p>{version ? `Installed: ${version}.` : 'Installed.'}</p>
@@ -368,8 +450,13 @@ function CovenStep({ report, runner }: { report: SetupReport; runner: Runner }) 
       ) : runner.available ? (
         <>
           <p>Coven runs your familiars on this computer. Chat installs it, then its engine.</p>
-          <RunControls step="install_coven" label="Install Coven" runner={runner} />
-          <Disclosure className="coven-onboarding-manual" label="Install it in a terminal instead">
+          <RunControls
+            step="install_coven"
+            label="Install Coven"
+            runner={runner}
+            lead={place.next}
+          />
+          <Disclosure label="Install it in a terminal instead">
             <p>This way needs Node.js.</p>
             <Command command={installCommand} />
           </Disclosure>
@@ -399,11 +486,17 @@ function engineVersions({ version, required, override }: SetupReport['engine']) 
   return `${found} ${need}`;
 }
 
-function EngineStep({ report, runner }: { report: SetupReport; runner: Runner }) {
+function EngineStep({ report, runner, place }: StepProps) {
   const command = report.engine.command ?? 'coven engine install';
   if (engineOutdated(report)) {
     return (
-      <Step title="Coven engine" done={false}>
+      <Step
+        title="Coven engine"
+        problem={
+          (report.engine.override === true && place.next) || failed(runner, 'install_engine')
+        }
+        place={place}
+      >
         <p>{engineVersions(report.engine)}</p>
         <p>
           Familiars cannot run until the engine is updated. On an older engine, a familiar that is
@@ -417,8 +510,13 @@ function EngineStep({ report, runner }: { report: SetupReport; runner: Runner })
           </p>
         ) : runner.available ? (
           <>
-            <RunControls step="install_engine" label="Update the engine" runner={runner} />
-            <Disclosure className="coven-onboarding-manual" label="Update it in a terminal instead">
+            <RunControls
+              step="install_engine"
+              label="Update the engine"
+              runner={runner}
+              lead={place.next}
+            />
+            <Disclosure label="Update it in a terminal instead">
               <Command command={command} />
             </Disclosure>
           </>
@@ -432,14 +530,24 @@ function EngineStep({ report, runner }: { report: SetupReport; runner: Runner })
     );
   }
   return (
-    <Step title="Coven engine" done={report.engine.ok}>
+    <Step
+      title="Coven engine"
+      done={report.engine.ok}
+      problem={failed(runner, 'install_engine')}
+      place={place}
+    >
       {report.engine.ok ? (
         <p>Installed.</p>
       ) : report.coven.ok && runner.available ? (
         <>
           <p>The engine is what answers your messages.</p>
-          <RunControls step="install_engine" label="Install the engine" runner={runner} />
-          <Disclosure className="coven-onboarding-manual" label="Install it in a terminal instead">
+          <RunControls
+            step="install_engine"
+            label="Install the engine"
+            runner={runner}
+            lead={place.next}
+          />
+          <Disclosure label="Install it in a terminal instead">
             <Command command={command} />
           </Disclosure>
         </>
@@ -455,7 +563,7 @@ function EngineStep({ report, runner }: { report: SetupReport; runner: Runner })
   );
 }
 
-function SignInStep({ report, runner }: { report: SetupReport; runner: Runner }) {
+function SignInStep({ report, runner, place }: StepProps) {
   const { signIn } = report;
   if (signIn.ok) {
     const route =
@@ -465,37 +573,64 @@ function SignInStep({ report, runner }: { report: SetupReport; runner: Runner })
           ? 'Signed in with ChatGPT.'
           : 'Signed in.';
     return (
-      <Step title="Model sign-in" done>
+      <Step title="Model sign-in" done place={place}>
         <p>{route}</p>
       </Step>
     );
   }
   const shell = report.platform.os === 'windows' ? 'a PowerShell window' : 'a terminal';
+  const claude = signIn.claude !== 'missing' && runner.available;
+  const chatgpt = report.engine.ok && runner.available;
   return (
-    <Step title="Model sign-in" done={false}>
-      <p>Familiars need a model to answer. Sign in with an account you already have.</p>
+    <Step
+      title="Model sign-in"
+      problem={failed(runner, 'sign_in_claude', 'sign_in_chatgpt')}
+      place={place}
+    >
+      {place.next ? (
+        <p>Familiars need a model to answer. Sign in with an account you already have.</p>
+      ) : null}
+      {claude || chatgpt ? (
+        <div className="coven-onboarding-routes">
+          {claude ? (
+            <RunControls
+              step="sign_in_claude"
+              label="Sign in with Claude"
+              runner={runner}
+              lead={place.next}
+            />
+          ) : null}
+          {chatgpt ? (
+            <RunControls
+              step="sign_in_chatgpt"
+              label="Sign in with ChatGPT"
+              runner={runner}
+              lead={place.next && !claude}
+            />
+          ) : null}
+        </div>
+      ) : null}
       {signIn.claude === 'missing' ? (
         <>
-          <p>To use your Claude subscription, first install Claude Code in {shell}:</p>
+          <p>
+            {chatgpt
+              ? `Or, to use your Claude subscription, install Claude Code in ${shell}.`
+              : `To use your Claude subscription, install Claude Code in ${shell}.`}{' '}
+            <span>Then choose Check again.</span>
+          </p>
           <Command command={signIn.claudeInstaller} />
-          <p>Then choose Check again.</p>
         </>
-      ) : runner.available ? (
-        <>
-          <RunControls step="sign_in_claude" label="Sign in with Claude" runner={runner} />
-          <Disclosure className="coven-onboarding-manual" label="Sign in in a terminal instead">
-            <Command command="claude auth login" />
-          </Disclosure>
-        </>
+      ) : claude ? (
+        <Disclosure label="Sign in in a terminal instead">
+          <p>This signs in with Claude.</p>
+          <Command command="claude auth login" />
+        </Disclosure>
       ) : (
         <>
           <p>Sign in to Claude Code in a terminal:</p>
           <Command command="claude auth login" />
         </>
       )}
-      {report.engine.ok && runner.available ? (
-        <RunControls step="sign_in_chatgpt" label="Sign in with ChatGPT" runner={runner} />
-      ) : null}
     </Step>
   );
 }
@@ -503,10 +638,12 @@ function SignInStep({ report, runner }: { report: SetupReport; runner: Runner })
 function FamiliarStep({
   report,
   setup,
+  place,
   onCreated,
 }: {
   report: SetupReport;
   setup: Setup;
+  place: Place;
   onCreated: () => void;
 }) {
   const { count, ok } = report.familiar;
@@ -515,14 +652,14 @@ function FamiliarStep({
   const [failure, setFailure] = useState('');
   if (ok) {
     return (
-      <Step title="A familiar" done>
+      <Step title="A familiar" done place={place}>
         <p>{count === 1 ? 'One familiar is ready.' : `${count} familiars are ready.`}</p>
       </Step>
     );
   }
   if (!setup.createFamiliar || !report.coven.ok) {
     return (
-      <Step title="A familiar" done={false}>
+      <Step title="A familiar" place={place}>
         <p>
           {report.coven.ok
             ? 'You do not have a familiar yet.'
@@ -533,7 +670,7 @@ function FamiliarStep({
   }
   const create = setup.createFamiliar;
   return (
-    <Step title="A familiar" done={false}>
+    <Step title="A familiar" place={place}>
       <p>A familiar is who you chat with. Give your first one a name.</p>
       <form
         className="coven-onboarding-familiar"
@@ -552,16 +689,20 @@ function FamiliarStep({
             .finally(() => setCreating(false));
         }}
       >
-        <input
+        <TextInput
           aria-label="Familiar name"
           autoComplete="off"
-          className="coven-onboarding-input"
           maxLength={64}
           placeholder="Astra"
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
-        <FamButton variant="primary" size="sm" type="submit" disabled={creating || !name.trim()}>
+        <FamButton
+          variant={place.next ? 'primary' : 'secondary'}
+          type="submit"
+          busy={creating}
+          disabled={creating || !name.trim()}
+        >
           {creating ? 'Creating…' : 'Create familiar'}
         </FamButton>
       </form>
