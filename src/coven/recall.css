@@ -401,7 +401,7 @@
 /* A search on its way quiets the results it will replace, without moving them.
    Colour, not opacity: fading them made them too faint to read. */
 .recall[data-pending] > :is(article, .recall-day-heading),
-.recall[data-pending] > article * {
+.recall[data-pending] > article :not(mark) {
   color: var(--text-muted);
 }
 
