@@ -673,22 +673,6 @@
   line-height: 1.6;
 }
 
-.coven-settings-link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent-presence);
-  font: inherit;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-
-.coven-settings-link:disabled {
-  color: var(--text-muted);
-  cursor: not-allowed;
-}
-
 /* Devices: the companion opener reads as a button here. */
 .coven-settings-companion .coven-companion-open {
   padding: 6px 12px;

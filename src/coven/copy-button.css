@@ -1,43 +1,9 @@
 /*
- * The icon-only copy and expand controls. Quiet until pointed at; the icon and tooltip carry the
- * outcome, and a hidden live region announces it to a reader who cannot see
- * the icon change.
+ * The copy control's outcome. The icon and tooltip carry it, and a hidden live
+ * region announces it to a reader who cannot see the icon change.
  */
-.coven-copy {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text-muted);
-  font: inherit;
-  line-height: 1;
-  cursor: pointer;
-  transition:
-    color 120ms,
-    background-color 120ms,
-    border-color 120ms;
-}
-
-.coven-copy:hover {
-  border-color: var(--border-hairline);
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.coven-copy:focus-visible {
-  outline: var(--ring-width) solid var(--ring-focus);
-  outline-offset: var(--ring-offset);
-  color: var(--text-primary);
-}
-
 .coven-copy[data-state="copied"] {
-  color: var(--accent-presence);
+  color: var(--color-success);
 }
 
 .coven-copy[data-state="failed"] {

@@ -120,15 +120,6 @@
   font-weight: 600;
 }
 
-.coven-formatted .contains-task-list {
-  padding-left: 0;
-  list-style: none;
-}
-
-.coven-formatted .task-list-item input {
-  margin-right: 0.5em;
-}
-
 .coven-formatted hr {
   margin: 1.2em 0;
   border: 0;

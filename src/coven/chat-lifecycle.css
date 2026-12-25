@@ -1,16 +1,9 @@
 .coven-lifecycle,
-.coven-delete-actions,
-.coven-lifecycle-filter {
+.coven-delete-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-}
-.coven-lifecycle-conversations {
-  padding: 12px 8px;
-}
-.coven-lifecycle-conversations > .fr-btn {
-  margin-bottom: 8px;
 }
 .coven-chat .fr-thread:has(.coven-lifecycle) {
   grid-template-rows: minmax(44px, auto) minmax(0, 1fr) auto;
@@ -42,17 +35,7 @@
 .fr-btn.coven-lifecycle-danger {
   color: var(--color-danger);
 }
-.coven-lifecycle-filter {
-  padding: 8px 16px;
-  margin: 0;
-  border: 0;
-  min-width: 0;
-}
-.coven-lifecycle-filter button[aria-pressed="true"] {
-  border-color: currentColor;
-}
-.coven-lifecycle button,
-.coven-lifecycle-filter button {
+.coven-lifecycle button {
   min-height: 36px;
 }
 .coven-archived-label {
@@ -84,8 +67,7 @@
   background: var(--color-danger);
   color: var(--text-primary);
 }
-.coven-lifecycle button:focus-visible,
-.coven-lifecycle-filter button:focus-visible {
+.coven-lifecycle button:focus-visible {
   outline: var(--ring-width) solid var(--ring-focus);
   outline-offset: var(--ring-offset);
 }
