@@ -448,6 +448,11 @@
   pointer-events: none;
 }
 
+/* With no familiar the title has nothing to open, but it is still the title. */
+.fr-row-btn.fr-thread-title:disabled {
+  opacity: 1;
+}
+
 .fr-btn[data-busy] {
   opacity: 1;
   color: var(--text-secondary);
@@ -782,6 +787,11 @@
 
 .fr-tabs .fr-segmented-option[aria-pressed="true"]::after {
   inset-inline: 0;
+}
+
+/* The words fill their tab, so the ring stands clear of them. */
+.fr-tabs .fr-segmented-option:focus-visible {
+  outline-offset: 2px;
 }
 
 @container (max-width: 295px) {
@@ -1580,6 +1590,7 @@
 .fr-conv-time {
   flex: none;
   font-size: var(--type-caption);
+  line-height: 1;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
   text-align: end;
@@ -1678,6 +1689,18 @@
 .fr-transcript {
   overflow-y: auto;
   min-height: 0;
+}
+
+/* Scrolled text fades out above the composer instead of being cut mid-letter. */
+.fr-transcript::after {
+  content: "";
+  position: sticky;
+  bottom: 0;
+  display: block;
+  height: 20px;
+  margin-top: -20px;
+  background: linear-gradient(to top, var(--thread-ground, var(--bg-base)), transparent);
+  pointer-events: none;
 }
 
 .fr-column {
@@ -1804,7 +1827,7 @@
 
 .fr-inspector-head {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   width: 100%;
@@ -1815,6 +1838,15 @@
   color: var(--text-primary);
   text-align: start;
   cursor: pointer;
+}
+
+/* No familiar, no portrait: the empty slot gives its room and its gap back. */
+.fr-inspector-head:has(> .fr-inspector-mark:empty) {
+  padding-inline-start: 8px;
+}
+
+.fr-inspector-head > .fr-inspector-mark:empty {
+  width: 0;
 }
 
 .fr-inspector-head:hover {
@@ -1851,9 +1883,10 @@
 }
 
 .fr-inspector-panel {
-  overflow-y: auto;
+  /* Always its scrollbar's 8px, so the content keeps its edge when it scrolls. */
+  overflow-y: scroll;
   min-height: 0;
-  padding: 0 16px 16px;
+  padding: 0 8px 16px 16px;
   display: grid;
   align-content: start;
 }
@@ -1864,9 +1897,22 @@
   padding-top: 16px;
 }
 
+/* Nothing said yet: centred in the room the messages will take. */
+.fr-column:has(> .fr-thread-empty) {
+  box-sizing: border-box;
+  min-height: 100%;
+}
+
+/* No messages to fade, and the fade would cover the way on in a short window. */
+.fr-transcript:has(.fr-thread-empty)::after {
+  display: none;
+}
+
 .fr-thread-empty {
-  margin: 48px auto 0;
-  max-width: 420px;
+  max-width: 440px;
+  margin: auto;
+  /* A little above the middle reads as centred. */
+  padding-bottom: 5vh;
   display: grid;
   gap: 8px;
   justify-items: center;
@@ -1874,7 +1920,29 @@
   line-height: 1.5;
 }
 
+.fr-thread-empty > .fr-avatar {
+  margin-bottom: 8px;
+}
+
+.fr-thread-empty > .fr-btn {
+  margin-top: 8px;
+}
+
+@media (max-height: 560px) {
+  .fr-thread-empty > .fr-btn {
+    margin-top: 0;
+  }
+}
+
 .fr-thread-empty-title {
-  font-size: var(--type-lead);
+  font-size: var(--type-title);
   font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+.fr-thread-empty > .fr-empty-text {
+  font-size: var(--type-body);
+  text-wrap: balance;
 }

@@ -187,9 +187,6 @@ export function HandoffPanel({
                 </p>
               ) : null}
               <div className="coven-handoff-item-actions">
-                <FamButton size="sm" onClick={() => onOpenChat(other)}>
-                  {`Open ${name(other)}’s chat`}
-                </FamButton>
                 {sent && result && handoff.status === 'finished' ? (
                   <FamButton
                     size="sm"
@@ -203,6 +200,13 @@ export function HandoffPanel({
                     Add result to message
                   </FamButton>
                 ) : null}
+                <FamButton
+                  size="sm"
+                  variant={sent && result && handoff.status === 'finished' ? 'ghost' : 'secondary'}
+                  onClick={() => onOpenChat(other)}
+                >
+                  {`Open ${name(other)}’s chat`}
+                </FamButton>
               </div>
               <output className="coven-handoff-notice">
                 {notice?.run === handoff.runId ? notice.text : ''}

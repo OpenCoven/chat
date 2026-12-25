@@ -81,6 +81,7 @@
 .coven-chat .fr-thread {
   border: 1px solid var(--border-hairline);
   border-radius: var(--coven-card-radius);
+  --thread-ground: var(--coven-card-bg);
   background-color: var(--coven-card-bg);
   box-shadow: var(--coven-card-shadow);
 }
@@ -278,6 +279,11 @@
   overscroll-behavior: contain;
 }
 
+/* Room for a message, one attachment and its hints in the smallest window. */
+.coven-chat .fr-composer-wrap:has(.oc-composer-attachments) {
+  max-height: max(50dvh, min(340px, 66dvh));
+}
+
 .coven-chat :is(.fr-transcript, .fr-conv-scroll, .fr-inspector-panel, .oc-textarea) {
   overscroll-behavior: contain;
 }
@@ -328,28 +334,18 @@
 }
 
 /*
- * Notices. The runtime line is a quiet mono caption, not a card: it is
- * context, and the transcript should read as the first thing on the page.
- * Alerts keep a hairline of colour on the leading edge so state is carried
- * by a word and a mark rather than a filled box.
+ * Notices. What went wrong is a tinted card with a mark; your own Stop is the
+ * same card without the colour, because nothing went wrong.
  */
-.coven-status,
-.coven-error {
-  display: block;
-  margin: 4px 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 .coven-status {
-  max-width: 100%;
-  padding: 2px 0;
+  display: block;
   color: var(--text-muted);
   font-family: var(--font-jetbrains-mono);
   font-size: var(--type-caption);
-  letter-spacing: 0.01em;
   text-align: left;
   text-wrap: balance;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* The status line and its copy button share one row; the button sits at the end. */
@@ -363,60 +359,80 @@
 .coven-connection .coven-status-row .coven-status {
   flex: 1;
   min-width: 0;
-  margin: 0;
   /* Centre a one-line status on the 24px button. */
   padding-block: 4px;
   line-height: 16px;
 }
 
 .coven-error {
-  position: relative;
-  padding: 8px 12px 8px 16px;
-  border-radius: var(--radius-sm);
-  background: color-mix(in oklch, var(--color-danger) 8%, transparent);
-  color: color-mix(in oklch, var(--color-danger) 70%, var(--text-primary));
-  font-size: var(--type-small);
-  line-height: 1.5;
-}
-
-.coven-error::before {
-  content: "";
-  position: absolute;
-  top: 8px;
-  bottom: 8px;
-  left: 0;
-  width: 2px;
-  border-radius: var(--radius-xs);
-  background: var(--color-danger);
-}
-
-.coven-error {
   display: flex;
   align-items: flex-start;
   gap: 8px;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-md);
+  background: var(--danger-bg);
+  color: var(--text-primary);
+  font-size: var(--type-body);
 }
 
-.coven-error-text,
-.coven-notice--diagnostic .coven-notice-text {
-  font-size: calc(var(--type-small) * var(--coven-text-scale, 1));
+.coven-error[data-stopped] {
+  border-color: var(--border-hairline);
+  background: var(--bg-raised);
+}
+
+/* Every part is centred on the 28px line the buttons set. */
+.coven-error > svg {
+  flex: none;
+  margin-top: 6px;
+  color: var(--color-danger);
+}
+
+.coven-error[data-stopped] > svg {
+  color: var(--text-secondary);
 }
 
 .coven-error-text {
   flex: 1 1 auto;
   min-width: 0;
   margin: 0;
+  padding-block: 4px;
+  font-size: calc(var(--type-body) * var(--coven-text-scale, 1));
+  line-height: max(20px, 1.5em);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
-.coven-chat .coven-error-copy {
+.coven-notice--diagnostic .coven-notice-text {
+  font-size: calc(var(--type-small) * var(--coven-text-scale, 1));
+}
+
+.coven-error > button {
   flex: none;
-  margin: -2px 0;
-  color: inherit;
-  opacity: 0.8;
 }
 
-.coven-chat .coven-error-copy:hover,
-.coven-chat .coven-error-copy:focus-visible {
-  opacity: 1;
+.coven-error-copy {
+  margin-block: 2px;
+}
+
+/* The shape of a chat while the real one is read. */
+.coven-loading {
+  display: grid;
+  gap: 24px;
+}
+
+/* Where a reply's text will land, past the 24px portrait and its gap. */
+.coven-loading > :not(.coven-loading-sent) {
+  padding-inline-start: 36px;
+}
+
+.coven-loading-sent {
+  width: 24%;
+  margin-inline-start: auto;
+}
+
+.coven-loading .coven-loading-sent > span {
+  width: 100%;
 }
 
 /* A fact that opens the setting behind it, where the full list lives. */
@@ -438,38 +454,6 @@
 .coven-access-summary:hover {
   text-decoration: underline;
   text-underline-offset: 0.2em;
-}
-
-.coven-chat .coven-error-retry {
-  flex: none;
-  margin: -2px 0;
-}
-
-.coven-error-dismiss {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 22px;
-  height: 22px;
-  margin: -2px -4px -2px 0;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  color: inherit;
-  opacity: 0.7;
-  cursor: pointer;
-}
-
-.coven-error-dismiss:hover {
-  background: color-mix(in oklch, var(--color-danger) 14%, transparent);
-  opacity: 1;
-}
-
-.coven-error-dismiss:focus-visible {
-  outline: 2px solid var(--ring-focus);
-  outline-offset: 1px;
-  opacity: 1;
 }
 
 .coven-chat .fr-conv {
@@ -557,7 +541,7 @@
   max-width: 48ch;
   overflow: hidden;
   overflow-wrap: anywhere;
-  font-size: var(--type-body);
+  font-size: var(--type-lead);
   line-height: 1.5;
   color: var(--text-primary);
   text-wrap: balance;
@@ -667,10 +651,6 @@
   padding-block: 12px 16px;
 }
 
-.coven-chat[data-tier="compact"] .fr-transcript {
-  padding-inline: 12px;
-}
-
 .coven-chat[data-tier="compact"] .fr-user-body {
   max-width: 92%;
 }
@@ -707,6 +687,7 @@
 }
 
 .coven-chat[data-tier="compact"] .fr-thread {
+  --thread-ground: var(--bg-base);
   border: 0;
   border-radius: 0;
   background-color: var(--bg-base);
@@ -765,7 +746,6 @@
 /* Said once under the facts it explains, not a card of its own. */
 .coven-panel-note {
   margin: 0;
-  padding: 0 4px;
   color: var(--text-muted);
   font-size: var(--type-small);
   line-height: 1.5;
@@ -781,7 +761,18 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
+}
+
+/* Refresh starts a line of its own, never beside Delete. */
+.coven-overview-actions:has(> :nth-child(2))::after {
+  content: "";
+  flex-basis: 100%;
+  order: 1;
+}
+
+.coven-overview-actions > .fr-btn--ghost {
+  order: 2;
 }
 
 /* A path row keeps its copy control beside the truncated value. */
@@ -843,10 +834,18 @@
   font-variant-numeric: tabular-nums;
 }
 
-.coven-chat [data-find-hit] {
+/* The match in view: a tint and a hairline, since the 2px ring means keyboard focus. */
+.coven-chat [data-find-hit]:not(.fr-user) {
   border-radius: var(--radius-md);
-  outline: 2px solid var(--accent-presence);
-  outline-offset: 4px;
+  background: color-mix(in oklch, var(--accent-presence) 10%, transparent);
+  outline: 1px solid var(--accent-presence);
+  outline-offset: 2px;
+}
+
+/* In your own message, its bubble. Search reads only the words, so there is one. */
+.coven-chat .fr-user[data-find-hit] .fr-bubble--user {
+  outline: 1px solid var(--accent-presence);
+  outline-offset: 2px;
 }
 
 /* Files dragged over the thread: a quiet overlay saying what a drop will do. */
@@ -893,8 +892,11 @@
 .coven-chat .coven-notice--diagnostic {
   display: flex;
   align-items: flex-start;
-  justify-content: center;
   gap: 8px;
+  /* On the replies' text edge: past the 24px portrait and its gap. */
+  max-width: none;
+  margin: 0;
+  padding-inline-start: 36px;
   text-align: left;
   text-wrap: wrap;
 }
@@ -1723,7 +1725,7 @@
 .coven-chat:not([data-tier="compact"]) .fr-sidebar:is([data-peek], :has(:focus-visible))
   .coven-agent-search,
 .coven-chat:not([data-tier="compact"])[data-sidebar="open"] .fr-sidebar .coven-agent-search {
-  border-color: var(--border-hairline);
+  border-color: var(--border-control);
   background: var(--bg-base);
 }
 
@@ -1792,8 +1794,8 @@
 /* The panel keeps its width while the card slides over it, and its contents drift in. */
 .coven-chat[data-tier="wide"] .fr-inspector-inner {
   width: var(--coven-inspector-open-w);
-  padding-left: 12px;
-  padding-right: calc(var(--coven-card-radius) + 10px);
+  padding-left: 8px;
+  padding-right: calc(var(--coven-card-radius) + 6px);
   box-sizing: border-box;
   opacity: 0;
   transform: translateX(-10px);

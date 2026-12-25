@@ -48,7 +48,8 @@
 .coven-chat .oc-composer-attachments {
   flex-wrap: wrap;
   gap: 10px;
-  max-height: 156px;
-  padding: 8px 8px 4px;
+  /* A short window keeps one row in view, so the message and its hints stay. */
+  max-height: min(156px, 16dvh);
+  padding: 8px 16px 4px;
   overflow-y: auto;
 }

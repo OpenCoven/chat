@@ -176,7 +176,7 @@ Chat knows about where the message goes: the familiar and its access (**Full acc
 harness the chat runs on, or that a new chat will start on, the model from
 **Settings › Model** (**Engine default** when none is set), and the reported chat project, or the
 familiar workspace when no chat project has been reported. This is observed context, not a
-workspace switch or a permission grant. The sliders button at the end of the row opens **Settings
+workspace switch or a permission grant. The arrow beside the model opens **Settings
 › Model**. In a narrow window the row wraps and the path is cut short; hover it for the whole path.
 On modern desktop webviews the reference picker opens above the app, so long paths don't push the
 composer out of view.
