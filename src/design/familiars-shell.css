@@ -1907,12 +1907,6 @@
   display: none;
 }
 
-@media (max-height: 560px) {
-  .fr-column:has(> .fr-thread-empty) {
-    padding-block: 8px;
-  }
-}
-
 .fr-thread-empty {
   max-width: 440px;
   margin: auto;
@@ -1931,6 +1925,12 @@
 
 .fr-thread-empty > .fr-btn {
   margin-top: 8px;
+}
+
+@media (max-height: 560px) {
+  .fr-thread-empty > .fr-btn {
+    margin-top: 0;
+  }
 }
 
 .fr-thread-empty-title {
