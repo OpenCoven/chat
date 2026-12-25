@@ -201,8 +201,8 @@
 }
 
 .coven-chat .fr-column {
-  gap: 20px;
-  padding-block: 16px 24px;
+  gap: 24px;
+  padding-block: 20px 24px;
   padding-inline: 0;
 }
 
@@ -248,6 +248,8 @@
 /* A reply's copy control sits in its meta line, quiet until pointed at. */
 .coven-chat .fr-familiar-meta {
   align-items: center;
+  min-height: 24px;
+  font-size: var(--type-small);
 }
 
 /*
@@ -256,16 +258,13 @@
  * the control a step; :where keeps that below the control's own hover and
  * Copied/Copy failed colours.
  */
-.coven-message-copy {
-  margin-inline-start: auto;
-}
-
-.coven-message-copy--user {
-  margin: -2px 0 0;
-}
 
 :where(.fr-user:hover, .fr-familiar:hover) .coven-message-copy {
   color: var(--text-secondary);
+}
+
+.fr-familiar-meta .coven-message-copy {
+  margin-inline-start: auto;
 }
 
 .coven-chat :is(.fr-sidebar, .fr-inspector)[aria-hidden="true"] {
@@ -296,8 +295,8 @@
   /* The reading surface. Bumped 14 -> 16px so responses read comfortably at a
      normal viewing distance; letter-spacing relaxed off the shell's tight
      -0.004em since larger body text wants a touch more air. Reversible. */
-  font-size: calc(16px * var(--coven-text-scale, 1));
-  line-height: 1.7;
+  font-size: calc(var(--type-prose) * var(--coven-text-scale, 1));
+  line-height: 1.65;
   letter-spacing: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -399,7 +398,7 @@
 
 .coven-error-text,
 .coven-notice--diagnostic .coven-notice-text {
-  font-size: calc(12px * var(--coven-text-scale, 1));
+  font-size: calc(var(--type-small) * var(--coven-text-scale, 1));
 }
 
 .coven-error-text {
@@ -895,10 +894,60 @@
   overflow-wrap: anywhere;
 }
 
+/* A run that stopped partway: what is known, then the ways on. */
+.coven-interruption {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+}
+
+.coven-interruption :is(h3, p, ul) {
+  margin: 0;
+}
+
+.coven-interruption h3 {
+  font-size: var(--type-lead);
+  font-weight: 600;
+}
+
+.coven-interruption :is(p, ul) {
+  color: var(--text-secondary);
+}
+
+.coven-interruption ul {
+  padding-inline-start: 20px;
+  list-style: disc;
+}
+
+.coven-interruption-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.coven-interruption-actions:empty {
+  display: none;
+}
+
+.coven-interruption .fr-disclosure-trigger {
+  margin-inline: -8px;
+}
+
+.coven-interruption pre {
+  margin: 0 0 8px;
+  font-family: var(--font-jetbrains-mono);
+  font-size: var(--type-caption);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* Raw engine output: a quiet mono block, addressed by no one. */
 .coven-chat .coven-output {
-  padding: 8px 12px;
-  border-left: 2px solid var(--border-hairline);
+  padding: 12px 16px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
   color: var(--text-secondary);
 }
 

@@ -605,9 +605,9 @@ function ResumeResearch({
       </output>
     );
   return (
-    <button type="button" disabled={!onResume || now < due} onClick={() => onResume?.(task)}>
+    <FamButton size="sm" disabled={!onResume || now < due} onClick={() => onResume?.(task)}>
       {`Resume ${task.name}`}
-    </button>
+    </FamButton>
   );
 }
 
@@ -632,7 +632,7 @@ const TranscriptBlock = memo(
     const blockId = block.kind === 'tools' ? block.id : block.message.id;
     return block.kind === 'tools' ? (
       <div className="fr-familiar fr-msg coven-tool-turn" data-block-id={blockId}>
-        <FamiliarAvatar name={name} avatarUrl={avatarUrl} size={22} />
+        <FamiliarAvatar name={name} avatarUrl={avatarUrl} size={24} />
         <div className="fr-familiar-body">
           <span className="fr-familiar-meta">
             <span className="fr-familiar-name">Tool activity</span>
@@ -645,7 +645,7 @@ const TranscriptBlock = memo(
       </div>
     ) : block.message.notice === 'interruption' ? (
       <section
-        className="coven-notice coven-notice--diagnostic"
+        className="fr-card coven-interruption"
         aria-label="Interrupted run"
         data-block-id={blockId}
       >
@@ -663,30 +663,33 @@ const TranscriptBlock = memo(
             researchers finished. You can name the remaining work in a follow-up.
           </p>
         )}
-        {block.message.progressStart && (
-          <button
-            type="button"
-            onClick={(event) => {
-              const start = event.currentTarget
-                .closest('.fr-transcript')
-                ?.querySelector<HTMLElement>(`[data-block-id="${block.message.progressStart}"]`);
-              if (start) {
-                start.focus({ preventScroll: true });
-                start.scrollIntoView({ block: 'start' });
-              }
-            }}
-          >
-            Review this turn from the beginning
-          </button>
-        )}
-        {block.message.researchActions?.map((task) => (
-          <ResumeResearch key={task.id} task={task} onResume={onResumeResearch} />
-        ))}
-        {onDraftNextStep && (
-          <button type="button" onClick={onDraftNextStep}>
-            Draft a follow-up
-          </button>
-        )}
+        <div className="coven-interruption-actions">
+          {' '}
+          {block.message.progressStart && (
+            <FamButton
+              size="sm"
+              onClick={(event) => {
+                const start = event.currentTarget
+                  .closest('.fr-transcript')
+                  ?.querySelector<HTMLElement>(`[data-block-id="${block.message.progressStart}"]`);
+                if (start) {
+                  start.focus({ preventScroll: true });
+                  start.scrollIntoView({ block: 'start' });
+                }
+              }}
+            >
+              Review this turn from the beginning
+            </FamButton>
+          )}
+          {block.message.researchActions?.map((task) => (
+            <ResumeResearch key={task.id} task={task} onResume={onResumeResearch} />
+          ))}
+          {onDraftNextStep && (
+            <FamButton size="sm" onClick={onDraftNextStep}>
+              Draft a follow-up
+            </FamButton>
+          )}
+        </div>{' '}
         {block.message.report && (
           <Disclosure label="View diagnostic report">
             <pre>{block.message.report}</pre>
@@ -719,18 +722,14 @@ const TranscriptBlock = memo(
       </p>
     ) : block.message.role === 'user' ? (
       <div className="fr-user fr-msg" tabIndex={-1} data-block-id={blockId}>
-        <div className="fr-user-body">
+        <div className="fr-user-body" data-handoff={handoff ? '' : undefined}>
           {handoff ? (
             <p className="coven-handoff-from">
               <span>{`Handoff from ${handoff.fromName}`}</span>
               {onOpenFamiliar ? (
-                <button
-                  type="button"
-                  className="fr-btn fr-btn--ghost fr-btn--xs"
-                  onClick={() => onOpenFamiliar(handoff.fromFamiliarId)}
-                >
+                <FamButton variant="link" onClick={() => onOpenFamiliar(handoff.fromFamiliarId)}>
                   {`Open ${handoff.fromName}’s chat`}
-                </button>
+                </FamButton>
               ) : null}
             </p>
           ) : null}
@@ -762,24 +761,22 @@ const TranscriptBlock = memo(
     ) : (
       <div className="fr-familiar fr-msg" data-block-id={blockId}>
         {block.message.role === 'assistant' && withCard ? (
-          <button
-            type="button"
+          <RowButton
             className="coven-familiar-card-trigger"
             aria-label={`Show ${name}'s familiar card`}
             aria-controls="coven-familiar-inspector"
             aria-expanded={cardOpen}
             onClick={onShowCard}
           >
-            <FamiliarAvatar name={name} avatarUrl={avatarUrl} size={22} />
-          </button>
+            <FamiliarAvatar name={name} avatarUrl={avatarUrl} size={24} />
+          </RowButton>
         ) : (
-          <FamiliarAvatar name={name} avatarUrl={avatarUrl} size={22} />
+          <FamiliarAvatar name={name} avatarUrl={avatarUrl} size={24} />
         )}
         <div className="fr-familiar-body">
           <span className="fr-familiar-meta">
             {block.message.role === 'assistant' && withCard ? (
-              <button
-                type="button"
+              <RowButton
                 className="fr-familiar-name coven-familiar-card-trigger"
                 aria-label={`Show ${name}'s familiar card`}
                 aria-controls="coven-familiar-inspector"
@@ -787,7 +784,7 @@ const TranscriptBlock = memo(
                 onClick={onShowCard}
               >
                 {name}
-              </button>
+              </RowButton>
             ) : (
               <span className="fr-familiar-name">
                 {block.message.role === 'assistant' ? name : titleCase(block.message.role)}
@@ -2258,12 +2255,12 @@ export function ChatLayout(props: ChatLayoutProps) {
                 <div className="recall-nav">
                   <span>Reading {dayLabel(visit.day)}</span>
                   {visits.length > 1 && (
-                    <button type="button" onClick={() => setVisits((v) => v.slice(0, -1))}>
+                    <FamButton size="sm" onClick={() => setVisits((v) => v.slice(0, -1))}>
                       Back
-                    </button>
+                    </FamButton>
                   )}
-                  <button
-                    type="button"
+                  <FamButton
+                    size="sm"
                     onClick={() => {
                       setTab('recall');
                       openInspector();
@@ -2271,9 +2268,9 @@ export function ChatLayout(props: ChatLayoutProps) {
                     }}
                   >
                     Results
-                  </button>
-                  <button
-                    type="button"
+                  </FamButton>
+                  <FamButton
+                    size="sm"
                     onClick={() => {
                       nearBottom.current = true;
                       setVisits([]);
@@ -2282,7 +2279,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                     }}
                   >
                     Latest
-                  </button>
+                  </FamButton>
                 </div>
               )}
               {props.status && !props.ready ? (
@@ -2430,7 +2427,7 @@ export function ChatLayout(props: ChatLayoutProps) {
               ) : null}
               {!reviewing && liveRow ? (
                 <div className="fr-thinking-row coven-live-row">
-                  <FamiliarAvatar name={name} avatarUrl={familiar?.avatarUrl} size={22} />
+                  <FamiliarAvatar name={name} avatarUrl={familiar?.avatarUrl} size={24} />
                   <ThinkingIndicator label={liveRow} />
                 </div>
               ) : null}
