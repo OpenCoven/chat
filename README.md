@@ -515,9 +515,8 @@ engine doesn't accept image or PDF input through this transport, so Chat rejects
 
 Unsent attachments stay in the current window. Failed or cancelled sends keep them available to retry or remove. After you send, click the file’s card in history or focus it and press Enter or Space to read Chat’s saved copy. This also works in archived chats. If the saved copy is unavailable, the preview explains how to attach the original again. Native staging is private and bounded to 64 MiB of retained files, and your originals are never modified.
 
-Sending clears the submitted text and attachment cards immediately, so you can compose the next
-message while the familiar responds. A failed or cancelled send restores its attachments, and
-restores its text only if you haven't edited the new draft; later edits are never overwritten.
+Sending clears the submitted text and attachment cards immediately, so you can compose the next message while the familiar responds. A failed or cancelled send restores its attachments. If you edited the new draft during the run, Chat keeps your edits and asks you to choose **Use files** or remove the previous files before sending. Otherwise Chat restores the original text too.
+
 While a failed run's error notice shows and the restored text or attachments are still in the
 composer, the notice offers **Try again**, which sends them once more. What Coven reported about
 the failure stays as the last line of the chat, with its own **Copy** control, so it's still there
