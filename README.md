@@ -176,7 +176,7 @@ Chat knows about where the message goes: the familiar and its access (**Full acc
 harness the chat runs on, or that a new chat will start on, the model from
 **Settings › Model** (**Engine default** when none is set), and the reported chat project, or the
 familiar workspace when no chat project has been reported. This is observed context, not a
-workspace switch or a permission grant. The sliders button at the end of the row opens **Settings
+workspace switch or a permission grant. The arrow beside the model opens **Settings
 › Model**. In a narrow window the row wraps and the path is cut short; hover it for the whole path.
 On modern desktop webviews the reference picker opens above the app, so long paths don't push the
 composer out of view.
@@ -637,7 +637,8 @@ Before your first mission, the tab lists these steps in short form above the for
 4. The mission then shows Coven's state for it, such as *Waiting to start*, *Running*,
    *Finished* or *Couldn't run*, with the reason in plain words. **Cancel mission** asks Coven to
    stop one that hasn't finished, after you confirm. If Coven doesn't confirm the stop, Chat
-   keeps asking and says so.
+   keeps asking and says so. Once a mission ends, its project, files and usage fold under
+   **Mission details**. Chat shows how it ended and how many reports Coven counts, not the reports.
 
 *Outcome unknown* means Coven can't confirm how a mission ended. With Coven 0.5.3 that follows a
 cancel, a time limit, a failed run or a Coven restart while the mission was running. Coven then

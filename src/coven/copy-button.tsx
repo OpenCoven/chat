@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
-import { cx } from '../design/familiars-ui';
-import { Icon } from '../design/minimal-icons';
+import { cx, FamIconButton } from '../design/familiars-ui';
 import { copyText } from './copy-text';
 import './copy-button.css';
 
@@ -32,23 +31,20 @@ export function CopyButton({
   }, [state]);
   const outcome = state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : '';
   return (
-    <button
-      type="button"
+    <FamIconButton
+      size="xs"
+      icon={state === 'copied' ? 'check' : state === 'failed' ? 'warning-circle-fill' : 'copy'}
+      label={label}
+      title={outcome || label}
       className={cx('coven-copy', className)}
       data-state={state}
-      aria-label={label}
-      title={outcome || label}
       onClick={() => {
         void copyText(text).then((ok) => setState(ok ? 'copied' : 'failed'));
       }}
     >
-      <Icon
-        name={state === 'copied' ? 'check' : state === 'failed' ? 'warning-circle-fill' : 'copy'}
-        size={14}
-      />
       <span className="coven-sr-only" aria-live="polite">
         {outcome}
       </span>
-    </button>
+    </FamIconButton>
   );
 }

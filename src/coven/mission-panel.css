@@ -1,188 +1,231 @@
-/* One column no wider than the panel: a long title ends in an ellipsis there. */
-.coven-missions {
+/*
+ * Missions: where things go. The fields, buttons, pills, notices and rows are
+ * the shared ones (src/design/familiars-shell.css).
+ */
+
+/* One column no wider than the panel, so a long path can't push it sideways. */
+.fr-stack.coven-missions {
   grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding-block: 12px 16px;
 }
 
-.coven-missions .fr-card {
-  padding: 12px;
+.coven-missions p {
+  margin: 0;
 }
 
-.coven-missions-form {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.coven-missions-label {
+/* It takes focus only when the error card goes away under it. */
+.coven-missions-intro {
+  display: grid;
+  gap: 12px;
+  border-radius: var(--radius-xs);
   color: var(--text-secondary);
-  font-size: 11px;
-}
-
-.coven-missions-input {
-  width: 100%;
-  min-width: 0;
-  padding: 6px 9px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 7px;
-  background: var(--bg-sunken);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 12px;
-}
-
-.coven-missions-input::placeholder {
-  color: var(--text-muted);
-  opacity: 1;
-}
-
-.coven-missions-hint {
-  color: var(--text-secondary);
-}
-
-.coven-missions-prompt {
-  resize: vertical;
-  min-height: 72px;
-}
-
-.coven-missions-input:focus-visible {
   outline: none;
-  border-color: var(--ring-focus);
-  box-shadow: 0 0 0 1px var(--ring-focus);
+}
+
+.coven-missions-lead {
+  color: var(--text-primary);
+  font-size: var(--type-lead);
+  font-weight: 500;
+  text-wrap: pretty;
+}
+
+.coven-missions-intro:empty {
+  display: none;
+}
+
+.coven-missions-steps {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding-inline-start: 20px;
+  font-size: var(--type-small);
+}
+
+.coven-missions-steps li::marker {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.coven-missions-intro:focus-visible,
+.coven-missions-review:focus-visible,
+.coven-missions-review-prompt:focus-visible,
+.coven-scopes-browser:focus-visible {
+  outline: var(--ring-width) solid var(--ring-focus);
+  outline-offset: var(--ring-offset);
+}
+
+/* The form and the review sit on the panel itself, not on a card. */
+.coven-missions-form,
+.coven-missions-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  border-radius: var(--radius-xs);
+}
+
+/* The two wells: what will be sent, and the project's files. */
+.coven-missions-review-prompt,
+.coven-scopes-browser {
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
 }
 
 .coven-missions-actions {
   display: flex;
-  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
-  margin-top: 6px;
 }
 
+/* The mission itself first, then where and how it runs. */
+.coven-missions-review-title {
+  margin: 0;
+  font-size: var(--type-lead);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* It takes focus, which scrolls it up to the tabs. */
 .coven-missions-review {
-  display: flex;
-  flex-direction: column;
+  scroll-margin-top: 12px;
+}
+
+.coven-missions-review-prompt {
+  max-height: 180px;
+  margin-top: -8px;
+  padding: 8px 12px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Facts: one column of names, one of values, both reading from the left. */
+.coven-missions .fr-rows {
+  display: grid;
   gap: 8px;
+  padding: 0;
+}
+
+.coven-missions .fr-rows > .fr-row {
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: baseline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  font-size: var(--type-small);
+}
+
+.coven-missions .fr-row > .fr-row-value {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+/* All of the path, wrapped, rather than Overview's one line and its end. */
+.coven-missions .fr-row > .coven-row-value--path {
+  direction: ltr;
 }
 
 /* A command to run sits on its own row, with its Copy button beside it. */
 .coven-missions-command {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin-top: 8px;
-  padding: 6px 6px 6px 10px;
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-control);
-  background: var(--bg-hover);
+  padding: 4px 4px 4px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
+  color: var(--text-primary);
+  font-size: var(--type-small);
 }
+
 .coven-missions-command code {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.coven-missions-review .fr-row {
-  grid-template-columns: max-content minmax(0, 1fr);
-  align-items: baseline;
+.coven-missions .fr-row code {
+  font-size: var(--type-caption);
 }
 
-.coven-missions-review .fr-row-value {
-  display: block;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  text-align: end;
+/* A sentence about the last action, not a heading over one. */
+.coven-missions-notice .fr-notice-title {
+  font-weight: 400;
 }
 
-.coven-missions-review .coven-row-value--path {
-  direction: ltr;
-}
-
-.coven-missions-status,
-.coven-missions-detail {
-  display: block;
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
-.coven-missions-notice {
-  margin: 0;
-  color: var(--color-warning);
-  font-size: 12px;
-}
-
-.coven-missions-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.coven-missions ul {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+.coven-missions-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+/* An open form or review, then the missions already sent. */
+:is(.coven-missions-form, .coven-missions-review) ~ .coven-missions-list {
+  padding-top: 16px;
+  border-top: 1px solid var(--border-hairline);
+}
+
 .coven-mission {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 16px 16px;
 }
 
 .coven-mission-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
+  gap: 12px;
 }
 
+/* Two lines, then an ellipsis; the tooltip has the rest. */
 .coven-mission-title {
+  display: -webkit-box;
+  min-width: 0;
   overflow: hidden;
-  color: var(--text-primary);
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* The state is a StatusPill; its tone comes from the state (STATE_TONE). */
-.coven-mission-state {
-  flex: none;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .coven-mission-reason {
-  margin: 0;
   color: var(--text-secondary);
-  font-size: 12px;
 }
 
-/* The intro takes focus only when the error card goes away under it. */
-.coven-missions-intro {
-  padding: 14px 16px;
-  outline: none;
+/* Folded in with the mission's own facts, a step below them. */
+.coven-mission .fr-disclosure .fr-disclosure {
+  margin: 8px -8px 0;
 }
 
-.coven-missions-intro p {
-  margin: 0;
+.coven-mission .fr-disclosure .fr-rows {
+  padding-top: 8px;
 }
 
-.coven-missions-steps {
-  display: grid;
-  gap: 4px;
-  margin: 10px 0 0;
-  padding-inline-start: 18px;
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.coven-missions-steps li::marker {
+.coven-mission-when {
   color: var(--text-muted);
+  font-size: var(--type-small);
 }
 
-.coven-missions-intro:focus-visible {
-  outline: var(--ring-width) solid var(--ring-focus);
-  outline-offset: var(--ring-offset);
+/* The disclosure's own inset hangs outside, so its label meets the card's edge. */
+.coven-mission > .fr-disclosure,
+.coven-missions-review > .fr-disclosure {
+  margin: -4px -8px;
 }
 
-/*
- * The one error card is an InspectorNotice (src/design/inspector.tsx); only
- * its raw messages, folded away under Technical details, are styled here.
- */
+.coven-missions .fr-disclosure-trigger {
+  color: var(--text-secondary);
+}
 
 /*
  * Long paths and stack traces wrap at any character and never push the panel
@@ -194,9 +237,9 @@
   display: grid;
   gap: 8px;
   min-width: 0;
-  padding: 8px 34px 8px 10px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 7px;
+  margin-block: 4px;
+  padding: 8px 32px 8px 12px;
+  border-radius: var(--radius-md);
   background: var(--bg-sunken);
 }
 
@@ -205,15 +248,10 @@
   margin: 0;
   color: var(--text-secondary);
   font-family: var(--font-jetbrains-mono);
-  font-size: 11px;
+  font-size: var(--type-caption);
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-.coven-missions-error-pre + .coven-missions-error-pre {
-  padding-top: 8px;
-  border-top: 1px dashed var(--border-hairline);
 }
 
 .coven-missions-error-copy-button {
@@ -222,116 +260,74 @@
   right: 4px;
 }
 
-.coven-mission .fr-row:has(.coven-mission-usage) {
-  grid-template-columns: max-content minmax(0, 1fr);
-}
-
-.coven-mission .coven-mission-usage {
-  display: block;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  text-align: end;
-}
-
-/* Review: the mission itself first, then where and how it runs. */
-.coven-missions-review-title {
-  margin: 2px 0 0;
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.coven-missions-review-prompt {
-  max-height: 180px;
-  margin: 0 0 4px;
-  padding: 8px 10px;
-  overflow: auto;
-  border-left: 2px solid var(--border-strong);
-  border-radius: 0 var(--radius-control) var(--radius-control) 0;
-  background: var(--bg-hover);
-  color: var(--text-primary);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.coven-missions-review-prompt:focus-visible {
-  outline: 2px solid var(--accent-presence);
-  outline-offset: 2px;
-}
-
-/* Remove asks once, in place, before Chat forgets the mission. */
+/* Remove and Cancel ask once, in place. */
 .coven-mission-confirm {
   display: grid;
-  gap: 6px;
-  margin-top: 4px;
-  padding-top: 8px;
+  gap: 4px;
+  padding-top: 12px;
   border-top: 1px solid var(--border-hairline);
 }
 
 .coven-mission-confirm strong {
-  color: var(--text-primary);
-  font-size: 12px;
   font-weight: 600;
 }
 
 .coven-mission-confirm p {
-  margin: 0;
   color: var(--text-secondary);
-  font-size: 12px;
+}
+
+.coven-mission-confirm .coven-missions-actions {
+  margin-top: 8px;
+}
+
+/* Keep takes focus, which scrolls the card's own edge clear of the window's. */
+.coven-mission-confirm .fr-btn {
+  scroll-margin-bottom: 32px;
 }
 
 /* What a mission may read: the chosen list, then the project's files. */
-.coven-scopes {
+.coven-scopes,
+.coven-scopes-typed {
   display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-
-.coven-scopes ul,
-.coven-missions-scope-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
 }
 
 .coven-scopes li,
 .coven-scopes-where {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
-  min-height: 28px;
-  font-size: 12px;
+  min-height: 32px;
+  font-size: var(--type-small);
 }
 
-.coven-scopes-path {
+.coven-scopes li svg {
+  flex: none;
+}
+
+.coven-scopes li > svg,
+.coven-scopes li > .coven-scopes-open > svg {
+  color: var(--text-muted);
+}
+
+.coven-scopes li + li {
+  border-top: 1px solid var(--border-hairline);
+}
+
+.coven-scopes-path,
+.coven-scopes-open {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.coven-scopes-chosen li {
-  padding-inline: 8px 2px;
-  border-radius: var(--radius-control);
-  background: var(--bg-hover);
-}
-
-.coven-scopes-chosen li + li {
-  margin-top: 4px;
-}
-
 .coven-scopes-browser {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
-  min-width: 0;
-  padding: 6px 8px;
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-control);
-}
-
-.coven-scopes-browser p {
-  margin: 0;
+  padding: 4px 12px;
 }
 
 .coven-scopes-entries {
@@ -343,59 +339,9 @@
   color: var(--text-secondary);
 }
 
-.coven-scopes-icon-button,
 .coven-scopes-open {
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  align-self: stretch;
   gap: 4px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--text-primary);
-  font: inherit;
-  cursor: pointer;
-}
-
-.coven-scopes-icon-button {
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  color: var(--text-secondary);
-}
-
-.coven-scopes-open {
-  flex: 1;
-  min-width: 0;
-  padding: 4px 0;
-  overflow-wrap: anywhere;
-  text-align: start;
-}
-
-.coven-scopes-icon-button:hover,
-.coven-scopes-open:hover {
-  background: var(--bg-hover);
-}
-
-.coven-scopes-browser:focus-visible,
-.coven-scopes-icon-button:focus-visible,
-.coven-scopes-open:focus-visible {
-  outline: var(--ring-width) solid var(--ring-focus);
-  outline-offset: var(--ring-offset);
-}
-
-.coven-scopes-typed {
-  display: grid;
-  gap: 6px;
-}
-
-.coven-missions .fr-row:has(.coven-missions-scope-list, .coven-missions-wrap) {
-  grid-template-columns: max-content minmax(0, 1fr);
-}
-
-.coven-missions .coven-missions-scope-list,
-.coven-missions .coven-missions-wrap {
-  display: block;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  text-align: end;
 }

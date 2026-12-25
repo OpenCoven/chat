@@ -1,31 +1,39 @@
+/* The command that gets Coven past its missing step, in the empty chat. */
 .coven-setup-step {
   display: grid;
-  gap: 6px;
-  justify-items: center;
+  gap: 4px;
   width: 100%;
-  margin-top: 4px;
-  padding: 14px 16px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 12px;
-  background: var(--bg-sunken);
+  margin: 8px 0;
+  padding: 16px;
+  text-align: start;
 }
 
-.coven-setup-step-title {
+.coven-setup-step p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.coven-setup-step .coven-setup-step-title {
+  color: var(--text-primary);
   font-weight: 600;
-}
-
-.coven-setup-step-text {
-  color: var(--text-muted);
 }
 
 .coven-setup-step-command {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  max-width: 100%;
+  min-width: 0;
+  margin-block-start: 8px;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
 }
 
 .coven-setup-step-command code {
+  min-width: 0;
   overflow-wrap: anywhere;
+  font-size: var(--type-small);
   user-select: all;
 }

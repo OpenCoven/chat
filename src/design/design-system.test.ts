@@ -72,6 +72,19 @@ describe('type', () => {
     expect(opsz).toMatch(/font-weight: 100 900/);
   });
 
+  it('keeps the bundled serif to the three titles it was chosen for', () => {
+    expect(main).toMatch(/^import '\.\/design\/display-type\.css';$/m);
+    const display = readFileSync(resolve(SOURCE, 'design/display-type.css'), 'utf8');
+    expect(display).not.toMatch(/url\("?https?:/);
+    const used = display.slice(0, display.indexOf('font-family: var(--font-display)'));
+    const selectors = used.slice(used.lastIndexOf('}') + 1, used.lastIndexOf('{')).trim();
+    expect(selectors.split(/,\s*/)).toEqual([
+      '.coven-onboarding .coven-onboarding-header h1',
+      '.fr-thread-empty > .fr-thread-empty-title',
+      '.familiar-portrait.familiar-portrait--overview .familiar-portrait-name',
+    ]);
+  });
+
   it('sets Inter’s calmer UI forms, optical sizing and grayscale smoothing on the shell', () => {
     expect(shell).toContain('font-feature-settings: "cv02", "cv03", "cv04", "cv11";');
     expect(shell).toContain('font-optical-sizing: auto;');
@@ -79,10 +92,11 @@ describe('type', () => {
   });
 
   it('names no other text face in the chat window', () => {
-    // styles.css leads with the OS face on purpose (see its comment); the chat
-    // shell, its design system and the composer use the tokens.
     const faces = files
-      .filter((file) => /^src\/(coven|design|ui)\/.*\.css$/.test(file.path))
+      // The display face has its own sheet, and the test above holds it to three titles.
+      .filter(
+        (file) => /^src\/.*\.css$/.test(file.path) && file.path !== 'src/design/display-type.css',
+      )
       .flatMap((file) =>
         [...file.text.matchAll(/font-family:\s*([^;]+);/g)].map((match) => ({
           path: file.path,

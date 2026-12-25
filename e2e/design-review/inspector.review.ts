@@ -17,8 +17,9 @@ mkdirSync(OUT, { recursive: true });
 
 const SCHEMES = ['dark', 'light'] as const;
 const VIEWPORTS = {
-  wide: { width: 1440, height: 900 },
-  narrow: { width: 480, height: 820 },
+  wide: { width: 1680, height: 1000 },
+  compact: { width: 960, height: 700 },
+  narrow: { width: 480, height: 520 },
 } as const;
 
 type Scheme = (typeof SCHEMES)[number];
@@ -48,29 +49,33 @@ type RecallMode = {
   searchError?: string;
   /** `search` returns no hits. */
   empty?: boolean;
+  /** Long names and a long message, as people really write them. */
+  long?: boolean;
+  /** Nothing answers, so the first load never ends. */
+  waiting?: boolean;
 };
 
 const EXCERPTS = [
-  ['Keep the archive local and rebuild the index only from Settings.', '2026-12-12', ['Archive']],
+  ['Keep the archive local and rebuild the index only from Settings.', '2026-12-12', ['archive']],
   [
     'We agreed the release notes go out after the installer checks pass.',
     '2026-12-11',
-    ['Release'],
+    ['release'],
   ],
   [
     'The build failed because the signing step ran before notarization.',
     '2026-12-03',
-    ['Release', 'Signing'],
+    ['release', 'signing'],
   ],
   [
     'Recall should stay per familiar; mentions never grant project access.',
     '2026-11-20',
-    ['Archive'],
+    ['archive'],
   ],
   [
     'Prefer the inset shell with Phosphor light icons and a sparse header.',
     '2026-10-30',
-    ['Design'],
+    ['design'],
   ],
 ] as const;
 
@@ -87,6 +92,7 @@ async function installRecall(page: Page, mode: RecallMode) {
     const excerpts = (window as unknown as { __excerpts: typeof EXCERPTS }).__excerpts;
     host.invoke = async (command, args) => {
       if (command !== 'coven_runtime_recall') return invoke(command, args);
+      if (m.waiting) await new Promise(() => {});
       const request = args.request as Record<string, string>;
       switch (request.action) {
         case 'step':
@@ -96,10 +102,19 @@ async function installRecall(page: Page, mode: RecallMode) {
         case 'groups':
           return {
             topics: [
-              { name: 'Release', count: 6, day: '2026-12-11' },
-              { name: 'Archive', count: 4, day: '2026-12-12' },
-              { name: 'Design', count: 2, day: '2026-10-30' },
-              { name: 'Signing', count: 1, day: '2026-12-03' },
+              { name: 'release', count: 6, day: '2026-12-11' },
+              { name: 'archive', count: 4, day: '2026-12-12' },
+              { name: 'design', count: 2, day: '2026-10-30' },
+              { name: 'signing', count: 1, day: '2026-12-03' },
+              ...(m.long
+                ? [
+                    {
+                      name: 'moving the installer checks ahead of notarization on every platform',
+                      count: 128,
+                      day: '2025-09-30',
+                    },
+                  ]
+                : []),
             ],
             projects: [
               { name: 'opencoven/chat', count: 9, day: '2026-12-12' },
@@ -119,7 +134,10 @@ async function installRecall(page: Page, mode: RecallMode) {
                 first: 1,
                 last: 1,
                 role: i % 2 ? 'assistant' : 'user',
-                excerpt,
+                excerpt:
+                  m.long && !i
+                    ? `${excerpt} See /fixture/workspace/packages/installer/resources/entitlements.plist. ${excerpts.map(([text]) => text).join(' ')}`
+                    : excerpt,
                 day,
                 topics,
                 suggestion: i === 1 ? 'Decision' : undefined,
@@ -137,8 +155,20 @@ async function installRecall(page: Page, mode: RecallMode) {
               }));
           return { hits, more: !m.empty, stale: false, workspace: '/fixture/workspace' };
         }
+        case 'window':
+          return {
+            first: 1,
+            events: [
+              { type: 'system', subtype: 'init', session_id: request.session },
+              {
+                type: 'user',
+                message: { content: [{ type: 'text', text: 'When do the release notes go out?' }] },
+              },
+              { type: 'text_delta', text: excerpts[1][0] },
+            ],
+          };
         default:
-          throw new Error(request.action);
+          throw new Error('The local history could not be written.');
       }
     };
   }, mode);
@@ -211,7 +241,9 @@ for (const scheme of SCHEMES) {
       const filters = inspector.getByRole('button', { name: /^Filters/ });
       if (await filters.isVisible()) {
         await filters.click();
+        await shot(page, name('03a-filters-empty'));
         await inspector.getByRole('button', { name: 'Last month' }).click();
+        await inspector.getByRole('button', { name: 'Last week' }).hover();
         await shot(page, name('03b-filters-open'));
         await filters.click();
         await shot(page, name('03c-chips'));
@@ -227,7 +259,37 @@ for (const scheme of SCHEMES) {
       if (await context.isVisible()) {
         await context.click();
         await shot(page, name('07-memory-editor'));
+        await inspector.getByRole('button', { name: 'Save correction' }).first().click();
+        await inspector.getByRole('alert').scrollIntoViewIfNeeded();
+        await shot(page, name('07b-save-failed'));
       }
+      await page.close();
+
+      page = await recallPage(browser, scheme, size);
+      await withChat(page);
+      await installRecall(page, { waiting: true });
+      await openTab(page, 'Recall');
+      await shot(page, name('01b-first-load'));
+      await page.close();
+
+      page = await recallPage(browser, scheme, size);
+      await withChat(page);
+      await installRecall(page, { long: true });
+      const long = await openTab(page, 'Recall');
+      await long.getByRole('button', { name: 'Topics', exact: true }).click();
+      await shot(page, name('10-long'));
+      await long.getByRole('button', { name: /^moving the installer/ }).click();
+      const edit = long.getByRole('button', { name: /^Edit moving/ });
+      await edit.click();
+      await edit.scrollIntoViewIfNeeded();
+      await shot(page, name('10b-edit-topic'));
+      const local = long.getByRole('button', { name: 'Local history', exact: true });
+      await local.click();
+      await long.getByRole('button', { name: 'Rebuild index' }).scrollIntoViewIfNeeded();
+      await shot(page, name('11-local-history'));
+      await long.getByRole('button', { name: /^Reply · Dec 11/ }).click();
+      await page.getByRole('button', { name: 'Latest', exact: true }).waitFor();
+      await shot(page, name('12-reading'));
       await page.close();
 
       page = await recallPage(browser, scheme, size);
@@ -299,6 +361,14 @@ function view(state: string, extra: Record<string, unknown> = {}) {
   };
 }
 
+const ended = (outcome: string) => ({
+  outcome,
+  settledAt: '2026-12-13T12:10:00.000Z',
+  observation: 'partial',
+  reports: 0,
+  usage: null,
+});
+
 const MISSION_STATES: [string, MissionScript][] = [
   ['01-update-coven', { prepare: [{ status: 'unavailable', reason: 'update-coven', detail: '' }] }],
   ['02-form', { prepare: [ready] }],
@@ -308,7 +378,13 @@ const MISSION_STATES: [string, MissionScript][] = [
       prepare: [ready],
       list: [{ missionId: MISSION, phase: 'committed' }],
       get: [view('running')],
+      cancel: [{ kind: 'not-sent', message: '' }],
     },
+  ],
+  // Coven takes missions, but the saved one can't be read (an empty script throws).
+  [
+    '18-list-failed',
+    { prepare: [ready], list: [{ missionId: MISSION, phase: 'committed' }], get: [] },
   ],
   [
     '05-finished',
@@ -384,6 +460,41 @@ const MISSION_STATES: [string, MissionScript][] = [
       ],
     },
   ],
+  [
+    '17-several',
+    {
+      prepare: [ready],
+      list: ['b', 'c', 'd'].map((c) => ({
+        missionId: `mission-${c.repeat(32)}`,
+        phase: 'terminal',
+      })),
+      get: [
+        view('running', {
+          statement:
+            'Which of the scheduled jobs in the release pipeline still write to the old archive, and why?',
+          projectCwd:
+            '/Users/someone/Documents/clients/northwind-trading/services/release-pipeline',
+          scopes: [
+            {
+              path: 'services/release/configuration/environments/production.yaml',
+              recursive: false,
+            },
+            { path: 'services/release/jobs', recursive: true },
+          ],
+        }),
+        view('failed', {
+          missionId: `mission-${'c'.repeat(32)}`,
+          reason: 'timeout',
+          result: ended('failed'),
+        }),
+        view('cancelled', {
+          missionId: `mission-${'d'.repeat(32)}`,
+          statement: 'Slow tests',
+          result: ended('cancelled'),
+        }),
+      ],
+    },
+  ],
   ['14-other-claude', { prepare: [{ ...ready, claudeFound: '2.1.348' }] }],
   [
     '07-failed',
@@ -431,9 +542,21 @@ for (const scheme of SCHEMES) {
           await inspector.getByRole('button', { name: 'Review mission' }).click();
           await shot(page, name('03-review'));
         }
+        if (state === '04-running') {
+          await inspector.getByRole('button', { name: 'Cancel mission' }).click();
+          await shot(page, name('04b-cancel-confirm'));
+          await inspector.getByRole('button', { name: 'Cancel mission' }).click();
+          const warning = inspector.getByRole('alert');
+          await warning.scrollIntoViewIfNeeded();
+          await shot(page, name('04c-cancel-not-sent'));
+        }
         if (state === '05-finished') {
           await inspector.getByRole('button', { name: 'Remove', exact: true }).click();
           await shot(page, name('05b-remove-confirm'));
+        }
+        if (state === '17-several') {
+          await inspector.getByRole('button', { name: 'New mission' }).click();
+          await shot(page, name('17b-another'));
         }
         await page.close();
       }
@@ -472,6 +595,25 @@ for (const scheme of SCHEMES) {
         await shot(page, name(state));
         await page.close();
       }
+
+      // Before Coven's first answer.
+      const page = await browser.newPage({ viewport: VIEWPORTS[size], colorScheme: scheme });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await installRuntimeFixture(page, { missions: { prepare: [ready] } });
+      await page.goto('/');
+      await page.evaluate(() => {
+        const host = (
+          window as unknown as {
+            __TAURI_INTERNALS__: { invoke: (command: string, args: unknown) => Promise<unknown> };
+          }
+        ).__TAURI_INTERNALS__;
+        const invoke = host.invoke.bind(host);
+        host.invoke = (command, args) =>
+          command.includes('mission') ? new Promise(() => {}) : invoke(command, args);
+      });
+      await openTab(page, 'Missions');
+      await shot(page, name('19-checking'));
+      await page.close();
     });
   }
 }

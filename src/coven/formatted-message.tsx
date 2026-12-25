@@ -1,13 +1,13 @@
 import { memo, type ReactNode, useEffect, useRef, useState } from 'react';
 import Markdown, { type Components, defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Disclosure } from '../design/familiars-ui';
+import { Disclosure, FamButton } from '../design/familiars-ui';
 import { CopyButton } from './copy-button';
 import { LinkReviewScope, ReviewLink } from './external-link-review';
 import './formatted-message.css';
 import { MarkdownTable, ProseSourceContext } from './markdown-table';
 import { usePreferences } from './preferences';
-import { segmentToolCalls, toolGroupSummary, toolKind, toolLabel } from './tool-activity';
+import { segmentToolCalls, toolGroupSummary, toolLabel } from './tool-activity';
 
 /**
  * The shape of the syntax-tree node react-markdown hands a component. Typed
@@ -50,14 +50,15 @@ function CodeBlock({
         <span className="coven-code-lang" title={language}>
           {language ?? 'code'}
         </span>
-        <button
-          type="button"
+        <FamButton
+          variant="ghost"
+          size="sm"
           className="coven-code-wrap"
           aria-pressed={wrap}
           onClick={() => setWrap((value) => !value)}
         >
           Wrap lines
-        </button>
+        </FamButton>
         <CopyButton text={text} label={language ? `Copy ${language} code` : 'Copy code'} />
       </div>
       <pre>{children}</pre>
@@ -157,8 +158,6 @@ export const REVEAL_EVENT = 'coven:reveal';
 
 /** Consecutive calls from this many on fold into one summary line, when the reader keeps grouping on. */
 export const TOOL_GROUP_AT = 2;
-/** How many calls the summary line draws as pips before counting the rest. */
-const TOOL_PIPS = 12;
 
 /**
  * A run of tool calls. Two or more fold into one line that says what they did
@@ -180,7 +179,6 @@ export function ToolActivity({ rows }: { rows: readonly ToolRow[] }) {
   if (!groupTools || rows.length < TOOL_GROUP_AT) return <ToolRows rows={rows} />;
   const failed = rows.filter((row) => row.isError).length;
   const running = rows.find((row) => row.running);
-  const pips = rows.slice(-TOOL_PIPS);
   const names = (live: boolean) =>
     rows.filter((row) => Boolean(row.running) === live).map((row) => toolLabel(row.name));
   const summary = toolGroupSummary(names(false), names(true));
@@ -200,24 +198,9 @@ export function ToolActivity({ rows }: { rows: readonly ToolRow[] }) {
         className="coven-tool-group-disclosure"
         trailing={
           <>
-            <span className="coven-tool-group-pips" aria-hidden="true">
-              {rows.length > TOOL_PIPS ? (
-                <span className="coven-tool-group-more">+{rows.length - TOOL_PIPS}</span>
-              ) : null}
-              {pips.map((row, index) => (
-                <span
-                  key={`${index}-${row.name}`}
-                  className="coven-tool-pip"
-                  data-kind={toolKind(row.name)}
-                  data-error={row.isError || undefined}
-                  data-running={row.running || undefined}
-                />
-              ))}
-            </span>
+            {/* On screen the live row under the thread names it; aloud, this line does. */}
             {running ? (
-              <span className="coven-tool-state coven-tool-state--running">
-                Running {toolLabel(running.name)}
-              </span>
+              <span className="coven-sr-only">Running {toolLabel(running.name)}</span>
             ) : null}
             {failed ? <span className="coven-tool-state">{failed} failed</span> : null}
           </>
@@ -247,7 +230,6 @@ function ToolRowItem({ row }: { row: ToolRow }) {
         className="coven-tool-details"
         trailing={
           <>
-            <span className="coven-tool-glyph" aria-hidden="true" />
             {row.running ? (
               <span className="coven-tool-state coven-tool-state--running">running</span>
             ) : row.isError ? (
