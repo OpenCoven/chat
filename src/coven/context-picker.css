@@ -113,7 +113,8 @@
 }
 
 .chat-context-familiar .familiar-portrait {
-  block-size: 9.5rem;
+  /* Tall enough that the face still shows above the details. */
+  block-size: 11rem;
 }
 
 .chat-context-familiar .familiar-portrait-panel {
@@ -139,5 +140,5 @@
   display: -webkit-box;
   white-space: normal;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
 }
