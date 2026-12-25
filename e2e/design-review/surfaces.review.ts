@@ -345,6 +345,63 @@ for (const scheme of SCHEMES) {
       await page.close();
     });
 
+    test(`settings states (${scheme}, ${size})`, async ({ browser }) => {
+      const page = await open(browser, scheme, size, { seeded: true });
+      await composer(page).waitFor();
+      await page.evaluate(() => {
+        const host = window as unknown as {
+          __failAccess?: boolean;
+          __TAURI_INTERNALS__: {
+            invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown>;
+          };
+        };
+        const invoke = host.__TAURI_INTERNALS__.invoke;
+        host.__TAURI_INTERNALS__.invoke = async (command, args) => {
+          if (command === 'updater_check') throw new Error("Chat couldn't check for updates.");
+          if (command === 'setup_check')
+            return {
+              path: '/Users/fixture/.local/share/opencoven-chat/runtime/0.5.3/bin/coven',
+              support: { state: 'qualified', cli: 'coven v0.5.3', source: 'managed' },
+            };
+          if (command !== 'coven_runtime_familiars') return invoke(command, args);
+          if (host.__failAccess) throw new Error('unreadable');
+          const familiars = (await invoke(command, args)) as Record<string, unknown>[];
+          return familiars.map((familiar) => ({
+            ...familiar,
+            projectAccess: Array.from({ length: 14 }, (_, i) => ({
+              name: i === 1 ? 'nightingale-release-corridor-design-and-evidence' : `project-${i}`,
+              path: `/Users/fixture/Documents/GitHub/OpenCoven/worktrees/release-evidence-${i}`,
+              access: i < 4 ? 'write' : 'read',
+            })),
+          }));
+        };
+      });
+      await page.keyboard.press('Meta+Comma');
+      const dialog = page.getByRole('dialog', { name: 'Settings' });
+      const go = (section: string) =>
+        dialog.getByRole('button', { name: section, exact: true }).click();
+      await go('Model');
+      await dialog.getByRole('combobox', { name: 'Model', exact: true }).selectOption(':custom');
+      await dialog.getByRole('textbox', { name: 'Custom model ID' }).fill('--opus');
+      await dialog.getByRole('textbox', { name: 'Model rounds' }).fill('0');
+      await shot(page, name('settings-model-invalid'));
+      await go('Access');
+      const refresh = dialog.getByRole('button', { name: 'Refresh project access' });
+      await refresh.click();
+      await dialog.getByText('14 projects').waitFor();
+      await shot(page, name('settings-access-many'));
+      await page.evaluate(() => Object.assign(window, { __failAccess: true }));
+      await refresh.click();
+      await dialog.getByRole('alert').waitFor();
+      await shot(page, name('settings-access-failed'));
+      await go('About');
+      await dialog.getByRole('button', { name: 'Check for updates' }).click();
+      await dialog.getByRole('button', { name: 'Check Coven version' }).click();
+      await dialog.getByText('coven v0.5.3').scrollIntoViewIfNeeded();
+      await shot(page, name('settings-about-checked'));
+      await page.close();
+    });
+
     test(`dialogs (${scheme}, ${size})`, async ({ browser }) => {
       const page = await open(browser, scheme, size, { seeded: true });
       await page.getByRole('heading', { name: 'What is left' }).waitFor();
