@@ -13,18 +13,9 @@ export type DialogSize = 'sm' | 'md' | 'lg' | 'xl';
 export const Dialog = forwardRef<
   HTMLDialogElement,
   DialogHTMLAttributes<HTMLDialogElement> & Readonly<{ size?: DialogSize }>
->(function Dialog({ size = 'md', className, children, onClose, ...rest }, ref) {
+>(function Dialog({ size = 'md', className, children, ...rest }, ref) {
   return (
-    <dialog
-      ref={ref}
-      className={cx('fr-dialog', `fr-dialog--${size}`, className)}
-      onClose={(event) => {
-        // `close` arrives a moment late. A development build opens, closes and
-        // reopens a new dialog, so that late event would shut the reopened one.
-        if (!event.currentTarget.open) onClose?.(event);
-      }}
-      {...rest}
-    >
+    <dialog ref={ref} className={cx('fr-dialog', `fr-dialog--${size}`, className)} {...rest}>
       {children}
     </dialog>
   );
