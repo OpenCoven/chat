@@ -398,25 +398,17 @@
   border-top: 1px solid var(--border-hairline);
 }
 
-/* A search on its way dims the results it will replace, without moving them. */
-.recall > :is(article, .recall-day-heading) {
-  transition: opacity var(--duration-fast) var(--ease-standard);
-}
-
-.recall[data-pending] > :is(article, .recall-day-heading) {
-  opacity: 0.5;
+/* A search on its way quiets the results it will replace, without moving them.
+   Colour, not opacity: fading them made them too faint to read. */
+.recall[data-pending] > :is(article, .recall-day-heading),
+.recall[data-pending] > article * {
+  color: var(--text-muted);
 }
 
 /* Placeholder rows until the first results land; never content. */
 .recall-skeleton {
   display: grid;
   gap: 24px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .recall > :is(article, .recall-day-heading) {
-    transition: none;
-  }
 }
 
 /* In the transcript: the bar over an earlier exchange, and the message it opened. */
