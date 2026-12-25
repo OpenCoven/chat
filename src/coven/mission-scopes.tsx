@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { FamButton } from '../design/familiars-ui';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { Field, TextInput } from '../design/controls';
+import { FamButton, FamIconButton, RowButton, ThinkingIndicator } from '../design/familiars-ui';
 import { Icon } from '../design/minimal-icons';
 import type { MissionScope, Missions, ReadableFolder } from '../lib/missions';
 
@@ -12,12 +13,28 @@ import type { MissionScope, Missions, ReadableFolder } from '../lib/missions';
 /** The most items Coven takes in one mission. */
 export const SCOPE_LIMIT = 32;
 
+/** A path that wraps after a slash before it breaks inside a name. */
+export function PathText({ path }: { path: string }) {
+  const parts = path.split('/');
+  return (
+    <bdi>
+      {parts.map((part, at) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a path's parts keep their order.
+        <Fragment key={at}>
+          {at < parts.length - 1 ? `${part}/` : part}
+          <wbr />
+        </Fragment>
+      ))}
+    </bdi>
+  );
+}
+
 /** What one item covers, in words. */
 export function ScopeText({ scope }: { scope: MissionScope }) {
   return (
     <>
       <code>
-        <bdi>{scope.path}</bdi>
+        <PathText path={scope.path} />
       </code>
       {scope.recursive ? ' and everything in it' : null}
     </>
@@ -96,7 +113,7 @@ export function MissionScopes({ familiarId, name, project, scopes, onChange, mis
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset draws its legend into the rule above it.
     <div className="coven-scopes" role="group" aria-labelledby={`${id}-label`}>
-      <span id={`${id}-label`} className="coven-missions-label">
+      <span id={`${id}-label`} className="fr-field-label">
         What {name} may read
       </span>
       {scopes.length ? (
@@ -107,19 +124,17 @@ export function MissionScopes({ familiarId, name, project, scopes, onChange, mis
               <span className="coven-scopes-path">
                 <ScopeText scope={scope} />
               </span>
-              <button
-                type="button"
-                className="coven-scopes-icon-button"
-                aria-label={`Remove ${scope.path}`}
+              <FamIconButton
+                icon="x"
+                size="xs"
+                label={`Remove ${scope.path}`}
                 onClick={() => remove(scope.path)}
-              >
-                <Icon name="x" size={12} />
-              </button>
+              />
             </li>
           ))}
         </ul>
       ) : (
-        <small className="coven-missions-hint">
+        <small className="fr-field-hint">
           Nothing yet. {name} can read only what you add here.
         </small>
       )}
@@ -145,40 +160,37 @@ export function MissionScopes({ familiarId, name, project, scopes, onChange, mis
         >
           <div className="coven-scopes-where">
             {folder ? (
-              <button
-                type="button"
-                className="coven-scopes-icon-button"
-                aria-label={parent ? `Back to ${parent}` : 'Back to the project folder'}
+              <FamIconButton
+                icon="caret-left"
+                size="xs"
+                label={parent ? `Back to ${parent}` : 'Back to the project folder'}
                 onClick={() => go(parent)}
-              >
-                <Icon name="caret-left" size={12} />
-              </button>
+              />
             ) : null}
             <span className="coven-scopes-path">
               {folder ? <bdi>{folder}</bdi> : 'Project folder'}
             </span>
           </div>
           {error ? (
-            <output className="coven-missions-hint">{error}</output>
+            <output className="fr-field-hint">{error}</output>
           ) : !listing ? (
-            <output className="coven-missions-hint">Listing files…</output>
+            <ThinkingIndicator label="Listing files…" />
           ) : listing.entries.length === 0 ? (
-            <p className="coven-missions-hint">Nothing here can be added.</p>
+            <p className="fr-field-hint">Nothing here can be added.</p>
           ) : (
             <ul className="coven-scopes-entries">
               {listing.entries.map((entry) => (
                 <li key={entry.path}>
                   <Icon name={entry.folder ? 'folder-open' : 'file-text'} size={14} />
                   {entry.folder ? (
-                    <button
-                      type="button"
+                    <RowButton
                       className="coven-scopes-open"
                       aria-label={`Open ${entry.path}`}
                       onClick={() => go(entry.path)}
                     >
                       <bdi>{entry.name}</bdi>
-                      <Icon name="caret-right" size={10} />
-                    </button>
+                      <Icon name="caret-right" size={12} />
+                    </RowButton>
                   ) : (
                     <span className="coven-scopes-path">
                       <bdi>{entry.name}</bdi>
@@ -186,7 +198,7 @@ export function MissionScopes({ familiarId, name, project, scopes, onChange, mis
                   )}
                   {entry.selectable ? (
                     has(entry.path) ? (
-                      <span className="coven-missions-hint">Added</span>
+                      <span className="fr-field-hint">Added</span>
                     ) : (
                       <FamButton
                         size="sm"
@@ -204,28 +216,27 @@ export function MissionScopes({ familiarId, name, project, scopes, onChange, mis
             </ul>
           )}
           {listing?.more ? (
-            <p className="coven-missions-hint">
+            <p className="fr-field-hint">
               This folder has more than Chat can list. Type the path of anything missing.
             </p>
           ) : null}
           {error || listing?.more ? (
             <div className="coven-scopes-typed">
-              <label htmlFor={`${id}-typed`} className="coven-missions-label">
-                Path inside the project
-              </label>
-              <input
-                id={`${id}-typed`}
-                className="coven-missions-input"
-                value={typed}
-                placeholder="docs/guide.md"
-                spellCheck={false}
-                autoComplete="off"
-                onChange={(event) => setTyped(event.target.value)}
-                onKeyDown={(event) => {
-                  // Enter here must not submit the mission form.
-                  if (event.key === 'Enter') event.preventDefault();
-                }}
-              />
+              <Field label="Path inside the project">
+                <TextInput
+                  mono
+                  id={`${id}-typed`}
+                  value={typed}
+                  placeholder="docs/guide.md"
+                  spellCheck={false}
+                  autoComplete="off"
+                  onChange={(event) => setTyped(event.target.value)}
+                  onKeyDown={(event) => {
+                    // Enter here must not submit the mission form.
+                    if (event.key === 'Enter') event.preventDefault();
+                  }}
+                />
+              </Field>
               <div className="coven-missions-actions">
                 <FamButton
                   size="sm"
@@ -247,15 +258,15 @@ export function MissionScopes({ familiarId, name, project, scopes, onChange, mis
         </div>
       ) : null}
       {full ? (
-        <small className="coven-missions-hint">
+        <small className="fr-field-hint">
           That’s the most Coven takes, {SCOPE_LIMIT} items. A folder counts as one.
         </small>
-      ) : (
-        <small className="coven-missions-hint">
+      ) : open ? (
+        <small className="fr-field-hint">
           Top-level folders can’t be added whole: open one to choose inside it. Chat leaves out
           links, .git and .env files.
         </small>
-      )}
+      ) : null}
     </div>
   );
 }

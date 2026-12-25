@@ -300,6 +300,14 @@ function view(state: string, extra: Record<string, unknown> = {}) {
   };
 }
 
+const ended = (outcome: string) => ({
+  outcome,
+  settledAt: '2026-12-13T12:10:00.000Z',
+  observation: 'partial',
+  reports: 0,
+  usage: null,
+});
+
 const MISSION_STATES: [string, MissionScript][] = [
   ['01-update-coven', { prepare: [{ status: 'unavailable', reason: 'update-coven', detail: '' }] }],
   ['02-form', { prepare: [ready] }],
@@ -309,7 +317,13 @@ const MISSION_STATES: [string, MissionScript][] = [
       prepare: [ready],
       list: [{ missionId: MISSION, phase: 'committed' }],
       get: [view('running')],
+      cancel: [{ kind: 'not-sent', message: '' }],
     },
+  ],
+  // Coven takes missions, but the saved one can't be read (an empty script throws).
+  [
+    '18-list-failed',
+    { prepare: [ready], list: [{ missionId: MISSION, phase: 'committed' }], get: [] },
   ],
   [
     '05-finished',
@@ -385,6 +399,41 @@ const MISSION_STATES: [string, MissionScript][] = [
       ],
     },
   ],
+  [
+    '17-several',
+    {
+      prepare: [ready],
+      list: ['b', 'c', 'd'].map((c) => ({
+        missionId: `mission-${c.repeat(32)}`,
+        phase: 'terminal',
+      })),
+      get: [
+        view('running', {
+          statement:
+            'Which of the scheduled jobs in the release pipeline still write to the old archive, and why?',
+          projectCwd:
+            '/Users/someone/Documents/clients/northwind-trading/services/release-pipeline',
+          scopes: [
+            {
+              path: 'services/release/configuration/environments/production.yaml',
+              recursive: false,
+            },
+            { path: 'services/release/jobs', recursive: true },
+          ],
+        }),
+        view('failed', {
+          missionId: `mission-${'c'.repeat(32)}`,
+          reason: 'timeout',
+          result: ended('failed'),
+        }),
+        view('cancelled', {
+          missionId: `mission-${'d'.repeat(32)}`,
+          statement: 'Slow tests',
+          result: ended('cancelled'),
+        }),
+      ],
+    },
+  ],
   ['14-other-claude', { prepare: [{ ...ready, claudeFound: '2.1.348' }] }],
   [
     '07-failed',
@@ -432,9 +481,21 @@ for (const scheme of SCHEMES) {
           await inspector.getByRole('button', { name: 'Review mission' }).click();
           await shot(page, name('03-review'));
         }
+        if (state === '04-running') {
+          await inspector.getByRole('button', { name: 'Cancel mission' }).click();
+          await shot(page, name('04b-cancel-confirm'));
+          await inspector.getByRole('button', { name: 'Cancel mission' }).click();
+          const warning = inspector.getByRole('alert');
+          await warning.scrollIntoViewIfNeeded();
+          await shot(page, name('04c-cancel-not-sent'));
+        }
         if (state === '05-finished') {
           await inspector.getByRole('button', { name: 'Remove', exact: true }).click();
           await shot(page, name('05b-remove-confirm'));
+        }
+        if (state === '17-several') {
+          await inspector.getByRole('button', { name: 'New mission' }).click();
+          await shot(page, name('17b-another'));
         }
         await page.close();
       }
@@ -473,6 +534,25 @@ for (const scheme of SCHEMES) {
         await shot(page, name(state));
         await page.close();
       }
+
+      // Before Coven's first answer.
+      const page = await browser.newPage({ viewport: VIEWPORTS[size], colorScheme: scheme });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await installRuntimeFixture(page, { missions: { prepare: [ready] } });
+      await page.goto('/');
+      await page.evaluate(() => {
+        const host = (
+          window as unknown as {
+            __TAURI_INTERNALS__: { invoke: (command: string, args: unknown) => Promise<unknown> };
+          }
+        ).__TAURI_INTERNALS__;
+        const invoke = host.invoke.bind(host);
+        host.invoke = (command, args) =>
+          command.includes('mission') ? new Promise(() => {}) : invoke(command, args);
+      });
+      await openTab(page, 'Missions');
+      await shot(page, name('19-checking'));
+      await page.close();
     });
   }
 }

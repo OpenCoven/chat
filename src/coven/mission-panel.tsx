@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Disclosure, FamButton } from '../design/familiars-ui';
+import { Field, Select, TextInput } from '../design/controls';
+import { Disclosure, FamButton, ThinkingIndicator } from '../design/familiars-ui';
 import { CountedField, InspectorNotice, type PillTone, StatusPill } from '../design/inspector';
+import { SectionHeading } from '../design/surfaces';
 import type { CovenFamiliar } from '../lib/coven-runtime';
 import {
   defaultMissions,
@@ -13,7 +15,7 @@ import {
   type MissionView,
 } from '../lib/missions';
 import { CopyButton } from './copy-button';
-import { MissionScopes, ScopeText } from './mission-scopes';
+import { MissionScopes, PathText, ScopeText } from './mission-scopes';
 import { formatAbsoluteTime } from './relative-time';
 import './mission-panel.css';
 
@@ -336,6 +338,8 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
     if (moveFocus.current) {
       moveFocus.current = false;
       (reviewing ? reviewPanel : titleInput).current?.focus();
+      // The form was scrolled to its end; the review is read from its start.
+      if (reviewing) reviewPanel.current?.scrollIntoView?.({ block: 'start' });
     }
   }, [reviewing]);
   useLayoutEffect(() => {
@@ -353,6 +357,10 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
   // How many missions Chat has saved, known before Coven answers about each.
   const [saved, setSaved] = useState<number>();
   const intro = useRef<HTMLDivElement>(null);
+  /** Somewhere that stays when a card goes. The intro is empty during a review. */
+  function keepFocus() {
+    (reviewPanel.current ?? intro.current)?.focus();
+  }
   // The familiar this panel currently shows. A late answer for another one is
   // dropped (M-11 b).
   const current = useRef(familiarId);
@@ -651,7 +659,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
     setTracked((list) => list.filter((item) => item.missionId !== missionId));
     // The card goes with the button just pressed; keep focus in the panel.
     requestAnimationFrame(() => {
-      if (document.activeElement === document.body) intro.current?.focus();
+      if (document.activeElement === document.body) keepFocus();
     });
   }
 
@@ -670,27 +678,51 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
 
   return (
     <div className="fr-stack coven-missions">
-      {/* Focus lands here when the error card goes away under it. */}
-      <div
-        ref={intro}
-        className="coven-details coven-missions-intro fr-card fr-card--lift"
-        tabIndex={-1}
-      >
-        <p>
-          Ask {name} to look into something in a project. {name} reads only the files and folders
-          you choose, and gets no tools to change files or run commands. What {name} reads goes to
-          Anthropic, which bills your API key.
-        </p>
-        {/* Before the first mission: how one goes, in three steps. No sample missions. */}
-        {ready && !listing && none && !reviewing ? (
-          <ol className="coven-missions-steps" aria-label="How a mission works">
-            <li>
-              Say what {name} should look into, and choose what {name} may read.
-            </li>
-            <li>Review exactly what will be sent. Nothing is sent before Send mission.</li>
-            <li>Follow the mission below, where Coven says how it ended.</li>
-          </ol>
-        ) : null}
+      {/*
+       * What this screen is: the first mission explained, or the list's name and
+       * the way to start another. Focus lands here when the error card goes away.
+       */}
+      <div ref={intro} className="coven-missions-intro" tabIndex={-1}>
+        {listing || (reviewing && ready) ? null : none ? (
+          <>
+            <p className="coven-missions-lead">Ask {name} to look into something in a project.</p>
+            <p>
+              {name} reads only the files and folders you choose, and gets no tools to change files
+              or run commands. What {name} reads goes to Anthropic, which bills your API key.
+            </p>
+            {/* Before the first mission: how one goes, in three steps. No sample missions. */}
+            {ready ? (
+              <ol className="coven-missions-steps" aria-label="How a mission works">
+                <li>
+                  Say what {name} should look into, and choose what {name} may read.
+                </li>
+                <li>Review exactly what will be sent. Nothing is sent before Send mission.</li>
+                <li>Follow the mission below, where Coven says how it ended.</li>
+              </ol>
+            ) : null}
+          </>
+        ) : (
+          <SectionHeading
+            action={
+              ready && !loadError && !formShown ? (
+                <FamButton
+                  id={`${id}-new`}
+                  size="sm"
+                  variant="primary"
+                  leadingIcon="plus"
+                  onClick={() => {
+                    openForm.current = true;
+                    setComposing(true);
+                  }}
+                >
+                  New mission
+                </FamButton>
+              ) : null
+            }
+          >
+            {ready && !loadError && formShown ? 'New mission' : 'Missions'}
+          </SectionHeading>
+        )}
       </div>
       {loadError || listError ? (
         <MissionErrorCard
@@ -703,16 +735,15 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
           detail={[...new Set([loadError, listError].filter(Boolean))]}
           busy={retrying ? (attempt > 0 ? 'Trying again…' : 'Checking…') : undefined}
           onRetry={retry}
-          onFocusLost={() => intro.current?.focus()}
+          onFocusLost={keepFocus}
+          primary={!!loadError}
         />
       ) : null}
       {ready && !listing && formShown && !loadError ? (
         <ClaudeNotice ready={ready} onRetry={retry} />
       ) : null}
       {loadError ? null : !preparation || (ready && listing) ? (
-        <output className="coven-missions-status" aria-live="polite">
-          Checking whether Coven can take a mission for {name}…
-        </output>
+        <ThinkingIndicator label={`Checking whether Coven can take a mission for ${name}…`} />
       ) : preparation.status === 'unavailable' ? (
         <UnavailableNotice
           notice={unavailableNotice(preparation, familiar, name)}
@@ -721,12 +752,12 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
         />
       ) : reviewing && ready ? (
         <section
-          className="coven-missions-review fr-card fr-card--lift"
+          className="coven-missions-review"
           ref={reviewPanel}
           tabIndex={-1}
           aria-label="Review mission"
         >
-          <span className="fr-eyebrow">Review before sending</span>
+          <SectionHeading>Review before sending</SectionHeading>
           {/* What is sent leads: the title, then the instructions as written. */}
           <h3 className="coven-missions-review-title">{statement.trim()}</h3>
           {/* biome-ignore lint/a11y/useSemanticElements: a labelled scroller, not a form fieldset. */}
@@ -749,7 +780,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
             <div className="fr-row">
               <span className="fr-row-label">Project</span>
               <code className="fr-row-value coven-row-value--path" title={project.trim()}>
-                <bdi>{project.trim()}</bdi>
+                <PathText path={project.trim()} />
               </code>
             </div>
             <div className="fr-row">
@@ -785,10 +816,6 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
               `Format ${ready.envelopeId}`,
             ]}
           />
-          <p className="coven-missions-detail">
-            {name} gets tools to read these items and no others, and none to change files or run
-            commands. If Coven can’t start the mission, it ends as “Couldn’t run”.
-          </p>
           <div className="coven-missions-actions">
             <FamButton size="sm" onClick={() => changeReview(false)} disabled={sending}>
               Edit
@@ -797,10 +824,15 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
               {sending ? 'Sending…' : 'Send mission'}
             </FamButton>
           </div>
+          {/* After the buttons, so Send is in view when the review opens in a small window. */}
+          <p className="fr-field-hint">
+            {name} gets tools to read these items and no others, and none to change files or run
+            commands. If Coven can’t start the mission, it ends as “Couldn’t run”.
+          </p>
         </section>
       ) : formShown ? (
         <form
-          className="coven-missions-form fr-card fr-card--lift"
+          className="coven-missions-form"
           aria-label="New mission"
           // Once someone is in the form it stays, whatever the list does meanwhile.
           onFocus={() => setComposing(true)}
@@ -817,7 +849,6 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
             onChange={setStatement}
             limit={STATEMENT_LIMIT}
             maxLength={STATEMENT_LIMIT * 2}
-            inputClassName="coven-missions-input"
             placeholder="Why does the build fail?"
           />
           <CountedField
@@ -829,26 +860,23 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
             unit="bytes"
             multiline
             rows={4}
-            inputClassName="coven-missions-input coven-missions-prompt"
             placeholder="Read the last CI log and explain why the build fails."
           />
-          <label htmlFor={`${id}-project`} className="coven-missions-label">
-            Project folder
-          </label>
-          <input
-            id={`${id}-project`}
-            className="coven-missions-input"
-            value={project}
-            list={projects.length ? `${id}-projects` : undefined}
-            placeholder="/path/to/project"
-            spellCheck={false}
-            autoComplete="off"
-            onChange={(event) => {
-              setProject(event.target.value);
-              // Each path belongs to the project it was chosen in.
-              setScopes([]);
-            }}
-          />
+          <Field label="Project folder">
+            <TextInput
+              mono
+              value={project}
+              list={projects.length ? `${id}-projects` : undefined}
+              placeholder="/path/to/project"
+              spellCheck={false}
+              autoComplete="off"
+              onChange={(event) => {
+                setProject(event.target.value);
+                // Each path belongs to the project it was chosen in.
+                setScopes([]);
+              }}
+            />
+          </Field>
           {projects.length ? (
             <datalist id={`${id}-projects`}>
               {projects.map((item) => (
@@ -867,30 +895,24 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
             onChange={setScopes}
             missions={missions}
           />
-          <label htmlFor={`${id}-limit`} className="coven-missions-label">
-            Time limit
-          </label>
-          <select
-            id={`${id}-limit`}
-            className="coven-missions-input"
-            value={timeLimit}
-            onChange={(event) => setTimeLimit(Number(event.target.value))}
-          >
-            {TIME_LIMITS.map((minutes) => (
-              <option key={minutes} value={minutes}>
-                {minutes} minutes
-              </option>
-            ))}
-          </select>
+          <Field label="Time limit">
+            <Select
+              value={timeLimit}
+              onChange={(event) => setTimeLimit(Number(event.target.value))}
+            >
+              {TIME_LIMITS.map((minutes) => (
+                <option key={minutes} value={minutes}>
+                  {minutes} minutes
+                </option>
+              ))}
+            </Select>
+          </Field>
           {started && missing.length ? (
-            <small className="coven-missions-hint">
+            <small className="fr-field-hint">
               Add {missing.join(' and ')} to review the mission.
             </small>
           ) : null}
           <div className="coven-missions-actions">
-            <FamButton size="sm" variant="primary" type="submit" disabled={!complete}>
-              Review mission
-            </FamButton>
             {tracked.length ? (
               <FamButton
                 size="sm"
@@ -906,28 +928,14 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
                 Cancel
               </FamButton>
             ) : null}
+            <FamButton size="sm" variant="primary" type="submit" disabled={!complete}>
+              Review mission
+            </FamButton>
           </div>
         </form>
-      ) : (
-        <div className="coven-missions-actions">
-          <FamButton
-            id={`${id}-new`}
-            size="sm"
-            variant="primary"
-            leadingIcon="plus"
-            onClick={() => {
-              openForm.current = true;
-              setComposing(true);
-            }}
-          >
-            New mission
-          </FamButton>
-        </div>
-      )}
+      ) : null}
       {notice ? (
-        <p className="coven-missions-notice" role="alert">
-          {notice}
-        </p>
+        <InspectorNotice className="coven-missions-notice" tone="warning" alert title={notice} />
       ) : null}
       {tracked.length ? (
         <ul className="coven-missions-list" aria-label="Missions">
@@ -1003,6 +1011,7 @@ function MissionErrorCard({
   busy,
   onRetry,
   onFocusLost,
+  primary,
 }: {
   heading: string;
   detail: string[];
@@ -1010,6 +1019,8 @@ function MissionErrorCard({
   busy?: string | undefined;
   onRetry: () => void;
   onFocusLost: () => void;
+  /** Nothing else on the panel works until the check does. */
+  primary: boolean;
 }) {
   const card = useRef<HTMLElement>(null);
   const focusLost = useRef(onFocusLost);
@@ -1031,7 +1042,12 @@ function MissionErrorCard({
       className="coven-missions-error"
       title={heading}
       action={
-        <FamButton size="sm" onClick={onRetry} aria-disabled={busy ? true : undefined}>
+        <FamButton
+          size="sm"
+          variant={primary ? 'primary' : 'secondary'}
+          onClick={onRetry}
+          aria-disabled={busy ? true : undefined}
+        >
           {busy ?? 'Try again'}
         </FamButton>
       }
@@ -1055,7 +1071,6 @@ function UnavailableNotice({
   return (
     <InspectorNotice
       tone="warning"
-      className="coven-missions-gate"
       title={notice.title}
       action={
         <FamButton size="sm" variant="primary" onClick={onRetry}>
@@ -1136,7 +1151,7 @@ function MissionCard({
         <FamButton id={`${confirmId}-keep`} size="sm" onClick={() => setConfirming(false)}>
           Keep
         </FamButton>
-        <FamButton size="sm" variant="primary" onClick={onRemove}>
+        <FamButton size="sm" variant="danger" onClick={onRemove}>
           Remove mission
         </FamButton>
       </div>
@@ -1163,11 +1178,9 @@ function MissionCard({
                 ? 'Chat kept this mission, but its original owner could not be verified after restart.'
                 : 'Restore the original Coven setup to view this mission.';
     return (
-      <li className="coven-mission fr-card fr-card--lift" data-kind={answer.kind}>
+      <li className="coven-mission fr-card" data-kind={answer.kind}>
         <div className="coven-mission-head">
-          <StatusPill tone={tone} className="coven-mission-state">
-            {pill}
-          </StatusPill>
+          <StatusPill tone={tone}>{pill}</StatusPill>
         </div>
         <p className="coven-mission-reason">{text}</p>
         {answer.kind === 'unreachable' ? <TechnicalDetails detail={[answer.message]} /> : null}
@@ -1215,7 +1228,7 @@ function MissionCard({
         </FamButton>
         <FamButton
           size="sm"
-          variant="primary"
+          variant="danger"
           onClick={() => {
             setConfirming(false);
             onCancel();
@@ -1233,12 +1246,12 @@ function MissionCard({
     </div>
   );
   return (
-    <li className="coven-mission fr-card fr-card--lift" data-state={view.state}>
+    <li className="coven-mission fr-card" data-state={view.state}>
       <div className="coven-mission-head">
-        <span className="coven-mission-title">{view.statement}</span>
-        <StatusPill tone={tone} className="coven-mission-state">
-          {pill}
-        </StatusPill>
+        <span className="coven-mission-title" title={view.statement}>
+          {view.statement}
+        </span>
+        <StatusPill tone={tone}>{pill}</StatusPill>
       </div>
       {stale ? (
         <output className="coven-mission-reason">
@@ -1275,7 +1288,7 @@ function MissionCard({
         <div className="fr-row">
           <span className="fr-row-label">Project</span>
           <code className="fr-row-value coven-row-value--path" title={view.projectCwd}>
-            <bdi>{view.projectCwd}</bdi>
+            <PathText path={view.projectCwd} />
           </code>
         </div>
         <div className="fr-row">
