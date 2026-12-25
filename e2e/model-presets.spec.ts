@@ -8,8 +8,36 @@ const claudeModels = [
   'claude-sonnet-5-5',
   'claude-haiku-5-5',
 ];
+const covenCodeAgyModels = [
+  'antigravity/gemini-4-neon-xhigh',
+  'antigravity/gemini-4-neon-high',
+  'antigravity/gemini-4-carbon-high',
+  'antigravity/gemini-helium-high',
+  'antigravity/gemini-4-hydrogen-high',
+  'antigravity/gemini-pro-orchestrator-neon',
+  'antigravity/gemini-pro-orchestrator',
+];
+const agyModels = [
+  'gemini-4-neon-xhigh',
+  'gemini-4-neon-high',
+  'gemini-4-neon-medium',
+  'gemini-4-neon-low',
+  'gemini-4-carbon-high',
+  'gemini-4-carbon-medium',
+  'gemini-4-carbon-low',
+  'gemini-helium-xhigh',
+  'gemini-helium-high',
+  'gemini-helium-medium',
+  'gemini-helium-low',
+  'gemini-4-hydrogen-xhigh',
+  'gemini-4-hydrogen-high',
+  'gemini-4-hydrogen-medium',
+  'gemini-4-hydrogen-low',
+  'gemini-pro-orchestrator-neon',
+  'gemini-pro-orchestrator',
+];
 
-for (const harness of ['coven-code', 'codex', 'claude']) {
+for (const harness of ['coven-code', 'codex', 'claude', 'agy']) {
   test(`${harness} model presets reach the send boundary with the correct IDs`, async ({
     page,
   }, testInfo) => {
@@ -24,17 +52,21 @@ for (const harness of ['coven-code', 'codex', 'claude']) {
     const picker = dialog.getByRole('combobox', { name: 'Model', exact: true });
     const expected =
       harness === 'coven-code'
-        ? [...gptModels.map((id) => `codex/${id}`), ...claudeModels]
+        ? [...gptModels.map((id) => `codex/${id}`), ...claudeModels, ...covenCodeAgyModels]
         : harness === 'codex'
           ? gptModels
-          : claudeModels;
-    const selections =
+          : harness === 'claude'
+            ? claudeModels
+            : agyModels;
+    const selections: readonly string[] =
       harness === 'coven-code'
-        ? expected
+        ? ['codex/gpt-6.1-sol', 'claude-fable-5-2', 'antigravity/gemini-4-neon-high']
         : harness === 'codex'
           ? expected.slice(2, 3)
-          : expected.slice(0, 1);
-    for (const id of selections) {
+          : harness === 'claude'
+            ? expected.slice(0, 1)
+            : ['gemini-4-neon-high', 'gemini-pro-orchestrator-neon'];
+    for (const [index, id] of selections.entries()) {
       await page.getByRole('button', { name: 'Open settings', exact: true }).click();
       await dialog.getByRole('button', { name: 'Model', exact: true }).click();
       expect(
@@ -58,9 +90,12 @@ for (const harness of ['coven-code', 'codex', 'claude']) {
         .poll(() => page.evaluate(() => window.__covenFixture.inputs?.at(-1)))
         .toMatchObject({ model: id });
       if (harness !== 'coven-code') {
-        expect(await page.evaluate(() => window.__covenFixture.inputs?.at(-1))).toMatchObject({
-          harness,
-        });
+        const lastInput = await page.evaluate(() => window.__covenFixture.inputs?.at(-1));
+        if (index === 0) {
+          expect(lastInput).toMatchObject({ harness });
+        } else {
+          expect(lastInput).not.toHaveProperty('harness');
+        }
       }
       await page.evaluate(() => window.__covenFixture.finish?.());
       await expect(page.getByRole('button', { name: 'Stop run', exact: true })).toHaveCount(0);

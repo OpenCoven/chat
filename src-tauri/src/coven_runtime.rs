@@ -750,6 +750,13 @@ fn prepare_selected_command(
             command.env("COVEN_CODE_CLAUDE_BIN", claude);
         }
     }
+    // The engine can also reach Google Antigravity models through `agy`, which
+    // it looks up on PATH alone; name it so a launch from Finder still finds it.
+    if std::env::var_os("COVEN_CODE_AGY_BIN").is_none() {
+        if let Some(agy) = crate::setup::agy_path() {
+            command.env("COVEN_CODE_AGY_BIN", agy);
+        }
+    }
     Ok(command)
 }
 
@@ -1117,9 +1124,10 @@ fn run_arguments(
     prompt: &str,
 ) -> Result<Vec<String>, String> {
     validate_input(input)?;
-    if !matches!(harness, "coven-code" | "codex" | "claude") {
+    if !matches!(harness, "coven-code" | "codex" | "claude" | "agy") {
         return Err(
-            "This harness is not supported in Chat. Use Coven Code, Codex or Claude.".into(),
+            "This harness is not supported in Chat. Use Coven Code, Codex, Claude or Antigravity."
+                .into(),
         );
     }
     let mut args = vec![
@@ -2588,6 +2596,8 @@ fn resume_preflight(
         let (session, harness, familiar, workspace) = selected?;
         if harness == "coven-code" {
             support.unwrap_or_else(|| check_run_support(program, cancel))?;
+        } else if harness == "agy" {
+            check_agy_support(program, cancel)?;
         }
         Ok(ResumePreflight {
             session,
@@ -2624,6 +2634,33 @@ fn check_run_support(program: &Path, cancel: &dyn Cancellation) -> Result<(), St
         }
         run_budget::require_adapter(&adapters?)
     })
+}
+
+/// Whether `coven adapter list --json` advertises an installed, usable `agy`
+/// adapter. Chat checks this before starting an Antigravity turn so a missing
+/// adapter or CLI fails with a clear next step rather than an opaque CLI error.
+fn require_agy_adapter(adapters: &Value) -> Result<(), String> {
+    let Some(row) = adapters
+        .as_array()
+        .and_then(|rows| rows.iter().find(|row| row["id"] == "agy"))
+    else {
+        return Err(
+            "The Antigravity adapter is not installed in Coven. Run coven adapter install agy in a terminal (or update Coven), then try again."
+                .into(),
+        );
+    };
+    if row.get("available").and_then(Value::as_bool) != Some(true) {
+        return Err(
+            "Google Antigravity CLI (agy) is not installed or not on PATH. Install agy and sign in with agy login, then try again."
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+fn check_agy_support(program: &Path, cancel: &dyn Cancellation) -> Result<(), String> {
+    let adapters = selected_json(program, &["adapter", "list", "--json"], cancel)?;
+    require_agy_adapter(&adapters)
 }
 
 // Serializing directly into a File makes each JSON fragment a separate
@@ -2720,6 +2757,8 @@ fn send_turn_with_history(
     };
     if resumed.is_none() && harness == "coven-code" {
         check_run_support(&program, cancel)?;
+    } else if resumed.is_none() && harness == "agy" {
+        check_agy_support(&program, cancel)?;
     }
     let handoff = match &input.handoff {
         Some(handoff) => Some(handoff_sender(
@@ -3379,10 +3418,72 @@ fn unreachable_message(host: Option<&str>) -> String {
     )
 }
 
+/// Antigravity-specific error translation. Keeps Workspace and Personal
+/// accounts separate by pointing at `agy usage` or Settings › Model rather than
+/// consumer-only billing URLs. The same words as `agyFailureMessage` in
+/// `src/coven/events.ts`.
+fn agy_failure_message(report: &str) -> Option<&'static str> {
+    let lower = report.to_ascii_lowercase();
+    let is_agy = lower.contains("agy exited with code")
+        || lower.contains("[antigravity]")
+        || lower.contains("[agy]")
+        || lower.contains("antigravity")
+        || lower.contains("gemini-4-")
+        || lower.contains("gemini-helium")
+        || lower.contains("gemini-pro-orchestrator");
+    if !is_agy {
+        return None;
+    }
+    if [
+        "not signed in",
+        "please sign in",
+        "agy login",
+        "authentication required",
+        "authentication failed",
+        "unauthenticated",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+    {
+        return Some(
+            "Antigravity needs you to sign in. Run agy login in a terminal, then use Try again.",
+        );
+    }
+    if [
+        "quota",
+        "rate limit",
+        "rate_limit",
+        "resource_exhausted",
+        "not available on your plan",
+        "plan does not include",
+        "upgrade your plan",
+        "entitlement",
+        "credits",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+    {
+        return Some(
+            "Antigravity couldn't run this model on your current account or quota. Run agy usage in a terminal to check your plan and remaining quota, or choose another model in Settings › Model.",
+        );
+    }
+    if lower.contains("invalid model selection")
+        || lower.contains("conflicts with --effort")
+        || lower.contains("--effort is not supported")
+        || (lower.contains("has no \"") && lower.contains("effort"))
+    {
+        return Some(
+            "Antigravity rejected that model or reasoning option. Choose a supported model in Settings › Model, then use Try again.",
+        );
+    }
+    None
+}
+
 fn run_failure_message(report: Option<&str>) -> String {
     let unreachable = report.and_then(unreachable_server);
     match report {
         Some(report) if claude_code_too_old(report) => "Claude Code is too old for this version of Coven. Run claude update in a terminal, then use Try again.".into(),
+        Some(report) if agy_failure_message(report).is_some() => agy_failure_message(report).unwrap().into(),
         Some(_) if unreachable.is_some() => unreachable_message(unreachable.flatten().as_deref()),
         Some(_) => "The run failed. Coven's report is the last line of the chat, and Try again resends your message.".into(),
         None => "The run failed, and Coven gave no reason. Try again resends your message.".into(),
@@ -4798,6 +4899,7 @@ esac
         assert!(args.windows(2).any(|pair| pair == ["--permission", "full"]));
         assert!(run_arguments(&input, "codex", Path::new("/safe"), &input.prompt).is_err());
         assert!(run_arguments(&input, "claude", Path::new("/safe"), &input.prompt).is_err());
+        assert!(run_arguments(&input, "agy", Path::new("/safe"), &input.prompt).is_err());
     }
 
     #[test]
@@ -4915,7 +5017,7 @@ esac
     fn legacy_history_never_replaces_a_research_or_approved_session() {
         let mut input = run_input(json!({"sessionId": "original", "familiarId": "finch"}));
         assert!(may_carry_history(&input, "coven-code"));
-        for harness in ["codex", "claude"] {
+        for harness in ["codex", "claude", "agy"] {
             assert!(!may_carry_history(&input, harness));
         }
         input.recovery_id = Some("a".repeat(64));
@@ -4980,7 +5082,7 @@ esac
             );
         }
         let input = run_input(json!({ "maxTurns": 12 }));
-        for harness in ["codex", "claude"] {
+        for harness in ["codex", "claude", "agy"] {
             assert!(run_arguments(&input, harness, Path::new("/safe"), &input.prompt).is_err());
             let ordinary = run_input(json!({}));
             let args =
@@ -5031,7 +5133,7 @@ esac
     #[test]
     fn a_send_without_options_leaves_model_think_and_speed_to_the_harness() {
         let input = run_input(json!({}));
-        for harness in ["coven-code", "codex", "claude"] {
+        for harness in ["coven-code", "codex", "claude", "agy"] {
             let args = run_arguments(&input, harness, Path::new("/safe"), &input.prompt).unwrap();
             let end = args.iter().position(|arg| arg == "--").unwrap();
             assert!(!args[..end]
@@ -5100,7 +5202,108 @@ esac
                 run_arguments(&input, "codex", Path::new("/safe"), &input.prompt).unwrap_err();
             assert!(error.contains("Codex doesn't support"), "{error}");
             assert!(run_arguments(&input, "claude", Path::new("/safe"), &input.prompt).is_ok());
+            assert!(run_arguments(&input, "agy", Path::new("/safe"), &input.prompt).is_ok());
         }
+    }
+
+    #[test]
+    fn agy_run_arguments_support_models_reasoning_continue_and_reject_bad_inputs() {
+        let input = run_input(json!({
+            "sessionId": "session-42",
+            "model": "gemini-4-neon-high",
+            "think": true,
+            "speed": "thorough"
+        }));
+        let args = run_arguments(&input, "agy", Path::new("/safe"), &input.prompt).unwrap();
+        let end = args.iter().position(|arg| arg == "--").unwrap();
+        let options = &args[..end];
+        assert_eq!(
+            &options[..5],
+            ["run", "agy", "--stream-json", "--permission", "full"]
+        );
+        assert!(options
+            .windows(2)
+            .any(|pair| pair == ["--continue", "session-42"]));
+        assert!(options
+            .windows(2)
+            .any(|pair| pair == ["--model", "gemini-4-neon-high"]));
+        assert!(options.iter().any(|arg| arg == "--think"));
+        assert!(options
+            .windows(2)
+            .any(|pair| pair == ["--speed", "thorough"]));
+        assert!(!options.iter().any(|arg| arg == "--max-turns"));
+        assert_eq!(&args[end..], ["--", "--think; hello"]);
+
+        for slug in [
+            "gemini-4-neon-xhigh",
+            "gemini-4-carbon-high",
+            "gemini-helium-medium",
+            "gemini-4-hydrogen-low",
+            "gemini-pro-orchestrator-neon",
+            "gemini-pro-orchestrator",
+            "antigravity/gemini-4-neon-high",
+        ] {
+            let valid = run_input(json!({ "model": slug }));
+            assert!(
+                run_arguments(&valid, "agy", Path::new("/safe"), &valid.prompt).is_ok(),
+                "{slug}"
+            );
+        }
+
+        let bad_model = run_input(json!({ "model": "--dangerously-skip-permissions" }));
+        assert!(run_arguments(&bad_model, "agy", Path::new("/safe"), &bad_model.prompt).is_err());
+
+        // Harness immutability holds for agy sessions too.
+        let session = json!({"id": "s1", "harness": "agy", "familiar_id": "sage"});
+        let same = run_input(json!({"harness": "agy", "familiarId": "sage"}));
+        assert_eq!(
+            resumed_target(&session, &same),
+            Ok(("agy".to_owned(), Some("sage".to_owned())))
+        );
+        let switched = run_input(json!({"harness": "claude", "familiarId": "sage"}));
+        assert!(resumed_target(&session, &switched)
+            .unwrap_err()
+            .contains("original harness"));
+    }
+
+    #[test]
+    fn agy_adapter_preflight_requires_installed_and_available_adapter() {
+        let ready = json!([
+            {"id": "coven-code", "available": true},
+            {"id": "agy", "available": true}
+        ]);
+        assert!(require_agy_adapter(&ready).is_ok());
+
+        let missing = json!([{"id": "coven-code", "available": true}]);
+        let missing_err = require_agy_adapter(&missing).unwrap_err();
+        assert!(
+            missing_err.contains("coven adapter install agy"),
+            "{missing_err}"
+        );
+
+        let unavailable = json!([{"id": "agy", "available": false}]);
+        let unavailable_err = require_agy_adapter(&unavailable).unwrap_err();
+        assert!(unavailable_err.contains("agy login"), "{unavailable_err}");
+    }
+
+    #[test]
+    fn agy_failure_messages_are_actionable_without_consumer_billing_links() {
+        let auth = run_failure_message(Some(
+            "Coven reported: agy exited with code 1: Error: Not signed in. Please sign in with agy login.",
+        ));
+        assert!(auth.contains("agy login"), "{auth}");
+
+        let quota = run_failure_message(Some(
+            "Coven reported: agy exited with code 1: gemini-4-neon-high is not available on your plan",
+        ));
+        assert!(quota.contains("agy usage"), "{quota}");
+        assert!(quota.contains("Settings › Model"), "{quota}");
+        assert!(!quota.contains("one.google.com"), "{quota}");
+
+        let invalid = run_failure_message(Some(
+            "Coven reported: agy exited with code 1: invalid model selection \"gemini-4-nope\"",
+        ));
+        assert!(invalid.contains("Settings › Model"), "{invalid}");
     }
 
     #[test]
@@ -5908,7 +6111,7 @@ esac
         assert_eq!(harness, "coven-native");
         assert_eq!(
             run_arguments(&input, &harness, Path::new("/w"), "hi").unwrap_err(),
-            "This harness is not supported in Chat. Use Coven Code, Codex or Claude."
+            "This harness is not supported in Chat. Use Coven Code, Codex, Claude or Antigravity."
         );
     }
 
@@ -5919,6 +6122,7 @@ esac
             ("coven-code", true, true, true, true),
             ("codex", false, false, false, false),
             ("claude", false, false, true, true),
+            ("agy", false, false, true, true),
         ];
         const CODEX: &str = "Codex doesn't support Think longer or Speed. Turn them off in Settings › Model to send to this chat.";
         for (harness, attachments, rounds, think, speed) in matrix {

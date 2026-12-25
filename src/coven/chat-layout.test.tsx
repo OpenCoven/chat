@@ -5080,4 +5080,34 @@ describe('handing off (#782)', () => {
     );
     expect(screen.getByRole('button', { name: 'Hand off…' })).toBeDisabled();
   });
+
+  it('shows Antigravity in composer and inspector, hides attach, and reports init model in Activity', () => {
+    render(
+      <ChatLayout
+        {...layoutProps()}
+        familiars={[{ id: 'f', name: 'Astra', workspace: '/work/astra' }]}
+        sessions={[
+          {
+            id: 's-agy',
+            title: 'Antigravity chat',
+            familiarId: 'f',
+            harness: 'agy',
+            projectRoot: '/work/astra',
+          },
+        ]}
+        familiarId="f"
+        sessionId="s-agy"
+        model="gemini-4-neon-high"
+        connected
+        ready
+        onAttach={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Attach text files' })).not.toBeInTheDocument();
+    expect(screen.getAllByText('Antigravity').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
+    expect(screen.getByRole('region', { name: 'Activity' })).toHaveTextContent(
+      'Modelgemini-4-neon-high',
+    );
+  });
 });

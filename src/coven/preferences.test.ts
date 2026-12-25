@@ -54,6 +54,13 @@ describe('model ids', () => {
       'openai/gpt-5.5',
       'anthropic/claude-opus-5-5',
       'gpt-5.5:latest',
+      'gemini-4-neon-xhigh',
+      'gemini-4-carbon-high',
+      'gemini-helium-medium',
+      'gemini-4-hydrogen-low',
+      'gemini-pro-orchestrator-neon',
+      'gemini-pro-orchestrator',
+      'antigravity/gemini-4-neon-high',
       'm'.repeat(200),
     ]) {
       expect(isValidModel(ok), ok).toBe(true);
@@ -205,5 +212,59 @@ describe('what a send carries', () => {
     expect(canAttach(chosen)).toBe(false);
     expect(canAttach(chosen, 'coven-code')).toBe(true);
     expect(canAttach(runOptions(DEFAULT_PREFERENCES), 'claude')).toBe(false);
+    expect(canAttach(runOptions(DEFAULT_PREFERENCES), 'agy')).toBe(false);
+  });
+
+  it('supports Antigravity harness with reasoning, per-harness model persistence, and legacy migration', () => {
+    localStorage.setItem(
+      PREFERENCES_KEY,
+      JSON.stringify({
+        harness: 'agy',
+        models: { agy: 'gemini-4-neon-high', 'coven-code': 'antigravity/gemini-4-carbon-high' },
+        think: true,
+        speed: 'thorough',
+      }),
+    );
+    const preferences = readPreferences();
+    expect(preferences.harness).toBe('agy');
+    const agyOptions = runOptions(preferences);
+    expect(agyOptions).toEqual({
+      harness: 'agy',
+      model: 'gemini-4-neon-high',
+      think: true,
+      speed: 'thorough',
+    });
+    expect(sendOptions(agyOptions)).toEqual({
+      harness: 'agy',
+      model: 'gemini-4-neon-high',
+      think: true,
+      speed: 'thorough',
+    });
+    // Existing agy chat keeps its harness and omits harness on send.
+    expect(sendOptions(runOptions(preferences, 'agy'), 'agy')).toEqual({
+      model: 'gemini-4-neon-high',
+      think: true,
+      speed: 'thorough',
+    });
+    expect(canAttach(agyOptions)).toBe(false);
+
+    // Legacy provider-qualified antigravity/ and agy/ IDs stay on coven-code;
+    // bare legacy gemini- IDs stay on agy when paired with another harness.
+    localStorage.setItem(
+      PREFERENCES_KEY,
+      JSON.stringify({ harness: 'codex', model: 'antigravity/gemini-4-neon-high' }),
+    );
+    expect(sendOptions(runOptions(readPreferences(), 'coven-code'), 'coven-code')).toEqual({
+      model: 'antigravity/gemini-4-neon-high',
+      maxTurns: 50,
+    });
+    localStorage.setItem(
+      PREFERENCES_KEY,
+      JSON.stringify({ harness: 'claude', model: 'gemini-4-hydrogen-high' }),
+    );
+    expect(sendOptions(runOptions(readPreferences(), 'agy'), 'agy')).toEqual({
+      model: 'gemini-4-hydrogen-high',
+    });
+    expect(sendOptions(runOptions(readPreferences(), 'claude'), 'claude')).toEqual({});
   });
 });

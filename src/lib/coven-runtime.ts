@@ -63,7 +63,7 @@ export type CovenSendInput = {
   prompt: string;
   sessionId?: string;
   familiarId?: string;
-  harness?: 'coven-code' | 'codex' | 'claude';
+  harness?: 'coven-code' | 'codex' | 'claude' | 'agy';
   /** `coven run --model`; omit to leave the harness on its own default. */
   model?: string;
   /** `coven run --think`: ask for deeper reasoning. Not for Codex. */

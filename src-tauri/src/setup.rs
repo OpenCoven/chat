@@ -27,8 +27,8 @@ use crate::coven_runtime::{
     selected_json, tool_search_path, RUN_CANCELLED,
 };
 
-/// Sign-in probes start other programs (`claude`, the engine). A probe that
-/// takes longer than this reports "unknown" rather than holding up setup.
+/// Sign-in probes start other programs (`claude`, `agy`, the engine). A probe
+/// that takes longer than this reports "unknown" rather than holding up setup.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 /// More than any status report needs; the rest is dropped, not buffered.
 const PROBE_OUTPUT_LIMIT: usize = 64 * 1024;
@@ -171,16 +171,61 @@ fn json_sign_in(program: Option<Command>, args: &[&str]) -> SignIn {
     }
 }
 
-/// `coven-code codex status` answers with its exit code alone.
-fn exit_code_sign_in(program: Option<&Path>, args: &[&str]) -> SignIn {
+fn exit_code_command_sign_in(program: Option<Command>, args: &[&str]) -> SignIn {
     let Some(program) = program else {
         return SignIn::Missing;
     };
-    match probe(child_env::managed_engine_command(program), args) {
+    match probe(program, args) {
         Ok((0, _)) => SignIn::SignedIn,
         Ok((1, _)) => SignIn::SignedOut,
         _ => SignIn::Unknown,
     }
+}
+
+/// `coven-code codex status` answers with its exit code alone.
+fn exit_code_sign_in(program: Option<&Path>, args: &[&str]) -> SignIn {
+    exit_code_command_sign_in(program.map(child_env::managed_engine_command), args)
+}
+
+/// Google Antigravity CLI (`agy`), found where its installers put it: the PATH
+/// Coven gets (which includes `~/.local/bin`, `/opt/homebrew/bin` and
+/// `/usr/local/bin`) and standard per-user install folders.
+fn find_agy(
+    search: &std::ffi::OsStr,
+    home: Option<&Path>,
+    local_app_data: Option<&Path>,
+) -> Option<PathBuf> {
+    let names: &[&str] = if cfg!(windows) {
+        &["agy.exe", "agy.cmd"]
+    } else {
+        &["agy"]
+    };
+    let mut directories: Vec<PathBuf> = std::env::split_paths(search)
+        .filter(|path| path.is_absolute())
+        .collect();
+    if let Some(home) = home {
+        directories.push(home.join(".local").join("bin"));
+    }
+    if cfg!(windows) {
+        if let Some(local_app_data) = local_app_data {
+            directories.push(local_app_data.join("Programs").join("antigravity"));
+            directories.push(local_app_data.join("Programs").join("Antigravity"));
+        }
+    }
+    directories
+        .iter()
+        .flat_map(|directory| names.iter().map(move |name| directory.join(name)))
+        .find(|candidate| candidate.is_file())
+}
+
+/// Google Antigravity CLI (`agy`), if it is installed where Chat can find it.
+pub(crate) fn agy_path() -> Option<PathBuf> {
+    let local_app_data = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute());
+    tool_search_path()
+        .ok()
+        .and_then(|search| find_agy(&search, home().ok().as_deref(), local_app_data.as_deref()))
 }
 
 /// Claude Code, found where its installers put it: the PATH Coven gets
@@ -394,15 +439,16 @@ pub(crate) fn require_task_recovery() -> Result<(), String> {
 }
 
 /// The model-provider step is satisfied by any route that is signed in: the
-/// engine's own sign-in, a Claude subscription through Claude Code, or
-/// ChatGPT through the engine's Codex sign-in.
-fn sign_in_report(engine: SignIn, claude: SignIn, chatgpt: SignIn) -> Value {
-    let ok = [engine, claude, chatgpt].contains(&SignIn::SignedIn);
+/// engine's own sign-in, a Claude subscription through Claude Code, ChatGPT
+/// through the engine's Codex sign-in, or Google Antigravity (`agy`).
+fn sign_in_report(engine: SignIn, claude: SignIn, chatgpt: SignIn, antigravity: SignIn) -> Value {
+    let ok = [engine, claude, chatgpt, antigravity].contains(&SignIn::SignedIn);
     json!({
         "ok": ok,
         "engine": engine.as_str(),
         "claude": claude.as_str(),
         "chatgpt": chatgpt.as_str(),
+        "antigravity": antigravity.as_str(),
         "claudeInstaller": CLAUDE_INSTALLER,
     })
 }
@@ -444,21 +490,39 @@ fn check() -> Result<Value, String> {
             "platform": { "ok": false, "os": std::env::consts::OS },
             "coven": { "ok": false },
             "engine": { "ok": false },
-            "signIn": sign_in_report(SignIn::Unknown, SignIn::Unknown, SignIn::Unknown),
+            "signIn": sign_in_report(
+                SignIn::Unknown,
+                SignIn::Unknown,
+                SignIn::Unknown,
+                SignIn::Unknown,
+            ),
             "familiar": { "ok": false, "count": 0 },
         }));
     }
-    let claude = json_sign_in(
-        claude_path().map(child_env::command),
-        &["auth", "status", "--json"],
-    );
+    let (claude, antigravity) = std::thread::scope(|scope| {
+        let agy_probe = || {
+            exit_code_command_sign_in(agy_path().map(child_env::command), &["login", "--status"])
+        };
+        let agy_worker = std::thread::Builder::new()
+            .spawn_scoped(scope, agy_probe)
+            .ok();
+        let claude = json_sign_in(
+            claude_path().map(child_env::command),
+            &["auth", "status", "--json"],
+        );
+        let antigravity = match agy_worker {
+            Some(handle) => handle.join().unwrap_or(SignIn::Unknown),
+            None => agy_probe(),
+        };
+        (claude, antigravity)
+    });
     use crate::coven_runtime::cli_selection::{discover, Discovery};
     if let Err(problem) = crate::coven_runtime::cli_selection::daemon_preflight() {
         return Ok(json!({
             "platform": { "ok": true, "os": std::env::consts::OS },
             "coven": { "ok": false, "daemonProblem": problem },
             "engine": { "ok": false },
-            "signIn": sign_in_report(SignIn::Missing, claude, SignIn::Missing),
+            "signIn": sign_in_report(SignIn::Missing, claude, SignIn::Missing, antigravity),
             "familiar": { "ok": false, "count": 0 },
         }));
     }
@@ -476,23 +540,23 @@ fn check() -> Result<Value, String> {
                 "platform": { "ok": true, "os": std::env::consts::OS },
                 "coven": coven,
                 "engine": { "ok": false },
-                "signIn": sign_in_report(SignIn::Missing, claude, SignIn::Missing),
+                "signIn": sign_in_report(SignIn::Missing, claude, SignIn::Missing, antigravity),
                 "familiar": { "ok": false, "count": 0 },
             }));
         }
     };
     // Keep the audit and all related reads on the same qualified path.
     // The next setup check starts from discovery again.
-    Ok(check_selected(&selected, &release, claude))
+    Ok(check_selected(&selected, &release, claude, antigravity))
 }
 
-fn check_selected(selected: &Path, release: &str, claude: SignIn) -> Value {
+fn check_selected(selected: &Path, release: &str, claude: SignIn, antigravity: SignIn) -> Value {
     if let Err(problem) = crate::coven_runtime::audit_preflight::check(selected) {
         return json!({
             "platform": { "ok": true, "os": std::env::consts::OS },
             "coven": { "ok": false, "databaseProblem": problem },
             "engine": { "ok": false },
-            "signIn": sign_in_report(SignIn::Missing, claude, SignIn::Missing),
+            "signIn": sign_in_report(SignIn::Missing, claude, SignIn::Missing, antigravity),
             "familiar": { "ok": false, "count": 0 },
         });
     }
@@ -533,7 +597,7 @@ fn check_selected(selected: &Path, release: &str, claude: SignIn) -> Value {
         "platform": { "ok": true, "os": std::env::consts::OS },
         "coven": coven,
         "engine": installed_engine.report(std::env::consts::OS, std::env::consts::ARCH),
-        "signIn": sign_in_report(engine, claude, chatgpt),
+        "signIn": sign_in_report(engine, claude, chatgpt, antigravity),
         "familiar": {
             "ok": familiars.is_some_and(|count| count > 0),
             "count": familiars.unwrap_or(0),
@@ -932,12 +996,13 @@ esac
 "#).unwrap();
         fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
         let release = format!("coven v{}", crate::coven_install::COVEN_VERSION);
-        let report = check_selected(&cli, &release, SignIn::Unknown);
+        let report = check_selected(&cli, &release, SignIn::Unknown, SignIn::Unknown);
         assert_eq!(report["familiar"]["count"], 1);
         assert_eq!(report["coven"]["ok"], true);
         assert_eq!(report["signIn"]["engine"], "signed-in");
         assert_eq!(report["signIn"]["chatgpt"], "signed-out");
         assert_eq!(report["signIn"]["claude"], "unknown");
+        assert_eq!(report["signIn"]["antigravity"], "unknown");
     }
 
     #[cfg(unix)]
@@ -962,7 +1027,7 @@ esac
 "#).unwrap();
         fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
         let release = format!("coven v{}", crate::coven_install::COVEN_VERSION);
-        let report = check_selected(&cli, &release, SignIn::Missing);
+        let report = check_selected(&cli, &release, SignIn::Missing, SignIn::Missing);
         assert_eq!(report["coven"]["ok"], true);
         assert_eq!(report["familiar"]["count"], 1);
         assert_eq!(report["engine"]["ok"], false);
@@ -972,7 +1037,7 @@ esac
         );
         fs::write(&log, "").unwrap();
         fs::write(cli.with_extension("invalid"), "").unwrap();
-        let report = check_selected(&cli, &release, SignIn::Missing);
+        let report = check_selected(&cli, &release, SignIn::Missing, SignIn::Missing);
         assert!(report["coven"]["databaseProblem"].is_string());
         assert_eq!(fs::read_to_string(&log).unwrap(), "config paths --json\n");
     }
@@ -1514,14 +1579,62 @@ esac
 
     #[test]
     fn any_signed_in_route_satisfies_the_sign_in_step() {
-        let report = sign_in_report(SignIn::SignedOut, SignIn::SignedIn, SignIn::Missing);
+        let report = sign_in_report(
+            SignIn::SignedOut,
+            SignIn::SignedIn,
+            SignIn::Missing,
+            SignIn::Missing,
+        );
         assert_eq!(report["ok"], json!(true));
         assert_eq!(report["claude"], json!("signed-in"));
         assert_eq!(report["chatgpt"], json!("missing"));
+        assert_eq!(report["antigravity"], json!("missing"));
         assert_eq!(report["claudeInstaller"], json!(CLAUDE_INSTALLER));
-        let report = sign_in_report(SignIn::SignedOut, SignIn::Unknown, SignIn::SignedOut);
+
+        let agy_only = sign_in_report(
+            SignIn::SignedOut,
+            SignIn::Missing,
+            SignIn::SignedOut,
+            SignIn::SignedIn,
+        );
+        assert_eq!(agy_only["ok"], json!(true));
+        assert_eq!(agy_only["antigravity"], json!("signed-in"));
+
+        let report = sign_in_report(
+            SignIn::SignedOut,
+            SignIn::Unknown,
+            SignIn::SignedOut,
+            SignIn::SignedOut,
+        );
         assert_eq!(report["ok"], json!(false));
         assert_eq!(report["claude"], json!("unknown"));
+        assert_eq!(report["antigravity"], json!("signed-out"));
+    }
+
+    #[test]
+    fn find_agy_checks_the_search_path_then_user_bin() {
+        let root = std::env::temp_dir().join(format!("opencoven-agy-{}", uuid::Uuid::new_v4()));
+        let name = if cfg!(windows) { "agy.exe" } else { "agy" };
+        let first = root.join("first");
+        let second = root.join("second");
+        let home = root.join("home");
+        let local_bin = home.join(".local").join("bin");
+        for directory in [&first, &second, &local_bin] {
+            std::fs::create_dir_all(directory).unwrap();
+        }
+        let search = std::env::join_paths([&first, &second]).unwrap();
+        assert_eq!(find_agy(&search, Some(&home), None), None);
+        std::fs::write(local_bin.join(name), "").unwrap();
+        assert_eq!(
+            find_agy(&search, Some(&home), None),
+            Some(local_bin.join(name))
+        );
+        std::fs::write(second.join(name), "").unwrap();
+        assert_eq!(
+            find_agy(&search, Some(&home), None),
+            Some(second.join(name))
+        );
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -1587,6 +1700,31 @@ esac
         assert_eq!(exit_code_sign_in(Some(&signed_in), &[]), SignIn::SignedIn);
         assert_eq!(exit_code_sign_in(Some(&codex_out), &[]), SignIn::SignedOut);
         assert_eq!(exit_code_sign_in(Some(&codex_broken), &[]), SignIn::Unknown);
+        let agy_in = script(
+            "agy-in",
+            r#"test -z "$COVEN_PARENT" && test "$1" = login && test "$2" = --status"#,
+        );
+        let agy_out = script("agy-out", "exit 1");
+        let agy_broken = script("agy-broken", "exit 2");
+        assert_eq!(
+            exit_code_command_sign_in(Some(child_env::command(&agy_in)), &["login", "--status"]),
+            SignIn::SignedIn
+        );
+        assert_eq!(
+            exit_code_command_sign_in(Some(child_env::command(&agy_out)), &["login", "--status"]),
+            SignIn::SignedOut
+        );
+        assert_eq!(
+            exit_code_command_sign_in(
+                Some(child_env::command(&agy_broken)),
+                &["login", "--status"]
+            ),
+            SignIn::Unknown
+        );
+        assert_eq!(
+            exit_code_command_sign_in(None, &["login", "--status"]),
+            SignIn::Missing
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 

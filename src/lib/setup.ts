@@ -37,14 +37,16 @@ export type SetupReport = {
   };
   /**
    * `engine` is the engine's own sign-in, `claude` a Claude subscription,
-   * `chatgpt` ChatGPT. `claudeInstaller` is the command that installs Claude
-   * Code on this platform, for the person to run.
+   * `chatgpt` ChatGPT, and `antigravity` Google Antigravity (`agy`).
+   * `claudeInstaller` is the command that installs Claude Code on this
+   * platform, for the person to run.
    */
   signIn: {
     ok: boolean;
     engine: SignInState;
     claude: SignInState;
     chatgpt: SignInState;
+    antigravity?: SignInState;
     claudeInstaller: string;
   };
   familiar: { ok: boolean; count: number };
@@ -107,6 +109,8 @@ function report(value: unknown): value is SetupReport {
     ['engine', 'claude', 'chatgpt'].every(
       (route) => typeof signIn[route] === 'string' && SIGN_IN_STATES.includes(signIn[route]),
     ) &&
+    (signIn.antigravity === undefined ||
+      (typeof signIn.antigravity === 'string' && SIGN_IN_STATES.includes(signIn.antigravity))) &&
     typeof signIn.claudeInstaller === 'string' &&
     signIn.claudeInstaller.length > 0 &&
     signIn.claudeInstaller.length <= 256 &&
