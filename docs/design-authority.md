@@ -76,7 +76,7 @@ surface at 4.5:1, and the control outline at 3:1, in both schemes.
 | Corners | `--radius-xs` 4, `-sm` 6, `-md` 8 (controls), `-lg` 12 (cards, sheets), `-xl` 20, `-pill` |
 | Depth | `--shadow-inset`, `-raised`, `-floating`, `-modal` |
 | Motion | `--duration-fast` 120ms, `-base` 180ms, `-slow` 260ms, `--ease-standard`. The left rail keeps its own. |
-| Layers | `--layer-raised`, `-sticky`, `-scrim`, `-drawer`, `-popover`, `-grain` |
+| Layers | `--layer-raised`, `-sticky`, `-scrim`, `-drawer`, `-popover` |
 | Faces | `--font-inter`, `--font-jetbrains-mono` (code, paths and identifiers only) |
 
 Message text is `--type-prose` times the reader's Text size.
@@ -174,15 +174,13 @@ violet, is gone; its specification
 
 - `--coven-rail-tab-w`, the compact tier's 28px drawer tabs;
 - `--coven-avatar-rail-w`, the 60px avatar column the familiar list folds
-  to on the wide and medium tiers;
-- the rail tabs' three fills, `--coven-rail-tab-bg`, `--coven-rail-tab-hover`
-  and `--coven-rail-tab-active`, which the light scheme redeclares.
+  to on the wide and medium tiers.
 
 It also rebinds the shell's `--fr-sidebar-w` and `--fr-inspector-w` to values
 `chat-layout.tsx` sets inline.
 
 The inset frame adds five more on `.coven-chat`, and the light
-scheme redeclares the frame, card and shadow values:
+scheme redeclares the frame and card values:
 
 - `--coven-inset`, the 8px gap between the window edge and the card;
 - `--coven-card-radius`, the card's 12px corner radius;
@@ -190,7 +188,7 @@ scheme redeclares the frame, card and shadow values:
   `--bg-sunken` in light;
 - `--coven-card-bg`, the chat and details card: `--bg-panel` in dark,
   `--bg-base` in light;
-- `--coven-card-shadow`, the card's one-pixel lift.
+- `--coven-card-shadow`, the card's one-pixel lift: `--shadow-raised`.
 
 The layered left rail (the section `layered left rail`, at the end of the
 file) adds its own on `.coven-chat`:
