@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Field, TextInput } from '../design/controls';
-import { Disclosure, FamButton, Segmented, ThinkingIndicator } from '../design/familiars-ui';
+import { Field, Select, TextInput } from '../design/controls';
+import { Disclosure, FamButton, ThinkingIndicator } from '../design/familiars-ui';
 import { CountedField, InspectorNotice, type PillTone, StatusPill } from '../design/inspector';
 import { SectionHeading } from '../design/surfaces';
 import type { CovenFamiliar } from '../lib/coven-runtime';
@@ -25,8 +25,7 @@ import './mission-panel.css';
  * state shown is Coven's; nothing is inferred or simulated here.
  */
 
-/** Minutes, as the control's own values. */
-const TIME_LIMITS = ['5', '10', '15', '30', '60'] as const;
+const TIME_LIMITS = [5, 10, 15, 30, 60] as const;
 const STATEMENT_LIMIT = 200;
 const PROMPT_LIMIT = 32 * 1024;
 /** Each read starts Coven once, so a long list is read a little at a time. */
@@ -323,7 +322,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
   const projects = familiar.projectAccess ?? [];
   const [project, setProject] = useState(projects[0]?.path ?? '');
   const [scopes, setScopes] = useState<MissionScope[]>([]);
-  const [timeLimit, setTimeLimit] = useState<(typeof TIME_LIMITS)[number]>('10');
+  const [timeLimit, setTimeLimit] = useState<number>(10);
   const [reviewing, setReviewing] = useState(false);
   const reviewPanel = useRef<HTMLElement>(null);
   const titleInput = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
@@ -358,6 +357,10 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
   // How many missions Chat has saved, known before Coven answers about each.
   const [saved, setSaved] = useState<number>();
   const intro = useRef<HTMLDivElement>(null);
+  /** Somewhere that stays when a card goes. The intro is empty during a review. */
+  function keepFocus() {
+    (reviewPanel.current ?? intro.current)?.focus();
+  }
   // The familiar this panel currently shows. A late answer for another one is
   // dropped (M-11 b).
   const current = useRef(familiarId);
@@ -570,7 +573,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
         scopes,
         statement: statement.trim(),
         prompt,
-        timeoutMinutes: Number(timeLimit),
+        timeoutMinutes: timeLimit,
       });
       if (current.current !== familiarId || generation !== ownerGeneration.current) return;
       switch (answer.kind) {
@@ -656,7 +659,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
     setTracked((list) => list.filter((item) => item.missionId !== missionId));
     // The card goes with the button just pressed; keep focus in the panel.
     requestAnimationFrame(() => {
-      if (document.activeElement === document.body) intro.current?.focus();
+      if (document.activeElement === document.body) keepFocus();
     });
   }
 
@@ -732,7 +735,8 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
           detail={[...new Set([loadError, listError].filter(Boolean))]}
           busy={retrying ? (attempt > 0 ? 'Trying again…' : 'Checking…') : undefined}
           onRetry={retry}
-          onFocusLost={() => intro.current?.focus()}
+          onFocusLost={keepFocus}
+          primary={!!loadError}
         />
       ) : null}
       {ready && !listing && formShown && !loadError ? (
@@ -812,10 +816,6 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
               `Format ${ready.envelopeId}`,
             ]}
           />
-          <p className="fr-field-hint">
-            {name} gets tools to read these items and no others, and none to change files or run
-            commands. If Coven can’t start the mission, it ends as “Couldn’t run”.
-          </p>
           <div className="coven-missions-actions">
             <FamButton size="sm" onClick={() => changeReview(false)} disabled={sending}>
               Edit
@@ -824,6 +824,11 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
               {sending ? 'Sending…' : 'Send mission'}
             </FamButton>
           </div>
+          {/* After the buttons, so Send is in view when the review opens in a small window. */}
+          <p className="fr-field-hint">
+            {name} gets tools to read these items and no others, and none to change files or run
+            commands. If Coven can’t start the mission, it ends as “Couldn’t run”.
+          </p>
         </section>
       ) : formShown ? (
         <form
@@ -890,25 +895,24 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
             onChange={setScopes}
             missions={missions}
           />
-          <div className="coven-missions-limit">
-            <span className="fr-field-label">Time limit</span>
-            <Segmented
-              label="Time limit"
-              options={TIME_LIMITS}
+          <Field label="Time limit">
+            <Select
               value={timeLimit}
-              onChange={setTimeLimit}
-              getLabel={(minutes) => `${minutes} min`}
-            />
-          </div>
+              onChange={(event) => setTimeLimit(Number(event.target.value))}
+            >
+              {TIME_LIMITS.map((minutes) => (
+                <option key={minutes} value={minutes}>
+                  {minutes} minutes
+                </option>
+              ))}
+            </Select>
+          </Field>
           {started && missing.length ? (
             <small className="fr-field-hint">
               Add {missing.join(' and ')} to review the mission.
             </small>
           ) : null}
           <div className="coven-missions-actions">
-            <FamButton size="sm" variant="primary" type="submit" disabled={!complete}>
-              Review mission
-            </FamButton>
             {tracked.length ? (
               <FamButton
                 size="sm"
@@ -924,6 +928,9 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
                 Cancel
               </FamButton>
             ) : null}
+            <FamButton size="sm" variant="primary" type="submit" disabled={!complete}>
+              Review mission
+            </FamButton>
           </div>
         </form>
       ) : null}
@@ -1004,6 +1011,7 @@ function MissionErrorCard({
   busy,
   onRetry,
   onFocusLost,
+  primary,
 }: {
   heading: string;
   detail: string[];
@@ -1011,6 +1019,8 @@ function MissionErrorCard({
   busy?: string | undefined;
   onRetry: () => void;
   onFocusLost: () => void;
+  /** Nothing else on the panel works until the check does. */
+  primary: boolean;
 }) {
   const card = useRef<HTMLElement>(null);
   const focusLost = useRef(onFocusLost);
@@ -1032,7 +1042,12 @@ function MissionErrorCard({
       className="coven-missions-error"
       title={heading}
       action={
-        <FamButton size="sm" onClick={onRetry} aria-disabled={busy ? true : undefined}>
+        <FamButton
+          size="sm"
+          variant={primary ? 'primary' : 'secondary'}
+          onClick={onRetry}
+          aria-disabled={busy ? true : undefined}
+        >
           {busy ?? 'Try again'}
         </FamButton>
       }

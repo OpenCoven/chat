@@ -900,9 +900,9 @@ describe('Missions tab errors', () => {
   it('sends the time limit that was chosen', async () => {
     const api = client();
     render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
-    const limits = within(await screen.findByRole('group', { name: 'Time limit' }));
-    expect(limits.getByRole('button', { name: '10 min' })).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(limits.getByRole('button', { name: '30 min' }));
+    const limit = await screen.findByRole('combobox', { name: 'Time limit' });
+    expect(limit).toHaveValue('10');
+    fireEvent.change(limit, { target: { value: '30' } });
     await compose();
     expect(screen.getByRole('region', { name: 'Review mission' })).toHaveTextContent('30 minutes');
     fireEvent.click(screen.getByRole('button', { name: 'Send mission' }));
@@ -956,6 +956,23 @@ describe('Missions tab errors', () => {
     confirm.focus();
     fireEvent.click(confirm);
     await waitFor(() => expect(container.querySelector('.coven-missions-intro')).toHaveFocus());
+  });
+
+  it('keeps keyboard focus in the review when a mission is removed beside it', async () => {
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    await screen.findByRole('button', { name: 'New mission' });
+    await compose();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    const confirm = screen.getByRole('button', { name: 'Remove mission' });
+    confirm.focus();
+    fireEvent.click(confirm);
+    // The heading that usually takes focus is gone while the review is open.
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Review mission' })).toHaveFocus(),
+    );
   });
 
   it('lets the keyboard reach long instructions in the review', async () => {

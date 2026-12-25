@@ -317,7 +317,13 @@ const MISSION_STATES: [string, MissionScript][] = [
       prepare: [ready],
       list: [{ missionId: MISSION, phase: 'committed' }],
       get: [view('running')],
+      cancel: [{ kind: 'not-sent', message: '' }],
     },
+  ],
+  // Coven takes missions, but the saved one can't be read (an empty script throws).
+  [
+    '18-list-failed',
+    { prepare: [ready], list: [{ missionId: MISSION, phase: 'committed' }], get: [] },
   ],
   [
     '05-finished',
@@ -475,6 +481,14 @@ for (const scheme of SCHEMES) {
           await inspector.getByRole('button', { name: 'Review mission' }).click();
           await shot(page, name('03-review'));
         }
+        if (state === '04-running') {
+          await inspector.getByRole('button', { name: 'Cancel mission' }).click();
+          await shot(page, name('04b-cancel-confirm'));
+          await inspector.getByRole('button', { name: 'Cancel mission' }).click();
+          const warning = inspector.getByRole('alert');
+          await warning.scrollIntoViewIfNeeded();
+          await shot(page, name('04c-cancel-not-sent'));
+        }
         if (state === '05-finished') {
           await inspector.getByRole('button', { name: 'Remove', exact: true }).click();
           await shot(page, name('05b-remove-confirm'));
@@ -520,6 +534,25 @@ for (const scheme of SCHEMES) {
         await shot(page, name(state));
         await page.close();
       }
+
+      // Before Coven's first answer.
+      const page = await browser.newPage({ viewport: VIEWPORTS[size], colorScheme: scheme });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await installRuntimeFixture(page, { missions: { prepare: [ready] } });
+      await page.goto('/');
+      await page.evaluate(() => {
+        const host = (
+          window as unknown as {
+            __TAURI_INTERNALS__: { invoke: (command: string, args: unknown) => Promise<unknown> };
+          }
+        ).__TAURI_INTERNALS__;
+        const invoke = host.invoke.bind(host);
+        host.invoke = (command, args) =>
+          command.includes('mission') ? new Promise(() => {}) : invoke(command, args);
+      });
+      await openTab(page, 'Missions');
+      await shot(page, name('19-checking'));
+      await page.close();
     });
   }
 }

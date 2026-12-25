@@ -64,17 +64,6 @@
   border-radius: var(--radius-xs);
 }
 
-.coven-missions-limit {
-  display: grid;
-  gap: 6px;
-}
-
-/* Five choices share the narrowest panel's width. */
-.coven-missions-limit .fr-segmented-option {
-  padding: 0 2px;
-  font-variant-numeric: tabular-nums;
-}
-
 /* The two wells: what will be sent, and the project's files. */
 .coven-missions-review-prompt,
 .coven-scopes-browser {
@@ -275,6 +264,11 @@
 
 .coven-mission-confirm .coven-missions-actions {
   margin-top: 8px;
+}
+
+/* Keep takes focus, which scrolls the card's own edge clear of the window's. */
+.coven-mission-confirm .fr-btn {
+  scroll-margin-bottom: 32px;
 }
 
 /* What a mission may read: the chosen list, then the project's files. */
