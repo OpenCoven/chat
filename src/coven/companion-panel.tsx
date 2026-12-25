@@ -1,5 +1,5 @@
 import QRCode from 'qrcode';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { TextInput } from '../design/controls';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '../design/dialog';
 import { Disclosure, FamButton } from '../design/familiars-ui';
@@ -31,7 +31,6 @@ export function CompanionPanel({ client = defaultCompanion }: { client?: Compani
 
 function CompanionDialog({ client, close }: { client: Companion; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const linkId = useId();
   const alive = useRef(true);
   const operation = useRef(0);
   const mutating = useRef(false);
@@ -151,11 +150,11 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
                 paste the link.
               </p>
               <div className="fr-field">
-                <label className="fr-field-label" htmlFor={linkId}>
+                <label className="fr-field-label" htmlFor="companion-link">
                   Private pairing link
                 </label>
                 <div className="coven-companion-link">
-                  <TextInput id={linkId} mono value={link} readOnly spellCheck={false} />
+                  <TextInput id="companion-link" mono value={link} readOnly spellCheck={false} />
                   <CopyButton text={link} label="Copy pairing link" />
                 </div>
               </div>
