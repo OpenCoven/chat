@@ -46,7 +46,7 @@ export function RuntimeDetails({ label, hint }: Readonly<{ label?: string; hint?
   }
   const info = details?.support;
   return (
-    <div className={label ? 'coven-settings-row' : undefined} aria-live="polite">
+    <div className={label ? 'coven-settings-row' : 'coven-runtime'} aria-live="polite">
       {label ? (
         <div className="fr-row-copy">
           <p className="coven-settings-row-label">{label}</p>

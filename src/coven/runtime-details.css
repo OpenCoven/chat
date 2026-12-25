@@ -1,3 +1,9 @@
+.coven-runtime {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
 /* What Chat found, under the button that looked. */
 .coven-runtime-found {
   display: grid;
