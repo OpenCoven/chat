@@ -537,7 +537,8 @@
 .fr-select > select:focus-visible,
 .fr-search-field:focus-within {
   outline: var(--ring-width) solid var(--ring-focus);
-  outline-offset: -1px;
+  /* Outside the outline, which is dark enough to hide half a ring drawn over it. */
+  outline-offset: 0;
 }
 
 .fr-input::placeholder,
