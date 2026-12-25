@@ -612,4 +612,45 @@ describe('first-run setup', () => {
     expect(within(familiar).getByRole('alert')).toHaveTextContent('already have a familiar');
     expect(input).toHaveValue('Astra');
   });
+
+  it('recognizes Antigravity sign-in and guides signed-out users without consumer-only links', async () => {
+    await renderWith(
+      setupReturning(
+        report({
+          familiar: { ok: false, count: 0 },
+          signIn: {
+            ok: true,
+            engine: 'signed-out',
+            claude: 'missing',
+            chatgpt: 'signed-out',
+            antigravity: 'signed-in',
+            claudeInstaller: CURL,
+          },
+        }),
+      ),
+    );
+    expect(
+      within(step('Model sign-in')).getByText('Signed in with Antigravity.'),
+    ).toBeInTheDocument();
+
+    await renderWith(
+      setupReturning(
+        report({
+          signIn: {
+            ok: false,
+            engine: 'signed-out',
+            claude: 'signed-out',
+            chatgpt: 'signed-out',
+            antigravity: 'signed-out',
+            claudeInstaller: CURL,
+          },
+        }),
+      ),
+    );
+    const signedOutStep = screen.getAllByRole('region', { name: 'Model sign-in' }).at(-1);
+    if (!signedOutStep) throw new Error('Expected signed-out Model sign-in region');
+    expect(within(signedOutStep).getByText('agy login')).toBeInTheDocument();
+    expect(signedOutStep).toHaveTextContent(/Gemini 4 Neon, Gemini 4 Carbon, and Orchestrator/);
+    expect(signedOutStep.textContent).not.toContain('one.google.com');
+  });
 });

@@ -463,7 +463,9 @@ function SignInStep({ report, runner }: { report: SetupReport; runner: Runner })
         ? 'Signed in with your Claude subscription.'
         : signIn.chatgpt === 'signed-in'
           ? 'Signed in with ChatGPT.'
-          : 'Signed in.';
+          : signIn.antigravity === 'signed-in'
+            ? 'Signed in with Antigravity.'
+            : 'Signed in.';
     return (
       <Step title="Model sign-in" done>
         <p>{route}</p>
@@ -495,6 +497,20 @@ function SignInStep({ report, runner }: { report: SetupReport; runner: Runner })
       )}
       {report.engine.ok && runner.available ? (
         <RunControls step="sign_in_chatgpt" label="Sign in with ChatGPT" runner={runner} />
+      ) : null}
+      {signIn.antigravity === 'signed-out' ? (
+        <>
+          <p>
+            Or sign in to Google Antigravity in {shell} (Gemini 4 Neon, Gemini 4 Carbon, and
+            Orchestrator require an eligible paid or Workspace/Enterprise plan):
+          </p>
+          <Command command="agy login" />
+        </>
+      ) : signIn.antigravity === 'missing' ? (
+        <p>
+          To use Google Antigravity models instead, install the Antigravity CLI, run{' '}
+          <code>agy login</code> in {shell}, then choose Check again.
+        </p>
       ) : null}
     </Step>
   );
