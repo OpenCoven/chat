@@ -401,8 +401,12 @@
 /* A search on its way quiets the results it will replace, without moving them.
    Colour, not opacity: fading them made them too faint to read. */
 .recall[data-pending] > :is(article, .recall-day-heading),
-.recall[data-pending] > article :not(mark) {
+.recall[data-pending] > article * {
   color: var(--text-muted);
+}
+
+.recall[data-pending] > article mark {
+  color: var(--text-primary);
 }
 
 /* Placeholder rows until the first results land; never content. */
