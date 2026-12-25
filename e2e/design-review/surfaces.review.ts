@@ -351,6 +351,8 @@ for (const scheme of SCHEMES) {
       await page.getByRole('link', { name: 'the release guide' }).click();
       await page.getByRole('dialog', { name: 'Open this link?' }).waitFor();
       await shot(page, name('dialog-link'));
+      await page.getByRole('button', { name: 'Copy address' }).click();
+      await shot(page, name('dialog-link-copy'));
       await page.keyboard.press('Escape');
       await page.getByRole('button', { name: 'Expand table' }).click();
       await shot(page, name('dialog-table'));
@@ -365,6 +367,11 @@ for (const scheme of SCHEMES) {
         .getByRole('textbox', { name: 'Brief' })
         .fill('Find out why the signing step fails, and say which secret it needs.');
       await shot(page, name('dialog-handoff'));
+      await handoff.getByRole('textbox', { name: 'Brief' }).fill('Too long. '.repeat(3400));
+      await shot(page, name('dialog-handoff-long'));
+      await handoff
+        .getByRole('textbox', { name: 'Brief' })
+        .fill('Find out why the signing step fails, and say which secret it needs.');
       await handoff.getByRole('button', { name: 'Review handoff' }).click();
       await shot(page, name('dialog-handoff-review'));
       await handoff.getByRole('button', { name: 'Back' }).click();
@@ -384,6 +391,12 @@ for (const scheme of SCHEMES) {
         .click();
       await phone.getByRole('button', { name: 'iPhone companion' }).click();
       await shot(phone, name('dialog-iphone'));
+      await phone.getByRole('button', { name: 'My iPhone can’t connect' }).click();
+      await phone.getByRole('button', { name: 'Forget paired phones' }).click();
+      await shot(phone, name('dialog-iphone-forget'));
+      await phone.getByRole('button', { name: 'Forget all phones' }).click();
+      await phone.getByText('Companion is off').waitFor();
+      await shot(phone, name('dialog-iphone-off'));
       await phone.close();
     });
 

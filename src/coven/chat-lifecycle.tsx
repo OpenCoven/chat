@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { Dialog, DialogBody, DialogFooter, DialogHeader } from '../design/dialog';
+import { FamButton } from '../design/familiars-ui';
+import { Notice } from '../design/inspector';
 import type { ChatLifecycle } from '../lib/coven-runtime';
 import './chat-lifecycle.css';
 
@@ -18,14 +21,9 @@ export function ChatLifecycleControls({ archived, disabled, onChange }: Lifecycl
   return (
     <div className="coven-lifecycle">
       <span className="coven-archived-label">Archived · restore to send</span>
-      <button
-        type="button"
-        className="fr-btn fr-btn--secondary"
-        disabled={disabled}
-        onClick={() => onChange('active')}
-      >
+      <FamButton size="sm" disabled={disabled} onClick={() => onChange('active')}>
         Restore chat
-      </button>
+      </FamButton>
     </div>
   );
 }
@@ -56,26 +54,21 @@ export function ChatLifecycleActions({
     <div className="coven-lifecycle-actions">
       <div className="coven-lifecycle-buttons">
         {!archived && (
-          <button
-            type="button"
-            className="fr-btn fr-btn--secondary fr-btn--sm"
-            disabled={disabled}
-            onClick={() => onChange('archived')}
-          >
+          <FamButton size="sm" disabled={disabled} onClick={() => onChange('archived')}>
             Archive chat
-          </button>
+          </FamButton>
         )}
-        <button
+        <FamButton
           ref={trigger}
-          type="button"
-          className="fr-btn fr-btn--secondary fr-btn--sm coven-lifecycle-danger"
+          variant="danger"
+          size="sm"
           disabled={disabled}
           onClick={() => setConfirming(true)}
         >
           Delete chat
-        </button>
+        </FamButton>
       </div>
-      <dialog
+      <Dialog
         ref={dialog}
         className="coven-delete-dialog"
         aria-labelledby="coven-delete-title"
@@ -105,32 +98,32 @@ export function ChatLifecycleActions({
           }
         }}
       >
-        <h2 id="coven-delete-title">Delete chat from this app?</h2>
-        <p>{title}</p>
-        <p id="coven-delete-description">
-          This permanently removes this chat and its saved local transcript from Chat. It cannot be
-          restored. Coven keeps its own record of the session. This does not cancel a running agent.
-        </p>
-        {confirming && error && <p role="alert">{error}</p>}
-        <div className="coven-delete-actions">
-          <button
-            type="button"
-            className="fr-btn fr-btn--secondary"
-            disabled={pending}
-            onClick={() => setConfirming(false)}
-          >
+        <DialogHeader
+          title="Delete chat from this app?"
+          titleId="coven-delete-title"
+          description={title}
+        />
+        <DialogBody>
+          <p id="coven-delete-description">
+            This permanently removes this chat and its saved local transcript from Chat. It cannot
+            be restored. Coven keeps its own record of the session. This does not cancel a running
+            agent.
+          </p>
+          {confirming && error ? (
+            <Notice tone="danger" title="This chat wasn’t deleted" alert>
+              {error}
+            </Notice>
+          ) : null}
+        </DialogBody>
+        <DialogFooter>
+          <FamButton variant="ghost" disabled={pending} onClick={() => setConfirming(false)}>
             Keep chat
-          </button>
-          <button
-            type="button"
-            className="fr-btn coven-delete-confirm"
-            disabled={disabled}
-            onClick={() => onChange('deleted')}
-          >
-            {pending ? 'Deleting...' : 'Delete from Chat'}
-          </button>
-        </div>
-      </dialog>
+          </FamButton>
+          <FamButton variant="danger" disabled={disabled} onClick={() => onChange('deleted')}>
+            {pending ? 'Deleting…' : 'Delete from Chat'}
+          </FamButton>
+        </DialogFooter>
+      </Dialog>
     </div>
   );
 }

@@ -1,6 +1,9 @@
 import QRCode from 'qrcode';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { TextInput } from '../design/controls';
+import { Dialog, DialogBody, DialogFooter, DialogHeader } from '../design/dialog';
 import { Disclosure, FamButton } from '../design/familiars-ui';
+import { Notice, StatusPill } from '../design/inspector';
 import { type Companion, type CompanionStatus, defaultCompanion } from '../lib/companion';
 import { CopyButton } from './copy-button';
 import './companion-panel.css';
@@ -10,14 +13,9 @@ export function CompanionPanel({ client = defaultCompanion }: { client?: Compani
   const opener = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <button
-        className="coven-companion-open"
-        type="button"
-        ref={opener}
-        onClick={() => setOpen(true)}
-      >
+      <FamButton ref={opener} onClick={() => setOpen(true)}>
         iPhone companion
-      </button>
+      </FamButton>
       {open && (
         <CompanionDialog
           client={client}
@@ -33,6 +31,7 @@ export function CompanionPanel({ client = defaultCompanion }: { client?: Compani
 
 function CompanionDialog({ client, close }: { client: Companion; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const linkId = useId();
   const alive = useRef(true);
   const operation = useRef(0);
   const mutating = useRef(false);
@@ -107,7 +106,7 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
     }
   }
   return (
-    <dialog
+    <Dialog
       ref={dialog}
       className="coven-companion-dialog"
       aria-labelledby="companion-title"
@@ -116,78 +115,94 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
         close();
       }}
     >
-      <div className="coven-companion-heading">
-        <h2 id="companion-title">iPhone companion</h2>
-        <FamButton size="sm" aria-label="Close companion" onClick={close}>
-          Close
-        </FamButton>
-      </div>
-      <p>
-        Chat with your familiars from your iPhone. Keep this Mac awake with Chat running, on the
-        same local network.
-      </p>
-      <output>
-        {busy
-          ? 'Checking companion…'
-          : status?.enabled
-            ? 'Companion is on'
-            : status
-              ? 'Companion is off'
-              : 'Companion unavailable'}
-      </output>
-      {(error || status?.error) && <p role="alert">{error || status?.error}</p>}
-      {link && (
-        <div className="coven-companion-pairing">
-          {qr && <img src={qr} width={280} height={280} alt="Scan with Chat on your iPhone" />}
-          <p>
-            In Chat on iPhone, choose <strong>Pair with your Mac</strong> and scan this code, or
-            paste the link.
-          </p>
-          <label>
-            Private pairing link
-            <input aria-label="Private pairing link" value={link} readOnly spellCheck={false} />
-          </label>
-          <CopyButton text={link} label="Copy pairing link" />
-          <Disclosure label="My iPhone can’t connect">
-            <p>
-              Connect both devices to the same Wi-Fi. If macOS asks, allow incoming connections for
-              Coven Chat. On the iPhone, check Chat’s Local Network access in Settings.
-            </p>
-            <p>In a paired conversation, choose Reconnect to Mac.</p>
-          </Disclosure>
-          <p className="coven-companion-note">
-            This link lets your phone read conversations and start full-access runs on this
-            computer. Share it only with your own phone.
-          </p>
-        </div>
-      )}
-      <div className="coven-companion-actions">
-        {status && (
+      <DialogHeader
+        title="iPhone companion"
+        titleId="companion-title"
+        description="Chat with your familiars from your iPhone. Keep this Mac awake with Chat running, on the same local network."
+        closeLabel="Close companion"
+        onClose={close}
+      />
+      <DialogBody>
+        <output>
+          <StatusPill tone={!busy && status?.enabled ? 'active' : 'neutral'}>
+            {busy
+              ? 'Checking companion…'
+              : status?.enabled
+                ? 'Companion is on'
+                : status
+                  ? 'Companion is off'
+                  : 'Companion unavailable'}
+          </StatusPill>
+        </output>
+        {(error || status?.error) && (
+          <Notice tone="danger" title="The companion needs attention" alert>
+            {error || status?.error}
+          </Notice>
+        )}
+        {link && (
+          <div className="coven-companion-pairing">
+            {/* The code keeps its own white ground in both schemes, or phones can't read it. */}
+            <div className="coven-companion-code">
+              {qr && <img src={qr} width={280} height={280} alt="Scan with Chat on your iPhone" />}
+            </div>
+            <div className="coven-companion-steps">
+              <p>
+                In Chat on iPhone, choose <strong>Pair with your Mac</strong> and scan this code, or
+                paste the link.
+              </p>
+              <div className="fr-field">
+                <label className="fr-field-label" htmlFor={linkId}>
+                  Private pairing link
+                </label>
+                <div className="coven-companion-link">
+                  <TextInput id={linkId} mono value={link} readOnly spellCheck={false} />
+                  <CopyButton text={link} label="Copy pairing link" />
+                </div>
+              </div>
+              <p className="coven-companion-note">
+                This link lets your phone read conversations and start full-access runs on this
+                computer. Share it only with your own phone.
+              </p>
+              <Disclosure label="My iPhone can’t connect">
+                <p>
+                  Connect both devices to the same Wi-Fi. If macOS asks, allow incoming connections
+                  for Coven Chat. On the iPhone, check Chat’s Local Network access in Settings.
+                </p>
+                <p>In a paired conversation, choose Reconnect to Mac.</p>
+              </Disclosure>
+            </div>
+          </div>
+        )}
+      </DialogBody>
+      {status && (
+        <DialogFooter divided>
+          <FamButton variant="ghost" disabled={busy} onClick={() => setConfirmForget(true)}>
+            Forget paired phones
+          </FamButton>
           <FamButton
+            variant={status.enabled ? 'secondary' : 'primary'}
             disabled={busy}
             onClick={() => void change(status.enabled ? 'disable' : 'enable')}
           >
             {status.enabled ? 'Turn off' : 'Turn on companion'}
           </FamButton>
-        )}
-        {status && (
-          <FamButton disabled={busy} onClick={() => setConfirmForget(true)}>
-            Forget paired phones
-          </FamButton>
-        )}
-      </div>
+        </DialogFooter>
+      )}
       {confirmForget && (
-        <div className="coven-companion-confirm">
-          <p>Forget all paired phones? They will need a new pairing code to connect again.</p>
-          <FamButton disabled={busy} onClick={() => void change('forget')}>
-            Forget all phones
-          </FamButton>
-          <FamButton disabled={busy} onClick={() => setConfirmForget(false)}>
+        <DialogFooter
+          divided
+          className="coven-companion-confirm"
+          note="Forget all paired phones? They will need a new pairing code to connect again."
+        >
+          <FamButton variant="ghost" disabled={busy} onClick={() => setConfirmForget(false)}>
             Cancel
           </FamButton>
-        </div>
+          <FamButton variant="danger" disabled={busy} onClick={() => void change('forget')}>
+            Forget all phones
+          </FamButton>
+        </DialogFooter>
       )}
-    </dialog>
+    </Dialog>
   );
 }
 

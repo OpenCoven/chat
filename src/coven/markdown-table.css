@@ -19,87 +19,80 @@
 .coven-table-note {
   flex: 1;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--type-caption);
   line-height: 1.4;
 }
 
-/*
- * The expanded table: one sheet over the window, holding a snapshot of the
- * table's source. It resets what the message bubble sets (pre-wrap, its type
- * scale) so the sheet reads as its own surface.
- */
-.coven-table-dialog {
-  color: var(--text-primary);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-strong);
-  border-radius: 16px;
-  padding: 0;
-  width: min(1200px, calc(100vw - 32px));
-  max-width: none;
-  max-height: calc(100vh - 32px);
-  font-size: 14px;
-  line-height: 1.5;
-  letter-spacing: 0;
-  white-space: normal;
-  overflow-wrap: normal;
-  text-align: start;
-  overflow: hidden;
+/* Rows on hairlines: no grid, no fill, and the first column on the text's edge. */
+.coven-markdown-table :is(th, td) {
+  padding: 8px 20px 8px 0;
+  border: 0;
+  border-bottom: 1px solid var(--border-hairline);
+  vertical-align: top;
 }
 
-.coven-table-dialog::backdrop {
-  background: rgba(6, 6, 8, 0.6);
-  backdrop-filter: blur(6px);
+.coven-markdown-table :is(th, td):last-child {
+  padding-inline-end: 0;
 }
 
-.coven-table-dialog-frame {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  max-height: calc(100vh - 32px);
+.coven-markdown-table th {
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--type-small);
+  font-weight: 500;
+  vertical-align: bottom;
 }
 
-.coven-table-dialog-head {
+/* A right-aligned column is one of numbers. Tabular figures also widen hyphens, so words keep theirs. */
+.coven-markdown-table td[style*="right"] {
+  font-variant-numeric: tabular-nums;
+}
+
+.coven-markdown-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+/* The expanded table: a sheet as wide as the table needs, up to the window. */
+.fr-dialog.coven-table-dialog {
+  width: fit-content;
+  min-width: min(560px, calc(100vw - 32px));
+  max-width: min(1200px, calc(100vw - 32px));
+}
+
+.coven-table-dialog-bar {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  padding: 20px 24px 12px;
+  flex: none;
+  margin-top: -8px;
+  padding: 0 18px 12px 24px;
   border-bottom: 1px solid var(--border-hairline);
 }
 
-.coven-table-dialog-titles {
-  min-width: 0;
-}
-
-.coven-table-dialog h2 {
-  margin: 0 0 4px;
-  font-size: 18px;
-  line-height: 1.3;
-}
-
-.coven-table-dialog p {
+.coven-table-dialog-bar > p {
   margin: 0;
   color: var(--text-secondary);
 }
 
-.coven-table-dialog-actions {
-  display: flex;
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 8px;
-}
-
 /* The snapshot scrolls both ways inside the sheet; the window behind it never moves. */
-.coven-table-dialog-body {
+.fr-dialog-body.coven-table-dialog-body {
+  display: block;
+  padding-top: 8px;
   overflow: auto;
-  padding: 12px 24px 24px;
   overscroll-behavior: contain;
 }
 
 .coven-table-dialog-body:focus-visible {
   outline: var(--ring-width) solid var(--ring-focus);
   outline-offset: calc(-1 * var(--ring-width));
+}
+
+/* As wide as its table, so the sheet's edge space survives scrolling to the last column. */
+.coven-table-dialog-body > .coven-formatted {
+  width: max-content;
+  min-width: 100%;
+  max-width: none;
 }
 
 .coven-table-dialog-body .coven-markdown-table {
@@ -109,15 +102,4 @@
 
 .coven-table-dialog-body :is(th, td) {
   max-width: none;
-}
-
-@media (max-width: 760px) {
-  .coven-table-dialog-head {
-    flex-direction: column;
-    padding: 16px 16px 10px;
-  }
-
-  .coven-table-dialog-body {
-    padding: 10px 16px 16px;
-  }
 }
