@@ -1903,6 +1903,17 @@
   min-height: 100%;
 }
 
+/* No messages to fade, and the fade would cover the way on in a short window. */
+.fr-transcript:has(.fr-thread-empty)::after {
+  display: none;
+}
+
+@media (max-height: 560px) {
+  .fr-column:has(> .fr-thread-empty) {
+    padding-block: 8px;
+  }
+}
+
 .fr-thread-empty {
   max-width: 440px;
   margin: auto;
