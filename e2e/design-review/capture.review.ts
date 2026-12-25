@@ -897,6 +897,8 @@ for (const scheme of SCHEMES) {
     for (const [size, viewport] of Object.entries(VIEWPORTS)) {
       for (const textSize of textSizes) {
         const page = await browser.newPage({ viewport, colorScheme: scheme });
+        // Fail in seconds, not at the test's own limit, when the window's words change.
+        page.setDefaultTimeout(10_000);
         await install(page, { textSize });
         await page.goto('/');
         await page.getByRole('textbox', { name: 'Message Astra' }).waitFor();
@@ -919,13 +921,17 @@ for (const scheme of SCHEMES) {
         await review.getByText('Anthropic bills your saved API key.').waitFor();
         const instructions = review.getByText('Read the build log and explain the failure.');
         await expect(instructions).toBeVisible();
-        const labelBox = await review.getByText('Instructions', { exact: true }).boundingBox();
-        const promptBox = await instructions.boundingBox();
-        expect(labelBox && promptBox && promptBox.y >= labelBox.y + labelBox.height).toBe(true);
+        // The review names its instructions for assistive technology and leads with
+        // them under the title, so there is no visible label to measure against.
+        await expect(review.getByLabel('Instructions', { exact: true })).toBeVisible();
         await expect(review).toBeFocused({ timeout: 1500 });
-        const revision = review.getByText(`familiar-revision:${'a'.repeat(32)}:4`, { exact: true });
+        // The exact revision lives under Technical details, folded until asked for.
+        await review.getByRole('button', { name: 'Technical details' }).press('Enter');
+        const revision = review.getByText(`Revision familiar-revision:${'a'.repeat(32)}:4`, {
+          exact: true,
+        });
         const revisionFits = await revision.evaluate((el) => {
-          const box = el.closest('code');
+          const box = el.closest('pre');
           return box !== null && box.scrollWidth <= box.clientWidth + 1;
         });
         expect(revisionFits).toBe(true);

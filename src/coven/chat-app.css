@@ -634,16 +634,6 @@
   font-weight: 500;
 }
 
-.coven-search {
-  margin: 0 16px 12px;
-  padding: 8px;
-  min-width: 0;
-  border: 1px solid var(--border-hairline);
-  border-radius: 8px;
-  background: var(--bg-sunken);
-  color: var(--text-primary);
-}
-
 .coven-chat .fr-conv {
   display: flex;
   flex-direction: column;

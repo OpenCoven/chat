@@ -1,23 +1,27 @@
-import { Button as ButtonPrimitive } from '@base-ui/react/button';
-
-import { type Density, withClass } from './utils';
+import {
+  type ButtonVariant as DesignVariant,
+  FamButton,
+  type FamButtonProps,
+} from '../design/familiars-ui';
+import { cn, type Density } from './utils';
 
 /**
- * Vendored from OpenCoven/ui (`components/ui/button.tsx`).
+ * OpenCoven/ui's names for the app's one button.
  *
- * Same variants, densities, sizes, and `data-*` hooks as upstream; the styles
- * live in ui.css against this app's tokens instead of Tailwind classes.
+ * The vendored composer speaks upstream's vocabulary (`variant="presence"`,
+ * `density`, `size="icon"`). This translates it and keeps upstream's `data-*`
+ * hooks; the button itself, and every style, is `FamButton`.
  */
-export type ButtonVariant =
-  | 'primary'
-  | 'presence'
-  | 'outline'
-  | 'secondary'
-  | 'ghost'
-  | 'destructive'
-  | 'link';
+export type ButtonVariant = 'presence' | 'outline' | 'ghost' | 'destructive';
 
-export type ButtonProps = ButtonPrimitive.Props &
+const VARIANT: Readonly<Record<ButtonVariant, DesignVariant>> = {
+  presence: 'primary',
+  outline: 'secondary',
+  ghost: 'ghost',
+  destructive: 'danger',
+};
+
+export type ButtonProps = Omit<FamButtonProps, 'variant' | 'size' | 'leadingIcon' | 'busy'> &
   Readonly<{
     variant?: ButtonVariant;
     density?: Density;
@@ -32,12 +36,13 @@ export function Button({
   ...props
 }: ButtonProps) {
   return (
-    <ButtonPrimitive
+    <FamButton
       data-slot="button"
       data-variant={variant}
-      data-density={density}
       data-size={size}
-      className={withClass('oc-button', className)}
+      variant={VARIANT[variant]}
+      size={density === 'compact' ? 'sm' : 'md'}
+      className={cn(size === 'icon' && 'fr-btn--icon', className)}
       {...props}
     />
   );

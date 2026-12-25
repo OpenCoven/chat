@@ -17,8 +17,9 @@ mkdirSync(OUT, { recursive: true });
 
 const SCHEMES = ['dark', 'light'] as const;
 const VIEWPORTS = {
-  wide: { width: 1440, height: 900 },
-  narrow: { width: 480, height: 820 },
+  wide: { width: 1680, height: 1000 },
+  compact: { width: 960, height: 700 },
+  narrow: { width: 480, height: 520 },
 } as const;
 
 type Scheme = (typeof SCHEMES)[number];

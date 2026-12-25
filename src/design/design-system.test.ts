@@ -79,10 +79,8 @@ describe('type', () => {
   });
 
   it('names no other text face in the chat window', () => {
-    // styles.css leads with the OS face on purpose (see its comment); the chat
-    // shell, its design system and the composer use the tokens.
     const faces = files
-      .filter((file) => /^src\/(coven|design|ui)\/.*\.css$/.test(file.path))
+      .filter((file) => /^src\/.*\.css$/.test(file.path))
       .flatMap((file) =>
         [...file.text.matchAll(/font-family:\s*([^;]+);/g)].map((match) => ({
           path: file.path,

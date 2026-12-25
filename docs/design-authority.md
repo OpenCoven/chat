@@ -1,223 +1,189 @@
 # Design authority: which tokens rule the window
 
-This is the one place that says where each visual role gets its value in the
-OpenCoven Chat desktop app. It answers finding 3 of the
-[2026-10-24 design language audit](design-audits/2026-10-24-lucian-chat-design-language-audit.md):
-a contributor should be able to find the authoritative token for a role
-without reading historical mockups. Line numbers are as of the commit that
-added this file; the file names and token names are the contract.
+This is the one place that says how the OpenCoven Chat window is drawn: which
+token fills each role, which component to reach for, and what the tests hold.
+It was rewritten in December 2026 (#1095), when Chat adopted the palette Coven
+Cave ships and moved to one set of controls. File and token names are the
+contract.
 
 ## The rule in one paragraph
 
-**`src/design/familiars-shell.css` is the authority for the mounted UI.** It
-declares every colour, border, focus, radius, type and motion token on
-`.fr-shell` (dark, line 10) and redeclares the colour roles for the light
-scheme under `@media (prefers-color-scheme: light)` (line 60). The chat root
-is `<div class="fr-shell coven-chat">` (`src/coven/chat-layout.tsx:1102`), so
-everything inside the window resolves those tokens. `src/styles.css` is a
-historical foundation that still ships; `src/ui/ui.css` aliases the shell's
-tokens for the vendored components; `src/coven/chat-app.css` adds layout
-tokens only. Nothing else may introduce a colour role.
+**`src/design/familiars-shell.css` is the authority.** It declares every
+colour, type size, corner, shadow, duration and layer on `:root`, dark first
+and light under `@media (prefers-color-scheme: light)`, and then one drawing of
+each shared component. Every other stylesheet uses those tokens and declares no
+raw value of its own. `src/design/luxe-guard.test.ts` holds that.
 
-## Roles and their tokens
+## What it should feel like
 
-Every token below is declared in `src/design/familiars-shell.css`. The dark
-value lives in the `.fr-shell` block; the light value in the
-`prefers-color-scheme: light` block. Tokens with one column are the same in
-both schemes.
+- **Quiet.** One main action per view. Lavender only for presence and for that
+  action. Even, generous spacing.
+- **Precise.** Shared edges line up, numbers are tabular, nested corners are
+  concentric, and nothing jumps when its state changes.
+- **Deep, not decorated.** Surfaces get lighter as they come forward, and a
+  hairline separates them. No glow, gradient text, glass or side stripes.
+- **Alive.** Motion explains a change and ends. Reduce motion removes it.
+- **Considered.** Loading, empty, error, long and offline states are designed,
+  and each says what to do next in plain words.
 
-### Surfaces
+## Tokens
 
-| Role | Token | Dark | Light |
-| --- | --- | --- | --- |
-| Window base | `--bg-base` | `#0c0c0e` | `#f7f7f9` |
-| Panel (rails, sheets) | `--bg-panel` | `#141416` | `#f0f0f3` |
-| Raised (cards, inputs, menus) | `--bg-raised` | `#1c1c1f` | `#ffffff` |
-| Elevated (popovers, button fills) | `--bg-elevated` | `#232327` | `#fbfbfc` |
-| Hover | `--bg-hover` | `#26262b` | `#e8e8ee` |
-| Sunken (code, wells) | `--bg-sunken` | `#101012` | `#ebebef` |
-
-### Text
+### Surfaces and text
 
 | Role | Token | Dark | Light |
 | --- | --- | --- | --- |
-| Primary | `--text-primary` | `#f0eff4` | `#17171b` |
-| Secondary | `--text-secondary` | `#a2a1ab` | `#4a4955` |
-| Muted | `--text-muted` | `#8e8d97` | `#62616c` |
+| Sunken (fields, code, wells) | `--bg-sunken` | `#111111` | `#edecee` |
+| Window base | `--bg-base` | `#131313` | `#f7f6f8` |
+| Panel (chat card, rails, sheets) | `--bg-panel` | `#1b1b1b` | `#f0eef2` |
+| Raised (cards, replies, the composer) | `--bg-raised` | `#232323` | `#ffffff` |
+| Elevated (popovers) | `--bg-elevated` | `#262626` | `#ffffff` |
+| Hover and the current choice | `--bg-hover` | `#2c2c2c` | `#e6e1ee` |
+| Primary text | `--text-primary` | `#f1eff4` | `#1c1a21` |
+| Secondary text | `--text-secondary` | `#c0bbc7` | `#56515d` |
+| Muted text | `--text-muted` | `#9c97a4` | `#65606c` |
+| Hairline, every boundary | `--border-hairline` | `#333333` | `#dedae3` |
+| A floating edge, or a hovered one | `--border-strong` | `#474747` | `#c6c0ce` |
+| The outline of something you fill in or tick | `--border-control` | `#747474` | `#8a8493` |
+| The current choice in a segmented control | `--segment-bg` | `#333333` | `#ffffff` |
 
-`src/design/familiars-shell.css.test.ts` checks every text colour against
-every surface at 4.5:1 in both schemes. Keep it green when a value moves.
+These are Cave's values (`coven-cave/src/styles/globals/foundations.css`).
+Two are Chat's own: `--bg-elevated` in the dark, a step between Cave's second
+and third surfaces, and `--border-strong`, because Cave's strong border is a
+control outline and Chat also needs a softer edge for popovers.
 
-### Accent, status and focus
+### Accent and status
 
 | Role | Token | Dark | Light |
 | --- | --- | --- | --- |
-| Lavender (presence and emphasis, see below) | `--accent-presence` | `#a79bf5` | `#5b45d6` |
-| Text on a solid lavender fill | `--accent-presence-foreground` | `#0c0c0e` | `#ffffff` |
-| Keyboard focus ring | `--ring-focus` | `#a79bf5` | `#5b45d6` |
-| Danger | `--color-danger` | `oklch(0.66 0.11 24)` | `oklch(0.52 0.17 25)` |
-| Text on a solid danger fill | `--color-danger-foreground` | `#0c0c0e` | `#ffffff` |
-| Warning | `--color-warning` | `oklch(0.76 0.08 78)` | `oklch(0.52 0.12 70)` |
-| Success | `--color-success` | `#a2a1ab` | `#4a4955` |
+| Lavender | `--accent-presence` | `#b3a7e6` | `#5d4d9f` |
+| Text on solid lavender (a tick, a switch) | `--accent-presence-foreground` | `#17141f` | `#ffffff` |
+| Focus ring | `--ring-focus` | `#c9bff2` | `#5d4d9f` |
+| Success | `--color-success` | `#93e0b0` | `#17683a` |
+| Warning | `--color-warning` | `#f3cd7c` | `#6e4a00` |
+| Danger | `--color-danger` | `#ffb1a8` | `#8a1c1c` |
 
-Focus rings are `--ring-width` (`2px`) and `--ring-offset` (`2px`), drawn
-with `outline` on `:focus-visible` only.
+`--action-*`, `--danger-*`, `--warning-*` and `--selected-bg` are the tints
+made from them: a 6 to 18% fill, a 30 to 45% hairline, and solid text.
 
-### Borders, radius, type and motion (both schemes)
+`familiars-shell.css.test.ts` checks every text and status colour on every
+surface at 4.5:1, and the control outline at 3:1, in both schemes.
 
-| Role | Token | Value |
-| --- | --- | --- |
-| Hairline border | `--border-hairline` | `rgba(255, 255, 255, 0.08)` dark, `rgba(0, 0, 0, 0.09)` light |
-| Strong border | `--border-strong` | `rgba(255, 255, 255, 0.16)` dark, `rgba(0, 0, 0, 0.18)` light |
-| Control radius | `--radius-control` | `8px` |
-| Interface face | `--font-inter` | `"Inter Variable"`, then the platform face |
-| Technical face | `--font-jetbrains-mono` | `"JetBrains Mono Variable"`, then `ui-monospace` |
-| Fast duration | `--duration-fast` | `120ms` |
-| Standard easing | `--ease-standard` | `cubic-bezier(0.2, 0, 0, 1)` |
+### Scales, the same in both schemes
 
-The audit's finding 5 stands: many radii, shadows, gaps and gradients are
-still local literals (for example the Settings sheet's `20px` radius in
-`src/coven/settings-dialog.css`). This document records what is tokenised;
-it does not claim the rest is.
+| Scale | Tokens |
+| --- | --- |
+| Type | `--type-caption` 11, `-small` 12, `-body` 13, `-lead` 14, `-prose` 16, `-title` 20, `-display` 28. Weights 400, 500 and 600. |
+| Space | Gaps, padding and margins use 2, 4, 6, 8, 12, 16, 20, 24, 32 and 48px. |
+| Corners | `--radius-xs` 4, `-sm` 6, `-md` 8 (controls), `-lg` 12 (cards, sheets), `-xl` 20, `-pill` |
+| Depth | `--shadow-inset`, `-raised`, `-floating`, `-modal` |
+| Motion | `--duration-fast` 120ms, `-base` 180ms, `-slow` 260ms, `--ease-standard`. The left rail keeps its own. |
+| Layers | `--layer-raised`, `-sticky`, `-scrim`, `-drawer`, `-popover`, `-grain` |
+| Faces | `--font-inter`, `--font-jetbrains-mono` (code, paths and identifiers only) |
+
+Message text is `--type-prose` times the reader's Text size.
 
 ## What lavender means
 
-The code uses `--accent-presence` in two ways, and both are intended:
+Presence and the one main action, told apart by strength:
 
-1. **As a signal, at full strength.** Links under `.fr-shell`, the keyboard
-   focus ring, the leading icon in a button (`.fr-btn-icon`), progress bars
-   and presence indicators. Here lavender says "this is alive, or this is
-   where you are".
-2. **As emphasis, only as a tint.** The one leading action in a group is
-   drawn as a lavender tint of the surface: `.fr-btn--primary` mixes
-   `--accent-presence` at 22% into `--bg-elevated`; the vendored
-   `data-variant="presence"` mixes it at 26%. Neither is a solid lavender
-   fill, and `--accent-presence-foreground` is reserved for the day one is.
+1. **Solid, small, and a signal.** Focus rings, links, the live dot, the line
+   under the current tab, a ticked box. "This is alive, or this is where you
+   are."
+2. **A tint, for the one action a view leads to.** `.fr-btn--primary` is a
+   lavender wash and hairline under ordinary text. Never a solid block.
 
-So lavender means **both presence and action emphasis**, distinguished by
-strength: a solid stroke or glyph is presence, a tint of a surface is the
-emphasized action. The rule that follows is that there is at most one
-emphasized action per group, and emphasis never uses a solid fill, because
-a solid lavender block would read as a presence signal rather than a button.
+If a second thing on a view wants lavender, one of them is wrong.
 
-## Action roles across the two button families
+## Which component to use
 
-Chat renders buttons from two components with different variant names:
-`FamButton` (`src/design/familiars-ui.tsx`, classes `.fr-btn--*`) and the
-vendored `Button` (`src/ui/button.tsx`, `data-variant="*"` rules in
-`src/ui/ui.css`). `src/design/action-roles.ts` is the mapping and
-`src/design/action-roles.test.ts` checks it against both stylesheets. This
-table is a copy for readers; the module is the source.
+Everything here is in `src/design`, which imports nothing from `src/coven` or
+`src/ui`. Outside it, raw `<button>`, `<select>`, `<dialog>` and `<textarea>`
+fail the guard.
 
-| Role | Means | `FamButton` / `.fr-btn--` | `Button` / `data-variant` | Used by |
-| --- | --- | --- | --- | --- |
-| default | An ordinary action, no claim on attention | `secondary` (the default) | `outline` (the default) | most controls |
-| emphasized | The one action a view leads to; a lavender tint, never a solid fill | `primary` | `presence` | Send (`src/ui/send-control.tsx`); onboarding, mission and screen-viewer submit actions |
-| destructive | Removes or stops something the reader may not get back | **none** (gap) | `destructive` | Stop run; Delete chat uses its own `.coven-delete-confirm` in `src/coven/chat-lifecycle.css` |
-| quiet | Present but secondary; must not compete with content | `ghost` | `ghost` | composer attach, attachment chips |
+| Need | Component | File |
+| --- | --- | --- |
+| A button | `FamButton`: `primary`, `secondary`, `ghost`, `danger`, `link`; `sm` 28px, `md` 32px; `busy` | `familiars-ui.tsx` |
+| An icon alone | `FamIconButton`: `xs` 24px, `sm` 28px, `md` 32px; always a `label` | `familiars-ui.tsx` |
+| A whole pressable row or card | `RowButton`, with the caller's layout class | `familiars-ui.tsx` |
+| Two to four exclusive choices | `Segmented` | `familiars-ui.tsx` |
+| Switching a panel's contents | `Segmented variant="tabs"` | `familiars-ui.tsx` |
+| An expandable section | `Disclosure` | `familiars-ui.tsx` |
+| Work under way | `ThinkingIndicator`; `Skeleton` for content about to appear | `familiars-ui.tsx`, `surfaces.tsx` |
+| A field | `Field` around `TextInput`, `TextArea` or `Select`; `SearchField`; `CountedField` for a limit | `controls.tsx`, `inspector.tsx` |
+| A choice | `Checkbox`, `Radio`; `Switch` when it takes effect at once | `controls.tsx` |
+| A modal | `Dialog` with `DialogHeader`, `DialogBody`, `DialogFooter` | `dialog.tsx` |
+| A floating panel | `Popover`; menus use `src/ui/dropdown-menu.tsx` | `surfaces.tsx` |
+| Something to tell the reader | `Notice`: neutral, warning or danger, with at most one action | `inspector.tsx` |
+| Nothing here yet | `EmptyState`: `panel` or `page` | `inspector.tsx` |
+| A state in a word | `StatusPill` | `inspector.tsx` |
+| A fact, a key, a group's name | `Chip`, `Kbd`, `SectionHeading` | `surfaces.tsx` |
+| A card, a labelled row | `.fr-card`; `.fr-rows` and `.fr-row` | `familiars-shell.css` |
+| Copying | `CopyButton` | `src/coven/copy-button.tsx` |
+| A familiar's face | `FamiliarAvatar` | `src/coven/familiar-avatar.tsx` |
 
-Shared-UI variants with no role in Chat, kept because the vendored component
-mirrors upstream's contract: `primary` (a solid fill of the primary text
-colour; `src/ui/composer.test.tsx` asserts the Send control is not this),
-`secondary` (a filled neutral, near the default role) and `link`. A new use
-of any of them needs a role decision first, recorded in `action-roles.ts`.
+Notes that save a wrong turn:
 
-The destructive gap is recorded, not filled: adding `.fr-btn--danger` is a
-design change with its own contrast check, and belongs in a change that
-also decides what `.coven-delete-confirm` becomes.
+- **Dialogs are presentation only.** Each caller opens, closes and returns focus
+  itself (`src/coven/modal.ts`), because those rules differ on purpose.
+- **Fields wrap the browser's own controls.** A `Switch` is still a checkbox, and
+  a `Select` still opens the platform's menu.
+- **Tooltips are the platform's**, through `title`. `FamIconButton` sets it from
+  its label. A drawn tooltip would add a portal and a second name to keep right.
 
-The composer draws both of its actions after Cave's composer, in these roles
-(`src/coven/chat-app.css`, composer section). Send stays `presence`, drawn as
-a 32px square with a lavender outline over an 18% tint, not Cave's solid
-fill. Stop during a run stays `destructive`, drawn as a solid
-`--color-danger` pill labelled "esc · stop" in `--color-danger-foreground`.
-That label holds 4.5:1 in both schemes (`familiars-shell.css.test.ts`). The
-solid fill is the composer's alone; every other `destructive` button keeps
-the tint.
+### Button roles
 
-## Historical layers, named
+`src/design/action-roles.ts` says what each variant means, and its test checks
+the table. The vendored composer reaches the same button through
+`src/ui/button.tsx`, which translates OpenCoven/ui's names.
 
-These ship but do not set the design. Read them as history.
+| Role | `FamButton` | Composer's name |
+| --- | --- | --- |
+| default | `secondary` | `outline` |
+| emphasized | `primary` | `presence` |
+| destructive | `danger` | `destructive` |
+| quiet | `ghost` | `ghost` |
+| inline | `link` | none |
 
-- **`src/styles.css`** (`:root`, line 19) is the August 2026 visual
-  foundation: near-black "ritual-tech" surfaces (`--surface-void`,
-  `--surface-base`, `--surface-raised`), cyan circuitry and focus
-  (`--accent-cyan`, line 36), violet selection (`--accent-violet`, line 40),
-  `--radius-panel` and `--shadow-panel`. It implements
-  `docs/superpowers/specs/2026-08-10-opencoven-chat-design.md`, which marks
-  itself **superseded** (by #277, 2026-09-14). The file still sets
-  `color-scheme: light dark`, the document background, the body font stack
-  and reduced-motion handling, and `src/styles.test.ts` still guards its
-  palette, so it cannot be deleted casually. Its `--text-primary`,
-  `--text-secondary` and `--text-muted` share names with the shell's tokens
-  and are shadowed inside `.fr-shell`; its other tokens are not redeclared by
-  the shell.
-- **The August specification itself**,
-  `docs/superpowers/specs/2026-08-10-opencoven-chat-design.md`, and the
-  `docs/superpowers/plans/2026-08-10-*` plans that implemented it. Historical
-  record; do not execute.
+## The guard
 
-Known cross-layer dependency: `src/coven/settings-dialog.css:22` reads
-`var(--accent-violet, var(--accent-presence))`. The fallback means the
-Settings glow degrades to lavender if `styles.css` ever drops its violet; a
-future consolidation should read `--accent-presence` directly.
+`src/design/luxe-guard.test.ts` fails on a raw colour, gradient, type size,
+weight, corner, shadow, layer, off-scale gap or uppercase label outside the
+token file; on a raw control outside `src/design`; and on a token nobody
+declares. `luxe-guard.pending.json` counts what each file still has to move
+over. Counts only go down. A lasting exception goes in the test's `EXCEPTIONS`
+with its reason.
 
-## The shared UI's aliases
+## Portals and the top layer
 
-`src/ui/ui.css` (vendored from OpenCoven/ui) styles `src/ui/*.tsx` against
-the shell's tokens, each with a fallback equal to the shell's dark value so
-the components stand up outside a surface that defines them. The button
-block (`:where([data-slot="button"])`, line 12) defines the aliases
-`--oc-presence` → `--accent-presence`, `--oc-presence-fg` →
-`--accent-presence-foreground`, `--oc-danger` → `--color-danger` and
-`--oc-ring` → `--ring-focus`. Every rule is at `:where()` specificity, so a
-surface class such as `.coven-chat` can tune a variant without fighting
-(`src/coven/chat-app.css:981` lifts the destructive label's contrast this
-way). The aliases are not new roles; do not add an `--oc-*` token that has no
-shell token behind it.
+Tokens are on `:root`, so a `<dialog>` in the top layer and a panel portalled to
+`document.body` both resolve them, and follow a change of scheme.
 
-## Portal and top-layer scope
+## The vendored composer
 
-Tokens are inherited through the DOM, so anything rendered **inside**
-`.fr-shell` resolves them, including `<dialog>` elements shown with
-`showModal()` (Settings, the delete confirmation, the link review, the
-companion panel, table expansion and attachment preview): the top layer
-changes stacking, not inheritance.
+`src/ui` keeps OpenCoven/ui's file names, props and `data-slot` hooks, styled in
+`src/ui/ui.css` with the tokens above at `:where()` specificity, so
+`.coven-chat` can tune them. It has no button styles and adds no token.
 
-One surface renders **outside** the shell: the composer's mention completion
-is portalled to `document.body` (`src/coven/mention-completion.tsx:161`).
-Its stylesheet reads `--border-strong`, `--bg-raised`, `--text-primary` and
-`--font-inter` (`src/coven/mention-completion.css:1`). Outside `.fr-shell`,
-only `--text-primary` exists, and with the historical `styles.css` value.
-
-The component bridges the gap itself. When the panel mounts, it copies
-`--bg-raised`, `--text-primary`, `--text-secondary`, `--border-strong`,
-`--accent-presence` and `--font-inter` from the composer's computed style onto
-the panel as inline properties (`src/coven/mention-completion.tsx:68`). The
-rendered pass of 2026-11-05 confirmed that the panel's background, border and
-text resolve to the shell's values in both schemes
-([record](design-audits/2026-11-05-rendered-pass.md#mention-completion-portal)).
-The copy runs once per mount, so a scheme change while the panel is open keeps
-the old colours until it next opens.
-
-A new portal should mount inside the shell, or copy its tokens the same way. A
-token added to the mention panel's stylesheet must also be added to that list.
+`src/styles.css` holds page-wide resets and reduced motion. It declares no
+colour. The August 2026 foundation it used to carry, with cyan focus and its own
+violet, is gone; its specification
+(`docs/superpowers/specs/2026-08-10-opencoven-chat-design.md`) is history.
 
 ## Chat's own tokens
 
-`src/coven/chat-app.css` declares layout tokens on `.coven-chat` (line 15):
+`src/coven/chat-app.css` declares layout tokens on `.coven-chat`:
 
 - `--coven-rail-tab-w`, the compact tier's 28px drawer tabs;
 - `--coven-avatar-rail-w`, the 60px avatar column the familiar list folds
   to on the wide and medium tiers;
 - the rail tabs' three fills, `--coven-rail-tab-bg`, `--coven-rail-tab-hover`
-  and `--coven-rail-tab-active`, which the light scheme redeclares (line 1225).
+  and `--coven-rail-tab-active`, which the light scheme redeclares.
 
 It also rebinds the shell's `--fr-sidebar-w` and `--fr-inspector-w` to values
 `chat-layout.tsx` sets inline.
 
-The inset frame adds five more on `.coven-chat` (line 61), and the light
-scheme redeclares the frame, card and shadow values (line 72):
+The inset frame adds five more on `.coven-chat`, and the light
+scheme redeclares the frame, card and shadow values:
 
 - `--coven-inset`, the 8px gap between the window edge and the card;
 - `--coven-card-radius`, the card's 12px corner radius;

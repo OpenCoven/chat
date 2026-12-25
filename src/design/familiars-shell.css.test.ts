@@ -6,24 +6,22 @@ import { describe, expect, it } from 'vitest';
 import { AA_NORMAL_TEXT, contrastRatio, type HexColor } from '../lib/contrast';
 
 /**
- * Guards for the Familiars Redesign v2 palette.
- *
- * The design declares its colours on the shell root rather than on :root,
- * so the check reads that block. Same shape as styles.test.ts: the claims
- * the design makes about legibility are checkable, so they are checked.
+ * Guards for the design tokens. They are declared on :root, so the page behind
+ * the window and panels drawn outside the shell resolve them too. The claims
+ * the palette makes about legibility are checkable, so they are checked.
  */
 
 const stylesheet = readFileSync(resolve(process.cwd(), 'src/design/familiars-shell.css'), 'utf8');
 
 type Scheme = 'dark' | 'light';
 
-/** The shell's colour tokens: the base block (dark) or the light-scheme block. */
+/** The colour tokens: the base block (dark) or the light-scheme block. */
 function tokens(scheme: Scheme = 'dark'): Map<string, string> {
   const source =
     scheme === 'dark'
       ? stylesheet
       : (stylesheet.match(/@media \(prefers-color-scheme: light\) \{([\s\S]*?)\n\}/)?.[1] ?? '');
-  const root = source.match(/\.fr-shell\s*\{([\s\S]*?)\n\s*\}/);
+  const root = source.match(/:root\s*\{([\s\S]*?)\n\s*\}/);
   const declarations = root?.[1] ?? '';
   const found = new Map<string, string>();
 
@@ -46,32 +44,6 @@ function hex(name: string, scheme: Scheme = 'dark'): HexColor {
   }
 
   return value as HexColor;
-}
-
-/** An `oklch(L C h)` token as sRGB hex, so it can be held to the same contrast checks. */
-function oklchHex(name: string, scheme: Scheme = 'dark'): HexColor {
-  const value = tokens(scheme).get(name) ?? '';
-  const parts = value.match(/^oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)$/);
-  if (!parts) throw new Error(`${name} is not a ${scheme} oklch token: ${value || 'missing'}`);
-  const [lightness, chroma, hue] = parts.slice(1).map(Number) as [number, number, number];
-  const a = chroma * Math.cos((hue * Math.PI) / 180);
-  const b = chroma * Math.sin((hue * Math.PI) / 180);
-  const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
-  const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
-  const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
-  const linear = [
-    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
-    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
-    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
-  ];
-  const channel = (x: number) => {
-    const clamped = Math.min(1, Math.max(0, x));
-    const encoded = clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * clamped ** (1 / 2.4) - 0.055;
-    return Math.round(encoded * 255)
-      .toString(16)
-      .padStart(2, '0');
-  };
-  return `#${linear.map(channel).join('')}` as HexColor;
 }
 
 // Every surface text sits on, including hover (highlighted rows and menu
@@ -97,7 +69,8 @@ describe('familiars-shell.css', () => {
           selector.length > 0 &&
           !selector.startsWith('.fr-') &&
           !selector.startsWith(':where(.fr-shell') &&
-          !selector.startsWith('.rc-') &&
+          // The token blocks, and nothing else, sit on the document root.
+          selector !== ':root' &&
           !selector.startsWith('from') &&
           !selector.startsWith('to') &&
           !/^\d+%/.test(selector),
@@ -140,19 +113,45 @@ describe('familiars-shell.css', () => {
       ).toBeGreaterThanOrEqual(AA_NORMAL_TEXT);
     });
 
+    it('keeps status words readable on every surface', () => {
+      for (const surface of SURFACES) {
+        for (const text of ['--color-success', '--color-warning', '--color-danger'])
+          expect(contrastRatio(hex(text, scheme), hex(surface, scheme))).toBeGreaterThanOrEqual(
+            AA_NORMAL_TEXT,
+          );
+      }
+    });
+
+    it('outlines a control you fill in or tick at 3:1 against what it sits on', () => {
+      for (const surface of ['--bg-base', '--bg-panel', '--bg-raised', '--bg-sunken'])
+        expect(
+          contrastRatio(hex('--border-control', scheme), hex(surface, scheme)),
+        ).toBeGreaterThanOrEqual(3);
+    });
+
     it('keeps a label readable on a solid danger fill', () => {
       // The composer's running Stop is a solid danger pill with this label.
       expect(
-        contrastRatio(hex('--color-danger-foreground', scheme), oklchHex('--color-danger', scheme)),
+        contrastRatio(hex('--color-danger-foreground', scheme), hex('--color-danger', scheme)),
       ).toBeGreaterThanOrEqual(AA_NORMAL_TEXT);
     });
   });
 
   it('gives the light scheme every colour the dark scheme has', () => {
-    const colour = (name: string) => /^--(bg|text|border|accent|ring-focus|color)/.test(name);
+    const colour = (name: string) =>
+      /^--(bg|text|border|accent|ring-focus|color|shadow|backdrop|scrollbar)/.test(name);
     const dark = [...tokens('dark').keys()].filter(colour).sort();
     const light = [...tokens('light').keys()].filter(colour).sort();
     expect(light).toEqual(dark);
+  });
+
+  it('keeps the type ladder to eight sizes, none under 11px', () => {
+    const sizes = [...tokens()].filter(([name]) => name.startsWith('--type-'));
+    expect(sizes.length).toBeLessThanOrEqual(8);
+    for (const [name, value] of sizes) {
+      expect(value, name).toMatch(/^\d+px$/);
+      expect(Number.parseInt(value, 10), name).toBeGreaterThanOrEqual(11);
+    }
   });
 
   it('bundles the design faces rather than pretending to', () => {
