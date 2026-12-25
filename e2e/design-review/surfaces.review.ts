@@ -357,6 +357,20 @@ for (const scheme of SCHEMES) {
         page.evaluate((next) => Object.assign(window, { __report: next }), value);
       const again = () => page.getByRole('button', { name: 'Check again' }).click();
 
+      // With no amount to report yet, the bar must not look full, moving or still.
+      await page.evaluate(() =>
+        Object.assign(window, {
+          __run: () => new Promise((_, fail) => setTimeout(() => fail(new Error('Later.')), 2_600)),
+        }),
+      );
+      await page.getByRole('button', { name: 'Install Coven' }).click();
+      await page.getByText('Starting…').waitFor();
+      await shot(page, name('setup-5-starting'));
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await shot(page, name('setup-5-starting-still'));
+      await page.emulateMedia({ reducedMotion: null });
+      await page.getByRole('button', { name: 'Try again' }).waitFor();
+
       await page.evaluate(() =>
         Object.assign(window, {
           __run: (emit: (message: object) => void) => {
@@ -370,7 +384,7 @@ for (const scheme of SCHEMES) {
           },
         }),
       );
-      await page.getByRole('button', { name: 'Install Coven' }).click();
+      await page.getByRole('button', { name: 'Try again' }).click();
       await page.getByText('Downloading Coven… 52%').waitFor();
       await shot(page, name('setup-5-installing'));
       await page.getByRole('alert').waitFor();

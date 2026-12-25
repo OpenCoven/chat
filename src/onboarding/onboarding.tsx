@@ -170,11 +170,8 @@ export function Onboarding({
     ? [report.coven, report.engine, report.signIn, report.familiar].findIndex((step) => !step.ok)
     : -1;
   const place = (index: number): Place => ({ number: index + 1, next: index === next });
-  // With nothing Chat can do itself, checking again is what moves setup on.
-  const onlyCheck =
-    phase.kind === 'failed' ||
-    held ||
-    Boolean(report?.coven.ok && engineOutdated(report) && report.engine.override);
+  // With no step to act on, checking again is what moves setup on.
+  const onlyCheck = phase.kind === 'failed' || held;
   return (
     <main className="fr-shell coven-onboarding" aria-busy={rechecking}>
       <div className="coven-onboarding-card">
@@ -182,7 +179,8 @@ export function Onboarding({
           <img src={chatIconUrl} alt="" width={56} height={56} />
           <h1>Set up Coven Chat</h1>
           <p>
-            Coven Chat talks to familiars that run on this computer. Here is what it still needs.
+            Coven Chat talks to familiars that run on this computer.
+            {phase.kind === 'failed' ? null : ' Here is what it still needs.'}
           </p>
         </header>
         {phase.kind === 'checking' ? (
@@ -250,7 +248,11 @@ function Step({
 }) {
   const state: StepState = done ? 'done' : problem ? 'problem' : place.next ? 'next' : 'waiting';
   return (
-    <li className="coven-onboarding-step" data-state={state}>
+    <li
+      className="coven-onboarding-step"
+      data-state={state}
+      aria-current={place.next ? 'step' : undefined}
+    >
       <span className="coven-onboarding-mark" aria-hidden="true">
         {state === 'done' ? (
           <Icon name="check-circle-fill" size={24} />
@@ -320,22 +322,32 @@ function RunControls({
   }
   if (active) {
     const measured = active.stage === 'download' && active.total;
+    // A sign-in waits on the person, in their browser, so it has no progress to draw.
+    const waiting = step === 'sign_in_claude' || step === 'sign_in_chatgpt';
     return (
       <div className="coven-onboarding-run">
-        <progress
-          aria-label={`${label} progress`}
-          {...(measured ? { value: active.received ?? 0, max: active.total } : {})}
-        />
-        <output className="coven-onboarding-run-status">{describe(active)}</output>
+        {waiting ? (
+          <ThinkingIndicator label={describe(active)} />
+        ) : (
+          <>
+            <span className="coven-onboarding-bar">
+              <progress
+                aria-label={`${label} progress`}
+                {...(measured ? { value: active.received ?? 0, max: active.total } : {})}
+              />
+            </span>
+            <output className="coven-onboarding-run-status">{describe(active)}</output>
+          </>
+        )}
+        <FamButton size="sm" onClick={runner.stop}>
+          Cancel
+        </FamButton>
         {active.link ? (
           <div className="coven-onboarding-link">
             <p>If your browser did not open, copy this link into it:</p>
             <Command command={active.link} />
           </div>
         ) : null}
-        <FamButton size="sm" onClick={runner.stop}>
-          Cancel
-        </FamButton>
       </div>
     );
   }

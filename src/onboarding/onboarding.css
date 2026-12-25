@@ -235,35 +235,55 @@
   gap: 8px 12px;
 }
 
-.coven-onboarding-run progress {
+.coven-onboarding-bar {
+  position: relative;
   grid-column: 1 / -1;
-  width: 100%;
   height: 4px;
   overflow: hidden;
-  border: 0;
   border-radius: var(--radius-pill);
   background: var(--bg-hover);
+}
+
+.coven-onboarding-bar progress {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
   appearance: none;
 }
 
-.coven-onboarding-run progress::-webkit-progress-bar {
+.coven-onboarding-bar progress::-webkit-progress-bar {
   background: transparent;
 }
 
-.coven-onboarding-run progress::-webkit-progress-value {
+.coven-onboarding-bar progress::-webkit-progress-value {
   border-radius: var(--radius-pill);
   background: var(--accent-presence);
   transition: width var(--duration-base) var(--ease-standard);
 }
 
-/* No amount to show: the whole bar breathes until the step ends. */
-.coven-onboarding-run progress:indeterminate {
+/* No amount to show, so nothing is filled: a short piece crosses the track.
+   Without motion the track stays empty and the status line says what's on. */
+.coven-onboarding-bar:has(progress:indeterminate)::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 30%;
+  border-radius: var(--radius-pill);
   background: var(--accent-presence);
-  animation: fr-breathe 1.6s ease-in-out infinite;
+  animation: coven-onboarding-pass 1.6s ease-in-out infinite;
 }
 
-.coven-onboarding-run > .fr-btn {
-  justify-self: start;
+@keyframes coven-onboarding-pass {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(334%);
+  }
 }
 
 .coven-onboarding-run-status {
@@ -312,7 +332,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .coven-onboarding-run progress:indeterminate {
-    animation: none;
+  .coven-onboarding-bar:has(progress:indeterminate)::after {
+    display: none;
   }
 }
