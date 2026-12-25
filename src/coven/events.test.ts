@@ -363,6 +363,55 @@ describe('genuine Coven event projection', () => {
     expect(error).not.toContain('CLI');
   });
 
+  it('projects streamed Antigravity events and translates auth, quota, and model errors', () => {
+    const projected = projectEvents([
+      {
+        type: 'system',
+        subtype: 'init',
+        session_id: 'agy-session-1',
+        model: 'gemini-4-neon-high',
+      },
+      { type: 'text_delta', session_id: 'agy-session-1', text: 'Checking files.' },
+      {
+        type: 'tool_start',
+        session_id: 'agy-session-1',
+        tool_name: 'read_file',
+        tool_id: 'call-1',
+        input: { path: 'README.md' },
+      },
+      {
+        type: 'tool_result',
+        session_id: 'agy-session-1',
+        tool_use_id: 'call-1',
+        content: 'ok',
+        is_error: false,
+      },
+      { type: 'text_delta', session_id: 'agy-session-1', text: 'All clear.' },
+      { type: 'result', session_id: 'agy-session-1', is_error: false },
+    ]);
+    expect(projected.sessionId).toBe('agy-session-1');
+    expect(projected.model).toBe('gemini-4-neon-high');
+    expect(projected.error).toBe('');
+    expect(projected.messages).toMatchObject([
+      { role: 'assistant', text: 'Checking files.' },
+      { role: 'tool', text: 'read_file', tool: { id: 'call-1', name: 'read_file', result: 'ok' } },
+      { role: 'assistant', text: 'All clear.' },
+    ]);
+
+    const failed = (error: string) =>
+      projectEvents([{ type: 'result', is_error: true, error, session_id: 's' }]).error;
+    expect(failed('agy exited with code 1: Please sign in with agy login')).toContain('agy login');
+    const quota = failed(
+      'agy exited with code 1: gemini-4-neon-high is not available on your plan',
+    );
+    expect(quota).toContain('agy usage');
+    expect(quota).toContain('Settings › Model');
+    expect(quota).not.toContain('one.google.com');
+    expect(failed('agy exited with code 1: invalid model selection "gemini-4-nope"')).toContain(
+      'Settings › Model',
+    );
+  });
+
   it('shows older CLI output without pretending it is an assistant message', () => {
     expect(
       projectEvents([

@@ -355,20 +355,56 @@ const CLAUDE_MODELS = [
   ['claude-sonnet-5-5', 'Claude Sonnet 5.5'],
   ['claude-haiku-5-5', 'Claude Haiku 5.5'],
 ] as const;
+const AGY_GEMINI_MODELS = [
+  ['gemini-4-neon-xhigh', 'Gemini 4 Neon (Extra High)'],
+  ['gemini-4-neon-high', 'Gemini 4 Neon (High)'],
+  ['gemini-4-neon-medium', 'Gemini 4 Neon (Medium)'],
+  ['gemini-4-neon-low', 'Gemini 4 Neon (Low)'],
+  ['gemini-4-carbon-high', 'Gemini 4 Carbon (High)'],
+  ['gemini-4-carbon-medium', 'Gemini 4 Carbon (Medium)'],
+  ['gemini-4-carbon-low', 'Gemini 4 Carbon (Low)'],
+  ['gemini-helium-xhigh', 'Gemini 4 Helium (Extra High)'],
+  ['gemini-helium-high', 'Gemini 4 Helium (High)'],
+  ['gemini-helium-medium', 'Gemini 4 Helium (Medium)'],
+  ['gemini-helium-low', 'Gemini 4 Helium (Low)'],
+  ['gemini-4-hydrogen-xhigh', 'Gemini 4 Hydrogen (Extra High)'],
+  ['gemini-4-hydrogen-high', 'Gemini 4 Hydrogen (High)'],
+  ['gemini-4-hydrogen-medium', 'Gemini 4 Hydrogen (Medium)'],
+  ['gemini-4-hydrogen-low', 'Gemini 4 Hydrogen (Low)'],
+] as const;
+const AGY_ORCHESTRATOR_MODELS = [
+  ['gemini-pro-orchestrator-neon', 'Orchestrator (Neon)'],
+  ['gemini-pro-orchestrator', 'Orchestrator (Carbon)'],
+] as const;
+const COVEN_CODE_AGY_MODELS = [
+  ['antigravity/gemini-4-neon-xhigh', 'Gemini 4 Neon (Extra High)'],
+  ['antigravity/gemini-4-neon-high', 'Gemini 4 Neon (High)'],
+  ['antigravity/gemini-4-carbon-high', 'Gemini 4 Carbon (High)'],
+  ['antigravity/gemini-helium-high', 'Gemini 4 Helium (High)'],
+  ['antigravity/gemini-4-hydrogen-high', 'Gemini 4 Hydrogen (High)'],
+  ['antigravity/gemini-pro-orchestrator-neon', 'Orchestrator (Neon)'],
+  ['antigravity/gemini-pro-orchestrator', 'Orchestrator (Carbon)'],
+] as const;
 const ENGINE_MODEL_GROUPS: Readonly<
   Record<string, readonly { label: string; models: readonly (readonly [string, string])[] }[]>
 > = {
   // Coven Code 0.9 routes GPT models through its Codex sign-in provider and
-  // strips that prefix before sending. Its direct Anthropic path needs bare IDs.
+  // Antigravity models through the `antigravity/` prefix; its direct Anthropic
+  // path needs bare IDs.
   'coven-code': [
     {
       label: 'OpenAI (Codex sign-in)',
       models: CODEX_MODELS.map(([id, label]) => [`codex/${id}`, label]),
     },
     { label: 'Anthropic', models: CLAUDE_MODELS },
+    { label: 'Google (Antigravity CLI)', models: COVEN_CODE_AGY_MODELS },
   ],
   codex: [{ label: 'OpenAI', models: CODEX_MODELS }],
   claude: [{ label: 'Anthropic', models: CLAUDE_MODELS }],
+  agy: [
+    { label: 'Google Gemini 4', models: AGY_GEMINI_MODELS },
+    { label: 'Orchestrator', models: AGY_ORCHESTRATOR_MODELS },
+  ],
 };
 const CUSTOM_MODEL = ':custom';
 
@@ -417,7 +453,7 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
           stacked
           label="Model"
           htmlFor={modelId}
-          hint={`This chat uses ${HARNESS_LABEL[harness]}, and each engine keeps its own choice. For a model that isn't listed, choose Custom model and enter its ID.`}
+          hint={`This chat uses ${HARNESS_LABEL[harness]}. Each engine keeps its own choice. For a model that isn't listed, choose Custom model and enter its ID.${harness === 'agy' ? ' Gemini 4 Neon, Gemini 4 Carbon, and Orchestrator require an eligible paid or Workspace/Enterprise Antigravity plan.' : ''}`}
           control={
             <div className="coven-model-controls">
               <Select
@@ -460,7 +496,7 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
                     // The error is inside the label too; it describes the field, not names it.
                     aria-label="Custom model ID"
                     type="text"
-                    placeholder="provider/model"
+                    placeholder={harness === 'agy' ? 'gemini-4-neon-high' : 'provider/model'}
                     spellCheck={false}
                     autoComplete="off"
                     autoCapitalize="off"
@@ -510,7 +546,7 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
         <Row
           label="Think longer"
           htmlFor={thinkId}
-          hint="Ask for deeper reasoning. Coven Code and Claude Code use it. Codex ignores it, so Chat doesn't send it there."
+          hint="Ask for deeper reasoning. Coven Code, Claude Code, and Antigravity use it (Antigravity maps it to reasoning effort for models without a fixed effort). Codex ignores it, so Chat doesn't send it there."
           control={
             <Switch
               id={thinkId}
@@ -522,7 +558,7 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
         <Row
           stacked
           label="Speed"
-          hint="How long to spend on a reply. Coven Code and Claude Code use it. Codex ignores it, so Chat doesn't send it there."
+          hint="How long to spend on a reply. Coven Code, Claude Code, and Antigravity use it (Antigravity maps it to reasoning effort for models without a fixed effort). Codex ignores it, so Chat doesn't send it there."
           control={
             <Segmented
               label="Speed"

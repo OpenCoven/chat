@@ -41,12 +41,19 @@ describe('setup bridge', () => {
     const invoke = vi.fn().mockResolvedValue(complete);
     expect(await createSetup({ available: () => true, invoke }).check()).toEqual(complete);
     expect(invoke).toHaveBeenCalledWith('setup_check');
+    const withAgy: SetupReport = {
+      ...complete,
+      signIn: { ...complete.signIn, antigravity: 'signed-in' },
+    };
+    invoke.mockResolvedValueOnce(withAgy);
+    expect(await createSetup({ available: () => true, invoke }).check()).toEqual(withAgy);
   });
 
   it.each([
     { ...complete, platform: { ok: true } },
     { ...complete, coven: { ok: 'yes' } },
     { ...complete, signIn: { ...complete.signIn, claude: 'maybe' } },
+    { ...complete, signIn: { ...complete.signIn, antigravity: 'maybe' } },
     { ...complete, familiar: { ok: true, count: -1 } },
     { ...complete, familiar: { ok: true, count: 1.5 } },
     { ...complete, signIn: { ...complete.signIn, claudeInstaller: '' } },
