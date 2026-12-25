@@ -49,6 +49,8 @@ type RecallMode = {
   searchError?: string;
   /** `search` returns no hits. */
   empty?: boolean;
+  /** Long names and a long message, as people really write them. */
+  long?: boolean;
 };
 
 const EXCERPTS = [
@@ -101,6 +103,15 @@ async function installRecall(page: Page, mode: RecallMode) {
               { name: 'Archive', count: 4, day: '2026-12-12' },
               { name: 'Design', count: 2, day: '2026-10-30' },
               { name: 'Signing', count: 1, day: '2026-12-03' },
+              ...(m.long
+                ? [
+                    {
+                      name: 'moving the installer checks ahead of notarization on every platform',
+                      count: 128,
+                      day: '2025-09-30',
+                    },
+                  ]
+                : []),
             ],
             projects: [
               { name: 'opencoven/chat', count: 9, day: '2026-12-12' },
@@ -120,7 +131,10 @@ async function installRecall(page: Page, mode: RecallMode) {
                 first: 1,
                 last: 1,
                 role: i % 2 ? 'assistant' : 'user',
-                excerpt,
+                excerpt:
+                  m.long && !i
+                    ? `${excerpt} See /fixture/workspace/packages/installer/resources/entitlements.plist. ${excerpts.map(([text]) => text).join(' ')}`
+                    : excerpt,
                 day,
                 topics,
                 suggestion: i === 1 ? 'Decision' : undefined,
@@ -138,6 +152,18 @@ async function installRecall(page: Page, mode: RecallMode) {
               }));
           return { hits, more: !m.empty, stale: false, workspace: '/fixture/workspace' };
         }
+        case 'window':
+          return {
+            first: 1,
+            events: [
+              { type: 'system', subtype: 'init', session_id: request.session },
+              {
+                type: 'user',
+                message: { content: [{ type: 'text', text: 'When do the release notes go out?' }] },
+              },
+              { type: 'text_delta', text: excerpts[1][0] },
+            ],
+          };
         default:
           throw new Error(request.action);
       }
@@ -229,6 +255,26 @@ for (const scheme of SCHEMES) {
         await context.click();
         await shot(page, name('07-memory-editor'));
       }
+      await page.close();
+
+      page = await recallPage(browser, scheme, size);
+      await withChat(page);
+      await installRecall(page, { long: true });
+      const long = await openTab(page, 'Recall');
+      await long.getByRole('button', { name: 'Topics', exact: true }).click();
+      await shot(page, name('10-long'));
+      await long.getByRole('button', { name: /^moving the installer/ }).click();
+      const edit = long.getByRole('button', { name: /^Edit moving/ });
+      await edit.click();
+      await edit.scrollIntoViewIfNeeded();
+      await shot(page, name('10b-edit-topic'));
+      const local = long.getByRole('button', { name: 'Local history', exact: true });
+      await local.click();
+      await long.getByRole('button', { name: 'Rebuild index' }).scrollIntoViewIfNeeded();
+      await shot(page, name('11-local-history'));
+      await long.getByRole('button', { name: /^Reply · Dec 11/ }).click();
+      await page.getByRole('button', { name: 'Latest', exact: true }).waitFor();
+      await shot(page, name('12-reading'));
       await page.close();
 
       page = await recallPage(browser, scheme, size);

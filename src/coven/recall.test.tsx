@@ -879,6 +879,8 @@ it('keeps filters behind one button, shows each as a removable chip, and closes 
 it('says what to change when nothing matches, and offers Clear all once something is set', async () => {
   await showRecall((q) => (q.action === 'search' ? { hits: [], more: false } : undefined));
   expect(screen.getByText('No matches')).toBeInTheDocument();
+  // Off screen, not display: none, so a screen reader still hears it.
+  expect(screen.getByRole('status')).toHaveClass('coven-sr-only');
   expect(screen.getByText(/End a word with \* to match its beginning\./)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Clear all' })).toBeNull();
   change(screen.getByRole('searchbox'), 'nothing');
@@ -891,6 +893,18 @@ it('says what to change when nothing matches, and offers Clear all once somethin
   await settle();
   expect(screen.getByRole('searchbox')).toHaveValue('');
   expect(screen.getByRole('searchbox')).toHaveFocus();
+});
+
+it('clears the search words and keeps the caret in the field', async () => {
+  await showRecall();
+  expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
+  change(screen.getByRole('searchbox'), 'decision');
+  await settle();
+  fireEvent.click(button('Clear search'));
+  await settle();
+  expect(screen.getByRole('searchbox')).toHaveValue('');
+  expect(screen.getByRole('searchbox')).toHaveFocus();
+  expect(requests('search').at(-1)).toMatchObject({ query: '' });
 });
 
 it('names the familiar’s history and describes the prefix search', async () => {

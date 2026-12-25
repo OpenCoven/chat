@@ -6,9 +6,11 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Disclosure, FamButton } from '../design/familiars-ui';
+import { Field, SearchField, Select, TextInput } from '../design/controls';
+import { Disclosure, FamButton, FamIconButton, RowButton } from '../design/familiars-ui';
 import { CountedField, InspectorEmpty, InspectorNotice } from '../design/inspector';
 import { Icon } from '../design/minimal-icons';
+import { SectionHeading, Skeleton } from '../design/surfaces';
 import type { CovenRunEvent } from '../lib/coven-runtime';
 import { type ChatMessage, projectEvents } from './events';
 import {
@@ -311,7 +313,7 @@ function Entry({
   }
   return (
     <article>
-      <button type="button" className="recall-hit" data-result={resultKey(result)} onClick={open}>
+      <RowButton className="recall-hit" data-result={resultKey(result)} onClick={open}>
         <small>
           {hit.role === 'user' ? 'You' : 'Reply'} ·{' '}
           <time dateTime={hit.day}>
@@ -328,15 +330,24 @@ function Entry({
             ),
           )}
         </span>
-      </button>
+      </RowButton>
       {hit.suggestion && !hit.memory && (
-        <small>Looks like a {hit.suggestion.toLowerCase()}. Review it before you pin it.</small>
+        <small className="fr-field-hint">
+          Looks like a {hit.suggestion.toLowerCase()}. Review it before you pin it.
+        </small>
       )}
       {hit.awaitingMemory && (
-        <p>Memory saved. Checking the latest results before you can quote it.</p>
+        <small className="fr-field-hint">
+          Memory saved. Checking the latest results before you can quote it.
+        </small>
       )}
       {hit.memory && !hit.awaitingMemory && (
         <div className="recall-memory">
+          <span className="recall-memory-mark" aria-hidden="true">
+            {['pinned', 'corrected'].includes(hit.memory.state) && (
+              <Icon name="push-pin" size={14} />
+            )}
+          </span>
           <small>
             {hit.memory.kind} · {hit.memory.state}
             {hit.memory.changed && ` · ${dayTimeLabel(hit.memory.changed)}`}
@@ -357,11 +368,7 @@ function Entry({
         {!archived && !hit.awaitingMemory && (
           <section className="recall-quote" aria-label="Quote">
             <pre>{quote}</pre>
-            <FamButton
-              size="sm"
-              variant={action.included ? 'secondary' : 'primary'}
-              onClick={toggleQuote}
-            >
+            <FamButton size="sm" onClick={toggleQuote}>
               {action.included ? 'Remove quote from draft' : 'Add quote to draft'}
             </FamButton>
           </section>
@@ -369,20 +376,18 @@ function Entry({
         <fieldset className="recall-editor" disabled={saving}>
           <legend>{hit.memory ? 'Correct this memory' : 'Pin as a memory'}</legend>
           <div className="recall-editor-row">
-            <label>
-              <span className="fr-counted-label">Memory type</span>
-              <select value={kind} onChange={(e) => setKind(e.target.value)}>
+            <Field label="Memory type">
+              <Select value={kind} onChange={(e) => setKind(e.target.value)}>
                 {kinds.map((k) => (
                   <option key={k}>{k}</option>
                 ))}
-              </select>
-            </label>
-            <label>
-              <span className="fr-counted-label">Keep through</span>
-              <input type="date" value={expires} onChange={(e) => setExpires(e.target.value)} />
-            </label>
+              </Select>
+            </Field>
+            <Field label="Keep through">
+              <TextInput type="date" value={expires} onChange={(e) => setExpires(e.target.value)} />
+            </Field>
           </div>
-          <small className="recall-editor-hint">
+          <small className="fr-field-hint">
             Leave the date empty to keep the memory until you retract it.
           </small>
           <CountedField
@@ -394,7 +399,7 @@ function Entry({
             unit="bytes"
             disabled={saving}
           />
-          <small className="recall-editor-hint">
+          <small className="fr-field-hint">
             The same subject and type replace this familiar’s earlier memory.
           </small>
           <CountedField
@@ -426,9 +431,7 @@ function Entry({
             </FamButton>
             {saving && <output>Saving memory…</output>}
           </div>
-          <small className="recall-editor-hint">
-            Changing a memory keeps the original exchange.
-          </small>
+          <small className="fr-field-hint">Changing a memory keeps the original exchange.</small>
         </fieldset>
       </Disclosure>
     </article>
@@ -854,55 +857,61 @@ export function Recall({
           Search this familiar’s history
         </label>
         <div className="recall-search-row">
-          <div className="recall-search">
-            <span className="recall-search-icon" aria-hidden="true">
-              <Icon name="magnifying-glass" size={14} />
-            </span>
-            <input
-              id={searchId}
-              ref={search}
-              aria-invalid={longQuery}
-              type="search"
-              autoComplete="off"
-              value={query}
-              onChange={(e) => filter(setQuery, e.target.value)}
-              onKeyDown={(event) => {
-                if (
-                  event.key !== 'Enter' ||
-                  event.nativeEvent.isComposing ||
-                  pending ||
-                  invalid ||
-                  searchError
-                )
-                  return;
-                const first = panel.current?.querySelector<HTMLButtonElement>('.recall-hit');
-                if (first) {
-                  event.preventDefault();
-                  setFiltersOpen(false);
-                  first.focus();
-                }
-              }}
-              placeholder="Search words"
-              aria-describedby={`${searchId}-tip`}
-            />
-          </div>
-          <button
+          <SearchField
+            className="recall-search"
+            id={searchId}
+            ref={search}
+            aria-invalid={longQuery}
+            value={query}
+            onChange={(e) => filter(setQuery, e.target.value)}
+            onKeyDown={(event) => {
+              if (
+                event.key !== 'Enter' ||
+                event.nativeEvent.isComposing ||
+                pending ||
+                invalid ||
+                searchError
+              )
+                return;
+              const first = panel.current?.querySelector<HTMLButtonElement>('.recall-hit');
+              if (first) {
+                event.preventDefault();
+                setFiltersOpen(false);
+                first.focus();
+              }
+            }}
+            placeholder="Search words"
+            aria-describedby={`${searchId}-tip`}
+            trailing={
+              query ? (
+                <FamIconButton
+                  icon="x"
+                  size="xs"
+                  label="Clear search"
+                  onClick={() => {
+                    filter(setQuery, '');
+                    search.current?.focus();
+                  }}
+                />
+              ) : null
+            }
+          />
+          <FamButton
             ref={filterButton}
-            type="button"
             className="recall-filter-button"
+            leadingIcon="funnel"
             aria-expanded={filtersOpen}
             aria-controls={filtersId}
             aria-label={chips.length ? `Filters, ${chips.length} on` : 'Filters'}
             onClick={() => setFiltersOpen((open) => !open)}
           >
-            <Icon name="funnel" size={14} />
             <span aria-hidden="true">Filters</span>
             {chips.length > 0 && (
               <span className="recall-filter-count" aria-hidden="true">
                 {chips.length}
               </span>
             )}
-          </button>
+          </FamButton>
         </div>
         <small id={`${searchId}-tip`} className="recall-tip">
           End a word with * to match its beginning, such as arch*. Enter moves to the first result.
@@ -910,16 +919,17 @@ export function Recall({
         </small>
         <fieldset className="recall-views" aria-label="Recall view">
           {['Timeline', 'Topics', 'Projects', 'Memory'].map((v) => (
-            <button
+            <FamButton
               key={v}
-              type="button"
+              size="sm"
+              variant="ghost"
               aria-pressed={view === v}
               onClick={() => {
                 if (view !== v) filter(setView, v);
               }}
             >
               {v}
-            </button>
+            </FamButton>
           ))}
         </fieldset>
         {filtersOpen && (
@@ -929,12 +939,12 @@ export function Recall({
             ref={filterPanel}
             role="group"
             aria-label="Filters"
-            className="recall-filters"
+            className="recall-filters fr-card"
           >
-            <span className="recall-filters-title">Dates</span>
+            <span className="fr-field-label">Dates</span>
             <div className="recall-range">
-              <button
-                type="button"
+              <FamButton
+                size="sm"
                 aria-pressed={after === localToday && before === localToday}
                 onClick={() => {
                   const day = localDate(new Date());
@@ -942,29 +952,28 @@ export function Recall({
                 }}
               >
                 Today
-              </button>
-              <button
-                type="button"
+              </FamButton>
+              <FamButton
+                size="sm"
                 aria-pressed={after === lastWeek()[0] && before === lastWeek()[1]}
                 onClick={() => range(...lastWeek())}
               >
                 Last week
-              </button>
-              <button
-                type="button"
+              </FamButton>
+              <FamButton
+                size="sm"
                 aria-pressed={after === lastMonth()[0] && before === lastMonth()[1]}
                 onClick={() => range(...lastMonth())}
               >
                 Last month
-              </button>
+              </FamButton>
             </div>
             <span hidden id={`${filtersId}-steps`}>
               To use the date steppers, choose Today first, then adjust the dates.
             </span>
             <div className="recall-dates">
-              <label>
-                From
-                <input
+              <Field label="From">
+                <TextInput
                   type="date"
                   aria-describedby={!after && !before ? `${filtersId}-steps` : undefined}
                   value={after}
@@ -972,10 +981,9 @@ export function Recall({
                   ref={fromDate}
                   onBlur={applyDates}
                 />
-              </label>
-              <label>
-                Through
-                <input
+              </Field>
+              <Field label="Through">
+                <TextInput
                   aria-invalid={invalidDates}
                   aria-describedby={
                     invalidDates
@@ -990,33 +998,33 @@ export function Recall({
                   value={before}
                   onChange={(e) => filter(setBefore, e.target.value)}
                 />
-              </label>
+              </Field>
             </div>
             {view === 'Timeline' && (
               <div className="recall-range">
-                <button
-                  type="button"
+                <FamButton
+                  size="sm"
                   aria-pressed={kind === 'Decision'}
                   onClick={() => filter(setKind, kind === 'Decision' ? '' : 'Decision')}
                 >
                   Decisions only
-                </button>
+                </FamButton>
               </div>
             )}
             {(view === 'Memory' || (kind && view !== 'Timeline')) && (
-              <label>
-                Memory type
-                <select value={kind} onChange={(e) => filter(setKind, e.target.value)}>
+              <Field label="Memory type">
+                <Select value={kind} onChange={(e) => filter(setKind, e.target.value)}>
                   <option value="">All types</option>
                   {kinds.map((k) => (
                     <option key={k}>{k}</option>
                   ))}
-                </select>
-              </label>
+                </Select>
+              </Field>
             )}
             <div className="recall-filters-foot">
-              <button
-                type="button"
+              <FamButton
+                size="sm"
+                variant="ghost"
                 disabled={!after && !before}
                 onClick={() => {
                   range('', '');
@@ -1024,20 +1032,19 @@ export function Recall({
                 }}
               >
                 Clear dates
-              </button>
-              <button type="button" onClick={finishFilters}>
+              </FamButton>
+              <FamButton size="sm" onClick={finishFilters}>
                 Done
-              </button>
+              </FamButton>
             </div>
           </div>
         )}
         {chips.length > 0 && (
           <div className="recall-chips">
             {chips.map((chip) => (
-              <button
+              <RowButton
                 key={chip.key}
-                type="button"
-                className="recall-chip"
+                className="fr-chip recall-chip"
                 aria-label={`Remove filter: ${chip.label}`}
                 onClick={() => {
                   chip.clear();
@@ -1045,12 +1052,12 @@ export function Recall({
                 }}
               >
                 <span>{chip.label}</span>
-                <Icon name="x" size={11} />
-              </button>
+                <Icon name="x" size={12} />
+              </RowButton>
             ))}
-            <button type="button" className="recall-clear" onClick={clearAll}>
+            <FamButton size="sm" variant="ghost" onClick={clearAll}>
               Clear all
-            </button>
+            </FamButton>
           </div>
         )}
       </div>
@@ -1059,57 +1066,62 @@ export function Recall({
           <ul className="recall-groups" aria-label={view === 'Topics' ? 'Topics' : 'Projects'}>
             {groupList.slice(0, allGroups ? undefined : 6).map((g) => (
               <li key={g.name}>
-                <button type="button" onClick={() => pick(choose, g.name)}>
+                <RowButton onClick={() => pick(choose, g.name)}>
                   <strong>{g.name}</strong>
                   <small>
                     {g.count} {g.count === 1 ? 'chat' : 'chats'} · {dayLabel(g.day)}
                   </small>
-                </button>
+                </RowButton>
               </li>
             ))}
           </ul>
           {groupList.length > 6 && (
-            <button
-              type="button"
+            <FamButton
+              size="sm"
+              variant="ghost"
               className="recall-more-groups"
               onClick={() => setAllGroups((all) => !all)}
             >
               {allGroups ? 'Show fewer' : `Show all ${groupList.length}`}
-            </button>
+            </FamButton>
           )}
         </>
       )}
       {view === 'Topics' && topic && page?.hits.length && related.length > 0 ? (
         <div className="recall-suggestions">
-          <small>Also discussed in these results</small>
+          <small className="fr-field-hint">Also discussed in these results</small>
           {related.map((name) => (
-            <button key={name} type="button" onClick={() => pick(setTopic, name)}>
+            <RowButton key={name} className="fr-chip" onClick={() => pick(setTopic, name)}>
               {name}
-            </button>
+            </RowButton>
           ))}
         </div>
       ) : null}
       {view === 'Projects' && page && (
-        <small>
+        <small className="fr-field-hint">
           Works in {page.workspace}. These projects are only mentioned in chats; naming one doesn’t
           give this familiar access to it.
         </small>
       )}
       {group && (view === 'Projects' || view === 'Topics') && (
         <Disclosure label={`Edit ${group}`} className="recall-edit-group">
-          <label>
-            Rename
-            <input autoComplete="off" value={rename} onChange={(e) => setRename(e.target.value)} />
-          </label>
-          <button type="button" disabled={!rename.trim()} onClick={() => refine(rename.trim())}>
-            Save name
-          </button>
+          <div className="recall-edit-row">
+            <Field label="Rename">
+              <TextInput
+                autoComplete="off"
+                value={rename}
+                onChange={(e) => setRename(e.target.value)}
+              />
+            </Field>
+            <FamButton disabled={!rename.trim()} onClick={() => refine(rename.trim())}>
+              Save name
+            </FamButton>
+          </div>
           {groupList.some((g) => g.name !== group) && (
-            <>
-              <label>
-                Merge into
+            <div className="recall-edit-row">
+              <Field label="Merge into">
                 {/* Choosing only picks: a closed menu changes on one key press. */}
-                <select value={merge} onChange={(e) => setMerge(e.target.value)}>
+                <Select value={merge} onChange={(e) => setMerge(e.target.value)}>
                   <option value="">Choose a {axis === 'topic' ? 'topic' : 'project'}…</option>
                   {groupList
                     .filter((g) => g.name !== group)
@@ -1118,24 +1130,34 @@ export function Recall({
                         {g.name}
                       </option>
                     ))}
-                </select>
-              </label>
-              <button type="button" disabled={!merge} onClick={() => refine(merge)}>
+                </Select>
+              </Field>
+              <FamButton disabled={!merge} onClick={() => refine(merge)}>
                 Merge
-              </button>
-            </>
+              </FamButton>
+            </div>
           )}
-          <button type="button" onClick={() => refine('')}>
-            Hide {group}
-          </button>
-          <small>Local history lists what you renamed, merged or hid, and undoes it.</small>
+          <FamButton size="sm" className="recall-hide" title={group} onClick={() => refine('')}>
+            <span>Hide {group}</span>
+          </FamButton>
+          <small className="fr-field-hint">
+            Local history lists what you renamed, merged or hid, and undoes it.
+          </small>
         </Disclosure>
       )}
-      {saveError && <p role="alert">Couldn’t save the memory. {saveError}</p>}
-      {partialHistory && <p>Some earlier chats can’t be searched.</p>}
+      {saveError && (
+        <InspectorNotice tone="danger" alert title="Couldn’t save the memory">
+          {plain(saveError)}
+        </InspectorNotice>
+      )}
+      {partialHistory && (
+        <small className="fr-field-hint">Some earlier chats can’t be searched.</small>
+      )}
       {/* With no results the card below says so on screen; this says it aloud. */}
       <output
-        className={page && !page.hits.length && !pending && !progress ? 'recall-tip' : undefined}
+        className={
+          page && !page.hits.length && !pending && !progress ? 'coven-sr-only' : 'fr-field-hint'
+        }
       >
         {progress ||
           (invalid || error || searchError
@@ -1147,12 +1169,16 @@ export function Recall({
                 : `No results${query.trim() ? ` for “${query.trim()}”` : ''}`)}
       </output>
       {longQuery ? (
-        <p role="alert">Shorten the search to 512 UTF-8 bytes or fewer.</p>
+        <p className="fr-field-error" role="alert">
+          Shorten the search. It holds 512 characters; accented letters and emoji count for more.
+        </p>
       ) : (
-        words(query).length > 12 && <small>Only the first 12 words are searched.</small>
+        words(query).length > 12 && (
+          <small className="fr-field-hint">Only the first 12 words are searched.</small>
+        )
       )}
       {invalidDates && (
-        <p id={`${filtersId}-error`} role="alert">
+        <p id={`${filtersId}-error`} className="fr-field-error" role="alert">
           Choose an end date on or after the start date.
         </p>
       )}
@@ -1202,9 +1228,9 @@ export function Recall({
       {/* One flat list, so a result keeps its editor when headings come or go. */}
       {days
         ? days.flatMap((day, n) => [
-            <h3 key={`day-${n}-${day.label}`} className="recall-day-heading">
+            <SectionHeading key={`day-${n}-${day.label}`} className="recall-day-heading">
               {day.label}
-            </h3>,
+            </SectionHeading>,
             // Under Today or Yesterday the time alone is enough; later headings span days.
             ...day.items.map((hit) =>
               entry(hit, day.label === 'Today' || day.label === 'Yesterday'),
@@ -1213,9 +1239,9 @@ export function Recall({
         : shown?.hits.map((hit) => entry(hit, false))}
       {!shown && !invalid && !error && !searchError && (
         <div className="recall-skeleton" aria-hidden="true">
-          <span />
-          <span />
-          <span />
+          <Skeleton />
+          <Skeleton />
+          <Skeleton />
         </div>
       )}
       {shown?.more && (
@@ -1230,14 +1256,14 @@ export function Recall({
           {pending && batch.offset ? 'Loading…' : 'Load more'}
         </FamButton>
       )}
-      <Disclosure label="Local history">
-        <p>
+      <Disclosure label="Local history" className="recall-local">
+        <p className="fr-field-hint">
           Recall reads saved chats on this device. Rebuilding keeps your corrections and
           retractions.
         </p>
         {groups?.refinements?.map(({ axis, original, replacement }) => (
-          <button
-            type="button"
+          <FamButton
+            size="sm"
             key={axis + original}
             onClick={() => {
               const ticket = navigation.current;
@@ -1251,11 +1277,11 @@ export function Recall({
             }}
           >
             {replacement ? `Separate ${original} from ${replacement}` : `Show ${original} again`}
-          </button>
+          </FamButton>
         ))}
-        <button type="button" onClick={() => retryIndex(true)}>
+        <FamButton size="sm" onClick={() => retryIndex(true)}>
           Rebuild index
-        </button>
+        </FamButton>
       </Disclosure>
     </div>
   );
