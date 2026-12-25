@@ -5,6 +5,8 @@ use std::{
     fs::File,
     io::{self, Read},
     path::{Component, Path, PathBuf},
+    sync::Mutex,
+    time::SystemTime,
 };
 
 const MAX_METADATA_BYTES: u64 = 8 * 1024 * 1024;
@@ -18,7 +20,7 @@ enum Access {
     Write,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Project {
     id: String,
@@ -34,7 +36,7 @@ struct Registry {
     projects: Vec<Project>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Grant {
     project_id: String,
@@ -42,7 +44,7 @@ struct Grant {
     access: Access,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DirectGrant {
     familiar_id: String,
@@ -50,7 +52,7 @@ struct DirectGrant {
     grant: Grant,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Group {
     id: String,
@@ -59,7 +61,7 @@ struct Group {
     project_grants: Vec<Grant>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Permissions {
     version: u32,
@@ -107,7 +109,69 @@ impl Sources {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PathStamp {
+    path: PathBuf,
+    present: Option<(u64, Option<SystemTime>)>,
+    #[cfg(unix)]
+    unix: Option<(u64, u64, i64, i64)>,
+}
+
+fn path_stamp(path: &Path) -> Option<PathStamp> {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_file() => Some(PathStamp {
+            path: path.to_path_buf(),
+            present: Some((metadata.len(), metadata.modified().ok())),
+            #[cfg(unix)]
+            unix: Some((
+                metadata.dev(),
+                metadata.ino(),
+                metadata.ctime(),
+                metadata.ctime_nsec(),
+            )),
+        }),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Some(PathStamp {
+            path: path.to_path_buf(),
+            present: None,
+            #[cfg(unix)]
+            unix: None,
+        }),
+        // Symlinks, non-files, or inspection errors must never hit the cache.
+        _ => None,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ProjectAccessCacheKey {
+    home: PathBuf,
+    stamps: [Option<PathStamp>; 4],
+}
+
+fn project_access_cache_key(home: &Path, sources: &Sources) -> Option<ProjectAccessCacheKey> {
+    let stamps = [
+        Some(path_stamp(&sources.projects)?),
+        Some(path_stamp(&sources.permissions)?),
+        match sources.legacy_projects.as_deref() {
+            Some(path) => Some(path_stamp(path)?),
+            None => None,
+        },
+        match sources.legacy_permissions.as_deref() {
+            Some(path) => Some(path_stamp(path)?),
+            None => None,
+        },
+    ];
+    Some(ProjectAccessCacheKey {
+        home: home.to_path_buf(),
+        stamps,
+    })
+}
+
+static PROJECT_ACCESS_CACHE: Mutex<Option<(ProjectAccessCacheKey, ProjectAccess)>> =
+    Mutex::new(None);
+
+#[derive(Clone, Default)]
 pub(super) struct ProjectAccess {
     projects: BTreeMap<String, Project>,
     permissions: Permissions,
@@ -119,7 +183,25 @@ impl ProjectAccess {
         // resolver without extending the native command or filesystem API.
         let home = super::home()?;
         let sources = Self::environment_sources(&home)?;
-        Self::from_sources(&sources, &home)
+        let before = project_access_cache_key(&home, &sources);
+        if let Some(ref key) = before {
+            if let Ok(guard) = PROJECT_ACCESS_CACHE.lock() {
+                if let Some((cached_key, cached)) = guard.as_ref() {
+                    if cached_key == key {
+                        return Ok(cached.clone());
+                    }
+                }
+            }
+        }
+        let loaded = Self::from_sources(&sources, &home)?;
+        if let Some(key) = before {
+            if project_access_cache_key(&home, &sources).as_ref() == Some(&key) {
+                if let Ok(mut guard) = PROJECT_ACCESS_CACHE.lock() {
+                    *guard = Some((key, loaded.clone()));
+                }
+            }
+        }
+        Ok(loaded)
     }
 
     fn environment_sources(home: &Path) -> Result<Sources, String> {
