@@ -2083,6 +2083,35 @@ test('reviews an external link before anything opens, then opens only that addre
   expect(outside).toEqual([]);
 });
 
+test('scrolls a wide table across inside its sheet, in a narrow window with larger text', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 480, height: 520 });
+  await page.addInitScript(() => {
+    localStorage.setItem('opencoven.chat.preferences.v1', JSON.stringify({ textSize: 'larger' }));
+  });
+  const table = [
+    '| Release lane | Who owns it | Where it stands | What happens next |',
+    '| --- | --- | --- | --- |',
+    '| Signed updater | Release steward | Waiting on a key | Set the public key |',
+  ].join('\n');
+  await installRuntimeFixture(page, true, `Here it is.\n\n${table}\n\nDone.`);
+  await page.goto('/');
+  const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
+  await expect(composer).toBeEnabled();
+  await composer.fill('Show me the table.');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.getByRole('button', { name: 'Expand table' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Expanded table' });
+  await expect(sheet).toBeVisible();
+  // Each column keeps its natural width, so the sheet moves and the page doesn't.
+  const across = await sheet.locator('.coven-table-dialog-body').evaluate((node) => ({
+    scrolls: node.scrollWidth > node.clientWidth + 1,
+    page: document.documentElement.scrollWidth,
+  }));
+  expect(across).toEqual({ scrolls: true, page: 480 });
+});
+
 // Chromium only: this proves the table controls in a browser, not what a desktop webview does.
 test('expands a table into a snapshot sheet and copies its exact source', async ({
   page,
