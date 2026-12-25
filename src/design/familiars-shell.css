@@ -860,8 +860,7 @@
   min-height: 24px;
 }
 
-.fr-section-heading > :first-child,
-.fr-eyebrow {
+.fr-section-heading > :first-child {
   margin: 0;
   color: var(--text-secondary);
   font-size: var(--type-small);
