@@ -817,7 +817,7 @@
 
 .fr-thinking-row {
   display: grid;
-  grid-template-columns: 22px 1fr;
+  grid-template-columns: 24px 1fr;
   gap: 12px;
   align-items: center;
 }
@@ -1692,8 +1692,29 @@
 .fr-user-body {
   max-width: 72%;
   display: grid;
+  grid-template-columns: auto minmax(0, auto);
+  align-items: center;
   gap: 6px;
   justify-items: end;
+}
+
+/* The copy control waits beside the bubble; everything else takes the full width. */
+.fr-user-body > :not(.fr-icon-btn) {
+  grid-column: 1 / -1;
+}
+
+.fr-user-body:has(> .fr-icon-btn) > .fr-bubble--user {
+  grid-column: 2;
+}
+
+.fr-user-body > .fr-icon-btn {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+/* A handed-off message has its label on the first row. */
+.fr-user-body[data-handoff] > .fr-icon-btn {
+  grid-row: 2;
 }
 
 .fr-bubble--user {
@@ -1705,8 +1726,8 @@
 
 .fr-familiar {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr);
-  gap: 8px;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 12px;
   align-items: start;
   max-width: 72%;
   margin: 0;
@@ -1727,14 +1748,13 @@
 }
 
 .fr-familiar-name {
-  color: var(--text-secondary);
+  color: var(--text-primary);
+  font-weight: 600;
 }
 
+/* A reply is the page's own text, not a box on it. */
 .fr-bubble--familiar {
-  padding: 8px 12px;
-  border-radius: var(--radius-xs) var(--radius-lg) var(--radius-lg) var(--radius-lg);
-  background: var(--bg-raised);
-  border: 1px solid var(--border-hairline);
+  padding: 0;
 }
 
 /* ------------------------------------------------------------ composer */
