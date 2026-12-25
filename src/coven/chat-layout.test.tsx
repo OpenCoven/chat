@@ -4502,6 +4502,8 @@ describe('model settings', () => {
     expect(field).toHaveAccessibleDescription(
       /Messages won't send until you correct it or clear it/,
     );
+    // The error sits in the field's label, and must not become part of its name.
+    expect(field).toHaveAccessibleName('Custom model ID');
     fireEvent.change(field, { target: { value: '' } });
     expect(field).not.toHaveAttribute('aria-invalid');
     expect(model).toHaveTextContent("use the engine's default");
@@ -4984,6 +4986,9 @@ describe('a familiar asking for permission', () => {
     expect(lines[0]).toContain('allowed turn finished.');
     expect(lines[1]).toContain('used Write: /p.txt');
     expect(lines[2]).toContain('Allowed on iPhone');
+    // The class carries each row's layout; without it the time runs into the text.
+    for (const item of within(log).getAllByRole('listitem'))
+      expect(item).toHaveClass('coven-permission-log-entry');
   });
 
   it('says when the log is empty or unreadable rather than showing nothing', async () => {

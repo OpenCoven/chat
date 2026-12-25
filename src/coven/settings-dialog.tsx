@@ -417,16 +417,7 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
           stacked
           label="Model"
           htmlFor={modelId}
-          hint={
-            validModel ? (
-              `This chat uses ${HARNESS_LABEL[harness]}, and each engine keeps its own choice. For a model that isn't listed, choose Custom model and enter its ID.`
-            ) : (
-              <span id={modelErrorId} className="coven-settings-row-error">
-                A model id starts with a letter or digit and uses only letters, digits and _ . / : +
-                -. Messages won't send until you correct it or clear it.
-              </span>
-            )
-          }
+          hint={`This chat uses ${HARNESS_LABEL[harness]}, and each engine keeps its own choice. For a model that isn't listed, choose Custom model and enter its ID.`}
           control={
             <div className="coven-model-controls">
               <Select
@@ -451,10 +442,23 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
                 <option value={CUSTOM_MODEL}>Custom model</option>
               </Select>
               {custom ? (
-                <Field label="Custom model ID">
+                <Field
+                  label="Custom model ID"
+                  error={
+                    validModel ? null : (
+                      <span id={modelErrorId}>
+                        A custom model ID starts with a letter or digit and uses only letters,
+                        digits and _ . / : + -. Messages won't send until you correct it or clear
+                        it.
+                      </span>
+                    )
+                  }
+                >
                   <TextInput
                     mono
                     id={customId}
+                    // The error is inside the label too; it describes the field, not names it.
+                    aria-label="Custom model ID"
                     type="text"
                     placeholder="provider/model"
                     spellCheck={false}
@@ -633,7 +637,10 @@ function PermissionLog({ onPermissionLog, familiarName }: SettingsDialogProps) {
           aria-label="Permission log, newest first"
         >
           {log.entries.map((entry, index) => (
-            <li key={`${entry.approvalId}-${entry.at}-${index}`}>
+            <li
+              key={`${entry.approvalId}-${entry.at}-${index}`}
+              className="coven-permission-log-entry"
+            >
               <time dateTime={new Date(entry.at).toISOString()}>
                 {new Date(entry.at).toLocaleString()}
               </time>
@@ -854,7 +861,7 @@ function AboutSection({
         />
         <RuntimeDetails
           label="Version"
-          hint="See which copy of Coven Chat uses, and copy the details for support."
+          hint="See which Coven installation Chat uses, and copy the details for support."
         />
       </Group>
       <Group title="Privacy">

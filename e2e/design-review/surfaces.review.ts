@@ -402,6 +402,62 @@ for (const scheme of SCHEMES) {
       await page.close();
     });
 
+    test(`settings permission log (${scheme}, ${size})`, async ({ browser }) => {
+      const context = await browser.newContext({
+        viewport: VIEWPORTS[size],
+        colorScheme: scheme,
+      });
+      const page = await context.newPage();
+      await installRuntimeFixture(page);
+      // The app doesn't hand Settings its log yet, so the built script is given
+      // one here. Everything drawn is still the real component and styles.
+      let wired = 0;
+      await page.route('**/assets/*.js', async (route) => {
+        const response = await route.fetch();
+        const body = (await response.text()).replace(
+          /onPermissionLog:\w+\.onPermissionLog/g,
+          () => {
+            wired += 1;
+            return 'onPermissionLog:window.__permissionLog';
+          },
+        );
+        await route.fulfill({ response, body });
+      });
+      await page.addInitScript(() => {
+        const at = Date.parse('2026-12-24T15:04:00Z');
+        const one = { approvalId: 'a', familiarId: 'fixture-familiar' };
+        const log = Promise.resolve([
+          { ...one, at, event: 'finished', outcome: 'completed' },
+          {
+            ...one,
+            at: at - 20_000,
+            event: 'action',
+            tool: 'Write',
+            detail:
+              '/Users/fixture/Documents/GitHub/OpenCoven/worktrees/release-evidence/notes/checklist.md',
+          },
+          {
+            ...one,
+            at: at - 40_000,
+            event: 'allowed',
+            device: 'iphone',
+            summary: 'Save the release checklist',
+          },
+          { ...one, at: at - 60_000, event: 'requested', summary: 'Save the release checklist' },
+        ]);
+        Object.assign(window, { __permissionLog: () => log });
+      });
+      await page.goto('/');
+      await composer(page).waitFor();
+      await page.keyboard.press('Meta+Comma');
+      const dialog = page.getByRole('dialog', { name: 'Settings' });
+      await dialog.getByRole('button', { name: 'Access', exact: true }).click();
+      if (!wired) throw new Error('The built script no longer names onPermissionLog.');
+      await dialog.getByRole('list', { name: /Permission log/ }).scrollIntoViewIfNeeded();
+      await shot(page, name('settings-permission-log'));
+      await context.close();
+    });
+
     test(`dialogs (${scheme}, ${size})`, async ({ browser }) => {
       const page = await open(browser, scheme, size, { seeded: true });
       await page.getByRole('heading', { name: 'What is left' }).waitFor();

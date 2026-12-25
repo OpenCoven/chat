@@ -18,6 +18,14 @@
   margin: 0;
 }
 
+/* Only the hand-off sheet still opens with this. It goes once #1104 lands. */
+@keyframes coven-settings-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+}
+
 /* ------------------------------------------------------------ sections */
 
 .coven-settings-nav {
@@ -286,7 +294,8 @@ p.coven-settings-brand {
 
 /* The glyph, not its box, lines up with the edge above it. */
 .coven-access-item > .coven-copy {
-  margin-inline-end: -4px;
+  justify-self: end;
+  margin-inline-end: -7px;
 }
 
 .coven-access-path {
