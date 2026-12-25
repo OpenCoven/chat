@@ -1,22 +1,7 @@
 {
-  "src/coven/approval-card.tsx": 2,
-  "src/coven/attachment-card.css": 27,
-  "src/coven/attachment-card.tsx": 5,
-  "src/coven/attachments.css": 6,
-  "src/coven/chat-lifecycle.css": 4,
-  "src/coven/chat-lifecycle.tsx": 6,
-  "src/coven/companion-panel.css": 6,
-  "src/coven/companion-panel.tsx": 2,
-  "src/coven/external-link-review.css": 8,
-  "src/coven/external-link-review.tsx": 5,
-  "src/coven/handoff-dialog.css": 15,
-  "src/coven/handoff-dialog.tsx": 2,
-  "src/coven/markdown-table.css": 5,
-  "src/coven/markdown-table.tsx": 3,
   "src/coven/mission-panel.css": 13,
   "src/coven/mission-panel.tsx": 1,
   "src/coven/mission-scopes.tsx": 3,
   "src/coven/recall.css": 36,
-  "src/coven/recall.tsx": 22,
-  "src/coven/screen-display.tsx": 2
+  "src/coven/recall.tsx": 22
 }
