@@ -4,6 +4,7 @@ import {
   type RefObject,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -209,20 +210,30 @@ export function useMentionCompletion({
     );
   }
 
+  const readSelectionRef = useRef(readSelection);
+  readSelectionRef.current = readSelection;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sync caret restoration and mention token only when value or textarea target changes.
   useLayoutEffect(() => {
     if (restoreCaret.current !== null) {
       textareaRef.current?.focus();
       textareaRef.current?.setSelectionRange(restoreCaret.current, restoreCaret.current);
       restoreCaret.current = null;
     }
-    readSelection();
-  });
+    readSelectionRef.current();
+  }, [textareaRef, value]);
 
   const token = !disabled && !composing && selection?.value === value ? selection.token : null;
+  const hasToken = token !== null;
   const tokenKey = token ? JSON.stringify([token.start, token.end, token.query]) : '';
-  const matches = token
-    ? matchContextReferences(contextReferences(familiars, familiarId), token.query)
-    : [];
+  const references = useMemo(
+    () => (hasToken ? contextReferences(familiars, familiarId) : []),
+    [hasToken, familiars, familiarId],
+  );
+  const matches = useMemo(
+    () => (token ? matchContextReferences(references, token.query) : []),
+    [token, references],
+  );
   const navigationKey = token
     ? JSON.stringify([value, tokenKey, matches.map((item) => [item.key, item.text])])
     : '';

@@ -1540,7 +1540,7 @@ describe('run attribution', () => {
     ],
   });
 
-  it('refreshes visible timestamps without revisiting undated rows on a run tick', () => {
+  it('isolates 1s run elapsed ticks from sidebar rows and refreshes timestamps on the minute clock', () => {
     vi.useFakeTimers({ now: Date.UTC(2026, 8, 20) });
     try {
       const read = vi.fn();
@@ -1549,6 +1549,7 @@ describe('run attribution', () => {
         <ChatLayout
           {...props}
           busy
+          runStartedAt={Date.now()}
           familiarId="a"
           sessionId="s-a"
           runFamiliarId="a"
@@ -1572,8 +1573,15 @@ describe('run attribution', () => {
       const bram = screen.getByRole('button', { name: 'Bram' });
       expect(bram).toHaveTextContent('now');
       read.mockClear();
+      // 1-second busy ticks update only the isolated ElapsedTime leaf, not sidebar rows.
       act(() => {
         vi.advanceTimersByTime(1000);
+      });
+      expect(screen.getByText(/· 1s/)).toBeInTheDocument();
+      expect(read).not.toHaveBeenCalled();
+      // The 60-second minute clock updates visible relative timestamps without revisiting undated rows.
+      act(() => {
+        vi.advanceTimersByTime(59_000);
       });
       expect(bram).toHaveTextContent('1m');
       expect(read).not.toHaveBeenCalled();
