@@ -1,31 +1,24 @@
 /*
- * Settings: one sheet over a blurred window. A quiet section rail on the
- * left, the section on the right as grouped cards. Depth comes from a soft
- * accent glow and layered hairlines rather than heavy fills.
+ * Settings: one sheet, its sections on the left and the current one on the
+ * right. The sheet keeps one height, so moving between sections moves nothing
+ * else. Cards, rows, fields and buttons are the shared ones; this file says
+ * where they go.
  */
-.coven-settings {
-  width: min(900px, calc(100vw - 48px));
-  height: min(620px, calc(100vh - 64px));
-  max-width: none;
-  max-height: none;
-  padding: 0;
-  border: 1px solid var(--border-strong);
-  border-radius: 20px;
-  background: var(--bg-panel);
-  color: var(--text-primary);
-  box-shadow: 0 24px 72px rgba(0, 0, 0, 0.28);
-  overflow: hidden;
+.fr-dialog.coven-settings {
+  width: min(880px, calc(100vw - 32px));
+  height: min(640px, calc(100dvh - 32px));
 }
 
-.coven-settings[open] {
-  animation: coven-settings-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+.fr-dialog.coven-settings[open] {
+  display: grid;
+  grid-template: minmax(0, 1fr) / 200px minmax(0, 1fr);
 }
 
-.coven-settings::backdrop {
-  background: rgba(5, 5, 9, 0.6);
-  backdrop-filter: blur(10px) saturate(120%);
+.coven-settings p {
+  margin: 0;
 }
 
+/* Only the hand-off sheet still opens with this. It goes once #1104 lands. */
 @keyframes coven-settings-in {
   from {
     opacity: 0;
@@ -33,43 +26,25 @@
   }
 }
 
-.coven-settings-frame {
-  display: grid;
-  grid-template-columns: 212px minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  height: 100%;
-}
+/* ------------------------------------------------------------ sections */
 
-/* The section rail. */
 .coven-settings-nav {
   display: flex;
   flex-direction: column;
+  gap: 12px;
   min-height: 0;
+  padding: 20px 12px 16px;
   overflow-y: auto;
-  gap: 18px;
-  padding: 22px 12px;
-  border-right: 1px solid var(--border-hairline);
-  background: color-mix(in srgb, var(--bg-sunken) 55%, transparent);
-}
-
-.coven-settings-brand {
-  display: grid;
-  gap: 2px;
-  padding: 0 10px;
-}
-
-.coven-settings-eyebrow {
-  color: var(--text-muted);
-  font-size: 10.5px;
-  font-weight: 500;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  border-inline-end: 1px solid var(--border-hairline);
+  background: var(--bg-base);
 }
 
 .coven-settings-heading {
-  font-size: 18px;
+  padding: 0 8px;
+  font-size: var(--type-prose);
   font-weight: 600;
-  letter-spacing: -0.015em;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
 }
 
 .coven-settings-nav ul {
@@ -80,206 +55,106 @@
   list-style: none;
 }
 
-.coven-settings-nav-item {
-  position: relative;
+.fr-row-btn.coven-settings-nav-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  height: 34px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: var(--radius-md);
   color: var(--text-secondary);
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    background var(--duration-fast, 120ms) var(--ease-standard, ease),
-    color var(--duration-fast, 120ms) var(--ease-standard, ease);
+  white-space: nowrap;
 }
 
-.coven-settings-nav-item:hover {
+.fr-row-btn.coven-settings-nav-item:hover,
+.fr-row-btn.coven-settings-nav-item[aria-current="page"] {
   background: var(--bg-hover);
   color: var(--text-primary);
 }
 
-.coven-settings-nav-item[aria-current="page"] {
-  background: var(--bg-hover);
-  color: var(--text-primary);
+.fr-row-btn.coven-settings-nav-item[aria-current="page"] {
+  font-weight: 500;
 }
 
-.coven-settings-nav-item[aria-current="page"]::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 9px;
-  bottom: 9px;
-  width: 2px;
-  border-radius: 2px;
-  background: var(--accent-presence);
-  box-shadow: none;
-}
-
-.coven-settings-nav-item:focus-visible {
-  outline: 2px solid var(--ring-focus);
-  outline-offset: 1px;
+.fr-row-btn.coven-settings-nav-item:focus-visible {
+  outline-offset: -2px;
 }
 
 .coven-settings-nav-icon {
   display: grid;
   place-items: center;
-  width: 18px;
+  width: 16px;
+}
+
+p.coven-settings-brand {
+  margin-block-start: auto;
+  padding: 0 8px;
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: var(--type-small);
 }
 
-.coven-settings-nav-item[aria-current="page"] .coven-settings-nav-icon {
-  color: var(--accent-presence);
-}
+/* ----------------------------------------------------- current section */
 
-/* The section. */
 .coven-settings-body {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  min-width: 0;
-  min-height: 0;
-}
-
-.coven-settings-head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 26px 28px 14px 32px;
-}
-
-.coven-settings-head h2 {
-  margin: 0;
-  font-size: 21px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-
-.coven-settings-head p {
-  margin: 4px 0 0;
-  color: var(--text-muted);
-  font-size: 13px;
-}
-
-.coven-settings-close {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  flex-shrink: 0;
-  padding: 0;
-  border: 1px solid var(--border-hairline);
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--bg-elevated) 70%, transparent);
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.coven-settings-close:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.coven-settings-close:focus-visible {
-  outline: 2px solid var(--ring-focus);
-  outline-offset: 2px;
-}
-
-.coven-settings-scroll {
-  display: grid;
-  grid-auto-rows: max-content;
-  align-content: start;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
-  gap: 22px;
-  padding: 6px 32px 32px;
-  overflow-y: auto;
+}
+
+.fr-dialog-body.coven-settings-scroll {
+  gap: 20px;
+  padding-inline-end: 16px;
+  padding-block-end: 24px;
+  /* The scrollbar's 8px are always kept, so cards line up in every section.
+     WebKit ignores scrollbar-gutter beside a styled scrollbar. */
+  overflow-y: scroll;
   overscroll-behavior: contain;
 }
 
-.coven-settings-scroll:focus-visible {
-  outline: 2px solid var(--ring-focus);
+.coven-settings-scroll:focus-visible,
+.coven-access-scroll:focus-visible {
+  outline: var(--ring-width) solid var(--ring-focus);
   outline-offset: -2px;
 }
 
 .coven-settings-group {
   display: grid;
   gap: 8px;
-}
-
-.coven-settings-group-title {
-  margin: 0;
-  padding-left: 2px;
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
-.coven-settings-card {
-  border: 1px solid var(--border-hairline);
-  border-radius: 12px;
-  background: var(--bg-raised);
-  overflow: hidden;
+  min-width: 0;
 }
 
 .coven-settings-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 14px 16px;
+  gap: 8px 24px;
+  padding: 12px 0;
 }
 
 .coven-settings-row + .coven-settings-row {
   border-top: 1px solid var(--border-hairline);
 }
 
-.coven-settings-row-copy {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
+/* A wide control, such as a segmented choice or a text field, sits under its label. */
+.coven-settings-row.coven-settings-row--stacked {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .coven-settings-row-label {
-  margin: 0;
-  font-size: 13.5px;
+  color: var(--text-primary);
   font-weight: 500;
 }
 
-.coven-settings-row-hint {
-  margin: 0;
+.coven-settings-row-hint,
+.coven-settings-footnote,
+.coven-settings-note {
   color: var(--text-muted);
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: var(--type-small);
 }
 
 .coven-settings-row-control {
-  flex-shrink: 0;
-}
-
-.coven-settings-row-control:empty {
-  display: none;
-}
-
-/* A wide control, such as a segmented choice or a text field, sits under its label. */
-.coven-settings-row--stacked {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 10px;
-}
-
-.coven-settings-row--stacked .coven-settings-row-control {
-  flex-shrink: 1;
   min-width: 0;
 }
 
@@ -287,425 +162,179 @@
   color: var(--color-danger);
 }
 
-.coven-model-field:has(input[aria-invalid="true"]) {
-  border-color: var(--color-danger);
+.coven-settings-note {
+  padding: 12px 0;
 }
 
-/* About › Updates (#356): the copy wraps; the actions stay on one line. */
-.coven-updates-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.coven-updates-notes {
-  margin-top: 6px;
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-.coven-updates-notes p {
-  margin: 6px 0 0;
-  white-space: pre-wrap;
-  max-height: 160px;
-  overflow: auto;
-}
+/* ------------------------------------------------------------- general */
 
-.coven-model-controls {
-  display: grid;
-  gap: 8px;
-}
-
-.coven-model-select {
-  width: 100%;
-  min-height: 34px;
-  padding: 0 12px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 10px;
-  background: var(--bg-sunken);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 13px;
-}
-
-.coven-model-select:focus-visible,
-.coven-access-scroll:focus-visible {
-  outline: 2px solid var(--ring-focus);
-  outline-offset: 2px;
-}
-
-/* A checkbox drawn as a switch. */
-.coven-switch {
-  appearance: none;
-  position: relative;
-  width: 42px;
-  height: 24px;
-  margin: 0;
-  border: 1px solid var(--border-strong);
-  border-radius: 12px;
-  background: var(--bg-sunken);
-  cursor: pointer;
-  transition:
-    background 160ms var(--ease-standard, ease),
-    border-color 160ms var(--ease-standard, ease);
-}
-
-.coven-switch::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--text-secondary);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
-  transition:
-    transform 180ms cubic-bezier(0.3, 0.7, 0.2, 1.2),
-    background 160ms var(--ease-standard, ease);
-}
-
-.coven-switch:checked {
-  border-color: color-mix(in oklch, var(--accent-presence) 70%, transparent);
-  background: color-mix(in oklch, var(--accent-presence) 70%, var(--bg-sunken));
-}
-
-.coven-switch:checked::after {
-  transform: translateX(18px);
-  background: #fff;
-}
-
-.coven-switch:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.coven-switch:focus-visible {
-  outline: 2px solid var(--ring-focus);
-  outline-offset: 2px;
-}
-
-/* Text size: four tiles, each showing its own size. */
 .coven-text-sizes {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
   margin: 0;
-  padding: 12px;
+  padding: 16px 0 12px;
   border: 0;
 }
 
 .coven-text-size {
-  position: relative;
   display: grid;
-  justify-items: center;
-  align-content: center;
-  gap: 6px;
-  height: 84px;
+  grid-template-rows: 32px auto;
+  place-items: center;
+  gap: 8px;
+  padding: 12px 8px;
   border: 1px solid var(--border-hairline);
-  border-radius: 11px;
-  background: color-mix(in srgb, var(--bg-sunken) 60%, transparent);
+  border-radius: var(--radius-md);
   color: var(--text-secondary);
   cursor: pointer;
-  transition:
-    border-color 140ms var(--ease-standard, ease),
-    background 140ms var(--ease-standard, ease);
 }
 
 .coven-text-size:hover {
   border-color: var(--border-strong);
-  color: var(--text-primary);
 }
 
 .coven-text-size[data-checked] {
-  border-color: color-mix(in oklch, var(--accent-presence) 65%, transparent);
-  background:
-    radial-gradient(
-      80% 80% at 50% 0%,
-      color-mix(in oklch, var(--accent-presence) 16%, transparent),
-      transparent
-    ), var(--bg-elevated);
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
   color: var(--text-primary);
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent-presence) 14%, transparent);
-}
-
-.coven-text-size input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.coven-text-size:has(input:focus-visible) {
-  outline: 2px solid var(--ring-focus);
-  outline-offset: 2px;
 }
 
 .coven-text-size-sample {
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: -0.02em;
   line-height: 1;
 }
 
 .coven-text-size-label {
-  font-size: 11.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--type-small);
 }
 
 .coven-text-size-preview {
-  margin: 0;
-  padding: 12px 16px 14px;
-  border-top: 1px solid var(--border-hairline);
+  padding: 0 0 16px;
   color: var(--text-secondary);
-  line-height: 1.6;
 }
 
-/* Access. */
-.coven-access-hero {
+.coven-inspector-width {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 12px 14px;
-  padding: 16px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 14px;
-  background:
-    radial-gradient(
-      100% 120% at 0% 0%,
-      color-mix(in oklch, var(--accent-presence) 10%, transparent),
-      transparent 70%
-    ), color-mix(in srgb, var(--bg-elevated) 55%, transparent);
-}
-
-.coven-access-hero-copy {
-  display: grid;
-  flex: 1;
-  gap: 2px;
-  min-width: 160px;
-}
-
-.coven-access-hero-name {
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.coven-access-hero-hint {
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.coven-access-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.coven-access-stat {
-  padding: 4px 10px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 999px;
-  background: var(--bg-sunken);
+  gap: 12px;
   color: var(--text-secondary);
-  font-size: 11.5px;
-  white-space: nowrap;
-}
-
-.coven-access-stat strong {
-  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
 
-.coven-access-stat--write strong {
-  color: var(--color-warning);
+/* --------------------------------------------------------------- model */
+
+.coven-model-controls {
+  display: grid;
+  gap: 12px;
 }
 
-.coven-access-filter {
-  display: flex;
+.fr-input.coven-model-rounds {
+  width: 112px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* -------------------------------------------------------------- access */
+
+.coven-access-hero,
+.coven-about-hero {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 12px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 10px;
-  background: var(--bg-sunken);
+  gap: 12px;
+}
+
+.coven-access-counts {
   color: var(--text-muted);
+  font-size: var(--type-small);
+  font-variant-numeric: tabular-nums;
 }
 
-.coven-access-filter:focus-within {
-  border-color: var(--border-strong);
-}
-
-.coven-access-filter input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 13px;
-}
-
-.coven-access-scroll {
-  max-height: min(22rem, 42vh);
+.fr-card.coven-access-scroll {
+  max-height: min(352px, 42vh);
   overflow-y: auto;
-  scrollbar-gutter: stable;
-  border: 1px solid var(--border-hairline);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--bg-elevated) 45%, transparent);
 }
 
-.coven-access-list {
+.coven-access-list,
+.coven-permission-log {
   margin: 0;
-  padding: 4px;
   list-style: none;
 }
 
-/* Name and access share the first line; the path gets the full second line. */
+/* The name shares a line with the access; the path runs under both. */
 .coven-access-item {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
-  grid-template-rows: auto auto;
-  column-gap: 10px;
-  row-gap: 2px;
+  grid-template-columns: minmax(0, 1fr) auto 24px;
   align-items: center;
-  padding: 10px 12px;
-  border-radius: 10px;
+  gap: 2px 8px;
+  padding: 8px 0;
 }
 
 .coven-access-item + .coven-access-item {
-  box-shadow: 0 -1px 0 var(--border-hairline);
+  border-top: 1px solid var(--border-hairline);
 }
 
-.coven-access-item:hover {
-  background: var(--bg-hover);
+.coven-access-item > .fr-pill {
+  grid-column: 2 / -1;
 }
 
-.coven-access-icon {
-  grid-row: 1 / span 2;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: var(--bg-sunken);
-  color: var(--text-muted);
+.coven-access-name,
+.coven-access-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .coven-access-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13px;
   font-weight: 500;
 }
 
-.coven-access-pill {
+/* The glyph, not its box, lines up with the edge above it. */
+.coven-access-item > .coven-copy {
   justify-self: end;
-  padding: 2px 8px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 999px;
-  color: var(--text-secondary);
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.coven-access-pill--write {
-  border-color: color-mix(in oklch, var(--color-warning) 40%, transparent);
-  background: color-mix(in oklch, var(--color-warning) 10%, transparent);
-  color: var(--color-warning);
+  margin-inline-end: -7px;
 }
 
 .coven-access-path {
-  grid-column: 2;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  grid-column: 1 / 3;
+  /* A long path keeps its end, as in the details panel (chat-app.css). */
+  direction: rtl;
+  text-align: left;
   color: var(--text-muted);
   font-family: var(--font-jetbrains-mono);
-  font-size: 11.5px;
+  font-size: var(--type-small);
 }
 
-.coven-access-copy {
-  grid-column: 3;
-  grid-row: 2;
-  justify-self: end;
-  opacity: 0;
-  transition: opacity var(--duration-fast, 120ms) var(--ease-standard, ease);
+.coven-permission-log {
+  max-height: 320px;
+  padding: 0;
+  overflow-y: auto;
 }
 
-.coven-access-item:hover .coven-access-copy,
-.coven-access-copy:focus-visible {
-  opacity: 1;
-}
-
-.coven-access-none {
-  padding: 18px 12px;
-  color: var(--text-muted);
-  font-size: 12.5px;
-  text-align: center;
-}
-
-.coven-settings-empty {
+.coven-permission-log-entry {
   display: grid;
-  justify-items: center;
-  gap: 10px;
-  padding: 36px 24px;
-  border: 1px dashed var(--border-hairline);
-  border-radius: 14px;
+  gap: 2px;
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.coven-permission-log-entry + .coven-permission-log-entry {
+  border-top: 1px solid var(--border-hairline);
+}
+
+.coven-permission-log time {
   color: var(--text-muted);
-  text-align: center;
+  font-size: var(--type-caption);
+  font-variant-numeric: tabular-nums;
 }
 
-.coven-settings-empty p {
-  max-width: 420px;
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.55;
-}
-
-.coven-settings-footnote {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-/* Devices: the companion opener reads as a button here. */
-.coven-settings-companion .coven-companion-open {
-  padding: 6px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 9px;
-  background: var(--bg-elevated);
-  font-size: 12.5px;
-}
-
-.coven-settings-companion .coven-companion-open:hover {
-  background: var(--bg-hover);
-}
-
-.coven-settings-button {
-  white-space: nowrap;
-}
-
-/* Shortcuts. */
-.coven-shortcuts {
-  padding: 4px 0;
-}
+/* ------------------------------------------------- shortcuts and about */
 
 .coven-shortcut {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 10px 16px;
-  font-size: 13px;
-}
-
-.coven-shortcut + .coven-shortcut {
-  border-top: 1px solid var(--border-hairline);
+  padding: 8px 0;
 }
 
 .coven-shortcut-keys {
@@ -713,158 +342,110 @@
   gap: 4px;
 }
 
-.coven-keycap {
-  display: inline-grid;
-  place-items: center;
-  min-width: 24px;
-  height: 24px;
-  padding: 0 7px;
-  border: 1px solid var(--border-strong);
-  border-bottom-width: 2px;
-  border-radius: 6px;
-  background: linear-gradient(180deg, var(--bg-hover), var(--bg-elevated));
-  color: var(--text-primary);
-  font-family: var(--font-inter, inherit);
-  font-size: 11.5px;
-  font-weight: 500;
-  line-height: 1;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset;
-}
-
-/* About. */
-.coven-about-hero {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 18px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 14px;
-  background:
-    radial-gradient(
-      120% 140% at 0% 50%,
-      color-mix(in oklch, var(--accent-presence) 14%, transparent),
-      transparent 70%
-    ), color-mix(in srgb, var(--bg-elevated) 50%, transparent);
-}
-
-.coven-about-hero > div {
-  display: grid;
-  gap: 2px;
-}
-
-/* The Chat app icon (assets/brand/chat-app-icon-rounded.svg) carries its own tile. */
-.coven-about-mark {
-  display: block;
-  flex: none;
-  width: 44px;
-  height: 44px;
-}
-
 .coven-about-name {
-  font-size: 16px;
+  font-size: var(--type-lead);
   font-weight: 600;
-  letter-spacing: -0.01em;
 }
 
 .coven-about-version {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-small);
   font-variant-numeric: tabular-nums;
 }
 
-/* Narrow windows: the section rail becomes a scrolling row of tabs. */
+.coven-updates-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.coven-updates-notes {
+  grid-column: 1 / -1;
+  margin: 0 -8px;
+}
+
+.coven-updates-notes p {
+  max-height: 160px;
+  padding-block: 4px 8px;
+  overflow: auto;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+}
+
+/* ------------------------------------------------------ narrow windows */
+
+/* One row of names with Close at its end, then what the section is about. */
 @media (max-width: 640px) {
-  .coven-settings {
+  .fr-dialog.coven-settings {
     width: calc(100vw - 16px);
-    height: calc(100vh - 32px);
-    border-radius: 16px;
+    height: calc(100dvh - 16px);
   }
 
-  .coven-settings-frame {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
+  .fr-dialog.coven-settings[open] {
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
   }
 
   .coven-settings-nav {
-    gap: 10px;
-    padding: 14px 12px 10px;
-    border-right: 0;
-    border-bottom: 1px solid var(--border-hairline);
+    padding: 8px 44px 8px 8px;
+    overflow: auto hidden;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--border-hairline);
+  }
+
+  .coven-settings-heading,
+  .coven-settings-brand,
+  .coven-settings-nav-icon {
+    display: none;
   }
 
   .coven-settings-nav ul {
     display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
+    justify-content: space-between;
   }
 
-  .coven-settings-nav-item {
-    width: auto;
-    white-space: nowrap;
+  .fr-row-btn.coven-settings-nav-item {
+    min-height: 28px;
+    padding: 0 6px;
+    font-size: var(--type-small);
   }
 
-  .coven-settings-nav-item[aria-current="page"]::before {
-    display: none;
+  .fr-row-btn.coven-settings-nav-item[aria-current="page"] {
+    font-weight: inherit;
   }
 
-  .coven-settings-head {
-    padding: 18px 16px 10px;
+  .fr-dialog-header.coven-settings-head {
+    padding: 12px 16px;
   }
 
-  .coven-settings-scroll {
-    padding: 4px 16px 24px;
+  /* The row above already names the section; it stays its accessible name. */
+  .coven-settings-head .fr-dialog-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .coven-settings-head .fr-dialog-tools {
+    position: absolute;
+    inset: 8px 8px auto auto;
+    margin: 0;
+  }
+
+  .fr-dialog-body.coven-settings-scroll {
+    padding-inline: 16px 8px;
   }
 
   .coven-text-sizes {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-}
 
-@media (prefers-reduced-motion: reduce) {
-  .coven-settings[open],
-  .coven-switch,
-  .coven-switch::after {
-    animation: none;
-    transition: none;
+  .coven-access-hero {
+    grid-template-columns: auto minmax(0, 1fr);
   }
-}
 
-/* The inspector width row: the number, then its reset. */
-.coven-inspector-width {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.coven-inspector-width-value {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-}
-
-.coven-permission-log {
-  display: grid;
-  gap: 8px;
-  max-height: 320px;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-
-.coven-permission-log-entry {
-  display: grid;
-  gap: 2px;
-  color: var(--text-primary);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-
-.coven-permission-log-entry time {
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
-.coven-permission-log-entry--action span {
-  font-family: var(--font-jetbrains-mono);
+  .coven-access-hero > .fr-btn {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
 }
