@@ -266,7 +266,7 @@
   max-width: none;
 }
 
-.coven-screen-expanded[open] {
+.fr-dialog.coven-screen-expanded[open] {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(120px, 1fr);

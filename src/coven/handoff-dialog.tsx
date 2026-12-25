@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { Radio, TextArea } from '../design/controls';
+import { Dialog, DialogBody, DialogFooter, DialogHeader } from '../design/dialog';
 import { FamButton } from '../design/familiars-ui';
-
+import { Notice } from '../design/inspector';
 import { FamiliarAvatar } from './familiar-avatar';
 import { briefBytes, HANDOFF_PROMPT_LIMIT_BYTES, handoffPrompt } from './handoff';
 import { closeModal, openModal } from './modal';
@@ -49,6 +51,7 @@ export function HandoffDialog({
   const [brief, setBrief] = useState(initialBrief);
   const titleId = useId();
   const briefId = useId();
+  const limitId = useId();
   const candidates = familiars.filter((familiar) => familiar.id !== from.id);
   const receiver = candidates.find((familiar) => familiar.id === to);
   const bytes = briefBytes(brief);
@@ -77,8 +80,8 @@ export function HandoffDialog({
   }
 
   return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: a click on the backdrop closes; Escape is the keyboard path, handled by the native dialog.
-    <dialog
+    // A click on the backdrop closes; Escape is the keyboard path, handled by the native dialog.
+    <Dialog
       ref={dialog}
       className="coven-handoff"
       aria-labelledby={titleId}
@@ -100,26 +103,25 @@ export function HandoffDialog({
           close();
         }}
       >
-        <header className="coven-handoff-head">
-          <h2 id={titleId}>
-            {step === 'choose' ? `Hand off from ${from.name}` : 'Review handoff'}
-          </h2>
-          <p>
-            {step === 'choose'
+        <DialogHeader
+          title={step === 'choose' ? `Hand off from ${from.name}` : 'Review handoff'}
+          titleId={titleId}
+          description={
+            step === 'choose'
               ? 'Choose a familiar and write a brief. Bring their reply back from Handoffs.'
-              : `This is exactly what ${receiver ? displayName(receiver) : 'they'} will get, in their own chat.`}
-          </p>
-        </header>
+              : `This is exactly what ${receiver ? displayName(receiver) : 'they'} will get, in their own chat.`
+          }
+        />
         {step === 'choose' ? (
-          <div className="coven-handoff-body">
+          <DialogBody>
             {candidates.length ? (
               <fieldset className="coven-handoff-choices">
-                <legend>Hand off to</legend>
-                <div className="coven-handoff-options">
+                <legend className="fr-field-label">Hand off to</legend>
+                <div className="fr-card coven-handoff-options">
                   {candidates.map((familiar, index) => (
+                    // biome-ignore lint/a11y/noLabelWithoutControl: Radio is the control.
                     <label key={familiar.id} className="coven-handoff-choice">
-                      <input
-                        type="radio"
+                      <Radio
                         name="handoff-receiver"
                         value={familiar.id}
                         checked={to === familiar.id}
@@ -131,12 +133,12 @@ export function HandoffDialog({
                         <FamiliarAvatar
                           name={displayName(familiar)}
                           avatarUrl={familiar.avatarUrl}
-                          size={22}
+                          size={24}
                         />
                       </span>
                       <span className="coven-handoff-choice-text">
                         <span className="coven-handoff-choice-name">{displayName(familiar)}</span>
-                        <span className="coven-handoff-choice-id">
+                        <span className="fr-row-hint">
                           {familiar.role ? `${familiar.id} · ${familiar.role}` : familiar.id}
                         </span>
                       </span>
@@ -150,48 +152,48 @@ export function HandoffDialog({
                 local data in Settings → About.
               </p>
             )}
-            <label className="coven-handoff-label" htmlFor={briefId}>
-              Brief
-            </label>
-            <textarea
-              id={briefId}
-              className="coven-handoff-brief"
-              value={brief}
-              rows={8}
-              onChange={(event) => setBrief(event.target.value)}
-              placeholder="What should they do, and what do they need to know?"
-            />
-            {!tooLong && bytes >= HANDOFF_PROMPT_LIMIT_BYTES * 0.8 ? (
-              <output className="coven-handoff-note">
-                {(HANDOFF_PROMPT_LIMIT_BYTES - bytes).toLocaleString('en-US')} bytes left
-              </output>
-            ) : null}
-            {tooLong ? (
-              <output className="coven-handoff-warning">
-                The brief is {bytes.toLocaleString('en-US')} bytes; a handoff carries up to{' '}
-                {HANDOFF_PROMPT_LIMIT_BYTES.toLocaleString('en-US')}. Shorten it.
-              </output>
-            ) : null}
-          </div>
+            <div className="fr-field">
+              <label className="fr-field-label" htmlFor={briefId}>
+                Brief
+              </label>
+              <TextArea
+                id={briefId}
+                className="coven-handoff-brief"
+                value={brief}
+                rows={6}
+                aria-invalid={tooLong || undefined}
+                aria-describedby={tooLong ? limitId : undefined}
+                onChange={(event) => setBrief(event.target.value)}
+                placeholder="What should they do, and what do they need to know?"
+              />
+              {!tooLong && bytes >= HANDOFF_PROMPT_LIMIT_BYTES * 0.8 ? (
+                <output className="fr-field-hint">
+                  {(HANDOFF_PROMPT_LIMIT_BYTES - bytes).toLocaleString('en-US')} bytes left
+                </output>
+              ) : null}
+              {tooLong ? (
+                <output id={limitId} className="fr-field-error">
+                  The brief is {bytes.toLocaleString('en-US')} bytes; a handoff carries up to{' '}
+                  {HANDOFF_PROMPT_LIMIT_BYTES.toLocaleString('en-US')}. Shorten it.
+                </output>
+              ) : null}
+            </div>
+          </DialogBody>
         ) : (
-          <div className="coven-handoff-body">
+          <DialogBody>
             <dl className="coven-handoff-summary">
-              <div>
-                <dt>To</dt>
-                <dd>{receiver ? `${displayName(receiver)} (${receiver.id})` : ''}</dd>
-              </div>
-              <div>
-                <dt>From</dt>
-                <dd>{`${from.name}’s chat`}</dd>
-              </div>
+              <dt>To</dt>
+              <dd>{receiver ? `${displayName(receiver)} (${receiver.id})` : ''}</dd>
+              <dt>From</dt>
+              <dd>{`${from.name}’s chat`}</dd>
             </dl>
             <pre className="coven-handoff-preview" data-handoff-focus tabIndex={-1}>
               {receiver ? handoffPrompt(from.name, from.id, brief) : ''}
             </pre>
-            {blocked ? <output className="coven-handoff-warning">{blocked}</output> : null}
-          </div>
+            {blocked ? <Notice tone="warning" title={blocked} role="status" /> : null}
+          </DialogBody>
         )}
-        <footer className="coven-handoff-actions">
+        <DialogFooter>
           {step === 'choose' ? (
             <>
               <FamButton variant="ghost" onClick={close}>
@@ -211,8 +213,8 @@ export function HandoffDialog({
               </FamButton>
             </>
           )}
-        </footer>
+        </DialogFooter>
       </form>
-    </dialog>
+    </Dialog>
   );
 }

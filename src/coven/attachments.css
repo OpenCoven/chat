@@ -1,8 +1,9 @@
 .coven-attachment-note {
-  margin: 6px 12px;
+  margin: 8px 12px;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--type-caption);
 }
+
 .coven-history-attachments {
   display: flex;
   flex-wrap: wrap;
@@ -11,43 +12,16 @@
   padding: 0;
   list-style: none;
 }
+
 .coven-history-attachments li {
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  font-size: 12px;
-}
-
-.coven-chat .oc-attachment {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  max-width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 10px;
-  background: var(--bg-panel);
-}
-
-.coven-chat .oc-attachment-icon {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 34px;
-  flex-shrink: 0;
-  border-radius: 5px;
-  background: var(--bg-elevated);
-  color: var(--accent-presence);
-}
-
-.coven-chat .oc-attachment-copy {
   min-width: 0;
+  max-width: 100%;
 }
 
-/* Cards wrap to two rows before scrolling; the padding leaves room for each
-   card's remove control, which overhangs its corner. */
+/* Cards wrap to two rows before scrolling. */
 .coven-chat .oc-composer-attachments {
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
   max-height: 156px;
   padding: 8px 8px 4px;
   overflow-y: auto;

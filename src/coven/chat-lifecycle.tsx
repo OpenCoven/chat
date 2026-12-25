@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { Dialog, DialogBody, DialogFooter, DialogHeader } from '../design/dialog';
+import { FamButton } from '../design/familiars-ui';
+import { Notice } from '../design/inspector';
 import type { ChatLifecycle } from '../lib/coven-runtime';
 import './chat-lifecycle.css';
 
@@ -18,14 +21,9 @@ export function ChatLifecycleControls({ archived, disabled, onChange }: Lifecycl
   return (
     <div className="coven-lifecycle">
       <span className="coven-archived-label">Archived · restore to send</span>
-      <button
-        type="button"
-        className="fr-btn fr-btn--secondary"
-        disabled={disabled}
-        onClick={() => onChange('active')}
-      >
+      <FamButton size="sm" disabled={disabled} onClick={() => onChange('active')}>
         Restore chat
-      </button>
+      </FamButton>
     </div>
   );
 }
@@ -44,7 +42,21 @@ export function ChatLifecycleActions({
   // Focus goes back to the Delete button once the dialog closes.
   const trigger = useRef<HTMLButtonElement>(null);
   const [confirming, setConfirming] = useState(false);
+  // `error` is the whole window's, so it counts as this deletion's only when it
+  // is there as a deletion pressed in this opening settles.
+  const attempt = useRef<'none' | 'pressed' | 'running'>('none');
+  const [failure, setFailure] = useState('');
   useEffect(() => {
+    if (pending) {
+      if (attempt.current === 'pressed') attempt.current = 'running';
+    } else if (attempt.current === 'running') {
+      attempt.current = 'none';
+      setFailure(error);
+    }
+  }, [pending, error]);
+  useEffect(() => {
+    attempt.current = 'none';
+    setFailure('');
     if (confirming) dialog.current?.showModal();
     else if (dialog.current?.open) dialog.current.close();
   }, [confirming]);
@@ -56,26 +68,21 @@ export function ChatLifecycleActions({
     <div className="coven-lifecycle-actions">
       <div className="coven-lifecycle-buttons">
         {!archived && (
-          <button
-            type="button"
-            className="fr-btn fr-btn--secondary fr-btn--sm"
-            disabled={disabled}
-            onClick={() => onChange('archived')}
-          >
+          <FamButton size="sm" disabled={disabled} onClick={() => onChange('archived')}>
             Archive chat
-          </button>
+          </FamButton>
         )}
-        <button
+        <FamButton
           ref={trigger}
-          type="button"
-          className="fr-btn fr-btn--secondary fr-btn--sm coven-lifecycle-danger"
+          variant="danger"
+          size="sm"
           disabled={disabled}
           onClick={() => setConfirming(true)}
         >
           Delete chat
-        </button>
+        </FamButton>
       </div>
-      <dialog
+      <Dialog
         ref={dialog}
         className="coven-delete-dialog"
         aria-labelledby="coven-delete-title"
@@ -105,32 +112,40 @@ export function ChatLifecycleActions({
           }
         }}
       >
-        <h2 id="coven-delete-title">Delete chat from this app?</h2>
-        <p>{title}</p>
-        <p id="coven-delete-description">
-          This permanently removes this chat and its saved local transcript from Chat. It cannot be
-          restored. Coven keeps its own record of the session. This does not cancel a running agent.
-        </p>
-        {confirming && error && <p role="alert">{error}</p>}
-        <div className="coven-delete-actions">
-          <button
-            type="button"
-            className="fr-btn fr-btn--secondary"
-            disabled={pending}
-            onClick={() => setConfirming(false)}
-          >
+        <DialogHeader
+          title="Delete chat from this app?"
+          titleId="coven-delete-title"
+          description={title}
+        />
+        <DialogBody>
+          <p id="coven-delete-description">
+            This permanently removes this chat and its saved local transcript from Chat. It cannot
+            be restored. Coven keeps its own record of the session. This does not cancel a running
+            agent.
+          </p>
+          {failure ? (
+            <Notice tone="danger" title="This chat wasn’t deleted" alert>
+              {failure}
+            </Notice>
+          ) : null}
+        </DialogBody>
+        <DialogFooter>
+          <FamButton variant="ghost" disabled={pending} onClick={() => setConfirming(false)}>
             Keep chat
-          </button>
-          <button
-            type="button"
-            className="fr-btn coven-delete-confirm"
+          </FamButton>
+          <FamButton
+            variant="danger"
             disabled={disabled}
-            onClick={() => onChange('deleted')}
+            onClick={() => {
+              attempt.current = 'pressed';
+              setFailure('');
+              onChange('deleted');
+            }}
           >
-            {pending ? 'Deleting...' : 'Delete from Chat'}
-          </button>
-        </div>
-      </dialog>
+            {pending ? 'Deleting…' : 'Delete from Chat'}
+          </FamButton>
+        </DialogFooter>
+      </Dialog>
     </div>
   );
 }
