@@ -80,6 +80,16 @@
   overflow-wrap: anywhere;
 }
 
+.coven-mission-boundary {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-inline-start: 2px solid var(--accent-presence);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--accent-presence) 9%, var(--bg-raised));
+  overflow-wrap: anywhere;
+}
+
 .coven-missions-review .fr-row {
   grid-template-columns: max-content minmax(0, 1fr);
   align-items: baseline;
