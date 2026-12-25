@@ -1,16 +1,8 @@
+/* Add context: a panel over the composer, listing familiars and workspaces. */
 .chat-context {
   min-width: 0;
-  font-size: 12px;
 }
-.chat-context-trigger,
-.chat-context-heading button {
-  background: transparent;
-  color: inherit;
-  border: 1px solid var(--border-hairline);
-  border-radius: 8px;
-  padding: 6px 10px;
-  cursor: pointer;
-}
+
 .chat-context-panel {
   position: fixed;
   inset: auto 0 16px;
@@ -20,22 +12,14 @@
   box-sizing: border-box;
   overflow-y: auto;
   padding: 12px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 14px;
-  background: var(--bg-panel);
-  color: var(--text-primary);
-  box-shadow: 0 16px 48px rgb(0 0 0 / 40%);
 }
+
+/* The picker is not modal: the page behind stays readable and clickable. The
+   panel's shadow separates it. */
 .chat-context-panel::backdrop {
-  background: rgb(0 0 0 / 15%);
+  background: transparent;
 }
-/* The picker is not modal: the page behind stays readable and clickable, so
-   on a light page it is not dimmed below AA. The panel's shadow separates it. */
-@media (prefers-color-scheme: light) {
-  .chat-context-panel::backdrop {
-    background: transparent;
-  }
-}
+
 /* Older desktop webviews retain the bounded inline picker. In the composer's
    toolbar it takes a row of its own under the controls (chat-app.css). */
 .chat-context-panel:not([popover]) {
@@ -43,124 +27,117 @@
   width: auto;
   margin: 8px 0 0;
 }
+
 .chat-context-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding-inline-start: 4px;
 }
+
+.chat-context-heading > strong {
+  font-size: var(--type-lead);
+  font-weight: 600;
+}
+
 .chat-context-panel p {
-  font-size: 12px;
-  opacity: 0.75;
-  margin: 8px 0;
+  margin: 0 4px 12px;
+  color: var(--text-secondary);
+  font-size: var(--type-small);
 }
-.chat-context-panel input {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 10px;
-  background: transparent;
-  border: 1px solid var(--border-hairline);
-  border-radius: 8px;
-  color: inherit;
-}
+
 .chat-context-options {
-  max-height: min(280px, 40dvh);
+  max-height: min(320px, 44dvh);
   overflow-y: auto;
-  margin-top: 8px;
+  margin: 4px -4px 0;
+  padding: 0 4px;
 }
+
 .chat-context-options fieldset {
   min-width: 0;
   padding: 0;
   margin: 0;
   border: 0;
 }
+
 .chat-context-group {
-  font-size: 11px;
-  font-weight: 600;
-  opacity: 0.65;
-  padding: 8px;
+  padding: 12px 4px 6px;
+  color: var(--text-secondary);
+  font-size: var(--type-small);
+  font-weight: 500;
 }
+
 .chat-context-option {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  display: grid;
+  gap: 2px;
   width: 100%;
-  text-align: left;
-  background: transparent;
-  color: inherit;
-  border: 1px solid transparent;
-  border-radius: 8px;
   padding: 8px;
-  cursor: pointer;
+  border-radius: var(--radius-md);
   overflow-wrap: anywhere;
 }
+
 .chat-context-option small {
-  opacity: 0.65;
+  color: var(--text-secondary);
+  font-size: var(--type-caption);
 }
+
+.chat-context-option:hover {
+  background: var(--bg-hover);
+}
+
 .chat-context-option[aria-selected="true"] {
-  background: rgb(127 127 127 / 12%);
-  border-color: var(--border-hairline);
+  background: var(--selected-bg);
 }
+
+/* Three portraits across, two in a narrow window. */
 .chat-context-familiar-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr));
   gap: 8px;
-  padding: 4px;
 }
+
 .chat-context-familiar {
   min-inline-size: 0;
   border: 1px solid var(--border-hairline);
-  border-radius: 11px;
-  background: transparent;
-  padding: 0;
-  cursor: pointer;
+  border-radius: var(--radius-md);
 }
-.chat-context-familiar[aria-selected="true"] {
-  border-color: var(--text-muted);
+
+.chat-context-familiar:hover {
+  border-color: var(--border-strong);
 }
+
 .chat-context-familiar[data-keyboard-active] {
-  outline: var(--ring-width, 2px) solid var(--ring-focus, currentColor);
-  outline-offset: 1px;
+  outline: var(--ring-width) solid var(--ring-focus);
+  outline-offset: -1px;
 }
+
 .chat-context-familiar .familiar-portrait {
-  block-size: 12rem;
+  block-size: 9.5rem;
 }
-.chat-context-familiar .fr-avatar {
-  font-size: 2.25rem;
-}
+
 .chat-context-familiar .familiar-portrait-panel {
   overflow: hidden;
+  padding: 8px;
+  font-size: var(--type-caption);
 }
-.chat-context-familiar .fr-avatar > span {
-  inset-block-start: 0.5rem;
-}
+
 .chat-context-familiar [data-detail] {
   min-inline-size: 0;
-  color: #ddd6e9;
   overflow: hidden;
+  color: var(--text-secondary);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .chat-context-familiar [data-detail="role"] {
-  white-space: normal;
-  color: inherit;
-  font-weight: 650;
+  color: var(--text-primary);
+  font-weight: 600;
 }
+
 .chat-context-familiar [data-detail="purpose"] {
   display: -webkit-box;
-  color: inherit;
   white-space: normal;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-.chat-context-trigger:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.chat-context button:focus-visible,
-.chat-context-panel button:focus-visible,
-.chat-context-panel input:focus-visible {
-  outline: var(--ring-width, 2px) solid var(--ring-focus, currentColor);
-  outline-offset: var(--ring-offset, 2px);
 }

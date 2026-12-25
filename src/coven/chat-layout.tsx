@@ -2469,8 +2469,8 @@ export function ChatLayout(props: ChatLayoutProps) {
           <div className="fr-composer-wrap">
             <div className="fr-composer-inner" ref={composerAreaRef}>
               {!reviewing && showLatest && (
-                <button
-                  type="button"
+                <FamButton
+                  size="sm"
                   className="coven-jump-latest"
                   onClick={() => {
                     const transcript = transcriptRef.current;
@@ -2488,7 +2488,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                       {unseen} new {unseen === 1 ? 'message' : 'messages'}
                     </span>
                   ) : null}
-                </button>
+                </FamButton>
               )}
               {quote.action}
               {approval ? (
@@ -2503,7 +2503,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                 />
               ) : null}
               {props.busy && (
-                <p className="coven-run-status">
+                <p className="coven-run-status" data-here={runHere || undefined}>
                   <output>
                     {checking
                       ? `Checking ${runName}'s saved chat…`
@@ -2629,14 +2629,14 @@ export function ChatLayout(props: ChatLayoutProps) {
                         disabled={composerDisabled || props.busy}
                       />
                       {props.onHandOff && familiar ? (
-                        <button
-                          type="button"
-                          className="chat-context-trigger"
+                        <FamButton
+                          variant="ghost"
+                          size="sm"
                           disabled={composerDisabled || props.busy}
                           onClick={() => setHandoffOpen(true)}
                         >
                           Hand off…
-                        </button>
+                        </FamButton>
                       ) : null}
                     </>
                   }
@@ -2684,6 +2684,15 @@ export function ChatLayout(props: ChatLayoutProps) {
                         <span className="coven-composer-meta-text">
                           {run.model || 'Engine default'}
                         </span>
+                        <FamIconButton
+                          icon="caret-down"
+                          size="xs"
+                          label="Model settings"
+                          title="Settings › Model"
+                          aria-haspopup="dialog"
+                          className="coven-composer-meta-settings"
+                          onClick={() => openSettings('model')}
+                        />
                       </span>
                       <span className="coven-composer-meta-item coven-composer-meta-workspace">
                         <Icon name="folder-open" size={13} />
@@ -2691,16 +2700,6 @@ export function ChatLayout(props: ChatLayoutProps) {
                           {workspace ? `${workspaceLabel}: ${workspace}` : 'No workspace reported'}
                         </span>
                       </span>
-                      <button
-                        type="button"
-                        className="coven-composer-meta-settings"
-                        aria-label="Model settings"
-                        aria-haspopup="dialog"
-                        title="Settings › Model"
-                        onClick={() => openSettings('model')}
-                      >
-                        <Icon name="sliders-horizontal" size={14} />
-                      </button>
                     </>
                   }
                 >

@@ -417,8 +417,10 @@
   box-shadow: var(--shadow-inset);
 }
 
-/* A pressable row, card or title. The caller's class lays out what is inside. */
-.fr-row-btn {
+/* A pressable row, card or title. The caller's class lays out what is inside,
+   so this has no weight and gives way to it in any order. A popover may be
+   portalled outside the shell. */
+:where(.fr-shell .fr-row-btn, .fr-popover .fr-row-btn) {
   padding: 0;
   border: 0;
   background: transparent;
