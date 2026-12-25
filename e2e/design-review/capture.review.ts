@@ -957,6 +957,7 @@ for (const scheme of SCHEMES) {
     await page.goto('/');
     await page.getByRole('button', { name: 'Show inspector', exact: true }).click();
     await page.locator('.fr-inspector').getByRole('button', { name: 'Missions' }).click();
+    await page.getByRole('button', { name: 'Mission details' }).click();
     const usage = page.getByText('450 tokens read from cache, 0 written');
     await usage.scrollIntoViewIfNeeded();
     await expect(usage).toBeInViewport();

@@ -1102,7 +1102,7 @@ test.describe('empty transcript states', () => {
     ).toBeVisible();
     // Top bar, transcript and inspector must agree. Each of these used to read
     // "Coven" -- a portrait and a name for a familiar that does not exist.
-    await expect(page.locator('.fr-thread-empty-title')).toHaveText('No familiar selected');
+    await expect(page.locator('.fr-thread-empty-title')).toHaveText('Coven isn’t connected');
     await expect(page.getByRole('button', { name: 'No familiar selected' })).toBeDisabled();
     await expect(page.locator('.fr-inspector-kind')).toHaveText('No familiar selected');
     await expect(page.locator('.fr-inspector-name')).toHaveText('Coven CLI');
@@ -1114,6 +1114,17 @@ test.describe('empty transcript states', () => {
     );
   });
 
+  test('keeps Check again whole above the composer in the smallest window', async ({ page }) => {
+    await page.setViewportSize({ width: 480, height: 520 });
+    await installRuntimeFixture(page, false, undefined, 1, undefined, false, true);
+    await page.goto('/');
+    const again = page.getByRole('main').getByRole('button', { name: 'Check again' });
+    await expect(again).toBeVisible();
+    const button = await again.boundingBox();
+    const composer = await page.locator('.fr-composer-wrap').boundingBox();
+    expect(button && composer && button.y + button.height <= composer.y).toBe(true);
+  });
+
   test('asks for a selection when the runtime is healthy and nothing is chosen', async ({
     page,
   }) => {
@@ -1122,7 +1133,9 @@ test.describe('empty transcript states', () => {
     // With no familiars at all there is nothing to select, so the copy says
     // to configure one rather than pointing at an empty list.
     await expect(
-      page.getByText('No familiars are configured in Coven yet. Configure one, then refresh.'),
+      page.getByText(
+        'No familiars are configured in Coven yet. Reopen Chat to create one in setup, or create one in Coven and choose Check for familiars.',
+      ),
     ).toBeVisible();
     await expect(page.getByText(/Select a familiar from the sidebar/)).toHaveCount(0);
     // The regression this guards: `ready` is false here because nothing is
@@ -1188,12 +1201,12 @@ test('a new install opens on first-run setup, which names each missing step', as
   await expect(
     page.getByRole('region', { name: 'Coven engine' }).getByText('Install Coven first.'),
   ).toBeVisible();
-  // Claude Code is not installed in this fixture, so setup names its installer.
+  // Not its turn yet. Claude Code's installer waits, since ChatGPT may need no terminal.
+  const signIn = page.getByRole('region', { name: 'Model sign-in' });
   await expect(
-    page
-      .getByRole('region', { name: 'Model sign-in' })
-      .getByText('curl -fsSL https://claude.ai/install.sh | bash'),
+    signIn.getByText('Sign in with Claude or ChatGPT once the engine is ready.'),
   ).toBeVisible();
+  await expect(signIn.getByText(/install\.sh/)).toHaveCount(0);
   // Without Coven there is nothing to continue to, and the chat is not mounted.
   await expect(page.getByRole('button', { name: 'Continue to Chat' })).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveCount(0);

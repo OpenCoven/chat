@@ -14,6 +14,7 @@ import {
   FileText,
   FolderOpen,
   Funnel,
+  IdentificationCard,
   Info,
   MagnifyingGlass,
   Monitor,
@@ -59,6 +60,7 @@ export type IconName =
   | 'file-text'
   | 'folder-open'
   | 'funnel'
+  | 'identification-card'
   | 'info'
   | 'magnifying-glass'
   | 'monitor'
@@ -91,6 +93,7 @@ const COMPONENTS: Record<IconName, PhosphorIcon> = {
   'file-text': FileText,
   'folder-open': FolderOpen,
   funnel: Funnel,
+  'identification-card': IdentificationCard,
   info: Info,
   'magnifying-glass': MagnifyingGlass,
   monitor: Monitor,

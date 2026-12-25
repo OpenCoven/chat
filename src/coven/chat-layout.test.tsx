@@ -17,6 +17,7 @@ import {
   PEEK_DELAY_MS,
   PEEK_MOVE_PX,
   PROMPT_LIMIT_BYTES,
+  pathEnd,
   RUNNING_PLACEHOLDER,
   runStatusText,
   sameBlock,
@@ -2247,9 +2248,9 @@ describe('sidebar filter', () => {
     expect(
       screen.getByText(/Connect to your local Coven CLI to see your familiars/),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/Configure a familiar/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Create one in Coven/)).not.toBeInTheDocument();
     rerender(<ChatLayout {...layoutProps()} connected />);
-    expect(screen.getByText(/Configure a familiar in Coven/)).toBeInTheDocument();
+    expect(screen.getByText(/Create one in Coven/)).toBeInTheDocument();
   });
 });
 
@@ -3012,18 +3013,16 @@ describe('type to compose and message copy', () => {
 describe('no familiars yet, and oversize drafts', () => {
   it('does not ask to select from an empty list', () => {
     expect(emptyThreadText(true, undefined, false)).toContain('No familiars are configured');
-    expect(composerCopy(true, undefined, false).placeholder).toContain('Configure a familiar');
+    expect(composerCopy(true, undefined, false).placeholder).toContain('Create a familiar');
     render(<ChatLayout {...layoutProps()} connected />);
     // The exact transcript sentence: the inspector's Overview opens the same way.
     expect(
-      screen.getByText('No familiars are configured in Coven yet. Configure one, then refresh.'),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/Select a familiar from the sidebar/)).not.toBeInTheDocument();
-    expect(
-      screen.getByPlaceholderText(
-        'Configure a familiar in Coven, then refresh, to send a message.',
+      screen.getByText(
+        'No familiars are configured in Coven yet. Reopen Chat to create one in setup, or create one in Coven and choose Check for familiars.',
       ),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/Select a familiar from the sidebar/)).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Create a familiar to send a message.')).toBeInTheDocument();
   });
 
   it('warns before sending a message the host would refuse', () => {
@@ -3074,7 +3073,7 @@ describe('inspector overview with no familiar', () => {
 
   it('says to configure a familiar and refresh when Coven is connected with none', () => {
     expect(overviewEmptyText(true, false)).toBe(
-      'No familiars are configured in Coven yet. Configure one, then choose Refresh local data.',
+      'No familiars are configured in Coven yet. Create one, then choose Refresh local data.',
     );
     render(<ChatLayout {...layoutProps()} connected />);
     expect(overviewCard()).toHaveTextContent(overviewEmptyText(true, false));
@@ -3141,7 +3140,7 @@ describe('inspector missions with no familiar', () => {
 
   it('says to configure a familiar and refresh when Coven is connected with none', () => {
     expect(missionsEmptyText(true, false)).toBe(
-      'No familiars are configured in Coven yet. Configure one, then choose Refresh local data to send it a mission.',
+      'No familiars are configured in Coven yet. Create one, then choose Refresh local data to send it a mission.',
     );
     const props = { ...layoutProps(), connected: true };
     render(<ChatLayout {...props} />);
@@ -3769,8 +3768,8 @@ describe('settings', () => {
     const dialog = screen.getByRole('dialog', { name: 'Settings' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Shortcuts' }));
     const shortcuts = within(dialog).getByRole('region', { name: 'Shortcuts' });
-    expect(shortcuts).toHaveTextContent('Show or hide the familiars rail');
-    expect(shortcuts).toHaveTextContent('Show or hide the inspector rail');
+    expect(shortcuts).toHaveTextContent('Show or hide the familiars sidebar');
+    expect(shortcuts).toHaveTextContent('Show or hide the details panel');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close settings' }));
     expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
   });
@@ -4205,7 +4204,7 @@ describe('inspector resizing', () => {
     expect(within(general).getByText('600px').tagName).toBe('P');
     expect(within(general).getByText('Inspector width').tagName).toBe('P');
     expect(
-      within(general).getByText(/^Drag the edge between the inspector and the conversation/)
+      within(general).getByText(/^Drag the edge between the details panel and the conversation/)
         .tagName,
     ).toBe('P');
     const reset = within(general).getByRole('button', { name: 'Reset inspector width' });
@@ -4727,6 +4726,22 @@ describe('composer stop key, running copy and details row', () => {
         }),
       ).toBeInTheDocument();
     }
+  });
+
+  it('keeps the end of a long project path, whichever way its slashes lean', () => {
+    expect(pathEnd('/Users/sage/code/chat/.worktrees/release')).toBe('…/chat/.worktrees/release');
+    expect(pathEnd('C:\\Users\\sage\\code\\chat')).toBe('…\\sage\\code\\chat');
+    expect(pathEnd('/projects/chat')).toBe('/projects/chat');
+    render(
+      <ChatLayout
+        {...running({ busy: false })}
+        familiars={[{ id: 'f', name: 'Astra', workspace: '/a/b/c/d/e' }]}
+      />,
+    );
+    // Whole in the page for screen readers, and in the tooltip.
+    const details = within(screen.getByRole('group', { name: 'Chat details' }));
+    expect(details.getByText('Familiar workspace: /a/b/c/d/e')).toBeInTheDocument();
+    expect(details.getByTitle('/a/b/c/d/e')).toHaveTextContent('Familiar workspace');
   });
 
   it('shows the real familiar, access, harness, model and workspace under the composer', () => {

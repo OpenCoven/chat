@@ -236,6 +236,9 @@ describe('Missions tab', () => {
         'Nothing ran. Coven couldn’t start the mission, and didn’t say why. Check that your saved Anthropic API key is the right one, and reinstall Claude Code 2.1.305 if it came from somewhere else. Coven also won’t start one on a computer where an organization manages Claude Code.',
       ),
     ).toBeVisible();
+    // It ended, so what was sent is folded under its outcome.
+    expect(screen.getByText('Owner')).not.toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Mission details' }));
     expect(screen.getByText('Owner')).toBeVisible();
     // The owner in words; its identifier waits under the card's Technical details.
     expect(screen.getByText('This computer’s Coven')).toBeVisible();
@@ -435,7 +438,11 @@ describe('Missions tab', () => {
       get: vi.fn().mockResolvedValue({ kind: 'view', mission }),
     });
     render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
-    expect(await screen.findByText('450 tokens read from cache, 0 written')).toBeVisible();
+    expect(await screen.findByText(/^Coven counts one report/)).toHaveTextContent(
+      'Coven counts one report from this mission. Chat can’t show it.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Mission details' }));
+    expect(screen.getByText('450 tokens read from cache, 0 written')).toBeVisible();
     expect(api.submit).not.toHaveBeenCalled();
   });
 

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Setup, SetupReport } from '../lib/setup';
 import { Onboarding } from './onboarding';
@@ -89,18 +89,23 @@ describe('first-run setup', () => {
     expect(screen.queryByText('The chat')).not.toBeInTheDocument();
     expect(within(step('Coven')).getByText('npm install -g @opencoven/cli')).toBeInTheDocument();
     expect(within(step('Coven engine')).getByText('Install Coven first.')).toBeInTheDocument();
-    expect(within(step('Model sign-in')).getByText(CURL)).toBeInTheDocument();
-    expect(within(step('Model sign-in')).getByText('Then choose Check again.')).toBeInTheDocument();
+    // Not its turn: installing Claude Code now could be for nothing if ChatGPT is the account.
+    expect(within(step('Model sign-in')).queryByText(CURL)).not.toBeInTheDocument();
+    expect(
+      within(step('Model sign-in')).getByText(
+        'Sign in with Claude or ChatGPT once the engine is ready.',
+      ),
+    ).toBeInTheDocument();
     // Coven is required: there is no way past this step yet.
     expect(screen.queryByRole('button', { name: 'Continue to Chat' })).not.toBeInTheDocument();
   });
 
   it('puts each setup command in its own paragraph so Linux screen readers get its text (#590)', async () => {
-    await renderWith(
+    const missing = (ready: boolean) =>
       setupReturning(
         report({
-          coven: { ok: false },
-          engine: { ok: false },
+          coven: { ok: ready },
+          engine: { ok: ready },
           signIn: {
             ok: false,
             engine: 'missing',
@@ -110,21 +115,23 @@ describe('first-run setup', () => {
           },
           familiar: { ok: false, count: 0 },
         }),
-      ),
-    );
+      );
     // WebKitGTK gave AT-SPI an inline element laid out as a flex item without
     // its text, so on Linux the command read as an empty section next to Copy
     // command. A paragraph holding only the command keeps its text.
     for (const [title, command] of [
       ['Coven', 'npm install -g @opencoven/cli'],
+      // Shown once its step can be acted on.
       ['Model sign-in', CURL],
     ] as const) {
+      await renderWith(missing(title === 'Model sign-in'));
       const paragraph = within(step(title)).getByText(command).closest('p');
       expect(paragraph, title).not.toBeNull();
       expect(paragraph?.textContent).toBe(command);
       expect(paragraph?.parentElement?.querySelector('button')).toHaveAccessibleName(
         'Copy command',
       );
+      cleanup();
     }
   });
 
@@ -584,7 +591,7 @@ describe('first-run setup', () => {
     expect(
       within(step('Model sign-in')).queryByRole('button', { name: 'Sign in with Claude' }),
     ).not.toBeInTheDocument();
-    expect(within(step('Model sign-in')).getByText(CURL)).toBeInTheDocument();
+    expect(within(step('Model sign-in')).queryByText(CURL)).not.toBeInTheDocument();
   });
 
   it('creates the first familiar by name and opens the chat', async () => {

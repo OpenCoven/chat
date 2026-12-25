@@ -651,6 +651,13 @@
   padding-block: 12px 16px;
 }
 
+/* Short window: an empty chat gives its padding to the way on. */
+@media (max-height: 560px) {
+  .coven-chat[data-tier] .fr-column:has(> .fr-thread-empty) {
+    padding-block: 8px;
+  }
+}
+
 .coven-chat[data-tier="compact"] .fr-user-body {
   max-width: 92%;
 }
@@ -903,6 +910,8 @@
 
 .coven-chat .coven-notice--diagnostic .coven-notice-text {
   margin: 0;
+  /* Why the run failed is the answer the reader came for. */
+  color: var(--text-primary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1183,10 +1192,10 @@
   font-weight: 600;
 }
 
-/* The path gives way first: it shrinks to an ellipsis, then wraps to its own line. */
+/* The path takes its own line before it loses any of its end. */
 .coven-composer-meta-workspace {
-  flex: 1 1 0;
-  min-width: min(8rem, 100%);
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 /* The model's own way in, beside the model it changes. */
@@ -1195,10 +1204,25 @@
 }
 
 .coven-composer-context {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.coven-composer-context-label {
+  flex: none;
+}
+
+.coven-composer-context-path {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+/* Drawn, not written: the whole line is already in the page for screen readers. */
+.coven-composer-context-path::before {
+  content: attr(data-path);
 }
 
 /* What the run is doing, over the box. Lavender while this familiar is answering. */

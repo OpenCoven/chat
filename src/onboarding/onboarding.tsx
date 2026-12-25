@@ -180,7 +180,7 @@ export function Onboarding({
           <h1>Set up Coven Chat</h1>
           <p>
             Coven Chat talks to familiars that run on this computer.
-            {phase.kind === 'failed' ? null : ' Here is what it still needs.'}
+            {onlyCheck ? null : ' Here is what it still needs.'}
           </p>
         </header>
         {phase.kind === 'checking' ? (
@@ -612,7 +612,10 @@ function SignInStep({ report, runner, place }: StepProps) {
           ) : null}
         </div>
       ) : null}
-      {signIn.claude === 'missing' ? (
+      {signIn.claude === 'missing' && !chatgpt && !report.engine.ok ? (
+        // Not its turn yet, and ChatGPT may need no terminal at all.
+        <p>Sign in with Claude or ChatGPT once the engine is ready.</p>
+      ) : signIn.claude === 'missing' ? (
         <>
           <p>
             {chatgpt

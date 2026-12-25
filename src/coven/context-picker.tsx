@@ -128,7 +128,7 @@ export function ContextPicker({
           }}
         >
           <div className="chat-context-heading">
-            <strong>Which familiar or workspace?</strong>
+            <strong>Which familiar or project?</strong>
             <FamIconButton
               icon="x"
               size="sm"
@@ -153,7 +153,7 @@ export function ContextPicker({
             aria-controls={`${id}-options`}
             aria-autocomplete="list"
             aria-activedescendant={matches.length ? `${id}-option-${activeIndex}` : undefined}
-            placeholder="Search name, ID or path; @ familiars, # workspaces"
+            placeholder="Search name, ID or path; @ familiars, # projects"
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -186,10 +186,10 @@ export function ContextPicker({
             className="chat-context-options"
           >
             {(['familiar', 'workspace'] as const).map((kind) => (
-              <fieldset key={kind} aria-label={kind === 'familiar' ? 'Familiars' : 'Workspaces'}>
+              <fieldset key={kind} aria-label={kind === 'familiar' ? 'Familiars' : 'Projects'}>
                 {matches.some((item) => item.kind === kind) ? (
                   <div className="chat-context-group">
-                    {kind === 'familiar' ? 'Familiars' : 'Workspaces'}
+                    {kind === 'familiar' ? 'Familiars' : 'Projects'}
                   </div>
                 ) : null}
                 <div className={kind === 'familiar' ? 'chat-context-familiar-grid' : undefined}>
@@ -254,7 +254,7 @@ export function ContextPicker({
               </fieldset>
             ))}
             {!matches.length ? (
-              <output>No known context matches. Try a familiar name, ID or workspace path.</output>
+              <output>No known context matches. Try a familiar name, ID or project path.</output>
             ) : null}
           </div>
         </section>

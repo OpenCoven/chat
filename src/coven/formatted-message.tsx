@@ -198,10 +198,9 @@ export function ToolActivity({ rows }: { rows: readonly ToolRow[] }) {
         className="coven-tool-group-disclosure"
         trailing={
           <>
+            {/* On screen the live row under the thread names it; aloud, this line does. */}
             {running ? (
-              <span className="coven-tool-state coven-tool-state--running">
-                Running {toolLabel(running.name)}
-              </span>
+              <span className="coven-sr-only">Running {toolLabel(running.name)}</span>
             ) : null}
             {failed ? <span className="coven-tool-state">{failed} failed</span> : null}
           </>

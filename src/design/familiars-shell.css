@@ -794,6 +794,14 @@
   outline-offset: 2px;
 }
 
+/* The panel at its usual width: a smaller step keeps clear air between six words. */
+@container (max-width: 345px) {
+  .fr-tabs .fr-segmented-option {
+    font-size: var(--type-caption);
+    letter-spacing: 0;
+  }
+}
+
 @container (max-width: 295px) {
   .fr-tabs .fr-segmented {
     display: grid;
@@ -1927,8 +1935,15 @@
   margin-top: 8px;
 }
 
+/* Short window: the way on has to fit above the composer. */
 @media (max-height: 560px) {
-  .fr-thread-empty > .fr-btn {
+  .fr-thread-empty {
+    padding-bottom: 0;
+    gap: 4px;
+  }
+
+  /* Under the install card; straight under text it keeps its space. */
+  .fr-thread-empty > :not(.fr-empty-text) + .fr-btn {
     margin-top: 0;
   }
 }

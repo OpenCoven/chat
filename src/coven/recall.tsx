@@ -249,6 +249,19 @@ export function draftQuote(draft: string, quote: string) {
   return { included: false, toggle: () => (draft ? draft + separator + quote : quote) };
 }
 
+function SaveError({ text }: { text: string }) {
+  const notice = useRef<HTMLElement>(null);
+  // It can land just past the edge of a small panel, where a failed save would look like nothing.
+  useEffect(() => {
+    if (text) notice.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [text]);
+  return (
+    <InspectorNotice ref={notice} tone="danger" alert title="Couldn’t save the memory">
+      {plain(text)}
+    </InspectorNotice>
+  );
+}
+
 function Entry({
   hit: result,
   query,
@@ -256,6 +269,7 @@ function Entry({
   today,
   onDayChange,
   open,
+  saveError,
   save,
   draft,
   onDraft,
@@ -269,6 +283,8 @@ function Entry({
   today: string;
   onDayChange: (day: string) => void;
   open: () => void;
+  /** Why this result's last memory change wasn't saved. */
+  saveError: string;
   save: (
     kind: string,
     body: string,
@@ -441,6 +457,8 @@ function Entry({
           <small className="fr-field-hint">Changing a memory keeps the original exchange.</small>
         </fieldset>
       </Disclosure>
+      {/* Right under the editor, so the answer is beside the button that was pressed. */}
+      {saveError && <SaveError text={saveError} />}
     </article>
   );
 }
@@ -480,7 +498,7 @@ export function Recall({
   const [tick, setTick] = useState(0);
   const [progress, setProgress] = useState('Preparing history…');
   const [partialHistory, setPartialHistory] = useState(false);
-  const [saveError, setSaveError] = useState('');
+  const [saveError, setSaveError] = useState({ key: '', text: '' });
   const [error, setError] = useState('');
   const [page, setPage] = useState<Page>();
   // A new search is on its way: the last results stay, dimmed, until it lands.
@@ -822,8 +840,9 @@ export function Recall({
         open={() => void open(hit)}
         draft={draft}
         onDraft={onDraft}
+        saveError={saveError.key === resultKey(hit) ? saveError.text : ''}
         save={async (kind, body, state, subject, expires) => {
-          setSaveError('');
+          setSaveError({ key: '', text: '' });
           try {
             await recall(scope, 'remember', {
               ...reference(hit),
@@ -845,7 +864,7 @@ export function Recall({
             setPage((current) => current && afterWrite(current, hit, saved));
             setTick((x) => x + 1);
           } catch (e) {
-            setSaveError(String(e));
+            setSaveError({ key: resultKey(hit), text: String(e) });
           }
         }}
       />
@@ -1009,6 +1028,9 @@ export function Recall({
                 />
               </Field>
             </div>
+            {!after && !before && (
+              <small className="fr-field-hint">No dates set, so every date is searched.</small>
+            )}
             {view === 'Timeline' && (
               <div className="recall-range">
                 <FamButton
@@ -1124,7 +1146,7 @@ export function Recall({
         </small>
       )}
       {group && (view === 'Projects' || view === 'Topics') && (
-        <Disclosure label={`Edit ${group}`} className="recall-edit-group">
+        <Disclosure label="Edit" summary={group} className="recall-edit-group">
           <div className="recall-edit-row">
             <Field label="Rename">
               <TextInput
@@ -1160,17 +1182,16 @@ export function Recall({
             </div>
           )}
           <FamButton size="sm" className="recall-hide" title={group} onClick={() => refine('')}>
-            <span>Hide {group}</span>
+            Hide<span className="coven-sr-only"> {group}</span>
           </FamButton>
           <small className="fr-field-hint">
             Local history lists what you renamed, merged or hid, and undoes it.
           </small>
         </Disclosure>
       )}
-      {saveError && (
-        <InspectorNotice tone="danger" alert title="Couldn’t save the memory">
-          {plain(saveError)}
-        </InspectorNotice>
+      {/* Another view or search can take away the result it belongs to. */}
+      {saveError.text && !page?.hits.some((hit) => resultKey(hit) === saveError.key) && (
+        <SaveError text={saveError.text} />
       )}
       {partialHistory && (
         <small className="fr-field-hint">Some earlier chats can’t be searched.</small>

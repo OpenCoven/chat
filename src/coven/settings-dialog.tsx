@@ -70,7 +70,7 @@ const SECTIONS: readonly Readonly<{
     id: 'shortcuts',
     label: 'Shortcuts',
     icon: '⌘',
-    blurb: 'Keys that work anywhere in the window.',
+    blurb: 'Keyboard shortcuts in this window.',
   },
   { id: 'about', label: 'About', icon: 'info', blurb: 'This app and the Coven CLI it talks to.' },
 ];
@@ -88,8 +88,8 @@ export function shortcutList(
   const mod = apple ? '⌘' : 'Ctrl';
   const shift = apple ? '⇧' : 'Shift';
   return [
-    { keys: [mod, '\\'], label: 'Show or hide the familiars rail' },
-    { keys: [mod, shift, '\\'], label: 'Show or hide the inspector rail' },
+    { keys: [mod, '\\'], label: 'Show or hide the familiars sidebar' },
+    { keys: [mod, shift, '\\'], label: 'Show or hide the details panel' },
     { keys: [mod, 'K'], label: 'Search familiars' },
     { keys: [mod, '['], label: 'Previous familiar' },
     { keys: [mod, ']'], label: 'Next familiar' },
@@ -98,7 +98,7 @@ export function shortcutList(
     { keys: ['⏎'], label: 'Send the message' },
     { keys: [shift, '⏎'], label: 'Start a new line' },
     { keys: ['Space'], label: 'Preview a focused attachment' },
-    { keys: ['Esc'], label: 'Close a dialog or overlaid rail' },
+    { keys: ['Esc'], label: 'Stop a run, or close a dialog or panel' },
   ];
 }
 
@@ -310,7 +310,7 @@ function GeneralSection({ preferences, onPreferences }: SettingsDialogProps) {
       <Group title="Layout">
         <Row
           label="Inspector width"
-          hint="Drag the edge between the inspector and the conversation, or focus its Resize inspector handle and use the arrow keys, Home and End. The conversation keeps at least 440px."
+          hint="Drag the edge between the details panel and the conversation, or focus its Resize inspector handle and use the arrow keys, Home and End. The conversation keeps at least 440px."
           control={
             <div className="coven-inspector-width">
               <p id={widthId}>{preferences.inspectorWidth}px</p>
@@ -520,7 +520,9 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
                 'The most rounds one message or continuation may take. A round may run tools. The default is 50. Time, tokens and cost are separate.'
               ) : (
                 <span id={budgetErrorId} className="coven-settings-row-error">
-                  Choose a whole number from 1 to 4294967295 before sending.
+                  {/^\d{10}$/.test(budgetText)
+                    ? 'That number is too large. Enter a smaller one before sending.'
+                    : 'Enter a whole number, 1 or more, before sending.'}
                 </span>
               )
             }
@@ -546,7 +548,7 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
         <Row
           label="Think longer"
           htmlFor={thinkId}
-          hint="Ask for deeper reasoning. Coven Code, Claude Code, and Antigravity use it (Antigravity maps it to reasoning effort for models without a fixed effort). Codex ignores it, so Chat doesn't send it there."
+          hint="Ask for deeper reasoning."
           control={
             <Switch
               id={thinkId}
@@ -558,7 +560,7 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
         <Row
           stacked
           label="Speed"
-          hint="How long to spend on a reply. Coven Code, Claude Code, and Antigravity use it (Antigravity maps it to reasoning effort for models without a fixed effort). Codex ignores it, so Chat doesn't send it there."
+          hint="How long to spend on a reply."
           control={
             <Segmented
               label="Speed"
@@ -570,6 +572,11 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
           }
         />
       </Group>
+      <p className="coven-settings-footnote">
+        Coven Code, Claude Code, and Antigravity use Think longer and Speed. Antigravity maps it to
+        reasoning effort for models without a fixed effort. Codex ignores it, so Chat doesn't send
+        it there.
+      </p>
       <p className="coven-settings-footnote">
         These apply to messages you send from this window. Messages sent from your iPhone use the
         engine's defaults for model, reasoning and speed. Coven Code messages from the iPhone use 50
@@ -838,8 +845,8 @@ function DevicesSection({ companion }: SettingsDialogProps) {
   return (
     <Group>
       <Row
-        label="iPhone companion"
-        hint="Chat with your familiars from your iPhone. Keep this Mac awake with Chat running, on the same local network."
+        label="Chat from your iPhone"
+        hint="Keep this Mac awake with Chat running, on the same local network."
         control={companion}
       />
       <Row

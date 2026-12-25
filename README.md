@@ -637,7 +637,8 @@ Before your first mission, the tab lists these steps in short form above the for
 4. The mission then shows Coven's state for it, such as *Waiting to start*, *Running*,
    *Finished* or *Couldn't run*, with the reason in plain words. **Cancel mission** asks Coven to
    stop one that hasn't finished, after you confirm. If Coven doesn't confirm the stop, Chat
-   keeps asking and says so.
+   keeps asking and says so. Once a mission ends, its project, files and usage fold under
+   **Mission details**. Chat shows how it ended and how many reports Coven counts, not the reports.
 
 *Outcome unknown* means Coven can't confirm how a mission ended. With Coven 0.5.3 that follows a
 cancel, a time limit, a failed run or a Coven restart while the mission was running. Coven then

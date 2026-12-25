@@ -74,6 +74,7 @@ const KIND_PILL: Record<string, [string, PillTone]> = {
 const LOCAL_OWNER = 'principal:coven-local-owner:';
 
 /** Who owns the mission in words; the exact identifier stays under Technical details. */
+/** Who holds a mission, in words; an unknown owner is named exactly. */
 function ownerText(principalId: string): string {
   return principalId.startsWith(LOCAL_OWNER) ? 'This computer’s Coven' : principalId;
 }
@@ -160,7 +161,7 @@ function unavailableNotice(
     case 'unsupported-computer':
       return {
         title: 'Missions don’t run on this computer yet',
-        body: 'This version of Coven runs missions only on Macs with Apple silicon.',
+        body: 'This version of Coven runs missions only on Macs with Apple silicon. If a newer version adds this computer, update Coven, then choose Try again.',
       };
     case 'missing-key':
       return {
@@ -697,7 +698,9 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
                   Say what {name} should look into, and choose what {name} may read.
                 </li>
                 <li>Review exactly what will be sent. Nothing is sent before Send mission.</li>
-                <li>Follow the mission below, where Coven says how it ended.</li>
+                <li>
+                  Follow the mission below. Chat shows how it ended, but can’t show its report.
+                </li>
               </ol>
             ) : null}
           </>
@@ -808,6 +811,9 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
               <span className="fr-row-value">{timeLimit} minutes</span>
             </div>
           </div>
+          <p className="fr-field-hint">
+            Chat will show how the mission ended, but can’t show its report.
+          </p>
           {/* The exact revision Coven will check, for anyone comparing it with Coven's own record. */}
           <TechnicalDetails
             detail={[
@@ -1245,6 +1251,69 @@ function MissionCard({
       </FamButton>
     </div>
   );
+  const technical = (
+    <TechnicalDetails
+      detail={[
+        `Mission ${view.missionId}`,
+        `Owner ${view.principalId}`,
+        `Format ${view.envelopeId}`,
+        ...(stale ? [unchecked] : []),
+      ]}
+    />
+  );
+  const facts = (
+    <div className="fr-rows">
+      <div className="fr-row">
+        <span className="fr-row-label">Owner</span>
+        <span className="fr-row-value">
+          <bdi>{ownerText(view.principalId)}</bdi>
+        </span>
+      </div>
+      <div className="fr-row">
+        <span className="fr-row-label">Project</span>
+        <code className="fr-row-value coven-row-value--path" title={view.projectCwd}>
+          <PathText path={view.projectCwd} />
+        </code>
+      </div>
+      <div className="fr-row">
+        <span className="fr-row-label">May read</span>
+        {view.scopes ? (
+          <ul className="fr-row-value coven-missions-scope-list">
+            {view.scopes.map((scope) => (
+              <li key={`${scope.path}:${scope.recursive}`}>
+                <ScopeText scope={scope} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <span className="fr-row-value coven-missions-wrap">
+            {view.envelopeId === OLDER_FORMAT
+              ? `Sent in an older format, ${view.envelopeId}, with no list of files`
+              : 'No files were listed'}
+          </span>
+        )}
+      </div>
+      <div className="fr-row">
+        <span className="fr-row-label">Sent</span>
+        {/* Dated as Overview dates Last activity (#809). */}
+        <time className="fr-row-value" dateTime={view.submittedAt}>
+          {formatAbsoluteTime(view.submittedAt)}
+        </time>
+      </div>
+      {view.result ? (
+        <div className="fr-row">
+          <span className="fr-row-label">Reports</span>
+          <span className="fr-row-value">{view.result.reports}</span>
+        </div>
+      ) : null}
+      {usage ? (
+        <div className="fr-row">
+          <span className="fr-row-label">Usage</span>
+          <span className="fr-row-value coven-mission-usage">{usage}</span>
+        </div>
+      ) : null}
+    </div>
+  );
   return (
     <li className="coven-mission fr-card" data-state={view.state}>
       <div className="coven-mission-head">
@@ -1275,68 +1344,32 @@ function MissionCard({
           The mission had already finished, so there was nothing to cancel.
         </p>
       ) : null}
+      {view.result?.reports ? (
+        <p className="coven-mission-reason">
+          Coven counts {view.result.reports === 1 ? 'one report' : `${view.result.reports} reports`}{' '}
+          from this mission. Chat can’t show {view.result.reports === 1 ? 'it' : 'them'}.
+        </p>
+      ) : null}
       {view.cancellation === 'lost_to_completion' ? (
         <p className="coven-mission-reason">The mission finished before the cancel reached it.</p>
       ) : null}
-      <div className="fr-rows">
-        <div className="fr-row">
-          <span className="fr-row-label">Owner</span>
-          <span className="fr-row-value">
-            <bdi>{ownerText(view.principalId)}</bdi>
-          </span>
-        </div>
-        <div className="fr-row">
-          <span className="fr-row-label">Project</span>
-          <code className="fr-row-value coven-row-value--path" title={view.projectCwd}>
-            <PathText path={view.projectCwd} />
-          </code>
-        </div>
-        <div className="fr-row">
-          <span className="fr-row-label">May read</span>
-          {view.scopes ? (
-            <ul className="fr-row-value coven-missions-scope-list">
-              {view.scopes.map((scope) => (
-                <li key={`${scope.path}:${scope.recursive}`}>
-                  <ScopeText scope={scope} />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <span className="fr-row-value coven-missions-wrap">
-              {view.envelopeId === OLDER_FORMAT
-                ? `Sent in an older format, ${view.envelopeId}, with no list of files`
-                : 'No files were listed'}
-            </span>
-          )}
-        </div>
-        <div className="fr-row">
-          <span className="fr-row-label">Sent</span>
-          {/* Dated as Overview dates Last activity (#809). */}
-          <time className="fr-row-value" dateTime={view.submittedAt}>
-            {formatAbsoluteTime(view.submittedAt)}
-          </time>
-        </div>
-        {view.result ? (
-          <div className="fr-row">
-            <span className="fr-row-label">Reports</span>
-            <span className="fr-row-value">{view.result.reports}</span>
-          </div>
-        ) : null}
-        {usage ? (
-          <div className="fr-row">
-            <span className="fr-row-label">Usage</span>
-            <span className="fr-row-value coven-mission-usage">{usage}</span>
-          </div>
-        ) : null}
-      </div>
-      <TechnicalDetails
-        detail={[
-          `Mission ${view.missionId}`,
-          `Owner ${view.principalId}`,
-          `Format ${view.envelopeId}`,
-          ...(stale ? [unchecked] : []),
-        ]}
-      />
+      {view.terminal ? (
+        // It's over, so the list reads as outcomes and the rest is a press away.
+        <>
+          <p className="coven-mission-when">
+            <time dateTime={view.submittedAt}>Sent {formatAbsoluteTime(view.submittedAt)}</time>
+          </p>
+          <Disclosure label="Mission details">
+            {facts}
+            {technical}
+          </Disclosure>
+        </>
+      ) : (
+        <>
+          {facts}
+          {technical}
+        </>
+      )}
       {stale || stopUnconfirmed || held ? (
         <div className="coven-missions-actions">
           <FamButton size="sm" onClick={onCheck}>

@@ -295,7 +295,7 @@ export function emptyThreadText(connected: boolean, familiarName?: string, anyFa
   if (!familiarName)
     return anyFamiliars
       ? 'Select a familiar from the sidebar to start a conversation.'
-      : 'No familiars are configured in Coven yet. Configure one, then refresh.';
+      : 'No familiars are configured in Coven yet. Reopen Chat to create one in setup, or create one in Coven and choose Check for familiars.';
   return `This is the start of your conversation with ${familiarName}. Send the first message below.`;
 }
 
@@ -313,7 +313,7 @@ export function overviewEmptyText(connected: boolean, anyFamiliars: boolean) {
     return 'Connect to your local Coven CLI, then choose Refresh local data to see your familiars.';
   return anyFamiliars
     ? 'Select a familiar to chat with your local Coven CLI. Every message is sent on its behalf.'
-    : 'No familiars are configured in Coven yet. Configure one, then choose Refresh local data.';
+    : 'No familiars are configured in Coven yet. Create one, then choose Refresh local data.';
 }
 
 /**
@@ -327,7 +327,7 @@ export function missionsEmptyText(connected: boolean, anyFamiliars: boolean) {
     return 'Connect to your local Coven CLI, then choose Refresh local data to send a familiar a mission.';
   return anyFamiliars
     ? 'Select a familiar to send it a mission.'
-    : 'No familiars are configured in Coven yet. Configure one, then choose Refresh local data to send it a mission.';
+    : 'No familiars are configured in Coven yet. Create one, then choose Refresh local data to send it a mission.';
 }
 
 /**
@@ -346,7 +346,7 @@ export function composerCopy(connected: boolean, familiarName?: string, anyFamil
       label: 'Message',
       placeholder: anyFamiliars
         ? 'Select a familiar to send a message.'
-        : 'Configure a familiar in Coven, then refresh, to send a message.',
+        : 'Create a familiar to send a message.',
     };
   return {
     label: `Message ${familiarName}`,
@@ -422,6 +422,15 @@ export function runStatusText(
   if (cancelling) return 'Stopping; waiting for Coven…';
   if (runningTool) return `${name} is running ${runningTool}…`;
   return `${name} is responding…`;
+}
+
+/**
+ * The last three folders of a long path. Not a CSS ellipsis at the start: WebKit
+ * draws that over the letters beside it.
+ */
+export function pathEnd(path: string): string {
+  const parts = path.split(/(?=[\\/])/);
+  return parts.length > 4 ? `…${parts.slice(-3).join('')}` : path;
 }
 
 /** The sidebar filter: name, identity, or purpose, case-insensitively. */
@@ -2079,7 +2088,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                         ? 'No matching familiars.'
                         : props.archivedFilter
                           ? 'No archived familiars.'
-                          : 'No active familiars available. Configure a familiar in Coven, then refresh.'}
+                          : 'No active familiars. Create one in Coven, then choose Check for familiars.'}
                   </span>
                   {query ? (
                     <FamButton size="sm" onClick={() => setQuery('')}>
@@ -2121,7 +2130,7 @@ export function ChatLayout(props: ChatLayoutProps) {
             <div className="fr-thread-header-lead">
               {!drawers && !inspector ? (
                 <FamIconButton
-                  icon="sidebar-simple"
+                  icon="identification-card"
                   label="Show inspector"
                   title={RIGHT_RAIL_HINT}
                   aria-keyshortcuts={RIGHT_RAIL_SHORTCUT}
@@ -2465,7 +2474,13 @@ export function ChatLayout(props: ChatLayoutProps) {
                     <FamiliarAvatar name={name} avatarUrl={familiar.avatarUrl} size={56} />
                   ) : null}
                   <span className="fr-thread-empty-title">
-                    {familiar ? `Chat with ${name}` : 'No familiar selected'}
+                    {familiar
+                      ? `Chat with ${name}`
+                      : !props.connected
+                        ? 'Coven isn’t connected'
+                        : props.familiars.length
+                          ? 'No familiar selected'
+                          : 'No familiars yet'}
                   </span>
                   {familiar?.description ? (
                     <span className="coven-thread-empty-purpose" title={familiar.description}>
@@ -2492,7 +2507,8 @@ export function ChatLayout(props: ChatLayoutProps) {
           </div>
           <div className="fr-composer-wrap">
             <div className="fr-composer-inner" ref={composerAreaRef}>
-              {!reviewing && showLatest && (
+              {/* The mention list opens over the same spot. */}
+              {!reviewing && showLatest && !mentionCompletion.suggestions && (
                 <FamButton
                   size="sm"
                   className="coven-jump-latest"
@@ -2557,7 +2573,13 @@ export function ChatLayout(props: ChatLayoutProps) {
               )}
               {props.busy && !checking && composerDisabled && (
                 <div className="coven-run-actions">
-                  <FamButton size="sm" onClick={props.onCancel} disabled={props.cancelling}>
+                  <FamButton
+                    size="sm"
+                    variant="danger"
+                    onClick={props.onCancel}
+                    disabled={props.cancelling}
+                  >
+                    <Icon name="stop-circle" size={14} />
                     Stop run
                   </FamButton>
                 </div>
@@ -2720,9 +2742,25 @@ export function ChatLayout(props: ChatLayoutProps) {
                       </span>
                       <span className="coven-composer-meta-item coven-composer-meta-workspace">
                         <Icon name="folder-open" size={13} />
-                        <span className="coven-composer-context" title={workspace}>
-                          {workspace ? `${workspaceLabel}: ${workspace}` : 'No workspace reported'}
-                        </span>
+                        {workspace ? (
+                          <>
+                            <span className="coven-sr-only">{`${workspaceLabel}: ${workspace}`}</span>
+                            {/* The end of a path says which project this is; the tooltip has it all. */}
+                            <span
+                              className="coven-composer-context"
+                              title={workspace}
+                              aria-hidden="true"
+                            >
+                              <span className="coven-composer-context-label">{workspaceLabel}</span>
+                              <bdi
+                                className="coven-composer-context-path"
+                                data-path={pathEnd(workspace)}
+                              />
+                            </span>
+                          </>
+                        ) : (
+                          <span className="coven-composer-meta-text">No workspace reported</span>
+                        )}
                       </span>
                     </>
                   }
@@ -2827,7 +2865,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                   />
                 ) : (
                   <InspectorEmpty icon="magnifying-glass" title="Recall">
-                    Open a saved conversation to explore its history.
+                    Send {name} a message first. Recall searches your chats together.
                   </InspectorEmpty>
                 ))}
               {tab === 'overview' ? (

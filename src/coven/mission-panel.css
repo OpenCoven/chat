@@ -203,6 +203,20 @@
   color: var(--text-secondary);
 }
 
+/* Folded in with the mission's own facts, a step below them. */
+.coven-mission .fr-disclosure .fr-disclosure {
+  margin: 8px -8px 0;
+}
+
+.coven-mission .fr-disclosure .fr-rows {
+  padding-top: 8px;
+}
+
+.coven-mission-when {
+  color: var(--text-muted);
+  font-size: var(--type-small);
+}
+
 /* The disclosure's own inset hangs outside, so its label meets the card's edge. */
 .coven-mission > .fr-disclosure,
 .coven-missions-review > .fr-disclosure {
