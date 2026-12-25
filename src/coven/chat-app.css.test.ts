@@ -62,8 +62,7 @@ describe('the inset frame', () => {
   });
 
   it('keeps the frame darker than the card in both schemes', () => {
-    // Dark: --bg-base (#0c0c0e) under --bg-panel (#141416).
-    // Light: --bg-sunken (#ebebef) under --bg-base (#f7f7f9).
+    // Dark: --bg-base under --bg-panel. Light: --bg-sunken under --bg-base.
     expect(light).toContain('--coven-frame-bg: var(--bg-sunken)');
     expect(light).toContain('--coven-card-bg: var(--bg-base)');
   });
@@ -89,11 +88,15 @@ describe('the inset frame', () => {
     expect(withoutShadows).not.toMatch(/\b(?:rgba?|oklch|hsla?)\(/);
   });
 
-  it('keeps the card shadow very soft: at most 0 1px 2px at a low black alpha', () => {
-    const shadows = [...frame.matchAll(/--coven-card-shadow:\s*([^;]+);/g)].map((m) => m[1]);
+  it('seats the card on the shared raised shadow, which stays very soft', () => {
+    expect(declarations(dark, '.coven-chat').get('--coven-card-shadow')).toBe(
+      'var(--shadow-raised)',
+    );
+    const tokens = readFileSync(resolve(process.cwd(), 'src/design/familiars-shell.css'), 'utf8');
+    const shadows = [...tokens.matchAll(/--shadow-raised:\s*([^;]+);/g)].map((m) => m[1]);
     expect(shadows.length).toBeGreaterThanOrEqual(2);
     for (const shadow of shadows) {
-      const parts = shadow?.match(/^0 (\d)px (\d)px rgba\(0, 0, 0, (0?\.\d+)\)$/);
+      const parts = shadow?.match(/^0 (\d)px (\d)px rgba\(\d+, \d+, \d+, (0?\.\d+)\)$/);
       expect(parts, shadow).not.toBeNull();
       const [, y, blur, alpha] = parts ?? [];
       expect(Number(y)).toBeLessThanOrEqual(1);
@@ -102,7 +105,7 @@ describe('the inset frame', () => {
     }
   });
 
-  it('paints the chat area as the card under its radial highlight', () => {
+  it('paints the chat area as the card', () => {
     const thread = declarations(dark, '.coven-chat .fr-thread');
     expect(thread.get('background-color')).toBe('var(--coven-card-bg)');
     expect(thread.get('background')).toBeUndefined();

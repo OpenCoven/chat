@@ -16,12 +16,14 @@ import {
   useState,
 } from 'react';
 import { flushSync } from 'react-dom';
+import { SearchField } from '../design/controls';
 import {
   Disclosure,
   FamButton,
   FamIconButton,
   INSPECTOR_TABS,
   type InspectorTab,
+  RowButton,
   Segmented,
   ThinkingIndicator,
   titleCase,
@@ -1036,8 +1038,7 @@ const FamiliarRow = memo(function FamiliarRow({
   const states = [state, draft ? 'unsent draft' : ''].filter(Boolean);
   const previewId = `${rowIdPrefix}-${index}-preview`;
   return (
-    <button
-      type="button"
+    <RowButton
       className="fr-conv coven-agent-row"
       style={{ '--coven-row': Math.min(index, 12) } as CSSProperties}
       aria-label={states.length ? `${item.name} (${states.join(', ')})` : item.name}
@@ -1094,7 +1095,7 @@ const FamiliarRow = memo(function FamiliarRow({
           </span>
         )}
       </span>
-    </button>
+    </RowButton>
   );
 });
 
@@ -1833,18 +1834,11 @@ export function ChatLayout(props: ChatLayoutProps) {
           } as CSSProperties
         }
       >
-        <div className="fr-grain" aria-hidden="true" />
         {scrim ? (
-          <button
-            type="button"
-            className="coven-scrim"
-            aria-label="Close panels"
-            onClick={closeDrawers}
-          />
+          <RowButton className="coven-scrim" aria-label="Close panels" onClick={closeDrawers} />
         ) : null}
         {drawers ? (
-          <button
-            type="button"
+          <RowButton
             className="coven-rail-tab coven-rail-tab--left"
             // While the scrim is up it owns the surface; a reserved tab sitting
             // over it would swallow the dismiss click.
@@ -1870,14 +1864,13 @@ export function ChatLayout(props: ChatLayoutProps) {
             <span className="coven-rail-tab-cue" aria-hidden="true">
               <Icon name="caret-right" size={14} />
             </span>
-          </button>
+          </RowButton>
         ) : null}
         {/* Rendered only in compact windows, like the left tab: a merely
             hidden tab lingered in the macOS accessibility tree after the
             window widened (#828). */}
         {drawers ? (
-          <button
-            type="button"
+          <RowButton
             className="coven-rail-tab coven-rail-tab--right"
             hidden={inspector || scrim}
             aria-label="Show inspector"
@@ -1892,7 +1885,7 @@ export function ChatLayout(props: ChatLayoutProps) {
             <span className="coven-rail-tab-cue" aria-hidden="true">
               <Icon name="caret-left" size={14} />
             </span>
-          </button>
+          </RowButton>
         ) : null}
         <aside
           ref={sidebarRef}
@@ -1937,8 +1930,7 @@ export function ChatLayout(props: ChatLayoutProps) {
           <div className="fr-sidebar-inner">
             <div className="coven-sidebar-heading">
               {drawers ? (
-                <button
-                  type="button"
+                <RowButton
                   className="fr-rail-toggle"
                   aria-label="Hide familiars"
                   aria-keyshortcuts={LEFT_RAIL_SHORTCUT}
@@ -1947,13 +1939,12 @@ export function ChatLayout(props: ChatLayoutProps) {
                 >
                   <span className="fr-rail-toggle-label">Familiars</span>
                   <Icon name="sidebar-simple" size={15} />
-                </button>
+                </RowButton>
               ) : (
                 // Off the compact tier the list folds to its avatars and its
                 // names reveal on hover or focus; this pins them open, pushing
                 // the panels over instead of covering them.
-                <button
-                  type="button"
+                <RowButton
                   className="fr-rail-toggle coven-rail-pin"
                   aria-label={
                     (sidebar ? 'Unpin familiars' : 'Pin familiars') +
@@ -1977,7 +1968,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                   <span className="coven-rail-pin-state" aria-hidden="true">
                     <Icon name="push-pin" size={14} />
                   </span>
-                </button>
+                </RowButton>
               )}
               <FamIconButton
                 icon="sliders-horizontal"
@@ -1999,48 +1990,46 @@ export function ChatLayout(props: ChatLayoutProps) {
                 }
               />
             </div>
-            <div className="coven-agent-search">
-              <Icon name="magnifying-glass" size={14} />
-              <input
-                ref={searchRef}
-                type="search"
-                aria-label="Search familiars"
-                autoComplete="off"
-                aria-keyshortcuts={SEARCH_SHORTCUT}
-                title={SEARCH_HINT}
-                placeholder="Search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.nativeEvent.isComposing) return;
-                  if (event.key === 'ArrowDown') {
-                    event.preventDefault();
-                    rowButtons()[0]?.focus();
-                  } else if (event.key === 'Enter') {
-                    const first = agents[0];
-                    if (!first || props.lifecycleBusy) return;
-                    event.preventDefault();
-                    chooseFamiliar(first.id);
-                  } else if (event.key === 'Escape' && query) {
-                    event.preventDefault();
-                    setQuery('');
-                  }
-                }}
-              />
-              {query ? (
-                <FamIconButton
-                  icon="x"
-                  size="sm"
-                  label="Clear familiar search"
-                  onClick={() => {
-                    setQuery('');
-                    searchRef.current?.focus();
-                  }}
-                />
-              ) : null}
-            </div>
+            <SearchField
+              className="coven-agent-search"
+              ref={searchRef}
+              aria-label="Search familiars"
+              aria-keyshortcuts={SEARCH_SHORTCUT}
+              title={SEARCH_HINT}
+              placeholder="Search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault();
+                  rowButtons()[0]?.focus();
+                } else if (event.key === 'Enter') {
+                  const first = agents[0];
+                  if (!first || props.lifecycleBusy) return;
+                  event.preventDefault();
+                  chooseFamiliar(first.id);
+                } else if (event.key === 'Escape' && query) {
+                  event.preventDefault();
+                  setQuery('');
+                }
+              }}
+              trailing={
+                query ? (
+                  <FamIconButton
+                    icon="x"
+                    size="xs"
+                    label="Clear familiar search"
+                    onClick={() => {
+                      setQuery('');
+                      searchRef.current?.focus();
+                    }}
+                  />
+                ) : null
+              }
+            />
             <output
-              className={query ? 'coven-search-results' : 'coven-sr-only'}
+              className={query && agents.length ? 'coven-search-results' : 'coven-sr-only'}
               aria-label="Familiar search results"
               aria-live="polite"
               aria-atomic="true"
@@ -2144,15 +2133,14 @@ export function ChatLayout(props: ChatLayoutProps) {
               {familiar ? (
                 <FamiliarAvatar name={name} avatarUrl={familiar.avatarUrl} size={24} />
               ) : null}
-              <button
-                type="button"
+              <RowButton
                 className="fr-thread-title coven-familiar-card-trigger"
                 disabled={!familiar}
                 onClick={showFamiliarCard}
                 aria-label={familiar ? `Open ${name}'s familiar card` : 'No familiar selected'}
               >
                 {familiar ? name : 'No familiar selected'}
-              </button>
+              </RowButton>
               {familiar && updated ? (
                 <time
                   className="fr-thread-familiar coven-thread-updated"
@@ -2181,7 +2169,8 @@ export function ChatLayout(props: ChatLayoutProps) {
                 onChange={props.onLifecycle}
               />
             )}
-            {(tier !== 'compact' || !sidebar) && (
+            {/* With the list in place its own Settings control is on screen; one is enough. */}
+            {!sidebar && (
               <div className="fr-thread-header-actions">
                 <FamIconButton
                   icon="sliders-horizontal"
@@ -2199,11 +2188,9 @@ export function ChatLayout(props: ChatLayoutProps) {
           <div className="coven-thread-panels">
             {findOpen ? (
               <search className="coven-find" aria-label="Find in conversation">
-                <input
+                <SearchField
                   ref={findRef}
-                  type="search"
                   aria-label="Find in conversation"
-                  autoComplete="off"
                   placeholder="Find in conversation"
                   value={findQuery}
                   onChange={(event) => {
@@ -2220,27 +2207,33 @@ export function ChatLayout(props: ChatLayoutProps) {
                       closeFind();
                     }
                   }}
+                  trailing={
+                    <>
+                      <output className="coven-find-count" aria-live="polite">
+                        {!findQuery.trim()
+                          ? ''
+                          : matches.length
+                            ? `${Math.min(findAt, matches.length - 1) + 1} of ${matches.length}`
+                            : 'No matches'}
+                      </output>
+                      <FamIconButton
+                        icon="caret-up"
+                        size="xs"
+                        label="Previous match"
+                        disabled={!matches.length}
+                        onClick={() => stepFind(-1)}
+                      />
+                      <FamIconButton
+                        icon="caret-down"
+                        size="xs"
+                        label="Next match"
+                        disabled={!matches.length}
+                        onClick={() => stepFind(1)}
+                      />
+                      <FamIconButton icon="x" size="xs" label="Close find" onClick={closeFind} />
+                    </>
+                  }
                 />
-                <output className="coven-find-count" aria-live="polite">
-                  {!findQuery.trim()
-                    ? ''
-                    : matches.length
-                      ? `${Math.min(findAt, matches.length - 1) + 1} of ${matches.length}`
-                      : 'No matches'}
-                </output>
-                <FamIconButton
-                  icon="caret-up"
-                  label="Previous match"
-                  disabled={!matches.length}
-                  onClick={() => stepFind(-1)}
-                />
-                <FamIconButton
-                  icon="caret-down"
-                  label="Next match"
-                  disabled={!matches.length}
-                  onClick={() => stepFind(1)}
-                />
-                <FamIconButton icon="x" label="Close find" onClick={closeFind} />
               </search>
             ) : null}
           </div>
@@ -2760,8 +2753,7 @@ export function ChatLayout(props: ChatLayoutProps) {
             />
           ) : null}
           <div className="fr-inspector-inner">
-            <button
-              type="button"
+            <RowButton
               className="fr-inspector-head"
               onClick={() => setInspector(false)}
               aria-label="Close inspector"
@@ -2783,7 +2775,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                 </span>
               </span>
               <Icon name="sidebar-simple" size={15} />
-            </button>
+            </RowButton>
             <div className="fr-tabs">
               <Segmented
                 options={INSPECTOR_TABS}
