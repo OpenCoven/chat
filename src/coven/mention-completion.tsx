@@ -8,6 +8,9 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { RowButton } from '../design/familiars-ui';
+import { Icon } from '../design/minimal-icons';
+import { Kbd } from '../design/surfaces';
 import type { ComposerTextareaProps } from '../ui/composer';
 import {
   type ContextFamiliar,
@@ -16,6 +19,7 @@ import {
   insertContextReference,
   matchContextReferences,
 } from './context-references';
+import { FamiliarAvatar } from './familiar-avatar';
 import './mention-completion.css';
 
 type MentionCompletionProps = Readonly<{
@@ -64,17 +68,6 @@ function MentionPanel({
     const element = panel.current;
     if (!field || !element) return;
     const anchor = field.closest('[data-slot="composer"]') ?? field;
-    const theme = getComputedStyle(field);
-    for (const property of [
-      '--bg-raised',
-      '--text-primary',
-      '--text-secondary',
-      '--border-strong',
-      '--accent-presence',
-      '--font-inter',
-    ]) {
-      element.style.setProperty(property, theme.getPropertyValue(property));
-    }
     function position() {
       if (!element) return;
       const bounds = anchor.getBoundingClientRect();
@@ -117,10 +110,12 @@ function MentionPanel({
   });
 
   return createPortal(
-    <div ref={panel} className="chat-mention-panel">
+    <div ref={panel} className="fr-popover chat-mention-panel">
       <div className="chat-mention-heading">
         <strong>{matches[0]?.kind === 'workspace' ? 'Projects' : 'Familiars'}</strong>
-        <span>Tab to insert / Esc to dismiss</span>
+        <span className="chat-mention-keys">
+          <Kbd>Tab</Kbd> to insert <Kbd>Esc</Kbd> to dismiss
+        </span>
       </div>
       <div
         ref={options}
@@ -130,11 +125,10 @@ function MentionPanel({
         className="chat-mention-options"
       >
         {matches.map((reference, index) => (
-          <button
+          <RowButton
             key={reference.key}
             ref={index === active ? selected : undefined}
             id={`${id}-${index}`}
-            type="button"
             role="option"
             tabIndex={-1}
             aria-selected={index === active}
@@ -144,14 +138,22 @@ function MentionPanel({
             onClick={() => onSelect(reference)}
           >
             <span className="chat-mention-marker" aria-hidden="true">
-              {reference.kind === 'workspace' ? '#' : '@'}
+              {reference.kind === 'workspace' ? (
+                <Icon name="folder-open" size={16} />
+              ) : (
+                <FamiliarAvatar
+                  name={reference.label}
+                  avatarUrl={reference.familiar.avatarUrl}
+                  size={24}
+                />
+              )}
             </span>
             <span className="chat-mention-copy">
               <strong>{reference.label}</strong>
               <small>{reference.detail}</small>
               {reference.kind === 'workspace' && <small>{reference.source}</small>}
             </span>
-          </button>
+          </RowButton>
         ))}
       </div>
       <div className="chat-mention-note">

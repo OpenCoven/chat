@@ -225,142 +225,13 @@
   line-height: 1.65;
 }
 
+.coven-composer-wrap {
+  min-width: 0;
+}
+
 .coven-connection {
   color: var(--text-secondary);
   font-size: var(--type-caption);
-}
-
-.coven-composer-context {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.coven-run-status {
-  display: block;
-  margin: 4px 8px 8px;
-  color: var(--accent-presence);
-  font-size: var(--type-small);
-}
-
-.coven-run-note {
-  margin: -4px 8px 8px;
-  color: var(--text-secondary);
-  font-size: var(--type-small);
-}
-
-/* Empty, it stays on the page for screen readers and takes no room. */
-.coven-run-note:empty {
-  margin: 0;
-}
-
-.coven-run-elapsed {
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.coven-jump-latest {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 auto 8px;
-  padding: 6px 12px;
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-lg);
-  background: var(--bg-elevated);
-  color: var(--text-primary);
-  font-size: var(--type-small);
-  cursor: pointer;
-  box-shadow: 0 6px 18px -10px rgba(0, 0, 0, 0.8);
-}
-
-.coven-jump-latest:hover {
-  background: var(--bg-hover);
-}
-
-.coven-jump-latest:focus-visible {
-  outline: 2px solid var(--ring-focus);
-  outline-offset: 1px;
-}
-
-.coven-jump-count {
-  padding: 1px 8px;
-  border-radius: var(--radius-md);
-  background: color-mix(in oklch, var(--accent-presence) 22%, transparent);
-  color: var(--accent-presence);
-  font-size: var(--type-caption);
-  font-variant-numeric: tabular-nums;
-}
-
-/* Quote selection waits above the composer while a passage is selected. */
-.coven-quote {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: fit-content;
-  max-width: 100%;
-  margin: 0 0 8px;
-  padding: 2px 4px 2px 4px;
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-lg);
-  background: var(--bg-elevated);
-  color: var(--text-secondary);
-  font-size: var(--type-small);
-  box-shadow: 0 6px 18px -10px rgba(0, 0, 0, 0.8);
-}
-
-.coven-quote-button {
-  min-height: 24px;
-  padding: 2px 12px;
-  border: 0;
-  border-radius: var(--radius-lg);
-  background: color-mix(in oklch, var(--accent-presence) 18%, transparent);
-  color: var(--text-primary);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.coven-quote-button:hover {
-  background: color-mix(in oklch, var(--accent-presence) 28%, transparent);
-}
-
-.coven-quote-source {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.coven-quote-note {
-  min-width: 0;
-  padding-left: 6px;
-  color: var(--text-primary);
-}
-
-.coven-quote-dismiss {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: var(--radius-lg);
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.coven-quote-dismiss:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.coven-quote-button:focus-visible,
-.coven-quote-dismiss:focus-visible {
-  outline: 2px solid var(--ring-focus);
-  outline-offset: 1px;
 }
 
 /* The tool turn's header counts what the list below holds, folded or not. */
@@ -412,23 +283,12 @@
   overscroll-behavior: contain;
 }
 
-.coven-composer-wrap {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
-
 .coven-chat .fr-sidebar-inner {
   width: 100%;
 }
 
 .coven-chat .fr-inspector-inner {
   min-width: 0;
-}
-
-.coven-chat .oc-send-options {
-  display: none;
 }
 
 .coven-chat .coven-message {
@@ -998,27 +858,6 @@
   pointer-events: none;
 }
 
-/*
- * The composer is one line tall until the draft grows, but its placeholder
- * names the familiar and can be long; wrapped, its second line was clipped
- * under the composer's own controls. It stays on one line and is cut at the
- * field's edge; the field's label still carries the whole text.
- */
-.coven-chat .oc-composer-field::placeholder {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/*
- * Destructive buttons (Stop run) set their label in the danger colour over a
- * tint of itself, 4.3:1. The label takes the same lift toward the primary
- * text that the error notice uses, which clears 4.5:1.
- */
-.coven-chat [data-slot="button"][data-variant="destructive"] {
-  color: color-mix(in oklch, var(--color-danger) 70%, var(--text-primary));
-}
-
 /* A partial history says so, with the control that reads further back. */
 .coven-chat .coven-history-notice {
   display: flex;
@@ -1127,12 +966,10 @@
 /* ------------------------------------------------------------- composer */
 
 /*
- * The composer follows Cave's: one framed box holding the field, a toolbar
- * (attach and Add context as outlined small-caps pills on the left; Send, or
- * the "esc · stop" pill during a run, on the right), and, past a hairline, a
- * row of what Chat knows about where the message goes. The vendored rules in
- * ui.css sit at :where() weight, so these win without fighting them; the
- * focus and warning states they would otherwise hide are restated here.
+ * One box: the field, a toolbar (attach, Add context and Hand off on the left;
+ * Send, or "esc · stop" during a run, on the right) and, past a hairline, what
+ * Chat knows about where the message goes. The buttons are the app's own; this
+ * only places them. The vendored rules in ui.css sit at :where() weight.
  */
 .coven-chat .coven-compact-composer {
   /* WebKit can retain stale intrinsic grid-row heights after a resize until
@@ -1142,22 +979,22 @@
   border-color: var(--border-hairline);
   border-radius: var(--radius-lg);
   background: var(--bg-raised);
-  box-shadow:
-    0 12px 32px color-mix(in oklch, var(--bg-panel) 52%, transparent),
-    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  box-shadow: var(--shadow-raised);
 }
 
-/* A full-strength 2px ring (border plus 1px spread), as ui.css draws it. */
+/* Hover firms the edge, as it does on every other field. */
+.coven-chat .coven-compact-composer:hover {
+  border-color: var(--border-strong);
+}
+
+/* A full-strength 2px ring: the border plus a 1px spread. */
 .coven-chat .coven-compact-composer:focus-within {
   border-color: var(--ring-focus);
-  box-shadow:
-    0 0 0 1px var(--ring-focus),
-    0 0 0 4px color-mix(in srgb, var(--ring-focus) 12%, transparent),
-    0 16px 40px -16px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 0 0 1px var(--ring-focus);
 }
 
 .coven-chat .coven-compact-composer[data-tone="warning"] {
-  border-color: color-mix(in oklch, var(--color-warning) 50%, transparent);
+  border-color: var(--warning-border);
 }
 
 .coven-chat
@@ -1174,9 +1011,22 @@
   line-height: 24px;
 }
 
+/*
+ * The composer is one line tall until the draft grows, but its placeholder
+ * names the familiar and can be long; wrapped, its second line was clipped
+ * under the composer's own controls. It stays on one line and is cut at the
+ * field's edge; the field's label still carries the whole text.
+ */
+.coven-chat .oc-composer-field::placeholder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .coven-chat .coven-compact-composer .oc-composer-toolbar {
+  gap: 4px;
   min-height: 32px;
-  padding: 0 8px 6px;
+  padding: 0 8px 8px;
 }
 
 /* The left cluster lays its controls straight into the toolbar row, so an
@@ -1190,49 +1040,12 @@
   order: 1;
 }
 
-/* Cave's Tools pill: outlined, small caps, the technical face. */
-.coven-chat .coven-compact-composer
-  :is(.oc-composer-bar > [data-slot="button"], .chat-context-trigger) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: color-mix(in oklch, var(--bg-panel) 94%, var(--bg-base));
-  box-shadow: inset 0 1px 0 color-mix(in oklch, var(--text-primary) 8%, transparent);
-  color: var(--text-secondary);
-  font-family: var(--font-jetbrains-mono);
-  font-size: var(--type-caption);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  line-height: 1;
-  text-transform: uppercase;
-  cursor: pointer;
-}
-
-.coven-chat .coven-compact-composer .oc-composer-bar > [data-slot="button"][data-size="icon"] {
-  width: 28px;
-  padding: 0;
-}
-
-.coven-chat
-  .coven-compact-composer
-  :is(.oc-composer-bar > [data-slot="button"], .chat-context-trigger):hover:not(:disabled) {
-  border-color: color-mix(in oklch, var(--accent-presence) 48%, var(--border-strong));
-  background: color-mix(in oklch, var(--bg-panel) 94%, var(--bg-base));
+.coven-chat .chat-context-trigger[aria-expanded="true"] {
+  background: var(--bg-hover);
   color: var(--text-primary);
 }
 
-.coven-chat .coven-compact-composer .chat-context-trigger[aria-expanded="true"] {
-  border-color: var(--accent-presence);
-  background: color-mix(in oklch, var(--accent-presence) 14%, transparent);
-  color: var(--accent-presence);
-}
-
-/* The byte-limit warning sits after the pills and wraps rather than pushing Send out. */
+/* The byte-limit warning sits after the controls and wraps rather than pushing Send out. */
 .coven-chat .coven-compact-composer .oc-composer-warning {
   flex: 1 1 12rem;
   min-width: 0;
@@ -1244,68 +1057,32 @@
   overflow: visible;
 }
 
-/*
- * Send at rest, from Cave's composer: a 32px square in the emphasized role,
- * a lavender outline over an 18% lavender tint, never a solid fill
- * (docs/design-authority.md). It is disabled until there is something to send.
- */
-.coven-chat .coven-compact-composer .oc-send-main[data-size="icon"] {
-  width: 32px;
-  height: 32px;
-  border-color: var(--accent-presence);
-  border-radius: var(--radius-md);
-  background: color-mix(in oklch, var(--accent-presence) 18%, transparent);
-  box-shadow: none;
+.coven-chat .oc-send-main:not(:disabled) {
   color: var(--accent-presence);
 }
 
-.coven-chat .coven-compact-composer .oc-send-main[data-size="icon"]:hover {
-  background: color-mix(in oklch, var(--accent-presence) 26%, transparent);
-}
-
-.coven-chat .coven-compact-composer .oc-send-main[data-size="icon"]:disabled {
-  background: transparent;
-  opacity: 0.4;
-}
-
-/*
- * Stop during a run, from Cave's composer: a solid salmon "esc · stop" pill.
- * Its label takes the shell's on-danger foreground, at 4.5:1 or better in
- * both schemes (familiars-shell.css.test.ts).
- */
-.coven-chat .coven-compact-composer .oc-send-stop[data-shortcut] {
-  min-width: 0;
-  height: 32px;
-  padding-inline: 12px;
+/* Nothing to send yet: the arrow alone, so an empty composer has no button shouting. */
+.coven-chat .oc-send-main:disabled {
   border-color: transparent;
-  border-radius: var(--radius-md);
-  background: var(--color-danger);
-  color: var(--color-danger-foreground);
-  font-family: var(--font-jetbrains-mono);
-  font-size: var(--type-caption);
-  font-weight: 600;
-  white-space: nowrap;
+  background: var(--bg-hover);
+  box-shadow: none;
 }
 
-.coven-chat .coven-compact-composer .oc-send-stop[data-shortcut]:hover {
-  background: color-mix(in oklch, var(--color-danger) 88%, var(--text-primary));
+.coven-chat .oc-send-stop[data-shortcut] {
+  min-width: 0;
+  gap: 4px;
 }
 
-/* Under the drop overlay the pill falls back to the destructive tint, so its
-   label reads against the overlay that covers it, not a fill the overlay hides. */
-.coven-chat .fr-thread[data-dragging] .coven-compact-composer .oc-send-stop[data-shortcut] {
-  border-color: color-mix(in oklch, var(--color-danger) 35%, transparent);
-  background: transparent;
-  color: color-mix(in oklch, var(--color-danger) 70%, var(--text-primary));
+.coven-chat .oc-send-options {
+  display: none;
 }
 
-/* The details row: Cave's footer band, one tone deeper than the box. */
+/* What the message runs on: facts, one step quieter than the controls. */
 .coven-chat .coven-compact-composer .oc-composer-meta {
-  gap: 4px 12px;
-  min-height: 32px;
-  padding: 4px 8px 4px 12px;
-  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
-  background: color-mix(in oklch, var(--bg-base) 62%, transparent);
+  gap: 4px 16px;
+  min-height: 36px;
+  padding: 4px 16px;
+  color: var(--text-muted);
   font-size: var(--type-small);
 }
 
@@ -1353,86 +1130,144 @@
   min-width: min(8rem, 100%);
 }
 
+/* The model's own way in, beside the model it changes. */
 .coven-composer-meta-settings {
-  display: inline-grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 24px;
-  height: 24px;
-  margin-inline-start: auto;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
+  margin: 0 -6px 0 -4px;
 }
 
-.coven-composer-meta-settings:hover:not(:disabled) {
-  background: var(--bg-hover);
-  color: var(--text-primary);
+.coven-composer-context {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.coven-composer-meta-settings:focus-visible {
-  outline: var(--ring-width) solid var(--ring-focus);
-  outline-offset: var(--ring-offset);
-}
-
-.coven-composer-meta-settings:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-
-.coven-approval {
-  display: grid;
-  gap: 6px;
-  margin: 0 0 8px;
-  padding: 12px 16px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--bg-raised);
-}
-
-.coven-approval-heading {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: var(--type-body);
-  font-weight: 600;
-}
-
-.coven-approval-summary {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: var(--type-body);
-  overflow-wrap: anywhere;
-}
-
-.coven-approval-reason,
-.coven-approval-scope,
-.coven-approval-hint {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: var(--type-small);
-  overflow-wrap: anywhere;
-}
-
-.coven-approval-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 4px;
-}
-
+/* What the run is doing, over the box. Lavender while this familiar is answering. */
+.coven-run-status,
+.coven-run-note,
 .coven-composer-note {
-  margin: 0 4px 8px;
+  margin: 0 16px 8px;
   color: var(--text-secondary);
   font-size: var(--type-small);
+}
+
+.coven-run-status[data-here] {
+  color: var(--accent-presence);
+}
+
+.coven-run-note {
+  margin-top: -4px;
+}
+
+/* Empty, it stays on the page for screen readers and takes no room. */
+.coven-run-note:empty {
+  margin: 0;
+}
+
+.coven-run-elapsed {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .coven-run-actions {
   display: flex;
   justify-content: flex-end;
   margin: 0 0 8px;
+}
+
+/* A small floating control: Jump to latest, and the offer to quote a selection. */
+.coven-chat .coven-jump-latest,
+.coven-quote {
+  border-color: var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-floating);
+}
+
+.coven-chat .coven-jump-latest {
+  display: flex;
+  margin: 0 auto 8px;
+  padding: 0 12px;
+}
+
+.coven-chat .coven-jump-latest:hover {
+  background: var(--bg-hover);
+}
+
+.coven-jump-count {
+  color: var(--accent-presence);
+  font-variant-numeric: tabular-nums;
+}
+
+.coven-quote {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 0 8px;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+  font-size: var(--type-small);
+}
+
+.coven-quote .coven-quote-button,
+.coven-quote .coven-quote-dismiss {
+  border-radius: var(--radius-pill);
+}
+
+.coven-quote-source {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.coven-quote-note {
+  min-width: 0;
+  padding: 4px 0 4px 12px;
+  color: var(--text-primary);
+}
+
+/* A familiar asks before it acts. */
+.coven-approval {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+}
+
+.coven-approval :is(h2, p) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.coven-approval-heading {
+  color: var(--text-primary);
+  font-size: var(--type-lead);
+  font-weight: 600;
+}
+
+.coven-approval-summary {
+  color: var(--text-primary);
+}
+
+.coven-approval-reason,
+.coven-approval-scope,
+.coven-approval-hint {
+  color: var(--text-secondary);
+  font-size: var(--type-small);
+}
+
+.coven-approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
 }
 
 /* --------------------------------------------------------- inspector resize */
@@ -1511,11 +1346,6 @@
   color: var(--text-muted);
   font-size: var(--type-caption);
   font-variant-numeric: tabular-nums;
-}
-
-.coven-chat .oc-send-main:not([data-size="icon"]) {
-  min-width: 76px;
-  border-radius: var(--radius-md);
 }
 
 @media (pointer: coarse) {

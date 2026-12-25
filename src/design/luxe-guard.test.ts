@@ -19,7 +19,14 @@ const ROOT = process.cwd();
 const TOKENS = 'src/design/familiars-shell.css';
 
 /** Exact text a file may keep, and why. */
-const EXCEPTIONS: Readonly<Record<string, readonly { text: string; why: string }[]>> = {};
+const EXCEPTIONS: Readonly<Record<string, readonly { text: string; why: string }[]>> = {
+  'src/ui/textarea.tsx': [
+    {
+      text: '<textarea',
+      why: 'The composer has no frame of its own: the box around it draws the field, and this grows with the draft.',
+    },
+  ],
+};
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
