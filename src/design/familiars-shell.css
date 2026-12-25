@@ -51,6 +51,7 @@
   --warning-bg: color-mix(in oklch, var(--color-warning) 9%, transparent);
   --warning-border: color-mix(in oklch, var(--color-warning) 34%, transparent);
   --selected-bg: color-mix(in oklch, var(--accent-presence) 11%, transparent);
+  --segment-bg: #333333;
 
   --backdrop: rgba(0, 0, 0, 0.6);
   --scrollbar-thumb: rgba(255, 255, 255, 0.14);
@@ -128,6 +129,7 @@
     --danger-border: color-mix(in oklch, var(--color-danger) 30%, transparent);
     --warning-bg: color-mix(in oklch, var(--color-warning) 7%, #ffffff);
     --selected-bg: color-mix(in oklch, var(--accent-presence) 10%, transparent);
+    --segment-bg: #ffffff;
     --backdrop: rgba(19, 19, 19, 0.38);
     --scrollbar-thumb: rgba(19, 19, 19, 0.2);
     --shadow-inset: inset 0 1px 1px rgba(28, 26, 33, 0.04);
@@ -487,7 +489,7 @@
   width: 100%;
   min-width: 0;
   height: 32px;
-  border: 1px solid var(--border-hairline);
+  border: 1px solid var(--border-control);
   border-radius: var(--radius-md);
   background: var(--bg-sunken);
   color: var(--text-primary);
@@ -517,14 +519,15 @@
 .fr-input:hover,
 .fr-select > select:hover,
 .fr-search-field:hover {
-  border-color: var(--border-strong);
+  border-color: var(--text-muted);
 }
 
 .fr-input:focus-visible,
 .fr-select > select:focus-visible,
 .fr-search-field:focus-within {
   outline: var(--ring-width) solid var(--ring-focus);
-  outline-offset: -1px;
+  /* Outside the outline, which is dark enough to hide half a ring drawn over it. */
+  outline-offset: 0;
 }
 
 .fr-input::placeholder,
@@ -535,6 +538,7 @@
 
 .fr-input[aria-invalid="true"] {
   border-color: var(--color-danger);
+  outline-color: var(--color-danger);
 }
 
 .fr-input:disabled,
@@ -727,8 +731,9 @@
 }
 
 .fr-segmented-option[aria-pressed="true"] {
-  background: var(--bg-hover);
+  background: var(--segment-bg);
   color: var(--text-primary);
+  box-shadow: 0 0 0 1px var(--border-strong);
 }
 
 /* Tabs: one line of words, the current one underlined. */
@@ -750,6 +755,7 @@
 
 .fr-segmented--tabs .fr-segmented-option[aria-pressed="true"] {
   background: transparent;
+  box-shadow: none;
 }
 
 .fr-segmented--tabs .fr-segmented-option[aria-pressed="true"]::after {
@@ -761,26 +767,37 @@
   background: var(--accent-presence);
 }
 
-/* The details panel's six tabs: two even rows of three until one row fits. */
+/* The details panel's six tabs: one line of words, or two even rows of three
+   when the panel is too narrow to hold them. */
 .fr-tabs {
-  display: grid;
-  padding: 8px 12px 0;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border-hairline);
   container-type: inline-size;
 }
 
-.fr-tabs .fr-segmented {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-@container (min-width: 440px) {
-  .fr-tabs .fr-segmented {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-}
-
 .fr-tabs .fr-segmented-option {
-  padding: 0 6px;
+  padding: 0;
+  letter-spacing: -0.01em;
+}
+
+.fr-tabs .fr-segmented-option[aria-pressed="true"]::after {
+  inset-inline: 0;
+}
+
+@container (max-width: 295px) {
+  .fr-tabs .fr-segmented {
+    display: grid;
+    grid-template-columns: repeat(3, auto);
+    justify-content: space-between;
+  }
+
+  .fr-tabs .fr-segmented-option {
+    min-height: 32px;
+  }
+
+  .fr-tabs .fr-segmented-option[aria-pressed="true"]::after {
+    bottom: 3px;
+  }
 }
 
 /* ------------------------------------------------------------ thinking */
@@ -966,6 +983,7 @@
 
 .fr-dialog-description {
   margin: 0;
+  text-wrap: pretty;
   color: var(--text-secondary);
 }
 
@@ -1331,7 +1349,6 @@
   height: 6px;
   border-radius: var(--radius-pill);
   background: var(--accent-presence);
-  animation: fr-breathe 1.6s ease-in-out infinite;
 }
 
 .fr-counted {
@@ -1438,7 +1455,6 @@
 
   .fr-msg,
   .fr-thinking-dot,
-  .fr-pill-dot,
   .fr-skeleton > span,
   .fr-btn[data-busy] .fr-btn-icon,
   .fr-dialog[open],
@@ -1788,14 +1804,13 @@
 
 .fr-inspector-head {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   width: 100%;
   height: 44px;
   padding: 0 12px 0 16px;
   border: 0;
-  border-bottom: 1px solid var(--border-hairline);
   background: transparent;
   color: var(--text-primary);
   text-align: start;
@@ -1838,30 +1853,15 @@
 .fr-inspector-panel {
   overflow-y: auto;
   min-height: 0;
-  padding: 0 12px 8px;
+  padding: 0 16px 16px;
   display: grid;
   align-content: start;
 }
 
 .fr-stack {
   display: grid;
-  gap: 6px;
-  padding-top: 8px;
-}
-
-/* overview */
-
-.fr-overview-purpose {
-  padding: 12px;
-  display: grid;
-  gap: 4px;
-}
-
-.fr-purpose {
-  font-size: var(--type-lead);
-  font-weight: 500;
-  line-height: 1.4;
-  text-wrap: pretty;
+  gap: 12px;
+  padding-top: 16px;
 }
 
 .fr-thread-empty {

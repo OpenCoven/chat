@@ -7,7 +7,9 @@ import {
   useRef,
   useState,
 } from 'react';
+import { Checkbox, TextInput } from '../design/controls';
 import { Disclosure, FamButton, FamIconButton } from '../design/familiars-ui';
+import { Chip } from '../design/surfaces';
 import { type ScreenDirectory, screenDirectory } from '../lib/screen-directory';
 import type { ScreenChannel, ScreenRelay } from '../lib/screen-relay';
 import type RFB from '../vendor/novnc/core/rfb.js';
@@ -485,9 +487,8 @@ function ScreenSession({
           <label htmlFor={`${id}-address`} className="coven-screen-label">
             Screen address
           </label>
-          <input
+          <TextInput
             id={`${id}-address`}
-            className="coven-screen-input"
             // Plain text, not type="url": WebKit's own check answers a bare host
             // with a generic "Enter a URL" and never submits, so the host's
             // explanation that only ws:// and wss:// work could not show.
@@ -508,9 +509,9 @@ function ScreenSession({
         </>
       ) : null}
       {saved ? (
+        // biome-ignore lint/a11y/noLabelWithoutControl: Checkbox is the control.
         <label className="coven-screen-toggle">
-          <input
-            type="checkbox"
+          <Checkbox
             disabled={busy || picker.changing}
             checked={credentials.useSaved}
             onChange={(event) => credentials.chooseManual(!event.target.checked)}
@@ -526,9 +527,8 @@ function ScreenSession({
               <label htmlFor={`${id}-username`} className="coven-screen-label">
                 User name
               </label>
-              <input
+              <TextInput
                 id={`${id}-username`}
-                className="coven-screen-input"
                 type="text"
                 autoComplete="off"
                 autoCapitalize="off"
@@ -543,9 +543,8 @@ function ScreenSession({
           <label htmlFor={`${id}-password`} className="coven-screen-label">
             Password
           </label>
-          <input
+          <TextInput
             id={`${id}-password`}
-            className="coven-screen-input coven-screen-input--password"
             type="password"
             autoComplete="off"
             placeholder={device ? 'Mac password' : 'if required'}
@@ -557,9 +556,9 @@ function ScreenSession({
       ) : null}
       {fieldError && !busy ? <p role="alert">{fieldError}</p> : null}
       {device && !credentials.useSaved ? (
+        // biome-ignore lint/a11y/noLabelWithoutControl: Checkbox is the control.
         <label className="coven-screen-toggle">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={credentials.remember}
             disabled={busy || picker.changing}
             onChange={(event) => credentials.setRemember(event.target.checked)}
@@ -631,7 +630,7 @@ function ScreenSession({
           <div className="coven-screen-account">
             <strong>{picker.account?.email}</strong>
             {machine.status !== 'ready' || phase.kind !== 'ended' ? (
-              <span>{machineStatus(machine)}</span>
+              <Chip>{machineStatus(machine)}</Chip>
             ) : null}
           </div>
           {machine.status === 'ready' && phase.kind === 'ended' ? (
@@ -701,8 +700,7 @@ function ScreenSession({
                   ? 'The Mac asks for a user name and password.'
                   : 'The screen server asks for a user name and password.'}
               </p>
-              <input
-                className="coven-screen-input"
+              <TextInput
                 type="text"
                 aria-label={direct ? 'Mac user name' : 'User name for the screen'}
                 aria-describedby={`${id}-prompt-text`}
@@ -712,8 +710,7 @@ function ScreenSession({
                 value={username}
                 onChange={(event) => setUsername(event.target.value)}
               />
-              <input
-                className="coven-screen-input"
+              <TextInput
                 type="password"
                 aria-label={direct ? 'Mac password' : 'Password for the screen'}
                 autoComplete="off"
@@ -724,9 +721,8 @@ function ScreenSession({
           ) : (
             <>
               <label htmlFor={`${id}-prompt`}>The screen server asks for a password.</label>
-              <input
+              <TextInput
                 id={`${id}-prompt`}
-                className="coven-screen-input"
                 type="password"
                 autoComplete="off"
                 value={password}
