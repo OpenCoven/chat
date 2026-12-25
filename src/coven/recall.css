@@ -1,379 +1,22 @@
-.recall,
-.recall label,
-.recall article {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-}
-.recall {
-  font-size: 13px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-  color: var(--text-secondary);
-}
-.recall article {
-  border-top: 1px solid var(--border-hairline);
-  padding-block: 12px;
-}
-.recall .fr-disclosure-trigger {
-  cursor: pointer;
-}
-.recall p,
-.recall pre {
-  margin: 6px 0;
-  white-space: pre-wrap;
-  font: inherit;
-}
-.recall input,
-.recall textarea,
-.recall select,
-.recall button,
-.recall-nav button {
-  border: 1px solid var(--border-hairline);
-  border-radius: 7px;
-  background: var(--bg-sunken);
-  color: var(--text-primary);
-  font: inherit;
-  padding: 7px;
-  min-width: 0;
-  max-width: 100%;
-  box-sizing: border-box;
-}
-.recall button,
-.recall-nav button {
-  cursor: pointer;
-}
-.recall .recall-hit {
-  display: grid;
-  gap: 4px;
-  text-align: start;
-  background: transparent;
-  border-color: transparent;
-}
-.recall .recall-hit:hover {
-  background: var(--bg-sunken);
-}
-.recall small {
-  color: var(--text-secondary);
-}
-.recall-dates {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
-}
-.recall-nav {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  font-size: 12px;
-  padding: 6px;
-  background: var(--bg-sunken);
-  border-radius: 10px;
-}
-.recall-target {
-  outline: 2px solid var(--text-primary);
-  outline-offset: 4px;
-  border-radius: 8px;
-}
+/*
+ * Recall: where things go. The fields, buttons, chips, notices and headings are
+ * the shared ones (src/design/familiars-shell.css).
+ */
 
 .recall {
-  padding-top: 12px;
-  gap: 12px;
-  container-type: inline-size;
-}
-.recall-range,
-.recall-suggestions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.recall :is(button, .fr-disclosure-trigger):hover {
-  color: var(--accent-presence);
-}
-.recall-range button {
-  padding: 4px 8px;
-  border-radius: 16px;
-  font-size: 12px;
-}
-.recall-suggestions button {
-  flex: 1 0 45%;
   display: grid;
-  text-align: start;
-  gap: 3px;
-  padding: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding-bottom: 16px;
+  overflow-wrap: anywhere;
 }
-.recall-suggestions strong {
-  font-size: 13px;
-  text-transform: capitalize;
+
+.recall p {
+  margin: 0;
 }
+
 .recall output:empty {
   display: none;
-}
-.recall article {
-  gap: 10px;
-}
-.recall .recall-hit {
-  line-height: 1.5;
-  min-height: 40px;
-  padding: 4px;
-}
-.recall .fr-disclosure[data-open="true"] {
-  display: grid;
-  gap: 8px;
-}
-.recall .fr-disclosure[data-open="true"] label {
-  margin-block: 8px;
-}
-.recall .fr-disclosure button {
-  margin: 3px 4px 3px 0;
-}
-.recall textarea {
-  min-height: 76px;
-  resize: vertical;
-}
-.recall small {
-  font-size: 12px;
-}
-.recall input[type="search"] {
-  padding-inline: 12px;
-}
-.recall :is(button, .fr-disclosure-trigger, input, textarea, select):focus-visible,
-.recall-nav button:focus-visible {
-  outline: 2px solid var(--accent-presence);
-  outline-offset: 2px;
-}
-.recall-range [aria-pressed="true"] {
-  box-shadow: inset 0 0 0 1px var(--accent-presence);
-  font-weight: 600;
-}
-
-/* A result focused by keyboard stops below the sticky header, not under it. */
-.recall .recall-hit {
-  scroll-margin-top: calc(var(--recall-head-height, 120px) + 8px);
-}
-
-/*
- * The header (#944): search, one Filters button, the view switch, the
- * filter panel and the chips for what's on. It stays put while results
- * scroll under it.
- */
-.recall-head {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  display: grid;
-  gap: 8px;
-  margin-inline: -10px;
-  padding: 0 10px 10px;
-  background: var(--bg-panel);
-  border-bottom: 1px solid var(--border-hairline);
-}
-.recall .recall-search-label {
-  display: block;
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-.recall-search-row {
-  display: flex;
-  gap: 6px;
-  min-width: 0;
-}
-.recall-search {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-}
-.recall-search-icon {
-  position: absolute;
-  inset-block: 0;
-  left: 10px;
-  display: inline-flex;
-  align-items: center;
-  color: var(--text-muted);
-  pointer-events: none;
-}
-.recall .recall-search input[type="search"] {
-  width: 100%;
-  height: 32px;
-  padding: 0 10px 0 30px;
-  border-radius: var(--radius-control);
-}
-.recall .recall-search input::placeholder {
-  color: var(--text-muted);
-  opacity: 1;
-}
-.recall .recall-filter-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-  height: 32px;
-  padding: 0 10px;
-  border-radius: var(--radius-control);
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-.recall .recall-filter-button[aria-expanded="true"] {
-  color: var(--text-primary);
-  border-color: color-mix(in oklch, var(--accent-presence) 45%, var(--border-hairline));
-}
-.recall-filter-count {
-  min-width: 16px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: color-mix(in oklch, var(--accent-presence) 22%, var(--bg-sunken));
-  color: var(--text-primary);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 16px;
-  text-align: center;
-}
-.recall-views {
-  display: flex;
-  gap: 2px;
-  min-inline-size: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.recall .recall-views button {
-  flex: 1 1 0;
-  padding: 5px 4px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 500;
-}
-.recall .recall-views [aria-pressed="true"] {
-  background: var(--bg-sunken);
-  color: var(--text-primary);
-  font-weight: 600;
-  box-shadow: inset 0 0 0 1px var(--border-hairline);
-}
-.recall-filters {
-  display: grid;
-  gap: 8px;
-  padding: 10px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 10px;
-  background: var(--bg-raised);
-}
-.recall-filters-title {
-  color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-}
-.recall-filters label {
-  font-size: 12px;
-}
-.recall-filters-foot {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  justify-content: space-between;
-}
-.recall .recall-filters-foot button {
-  padding: 4px 12px;
-  font-size: 12px;
-}
-.recall-chips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.recall .recall-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 100%;
-  padding: 2px 6px 2px 9px;
-  border-radius: 999px;
-  border-color: color-mix(in oklch, var(--accent-presence) 35%, var(--border-hairline));
-  background: color-mix(in oklch, var(--accent-presence) 10%, var(--bg-sunken));
-  color: var(--text-primary);
-  font-size: 12px;
-}
-.recall-chip span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.recall .recall-clear,
-.recall .recall-more-groups {
-  padding: 2px 4px;
-  border: 0;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-.recall-groups {
-  display: grid;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border: 1px solid var(--border-hairline);
-  border-radius: 10px;
-  overflow: hidden;
-}
-.recall-groups li + li {
-  border-top: 1px solid var(--border-hairline);
-}
-.recall .recall-groups button {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  text-align: start;
-}
-.recall .recall-groups button:hover {
-  background: var(--bg-sunken);
-}
-.recall-groups strong {
-  min-width: 0;
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 500;
-  text-transform: capitalize;
-}
-.recall-groups small {
-  flex: none;
-}
-
-/* Results under the reader's own dates (#944). */
-.recall .recall-day-heading {
-  margin: 10px 0 -4px;
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-}
-.recall .recall-day-heading + article {
-  border-top: 0;
-}
-.recall mark {
-  padding: 0 1px;
-  border-radius: 3px;
-  background: color-mix(in oklch, var(--accent-presence) 24%, transparent);
-  color: inherit;
-}
-.recall .recall-range [aria-pressed="true"] {
-  color: var(--text-primary);
 }
 
 /*
@@ -381,143 +24,442 @@
  * no-results state. Showing it on focus moved the header under a pointer
  * that was already pressing Filters, so it stays out of the layout.
  */
-.recall .recall-tip {
+.recall-tip {
   display: none;
 }
-.recall .fr-notice p,
-.recall .fr-inspector-empty p {
-  margin: 0;
-}
-.recall .fr-notice .fr-btn,
-.recall .fr-inspector-empty .fr-btn {
-  padding-inline: 10px;
-  border-radius: var(--radius-control);
-}
-.recall .fr-inspector-empty {
-  padding: 32px 12px;
-}
-.recall-edit-group[data-open="true"] {
+
+/*
+ * The header (#944): search, one Filters button, the view switch, the
+ * filter panel and the chips for what's on. It stays put while results
+ * scroll under it, so it is the panel's own colour at each window width.
+ */
+.recall-head {
+  position: sticky;
+  top: 0;
+  z-index: var(--layer-sticky);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin-inline: -8px;
+  padding: 12px 8px 8px;
+  border-bottom: 1px solid var(--border-hairline);
+  background: var(--coven-layer-bg);
+}
+
+.coven-chat[data-tier="compact"] .recall-head {
+  background: var(--bg-panel);
+}
+
+.recall-search-label {
+  color: var(--text-secondary);
+  font-size: var(--type-small);
+  font-weight: 500;
+}
+
+.recall-search-row {
+  display: flex;
   gap: 8px;
 }
 
-/* R5: a search on its way dims the results it will replace, without moving them. */
-.recall > article,
-.recall > .recall-day-heading {
-  transition: opacity 120ms ease;
+.recall-search:has([aria-invalid="true"]) {
+  border-color: var(--color-danger);
 }
-.recall[data-pending] > article,
-.recall[data-pending] > .recall-day-heading {
-  opacity: 0.5;
+
+.recall-filter-count {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
-.recall .recall-more {
+
+/* Lighter than Segmented on purpose: the inspector's own tabs sit just above. */
+.recall-views {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.recall-views .fr-btn {
+  padding: 0;
+}
+
+/* The current view, marked as the shared segmented control marks its own. */
+.recall-views .fr-btn[aria-pressed="true"] {
+  border-color: var(--border-strong);
+  background: var(--segment-bg);
+  color: var(--text-primary);
+}
+
+/* A choice under the pointer gets a firmer edge; only a chosen one is filled. */
+.recall-filters .fr-btn[aria-pressed="false"]:hover {
+  border-color: var(--border-control);
+  background: transparent;
+}
+
+/* A filter that is on: a date range, Decisions only, the open panel. */
+.recall-filters .fr-btn[aria-pressed="true"],
+.recall-search-row .fr-btn[aria-expanded="true"] {
+  border-color: var(--action-border);
+  background: var(--selected-bg);
+  color: var(--text-primary);
+}
+
+.recall-filters {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+}
+
+.recall-range,
+.recall-chips,
+.recall-suggestions,
+.recall-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.recall-dates,
+.recall-editor-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+/* Dates, then Decisions only, then the way out. */
+.recall-dates ~ * {
+  margin-top: 8px;
+}
+
+.recall-filters-foot {
+  display: flex;
+  justify-content: space-between;
+}
+
+/* A button's own inset hangs outside, so its words line up with the fields. */
+.recall-filters-foot .fr-btn--ghost {
+  margin-inline-start: -11px;
+}
+
+.recall .fr-chip {
+  min-height: 24px;
+}
+
+.recall button.fr-chip:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+/* Room for Clear all beside a long name. */
+.recall .recall-chip {
+  max-width: 200px;
+}
+
+.recall-chip span,
+.recall-hide > span {
+  overflow: hidden;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+}
+
+.recall-hide {
+  max-width: 100%;
+}
+
+/* Coven keeps topics in lower case. Projects are names, shown as they are. */
+.recall-groups[data-kind="topic"] strong::first-letter,
+.recall [data-kind="topic"] > span::first-letter {
+  text-transform: capitalize;
+}
+
+/*
+ * WebKit fills an empty date with today's; muted, it reads as a placeholder. The
+ * fill colour, because WebKit fades these digits from `color` until they can't be read.
+ */
+.recall .fr-input[data-empty="true"] {
+  -webkit-text-fill-color: var(--text-muted);
+}
+
+.recall-chip svg {
+  flex: none;
+}
+
+/* Topics and projects: a name, then how much and how recent. */
+.recall-groups {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recall-groups li + li {
+  border-top: 1px solid var(--border-hairline);
+}
+
+.recall-groups .fr-row-btn {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 0;
+}
+
+.recall-groups strong {
+  min-width: 0;
+  font-weight: 500;
+}
+
+.recall-groups small {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--type-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.recall-more-groups,
+.recall-more {
   justify-self: center;
-  padding-inline: 12px;
-  border-radius: var(--radius-control);
 }
-.recall .recall-more[aria-disabled] {
+
+.recall-more[aria-disabled] {
   cursor: progress;
+}
+
+/* Results: what was said, under who and when. Hairlines, not boxes. */
+.recall article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.recall-day-heading {
+  margin-top: 8px;
+}
+
+.recall-day-heading + article {
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* Focused by keyboard, a result stops below the sticky header, not under it. */
+.recall-hit {
+  display: grid;
+  gap: 2px;
+  border-radius: var(--radius-xs);
+  scroll-margin-top: calc(var(--recall-head-height, 120px) + 8px);
+}
+
+.recall-hit small,
+.recall-memory small {
+  color: var(--text-muted);
+  font-size: var(--type-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.recall-hit > span {
+  line-height: 1.5;
+}
+
+.recall-hit:hover > span,
+.recall-groups .fr-row-btn:hover strong {
+  text-decoration: underline;
+  text-decoration-color: var(--border-control);
+  text-underline-offset: 0.2em;
+}
+
+.recall mark {
+  border-radius: var(--radius-xs);
+  background: var(--action-bg-hover);
+  color: inherit;
+}
+
+/* A memory hangs under its result by its pin. */
+.recall-memory {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 2px 8px;
+  color: var(--text-secondary);
+}
+
+.recall-memory > * {
+  grid-column: 2;
+}
+
+.recall-memory-mark {
+  display: inline-flex;
+  grid-row: 1;
+  grid-column: 1;
+  color: var(--text-muted);
+}
+
+/* Quiet until it is wanted: a line of small words, as wide as itself. */
+.recall-context > .fr-disclosure-trigger {
+  grid-template-columns: minmax(0, auto) 0 0 auto;
+  width: max-content;
+  min-height: 24px;
+  margin-inline-start: -8px;
+  padding-block: 0;
+  gap: 2px;
+  color: var(--text-muted);
+}
+
+.recall-context > .fr-disclosure-trigger:hover,
+.recall-context > .fr-disclosure-trigger[aria-expanded="true"] {
+  color: var(--text-primary);
+}
+
+.recall-context > .fr-disclosure-panel {
+  padding: 8px 0 4px;
+}
+
+.recall-context > .fr-disclosure-panel:not([hidden]),
+.recall-edit-group > .fr-disclosure-panel:not([hidden]),
+.recall-local > .fr-disclosure-panel:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 16px;
+}
+
+.recall-quote,
+.recall-editor {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+
+.recall-quote {
+  justify-items: start;
+  gap: 8px;
+}
+
+.recall-quote pre {
+  width: 100%;
+  max-height: 160px;
+  margin: 0;
+  padding: 8px 12px;
+  overflow: auto;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--type-small);
+  white-space: pre-wrap;
+}
+
+.recall-editor {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.recall-editor legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.recall-editor > .fr-field-hint {
+  margin-top: -4px;
+}
+
+/* A field and the button that uses it. */
+.recall-edit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+  width: 100%;
+}
+
+.recall-edit-group > .fr-disclosure-trigger,
+.recall-local > .fr-disclosure-trigger {
+  width: calc(100% + 16px);
+  margin-inline: -8px;
+  color: var(--text-secondary);
+}
+
+.recall-edit-group > .fr-disclosure-panel,
+.recall-local > .fr-disclosure-panel {
+  gap: 12px;
+  padding: 8px 0 0;
+}
+
+.recall-local {
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+/* A search on its way quiets the results it will replace, without moving them.
+   Colour, not opacity: fading them made them too faint to read. */
+.recall[data-pending] > :is(article, .recall-day-heading),
+.recall[data-pending] > article * {
+  color: var(--text-muted);
+}
+
+.recall[data-pending] > article mark {
+  color: var(--text-primary);
 }
 
 /* Placeholder rows until the first results land; never content. */
 .recall-skeleton {
   display: grid;
-  gap: 10px;
-}
-.recall-skeleton span {
-  display: block;
-  height: 52px;
-  border-radius: var(--radius-control);
-  background: var(--bg-hover);
-  animation: recall-skeleton 1.4s ease-in-out infinite;
-}
-.recall-skeleton span:nth-child(2) {
-  animation-delay: 0.15s;
-}
-.recall-skeleton span:nth-child(3) {
-  animation-delay: 0.3s;
-}
-@keyframes recall-skeleton {
-  50% {
-    opacity: 0.45;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .recall-skeleton span {
-    animation: none;
-  }
-  .recall > article,
-  .recall > .recall-day-heading {
-    transition: none;
-  }
+  gap: 24px;
 }
 
-/* R6: a pinned memory reads as a quiet card under its result. */
-.recall-memory {
-  display: grid;
-  gap: 4px;
-  margin-top: 6px;
-  padding: 8px 10px;
-  border-left: 2px solid var(--border-strong);
-  border-radius: 0 var(--radius-control) var(--radius-control) 0;
-  background: var(--bg-hover);
-}
-.recall-memory p {
-  margin: 0;
-}
-.recall-memory small {
-  color: var(--text-muted);
-}
-
-/* The quote and the memory editor inside Memory and context. */
-.recall-quote {
-  display: grid;
-  gap: 8px;
-}
-.recall-quote pre {
-  margin: 0;
-  max-height: 160px;
-  overflow: auto;
-  white-space: pre-wrap;
-}
-.recall .recall-quote .fr-btn,
-.recall .recall-editor .fr-btn {
-  justify-self: start;
-  padding-inline: 10px;
-  border-radius: var(--radius-control);
-}
-.recall-editor {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-  margin: 12px 0 0;
-  padding: 12px 0 0;
-  border: 0;
-  border-top: 1px solid var(--border-hairline);
-}
-.recall-editor legend {
-  padding: 0;
-  font-weight: 600;
-}
-.recall-editor-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 10px;
-}
-.recall-editor label {
-  display: grid;
-  gap: 4px;
-}
-.recall-editor-hint {
-  margin-top: -4px;
-  color: var(--text-muted);
-}
-.recall-editor-actions {
+/* In the transcript: the bar over an earlier exchange, and the message it opened. */
+.recall-nav {
+  position: sticky;
+  top: 0;
+  z-index: var(--layer-sticky);
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+  font-size: var(--type-small);
 }
-.recall-editor-actions output {
-  color: var(--text-muted);
+
+.recall-nav > span {
+  flex: 1;
+}
+
+/* No weight, so the shared button wins once the bar uses it. */
+:where(.recall-nav) :where(button) {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--type-small);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+:where(.recall-nav) :where(button:hover) {
+  background: var(--bg-hover);
+}
+
+:where(.recall-nav) :where(button:focus-visible) {
+  outline: var(--ring-width) solid var(--ring-focus);
+  outline-offset: 2px;
+}
+
+.recall-target {
+  border-radius: var(--radius-md);
+  outline: var(--ring-width) solid var(--ring-focus);
+  outline-offset: 4px;
 }
