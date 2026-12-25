@@ -130,6 +130,12 @@ describe('first-run setup', () => {
 
   it('names the engine command once Coven is installed', async () => {
     await renderWith(setupReturning(report({ engine: { ok: false } })));
+    const current = screen
+      .getAllByRole('listitem')
+      .filter((item) => item.getAttribute('aria-current') === 'step');
+    expect(current.map((item) => item.querySelector('h2')?.textContent)).toEqual([
+      'Coven engine (needed)',
+    ]);
     expect(within(step('Coven')).getByText('Installed: coven 0.4.9.')).toBeInTheDocument();
     expect(within(step('Coven engine')).getByText('coven engine install')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Continue to Chat' })).not.toBeInTheDocument();
@@ -387,6 +393,8 @@ describe('first-run setup', () => {
   it('reports a failed check and still lets a person continue', async () => {
     await renderWith(setupReturning(new Error('Local Coven is busy. Retry shortly.')));
     expect(screen.getByRole('alert')).toHaveTextContent('Local Coven is busy. Retry shortly.');
+    // Nothing is listed, so nothing may introduce a list.
+    expect(screen.queryByText(/Here is what it still needs/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Check again' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Continue to Chat' }));
     expect(screen.getByText('The chat')).toBeInTheDocument();
@@ -539,6 +547,8 @@ describe('first-run setup', () => {
     });
     expect(run).toHaveBeenCalledWith(expect.any(String), 'sign_in_claude', expect.any(Function));
     expect(screen.getByText(/Finish signing in in your browser/)).toBeInTheDocument();
+    // Chat is waiting on the browser and can't measure it, so it draws no bar.
+    expect(screen.queryByRole('progressbar')).toBeNull();
     await act(async () => {
       emit({ type: 'link', url: 'https://claude.ai/oauth/authorize?code=abc' });
     });
