@@ -420,7 +420,7 @@
   margin-inline-start: auto;
 }
 
-.coven-loading-sent > span {
+.coven-loading .coven-loading-sent > span {
   width: 100%;
 }
 

@@ -167,8 +167,8 @@
   z-index: 3;
   display: grid;
   gap: 8px;
-  margin-inline: -10px;
-  padding: 0 10px 10px;
+  margin-inline: -8px;
+  padding: 0 8px 10px;
   background: var(--bg-panel);
   border-bottom: 1px solid var(--border-hairline);
 }
