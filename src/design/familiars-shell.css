@@ -448,6 +448,11 @@
   pointer-events: none;
 }
 
+/* With no familiar the title has nothing to open, but it is still the title. */
+.fr-row-btn.fr-thread-title:disabled {
+  opacity: 1;
+}
+
 .fr-btn[data-busy] {
   opacity: 1;
   color: var(--text-secondary);
@@ -1585,6 +1590,7 @@
 .fr-conv-time {
   flex: none;
   font-size: var(--type-caption);
+  line-height: 1;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
   text-align: end;
@@ -1683,6 +1689,18 @@
 .fr-transcript {
   overflow-y: auto;
   min-height: 0;
+}
+
+/* Scrolled text fades out above the composer instead of being cut mid-letter. */
+.fr-transcript::after {
+  content: "";
+  position: sticky;
+  bottom: 0;
+  display: block;
+  height: 20px;
+  margin-top: -20px;
+  background: linear-gradient(to top, var(--thread-ground, var(--bg-base)), transparent);
+  pointer-events: none;
 }
 
 .fr-column {
@@ -1823,9 +1841,12 @@
 }
 
 /* No familiar, no portrait: the empty slot gives its room and its gap back. */
+.fr-inspector-head:has(> .fr-inspector-mark:empty) {
+  padding-inline-start: 8px;
+}
+
 .fr-inspector-head > .fr-inspector-mark:empty {
   width: 0;
-  margin-inline-end: -8px;
 }
 
 .fr-inspector-head:hover {
@@ -1907,6 +1928,7 @@
   font-weight: 600;
   line-height: 1.25;
   letter-spacing: -0.015em;
+  text-wrap: balance;
 }
 
 .fr-thread-empty > .fr-empty-text {
