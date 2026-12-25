@@ -261,3 +261,27 @@
   color: var(--accent-presence);
   font-weight: 600;
 }
+
+/* A disclosure insets its label by 8px; here it lines up with the headings. */
+.coven-screen :is(.fr-disclosure-trigger, .fr-disclosure-panel) {
+  padding-inline: 0;
+}
+
+.coven-screen .fr-disclosure-trigger:hover {
+  background: transparent;
+  color: var(--text-primary);
+}
+
+.coven-screen .fr-disclosure-trigger:focus-visible {
+  outline-offset: 2px;
+}
+
+/* An unsupported device still has to be readable: its line says why. */
+.coven-screen .coven-screen-item:disabled {
+  opacity: 1;
+}
+
+.coven-screen .coven-screen-item:disabled strong {
+  color: var(--text-secondary);
+  font-weight: 400;
+}

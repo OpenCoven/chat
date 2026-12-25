@@ -90,7 +90,7 @@ export function HandoffPanel({
       <div className="fr-stack">
         <InspectorNotice
           tone="danger"
-          alert
+          role="alert"
           title="Handoffs couldn’t be read"
           action={
             <FamButton size="sm" onClick={() => read()}>

@@ -425,7 +425,9 @@
   align-items: center;
   gap: 4px;
   min-height: 24px;
-  margin-inline-end: -2px;
+  /* The caret has air on its right; let its point meet the edge. */
+  margin-inline-end: -3px;
+  justify-self: end;
   text-align: end;
 }
 
@@ -770,6 +772,11 @@
   text-wrap: pretty;
 }
 
+/* A quiet button's glyph starts where the cards do. */
+.coven-overview-actions > .fr-btn--ghost {
+  margin-inline-start: -8px;
+}
+
 .coven-overview-actions {
   display: flex;
   flex-wrap: wrap;
@@ -792,6 +799,7 @@
 
 .coven-row-copy {
   flex: none;
+  margin-inline-end: -6px;
 }
 
 /*
