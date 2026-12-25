@@ -16,8 +16,6 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::{ipc::Channel, AppHandle, Manager, State};
 
-use crate::coven::{CovenHealth, NativeCovenHealth};
-
 #[path = "chat_legacy_history.rs"]
 mod legacy_history;
 
@@ -669,18 +667,45 @@ fn pipe_reader(
         })
 }
 
+/// Short backoff while reaping a child whose stdout/stderr pipes have already
+/// closed, so fast CLI probes finish in sub-millisecond time instead of waiting
+/// a full 20 ms poll tick while still honoring cancel and deadline checks.
+pub(crate) fn next_exit_poll_delay(step: u32) -> Duration {
+    const DELAYS_US: [u64; 7] = [100, 250, 500, 1_000, 2_000, 5_000, 10_000];
+    Duration::from_micros(DELAYS_US[(step as usize).min(DELAYS_US.len() - 1)])
+}
+
 /// The PATH given to Coven and the tools it starts, so harness discovery does
 /// not depend on Finder's minimal PATH.
 pub(crate) fn tool_search_path() -> Result<std::ffi::OsString, String> {
-    let mut path = vec![home()?.join(".local/bin"), home()?.join(".cargo/bin")];
+    type CachedSearchPath = ((Option<std::ffi::OsString>, PathBuf), std::ffi::OsString);
+    static CACHE: Mutex<Option<CachedSearchPath>> = Mutex::new(None);
+    let current_home = home()?;
+    let inherited = child_env::var_os("PATH");
+    if let Ok(guard) = CACHE.lock() {
+        if let Some(((cached_path, cached_home), resolved)) = guard.as_ref() {
+            if cached_path == &inherited && cached_home == &current_home {
+                return Ok(resolved.clone());
+            }
+        }
+    }
+    let mut path = vec![
+        current_home.join(".local/bin"),
+        current_home.join(".cargo/bin"),
+    ];
     path.extend([
         PathBuf::from("/opt/homebrew/bin"),
         PathBuf::from("/usr/local/bin"),
     ]);
-    if let Some(inherited) = child_env::var_os("PATH") {
-        path.extend(std::env::split_paths(&inherited).filter(|p| p.is_absolute()));
+    if let Some(ref inherited) = inherited {
+        path.extend(std::env::split_paths(inherited).filter(|p| p.is_absolute()));
     }
-    std::env::join_paths(path).map_err(|_| "Invalid executable search path.".to_owned())
+    let resolved =
+        std::env::join_paths(path).map_err(|_| "Invalid executable search path.".to_owned())?;
+    if let Ok(mut guard) = CACHE.lock() {
+        *guard = Some(((inherited, current_home), resolved.clone()));
+    }
+    Ok(resolved)
 }
 
 /// Coven sets `COVEN_PARENT=coven` when it hands a run to its engine, and the
@@ -705,14 +730,21 @@ fn run_process_input(
     on_event: Option<&mut dyn FnMut(Value) -> Result<(), String>>,
     input_file: Option<File>,
     diagnostics: Option<&mut ProcessReport>,
-) -> Result<Vec<u8>, String> {
-    execute_command_bounded(
+) -> Result<(), String> {
+    let mut output_bytes = 0usize;
+    execute_command_output(
         prepare_runtime_command(args, cwd, input_file)?,
         cancel,
         timeout,
         on_event,
-        OUTPUT_LIMIT,
         diagnostics,
+        |bytes| {
+            output_bytes = output_bytes.saturating_add(bytes.len());
+            if output_bytes > OUTPUT_LIMIT {
+                return Err("Coven output exceeded the local safety limit.".into());
+            }
+            Ok(())
+        },
     )
 }
 
@@ -831,13 +863,16 @@ fn execute_command_output(
     let deadline = Instant::now() + timeout;
     let mut errors = Vec::new();
     let mut pending = Vec::new();
+    let mut scan = 0usize;
     let mut ended = 0;
+    let mut exit_poll_step = 0u32;
     let mut status;
     loop {
         if cancel.cancelled() {
             return Err(RUN_CANCELLED.into());
         }
-        if Instant::now() >= deadline {
+        let now = Instant::now();
+        if now >= deadline {
             return Err(TIMED_OUT.into());
         }
         status = child
@@ -849,6 +884,13 @@ fn execute_command_output(
         // exited there is no more output to wait for on the closed channel.
         if ended == 2 && child.1 {
             break;
+        }
+        if ended == 2 {
+            thread::sleep(
+                next_exit_poll_delay(exit_poll_step).min(deadline.saturating_duration_since(now)),
+            );
+            exit_poll_step = exit_poll_step.saturating_add(1);
+            continue;
         }
         match receiver.recv_timeout(Duration::from_millis(20)) {
             Ok(PipeData::End) => ended += 1,
@@ -867,23 +909,40 @@ fn execute_command_output(
                 on_output(&bytes)?;
                 if let Some(callback) = on_event.as_mut() {
                     pending.extend_from_slice(&bytes);
-                    while let Some(end) = pending.iter().position(|b| *b == b'\n') {
-                        let line: Vec<u8> = pending.drain(..=end).collect();
+                    let mut consumed = 0usize;
+                    while let Some(offset) = pending[scan..].iter().position(|b| *b == b'\n') {
+                        let end = scan + offset;
+                        let line = &pending[consumed..=end];
+                        consumed = end + 1;
+                        scan = consumed;
                         if line.iter().all(u8::is_ascii_whitespace) {
                             continue;
                         }
-                        let event: Value = serde_json::from_slice(&line)
+                        let event: Value = serde_json::from_slice(line)
                             .map_err(|_| "Coven returned invalid stream JSON.")?;
                         if event.get("type").and_then(Value::as_str).is_none() {
                             return Err("Coven returned an invalid stream event.".into());
                         }
                         callback(event)?;
                     }
+                    if consumed == pending.len() {
+                        pending.clear();
+                        scan = 0;
+                    } else if consumed > 0 {
+                        pending.drain(..consumed);
+                        scan = pending.len();
+                    } else {
+                        scan = pending.len();
+                    }
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) if ended == 2 => {
-                thread::sleep(Duration::from_millis(20));
+                thread::sleep(
+                    next_exit_poll_delay(exit_poll_step)
+                        .min(deadline.saturating_duration_since(Instant::now())),
+                );
+                exit_poll_step = exit_poll_step.saturating_add(1);
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 return Err("Coven output closed unexpectedly.".into())
@@ -959,30 +1018,46 @@ pub(crate) fn execute_command_lines(
         pipe_reader(stderr, true, sender).map_err(|_| "Cannot read command diagnostics.")?;
     let deadline = Instant::now() + timeout;
     let mut pending: [Vec<u8>; 2] = [Vec::new(), Vec::new()];
+    let mut scan = [0usize; 2];
     let mut total = 0usize;
     let mut ended = 0;
-    let mut status = None;
+    let mut exit_poll_step = 0u32;
+    let mut status;
     let flush = |is_stderr: bool,
                  buffer: &mut Vec<u8>,
+                 scan_from: &mut usize,
                  on_line: &mut dyn FnMut(bool, &str) -> Result<(), String>|
      -> Result<(), String> {
-        while let Some(end) = buffer.iter().position(|b| *b == b'\n') {
-            let line: Vec<u8> = buffer.drain(..=end).collect();
-            let text = String::from_utf8_lossy(&line[..line.len() - 1]);
+        let mut consumed = 0usize;
+        while let Some(offset) = buffer[*scan_from..].iter().position(|b| *b == b'\n') {
+            let end = *scan_from + offset;
+            let text = String::from_utf8_lossy(&buffer[consumed..end]);
             let text: String = text
                 .chars()
                 .filter(|c| !c.is_control() || *c == '\t')
                 .take(2048)
                 .collect();
+            consumed = end + 1;
+            *scan_from = consumed;
             on_line(is_stderr, &text)?;
+        }
+        if consumed == buffer.len() {
+            buffer.clear();
+            *scan_from = 0;
+        } else if consumed > 0 {
+            buffer.drain(..consumed);
+            *scan_from = buffer.len();
+        } else {
+            *scan_from = buffer.len();
         }
         Ok(())
     };
-    while ended < 2 || status.is_none() {
+    loop {
         if cancel.load(Ordering::SeqCst) {
             return Err(RUN_CANCELLED.into());
         }
-        if Instant::now() >= deadline {
+        let now = Instant::now();
+        if now >= deadline {
             return Err("The command timed out.".into());
         }
         status = child
@@ -990,6 +1065,16 @@ pub(crate) fn execute_command_lines(
             .try_wait()
             .map_err(|_| "Could not inspect the command process.")?;
         child.1 = status.is_some();
+        if ended == 2 && child.1 {
+            break;
+        }
+        if ended == 2 {
+            thread::sleep(
+                next_exit_poll_delay(exit_poll_step).min(deadline.saturating_duration_since(now)),
+            );
+            exit_poll_step = exit_poll_step.saturating_add(1);
+            continue;
+        }
         match receiver.recv_timeout(Duration::from_millis(20)) {
             Ok(PipeData::End) => ended += 1,
             Ok(PipeData::Error) => return Err("Could not read command output.".into()),
@@ -998,13 +1083,18 @@ pub(crate) fn execute_command_lines(
                 if total > OUTPUT_LIMIT {
                     return Err("Command output exceeded the local safety limit.".into());
                 }
-                let buffer = &mut pending[usize::from(is_stderr)];
+                let slot = usize::from(is_stderr);
+                let buffer = &mut pending[slot];
                 buffer.extend_from_slice(&bytes);
-                flush(is_stderr, buffer, on_line)?;
+                flush(is_stderr, buffer, &mut scan[slot], on_line)?;
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) if ended == 2 => {
-                thread::sleep(Duration::from_millis(20));
+                thread::sleep(
+                    next_exit_poll_delay(exit_poll_step)
+                        .min(deadline.saturating_duration_since(Instant::now())),
+                );
+                exit_poll_step = exit_poll_step.saturating_add(1);
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 return Err("Command output closed unexpectedly.".into())
@@ -1014,7 +1104,7 @@ pub(crate) fn execute_command_lines(
     for (index, buffer) in pending.iter_mut().enumerate() {
         if buffer.iter().any(|b| !b.is_ascii_control()) {
             buffer.push(b'\n');
-            flush(index == 1, buffer, on_line)?;
+            flush(index == 1, buffer, &mut scan[index], on_line)?;
         }
     }
     Ok(status.and_then(|s| s.code()).unwrap_or(-1))
@@ -1245,10 +1335,12 @@ pub(crate) async fn coven_runtime_status(
 ) -> Result<Value, String> {
     blocking(move || {
         // A missing CLI is the first setup step, not a failure to read Coven.
-        let (program, version) = match cli_selection::daemon_preflight()
-            .and_then(|()| cli_selection::WorkspaceCli::select(cli_search_list()))
-        {
-            Ok(release) => release,
+        let (daemon_status, (program, version)) = match cli_selection::daemon_preflight_status()
+            .and_then(|daemon| {
+                cli_selection::WorkspaceCli::select(cli_search_list())
+                    .map(|release| (daemon, release))
+            }) {
+            Ok(result) => result,
             Err(error) => {
                 return Ok(json!({"available": false, "setup": "install-cli", "error": error}))
             }
@@ -1259,12 +1351,13 @@ pub(crate) async fn coven_runtime_status(
             &AtomicBool::new(false),
         )?;
         let (installed, engine_error) = engine_readiness(&engine)?;
-        // The pinned SDK exposes health only. Its real daemon discovery
-        // remains informative; chat uses CLI contracts, never Cave.
-        let sdk_health = if NativeCovenHealth::default().health().is_ok() {
-            "ok"
-        } else {
-            "unavailable"
+        // Reuse the daemon health result already verified by `daemon_preflight_status`
+        // rather than spawning a self-re-exec child process during startup/refresh.
+        // The Phase 1 `coven_health` command in `commands.rs` / `coven.rs` keeps its
+        // dedicated process boundary unchanged.
+        let sdk_health = match daemon_status {
+            cli_selection::DaemonStatus::Healthy => "ok",
+            cli_selection::DaemonStatus::Absent => "unavailable",
         };
         let mut status = without_nulls(json!({
             "available": installed && engine_error.is_none(),
@@ -3022,7 +3115,10 @@ fn send_turn_with_history(
             )?;
             drop(_storage);
             // Whatever this familiar was waiting on belonged to the turn before.
-            let _ = crate::chat_approvals::supersede(
+            // When `input.grant` is absent, `supersede_before_send` already ran
+            // under the exclusive run slot; re-check only if the log changed or
+            // asking is active.
+            let _ = crate::chat_approvals::supersede_after_init(
                 data,
                 &selected_familiar,
                 crate::chat_approvals::now_ms(),
@@ -6983,5 +7079,67 @@ esac
             .find(|path| executable(path));
         std::fs::remove_dir_all(&root).unwrap();
         assert_eq!(found, Some(native));
+    }
+
+    #[test]
+    fn exit_poll_delay_ramps_from_sub_millisecond_to_10ms_cap() {
+        assert_eq!(next_exit_poll_delay(0), Duration::from_micros(100));
+        assert_eq!(next_exit_poll_delay(3), Duration::from_millis(1));
+        assert_eq!(next_exit_poll_delay(6), Duration::from_millis(10));
+        assert_eq!(next_exit_poll_delay(100), Duration::from_millis(10));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cursor_line_framing_handles_multi_chunk_json_and_lines() {
+        let big = "x".repeat(12_000);
+        let json_line = format!(r#"{{"type":"text_delta","text":"{big}"}}"#);
+        let mut command = Command::new("/bin/sh");
+        command.args([
+            "-c",
+            &format!(
+                "printf '%s\\n%s\\n' '{json_line}' '{{\"type\":\"result\",\"is_error\":false}}'"
+            ),
+        ]);
+        let mut seen = Vec::new();
+        let out = execute_command_bounded(
+            command,
+            &AtomicBool::new(false),
+            READ_TIMEOUT,
+            Some(&mut |event| {
+                seen.push(event);
+                Ok(())
+            }),
+            OUTPUT_LIMIT,
+            None,
+        )
+        .unwrap();
+        assert!(out.len() > 12_000);
+        assert_eq!(seen.len(), 2);
+        assert_eq!(seen[0]["text"].as_str().unwrap().len(), 12_000);
+        assert_eq!(seen[1]["type"], "result");
+
+        let mut lines_cmd = Command::new("/bin/sh");
+        lines_cmd.args(["-c", "printf 'first\\nsecond\\ntrailing'"]);
+        let mut lines = Vec::new();
+        let code = execute_command_lines(
+            lines_cmd,
+            &AtomicBool::new(false),
+            READ_TIMEOUT,
+            &mut |is_stderr, line| {
+                lines.push((is_stderr, line.to_owned()));
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(code, 0);
+        assert_eq!(
+            lines,
+            vec![
+                (false, "first".to_owned()),
+                (false, "second".to_owned()),
+                (false, "trailing".to_owned()),
+            ]
+        );
     }
 }
