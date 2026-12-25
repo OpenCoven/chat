@@ -1804,7 +1804,7 @@
 
 .fr-inspector-head {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   width: 100%;
@@ -1815,6 +1815,12 @@
   color: var(--text-primary);
   text-align: start;
   cursor: pointer;
+}
+
+/* No familiar, no portrait: the empty slot gives its room and its gap back. */
+.fr-inspector-head > .fr-inspector-mark:empty {
+  width: 0;
+  margin-inline-end: -8px;
 }
 
 .fr-inspector-head:hover {
@@ -1858,15 +1864,31 @@
   align-content: start;
 }
 
+/* Hold the scrollbar's place, so the content keeps its edge when it scrolls. */
+@supports (scrollbar-gutter: stable) {
+  .fr-inspector-panel {
+    padding-right: 8px;
+    scrollbar-gutter: stable;
+  }
+}
+
 .fr-stack {
   display: grid;
   gap: 12px;
   padding-top: 16px;
 }
 
+/* Nothing said yet: centred in the room the messages will take. */
+.fr-column:has(> .fr-thread-empty) {
+  box-sizing: border-box;
+  min-height: 100%;
+}
+
 .fr-thread-empty {
-  margin: 48px auto 0;
-  max-width: 420px;
+  max-width: 440px;
+  margin: auto;
+  /* A little above the middle reads as centred. */
+  padding-bottom: 5vh;
   display: grid;
   gap: 8px;
   justify-items: center;
@@ -1874,7 +1896,22 @@
   line-height: 1.5;
 }
 
+.fr-thread-empty > .fr-avatar {
+  margin-bottom: 8px;
+}
+
+.fr-thread-empty > .fr-btn {
+  margin-top: 8px;
+}
+
 .fr-thread-empty-title {
-  font-size: var(--type-lead);
+  font-size: var(--type-title);
   font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+}
+
+.fr-thread-empty > .fr-empty-text {
+  font-size: var(--type-body);
+  text-wrap: balance;
 }

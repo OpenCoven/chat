@@ -328,28 +328,18 @@
 }
 
 /*
- * Notices. The runtime line is a quiet mono caption, not a card: it is
- * context, and the transcript should read as the first thing on the page.
- * Alerts keep a hairline of colour on the leading edge so state is carried
- * by a word and a mark rather than a filled box.
+ * Notices. What went wrong is a tinted card with a mark; your own Stop is the
+ * same card without the colour, because nothing went wrong.
  */
-.coven-status,
-.coven-error {
-  display: block;
-  margin: 4px 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 .coven-status {
-  max-width: 100%;
-  padding: 2px 0;
+  display: block;
   color: var(--text-muted);
   font-family: var(--font-jetbrains-mono);
   font-size: var(--type-caption);
-  letter-spacing: 0.01em;
   text-align: left;
   text-wrap: balance;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* The status line and its copy button share one row; the button sits at the end. */
@@ -363,60 +353,75 @@
 .coven-connection .coven-status-row .coven-status {
   flex: 1;
   min-width: 0;
-  margin: 0;
   /* Centre a one-line status on the 24px button. */
   padding-block: 4px;
   line-height: 16px;
 }
 
 .coven-error {
-  position: relative;
-  padding: 8px 12px 8px 16px;
-  border-radius: var(--radius-sm);
-  background: color-mix(in oklch, var(--color-danger) 8%, transparent);
-  color: color-mix(in oklch, var(--color-danger) 70%, var(--text-primary));
-  font-size: var(--type-small);
-  line-height: 1.5;
-}
-
-.coven-error::before {
-  content: "";
-  position: absolute;
-  top: 8px;
-  bottom: 8px;
-  left: 0;
-  width: 2px;
-  border-radius: var(--radius-xs);
-  background: var(--color-danger);
-}
-
-.coven-error {
   display: flex;
   align-items: flex-start;
   gap: 8px;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-md);
+  background: var(--danger-bg);
+  color: var(--text-primary);
+  font-size: var(--type-body);
 }
 
-.coven-error-text,
-.coven-notice--diagnostic .coven-notice-text {
-  font-size: calc(var(--type-small) * var(--coven-text-scale, 1));
+.coven-error[data-stopped] {
+  border-color: var(--border-hairline);
+  background: var(--bg-raised);
+}
+
+/* Every part is centred on the 28px line the buttons set. */
+.coven-error > svg {
+  flex: none;
+  margin-top: 6px;
+  color: var(--color-danger);
+}
+
+.coven-error[data-stopped] > svg {
+  color: var(--text-secondary);
 }
 
 .coven-error-text {
   flex: 1 1 auto;
   min-width: 0;
   margin: 0;
+  padding-block: 4px;
+  font-size: calc(var(--type-body) * var(--coven-text-scale, 1));
+  line-height: max(20px, 1.5em);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
-.coven-chat .coven-error-copy {
+.coven-notice--diagnostic .coven-notice-text {
+  font-size: calc(var(--type-small) * var(--coven-text-scale, 1));
+}
+
+.coven-error > button {
   flex: none;
-  margin: -2px 0;
-  color: inherit;
-  opacity: 0.8;
 }
 
-.coven-chat .coven-error-copy:hover,
-.coven-chat .coven-error-copy:focus-visible {
-  opacity: 1;
+.coven-error-copy {
+  margin-block: 2px;
+}
+
+/* The shape of a chat while the real one is read. */
+.coven-loading {
+  display: grid;
+  gap: 24px;
+}
+
+.coven-loading-sent {
+  width: 24%;
+  margin-inline-start: auto;
+}
+
+.coven-loading-sent > span {
+  width: 100%;
 }
 
 /* A fact that opens the setting behind it, where the full list lives. */
@@ -438,38 +443,6 @@
 .coven-access-summary:hover {
   text-decoration: underline;
   text-underline-offset: 0.2em;
-}
-
-.coven-chat .coven-error-retry {
-  flex: none;
-  margin: -2px 0;
-}
-
-.coven-error-dismiss {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 22px;
-  height: 22px;
-  margin: -2px -4px -2px 0;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  color: inherit;
-  opacity: 0.7;
-  cursor: pointer;
-}
-
-.coven-error-dismiss:hover {
-  background: color-mix(in oklch, var(--color-danger) 14%, transparent);
-  opacity: 1;
-}
-
-.coven-error-dismiss:focus-visible {
-  outline: 2px solid var(--ring-focus);
-  outline-offset: 1px;
-  opacity: 1;
 }
 
 .coven-chat .fr-conv {
@@ -557,7 +530,7 @@
   max-width: 48ch;
   overflow: hidden;
   overflow-wrap: anywhere;
-  font-size: var(--type-body);
+  font-size: var(--type-lead);
   line-height: 1.5;
   color: var(--text-primary);
   text-wrap: balance;

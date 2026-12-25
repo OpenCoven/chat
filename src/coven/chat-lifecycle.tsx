@@ -17,7 +17,7 @@ export function ChatLifecycleControls({ archived, disabled, onChange }: Lifecycl
   if (!archived) return null;
   return (
     <div className="coven-lifecycle">
-      <span className="coven-archived-label">Archived · restore to send</span>
+      <span className="coven-archived-label">Archived</span>
       <button
         type="button"
         className="fr-btn fr-btn--secondary"

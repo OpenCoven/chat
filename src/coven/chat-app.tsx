@@ -1363,6 +1363,13 @@ export function ChatApp({
       reconciling={reconciling && !phoneRun}
       cancelling={cancelling}
       error={error || unavailableError || runOutputs[draftKey(navigation)]?.error || ''}
+      // Only the run's own report of a Stop, never another error that happens to follow one.
+      stopped={
+        !error &&
+        !unavailableError &&
+        Boolean(runOutputs[draftKey(navigation)]?.error) &&
+        lastRuns[navigation.familiarId]?.outcome === 'stopped'
+      }
       // A failed run restores what it was sent; the notice can send it again.
       {...(runOutputs[draftKey(navigation)]?.error &&
       !busy &&

@@ -30,6 +30,7 @@ import {
 } from '../design/familiars-ui';
 import { InspectorEmpty } from '../design/inspector';
 import { Icon } from '../design/minimal-icons';
+import { Skeleton } from '../design/surfaces';
 import type {
   ChatLifecycle,
   CovenApproval,
@@ -197,6 +198,8 @@ export type ChatLayoutProps = Readonly<{
   cancelling: boolean;
   reconciling?: boolean;
   error: string;
+  /** The error is only the person's own Stop, so nothing went wrong. */
+  stopped?: boolean | undefined;
   /** Clears the error notice; absent when the host cannot clear it. */
   onDismissError?: () => void;
   /** Sends the restored draft again; present only while a failed run's error shows. */
@@ -2283,7 +2286,9 @@ export function ChatLayout(props: ChatLayoutProps) {
                   </FamButton>
                 </div>
               )}
-              {props.status && !props.ready ? (
+              {/* Only when Coven is what's missing. A connected Coven with no familiar
+                chosen, or an archived chat, needs no setup. */}
+              {props.status && !props.ready && !props.connected && !props.loading ? (
                 <Disclosure
                   key={props.setup ?? 'unknown'}
                   label="Coven setup required"
@@ -2335,11 +2340,13 @@ export function ChatLayout(props: ChatLayoutProps) {
               {props.error ? (
                 <div
                   className="coven-error"
+                  data-stopped={props.stopped || undefined}
                   role="alert"
                   ref={errorRef}
                   tabIndex={unavailableReason ? -1 : undefined}
                   aria-labelledby={nameAlertForOrca ? errorTextId : undefined}
                 >
+                  <Icon name={props.stopped ? 'stop-circle' : 'warning-circle-fill'} size={16} />
                   {/* A paragraph, not a span: WebKitGTK gave AT-SPI a span laid out
                     as a flex item without its text, so on Linux the alert held
                     only its Copy error button (native run 43006448055). */}
@@ -2351,7 +2358,13 @@ export function ChatLayout(props: ChatLayoutProps) {
                       Reload chat
                     </FamButton>
                   ) : null}
-                  <CopyButton className="coven-error-copy" text={props.error} label="Copy error" />
+                  {props.stopped ? null : (
+                    <CopyButton
+                      className="coven-error-copy"
+                      text={props.error}
+                      label="Copy error"
+                    />
+                  )}
                   {props.onRetry &&
                   !composerDisabled &&
                   (props.draft.trim() || props.attachments?.length) ? (
@@ -2364,19 +2377,26 @@ export function ChatLayout(props: ChatLayoutProps) {
                     </FamButton>
                   ) : null}
                   {props.onDismissError ? (
-                    <button
-                      type="button"
-                      className="coven-error-dismiss"
-                      aria-label="Dismiss error"
-                      title="Dismiss"
+                    <FamIconButton
+                      size="sm"
+                      icon="x"
+                      label="Dismiss error"
                       onClick={props.onDismissError}
-                    >
-                      <Icon name="x" size={12} />
-                    </button>
+                    />
                   ) : null}
                 </div>
               ) : null}
-              {props.loading ? <ThinkingIndicator label="Loading conversation" /> : null}
+              {props.loading ? (
+                <div className="coven-loading">
+                  <ThinkingIndicator label="Loading conversation" />
+                  {props.messages.length ? null : (
+                    <>
+                      <Skeleton lines={1} className="coven-loading-sent" />
+                      <Skeleton lines={3} />
+                    </>
+                  )}
+                </div>
+              ) : null}
               <ReadingPosition
                 transcript={transcriptRef}
                 reading={showLatest && !reviewing}
@@ -2441,7 +2461,7 @@ export function ChatLayout(props: ChatLayoutProps) {
               !session?.unavailable ? (
                 <div className="fr-thread-empty">
                   {familiar ? (
-                    <FamiliarAvatar name={name} avatarUrl={familiar.avatarUrl} size={36} ring />
+                    <FamiliarAvatar name={name} avatarUrl={familiar.avatarUrl} size={56} />
                   ) : null}
                   <span className="fr-thread-empty-title">
                     {familiar ? `Chat with ${name}` : 'No familiar selected'}
@@ -2760,9 +2780,8 @@ export function ChatLayout(props: ChatLayoutProps) {
               {familiar ? (
                 <FamiliarAvatar name={name} avatarUrl={familiar.avatarUrl} size={24} />
               ) : (
-                // .fr-inspector-head is a 3-column grid whose first column is a
-                // fixed 24px avatar slot; leaving it empty shifts the name into
-                // 24px and wraps it over the close icon.
+                // .fr-inspector-head is a 3-column grid whose first column is the
+                // avatar's. Leaving the element out would shift the name into it.
                 <span className="fr-inspector-mark" aria-hidden="true" />
               )}
               <span className="fr-inspector-who">
