@@ -571,7 +571,9 @@ function SignInStep({ report, runner, place }: StepProps) {
         ? 'Signed in with your Claude subscription.'
         : signIn.chatgpt === 'signed-in'
           ? 'Signed in with ChatGPT.'
-          : 'Signed in.';
+          : signIn.antigravity === 'signed-in'
+            ? 'Signed in with Antigravity.'
+            : 'Signed in.';
     return (
       <Step title="Model sign-in" done place={place}>
         <p>{route}</p>
@@ -631,6 +633,20 @@ function SignInStep({ report, runner, place }: StepProps) {
           <Command command="claude auth login" />
         </>
       )}
+      {signIn.antigravity === 'signed-out' ? (
+        <>
+          <p>
+            Or sign in to Google Antigravity in {shell} (Gemini 4 Neon, Gemini 4 Carbon, and
+            Orchestrator require an eligible paid or Workspace/Enterprise plan):
+          </p>
+          <Command command="agy login" />
+        </>
+      ) : signIn.antigravity === 'missing' ? (
+        <p>
+          To use Google Antigravity models instead, install the Antigravity CLI, run{' '}
+          <code>agy login</code> in {shell}, then choose Check again.
+        </p>
+      ) : null}
     </Step>
   );
 }

@@ -147,6 +147,61 @@ function claudeCodeTooOld(error: string): boolean {
 }
 
 /**
+ * Antigravity-specific error translation. Keeps Workspace and Personal accounts
+ * separate by pointing at `agy usage` or Settings › Model rather than
+ * consumer-only billing links. The same words as `agy_failure_message` in
+ * `src-tauri/src/coven_runtime.rs`.
+ */
+function agyFailureMessage(error: string): string | undefined {
+  const lower = error.toLowerCase();
+  const isAgy =
+    lower.includes('agy exited with code') ||
+    lower.includes('[antigravity]') ||
+    lower.includes('[agy]') ||
+    lower.includes('antigravity') ||
+    lower.includes('gemini-4-') ||
+    lower.includes('gemini-helium') ||
+    lower.includes('gemini-pro-orchestrator');
+  if (!isAgy) return undefined;
+  if (
+    [
+      'not signed in',
+      'please sign in',
+      'agy login',
+      'authentication required',
+      'authentication failed',
+      'unauthenticated',
+    ].some((needle) => lower.includes(needle))
+  ) {
+    return 'Antigravity needs you to sign in. Run agy login in a terminal, then use Try again.';
+  }
+  if (
+    [
+      'quota',
+      'rate limit',
+      'rate_limit',
+      'resource_exhausted',
+      'not available on your plan',
+      'plan does not include',
+      'upgrade your plan',
+      'entitlement',
+      'credits',
+    ].some((needle) => lower.includes(needle))
+  ) {
+    return "Antigravity couldn't run this model on your current account or quota. Run agy usage in a terminal to check your plan and remaining quota, or choose another model in Settings › Model.";
+  }
+  if (
+    lower.includes('invalid model selection') ||
+    lower.includes('conflicts with --effort') ||
+    lower.includes('--effort is not supported') ||
+    (lower.includes('has no "') && lower.includes('effort'))
+  ) {
+    return 'Antigravity rejected that model or reasoning option. Choose a supported model in Settings › Model, then use Try again.';
+  }
+  return undefined;
+}
+
+/**
  * The engine's HTTP client reports "error sending request" when a request to
  * the model's server got no response: no connection, a dropped one, or a
  * timeout. Sending again is the fix once the connection is back. Coven Code
@@ -462,7 +517,7 @@ export function projectEvents(
         : typeof event.error === 'string'
           ? claudeCodeTooOld(event.error)
             ? CLAUDE_CODE_TOO_OLD
-            : (unreachableServer(event.error) ?? event.error)
+            : (agyFailureMessage(event.error) ?? unreachableServer(event.error) ?? event.error)
           : "The run failed. Coven's report, when it gave one, is the last line of the chat. Try again resends your message.";
     }
     const importedSystem = event.type === 'system' && event.source === 'cave-import';
