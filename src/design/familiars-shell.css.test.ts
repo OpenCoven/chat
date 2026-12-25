@@ -130,7 +130,7 @@ describe('familiars-shell.css', () => {
     });
 
     it('keeps a label readable on a solid danger fill', () => {
-      // The composer's running Stop is a solid danger pill with this label.
+      // No control is a solid danger block today; the pair stays readable for one that is.
       expect(
         contrastRatio(hex('--color-danger-foreground', scheme), hex('--color-danger', scheme)),
       ).toBeGreaterThanOrEqual(AA_NORMAL_TEXT);
