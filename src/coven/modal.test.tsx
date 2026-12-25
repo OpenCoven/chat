@@ -1,7 +1,7 @@
 import { act, render } from '@testing-library/react';
 import { StrictMode, useEffect, useRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Dialog } from './dialog';
+import { closeModal, openModal } from './modal';
 
 /** Browsers send `close` a task after the dialog closes; jsdom has no dialogs at all. */
 function browserDialogs() {
@@ -23,17 +23,18 @@ function Sheet({ onClose }: Readonly<{ onClose: () => void }>) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const node = ref.current;
-    node?.showModal();
-    return () => node?.close();
+    if (!node) return;
+    openModal(node);
+    return () => closeModal(node);
   }, []);
-  return <Dialog ref={ref} onClose={onClose} />;
+  return <dialog ref={ref} onClose={onClose} />;
 }
 
-describe('Dialog', () => {
+describe('openModal and closeModal', () => {
   let restore = () => {};
   afterEach(() => restore());
 
-  it('stays open when a development build opens it twice, and still reports a real close', async () => {
+  it('keep a dialog open when a development build opens it twice, and still report a real close', async () => {
     restore = browserDialogs();
     const onClose = vi.fn();
     const { container, unmount } = render(
@@ -47,7 +48,7 @@ describe('Dialog', () => {
     expect(dialog).toHaveAttribute('open');
     expect(onClose).not.toHaveBeenCalled();
 
-    dialog?.close();
+    if (dialog) closeModal(dialog);
     await tick();
     expect(onClose).toHaveBeenCalledTimes(1);
     // While the stand-in dialog methods are still here.
