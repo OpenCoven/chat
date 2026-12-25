@@ -892,6 +892,23 @@ describe('Missions tab errors', () => {
     );
     expect(await screen.findByRole('button', { name: 'New mission' })).toBeVisible();
     expect(screen.queryByRole('list', { name: 'How a mission works' })).toBeNull();
+    // The list leads once there is one; the explanation goes too.
+    expect(screen.queryByText(/look into something in a project/)).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Missions' })).toBeVisible();
+  });
+
+  it('sends the time limit that was chosen', async () => {
+    const api = client();
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    const limit = await screen.findByRole('combobox', { name: 'Time limit' });
+    expect(limit).toHaveValue('10');
+    fireEvent.change(limit, { target: { value: '30' } });
+    await compose();
+    expect(screen.getByRole('region', { name: 'Review mission' })).toHaveTextContent('30 minutes');
+    fireEvent.click(screen.getByRole('button', { name: 'Send mission' }));
+    await waitFor(() =>
+      expect(api.submit).toHaveBeenCalledWith(expect.objectContaining({ timeoutMinutes: 30 })),
+    );
   });
 
   it('keeps the form while someone is in it, even when its text is cleared', async () => {
@@ -939,6 +956,23 @@ describe('Missions tab errors', () => {
     confirm.focus();
     fireEvent.click(confirm);
     await waitFor(() => expect(container.querySelector('.coven-missions-intro')).toHaveFocus());
+  });
+
+  it('keeps keyboard focus in the review when a mission is removed beside it', async () => {
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    await screen.findByRole('button', { name: 'New mission' });
+    await compose();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    const confirm = screen.getByRole('button', { name: 'Remove mission' });
+    confirm.focus();
+    fireEvent.click(confirm);
+    // The heading that usually takes focus is gone while the review is open.
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Review mission' })).toHaveFocus(),
+    );
   });
 
   it('lets the keyboard reach long instructions in the review', async () => {
