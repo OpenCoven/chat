@@ -12,10 +12,10 @@
 .coven-lifecycle-conversations > .fr-btn {
   margin-bottom: 8px;
 }
-.coven-chat .fr-thread:has(.coven-lifecycle) {
+.coven-chat .fr-thread[data-has-lifecycle] {
   grid-template-rows: minmax(44px, auto) minmax(0, 1fr) auto;
 }
-.coven-chat .fr-thread-header:has(.coven-lifecycle) {
+.coven-chat .fr-thread-header[data-has-lifecycle] {
   flex-wrap: wrap;
   padding-block: 4px;
 }

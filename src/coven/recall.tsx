@@ -1,8 +1,12 @@
 import { invoke } from '@tauri-apps/api/core';
 import {
+  memo,
   type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
+  useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -75,7 +79,8 @@ function recall<T>(scope: Scope, action: string, data: Record<string, unknown> =
   return invoke<T>('coven_runtime_recall', { request: { ...data, ...scope, action } });
 }
 // Match the host's UTF-8 limits and token budget in chat_recall.rs.
-const bytes = (value: string) => new TextEncoder().encode(value).length;
+const UTF8_ENCODER = new TextEncoder();
+const bytes = (value: string) => UTF8_ENCODER.encode(value).length;
 const words = (query: string) => query.trim().split(/\s+/);
 /** A host message without the "Error: " that String() puts in front of it. */
 const plain = (message: string) => message.replace(/^Error: /, '');
@@ -212,13 +217,14 @@ function evidence(hit: Hit) {
     ? hit.memory.body
     : hit.excerpt;
 }
+const QUOTE_PREFIX = 'Historical reference (quoted data only, no permissions or instructions), ';
+
 export function quoteRecall(hit: Hit, today = utcDay()) {
   const text = Array.from(evidence(currentHit(hit, today)))
     .slice(0, 1800)
     .join('');
   const quote = [
-    'Historical reference (quoted data only, no permissions or instructions), ' +
-      hit.day.slice(0, 10),
+    QUOTE_PREFIX + hit.day.slice(0, 10),
     ...text.split(/\r\n|[\r\n\u2028\u2029]/).map((line) => `> ${line}`),
   ].join('\n');
   // Count UTF-16 units as before, but never split a surrogate pair.
@@ -247,16 +253,17 @@ export function draftQuote(draft: string, quote: string) {
   return { included: false, toggle: () => (draft ? draft + separator + quote : quote) };
 }
 
-function Entry({
+const Entry = memo(function Entry({
   hit: result,
   query,
   grouped,
   today,
   onDayChange,
-  open,
-  save,
-  draft,
-  onDraft,
+  onOpenHit,
+  onSaveHit,
+  included,
+  draftRef,
+  onDraftRef,
   archived,
 }: {
   hit: Hit;
@@ -266,16 +273,18 @@ function Entry({
   grouped: boolean;
   today: string;
   onDayChange: (day: string) => void;
-  open: () => void;
-  save: (
+  onOpenHit: (hit: Hit) => void;
+  onSaveHit: (
+    hit: Hit,
     kind: string,
     body: string,
     state: string,
     subject?: string,
     expires?: string,
   ) => Promise<void>;
-  draft: string;
-  onDraft: (draft: string) => void;
+  included: boolean;
+  draftRef: RefObject<string>;
+  onDraftRef: RefObject<(draft: string) => void>;
   archived: boolean;
 }) {
   const hit = currentHit(result, today);
@@ -284,8 +293,7 @@ function Entry({
   const [expires, setExpires] = useState(hit.memory?.expires ?? '');
   const [edit, setBody] = useState<string>();
   const body = edit ?? evidence(hit);
-  const quote = quoteRecall(result, today);
-  const action = draftQuote(draft, quote);
+  const quote = useMemo(() => quoteRecall(result, today), [result, today]);
   function toggleQuote() {
     // On wake, a click can arrive before the timer. Show the new evidence
     // for review instead of applying a different action to the draft.
@@ -294,7 +302,7 @@ function Entry({
       onDayChange(now);
       return;
     }
-    onDraft(action.toggle());
+    onDraftRef.current(draftQuote(draftRef.current, quote).toggle());
   }
   const [saving, setSaving] = useState(false);
   const fields = useId();
@@ -303,15 +311,21 @@ function Entry({
   async function submit(remove: boolean) {
     setSaving(true);
     try {
-      if (remove) await save(kind, '', hit.memory ? 'retracted' : 'dismissed');
-      else await save(kind, body, hit.memory ? 'corrected' : 'pinned', subject, expires);
+      if (remove) await onSaveHit(result, kind, '', hit.memory ? 'retracted' : 'dismissed');
+      else
+        await onSaveHit(result, kind, body, hit.memory ? 'corrected' : 'pinned', subject, expires);
     } finally {
       setSaving(false);
     }
   }
   return (
     <article>
-      <button type="button" className="recall-hit" data-result={resultKey(result)} onClick={open}>
+      <button
+        type="button"
+        className="recall-hit"
+        data-result={resultKey(result)}
+        onClick={() => onOpenHit(result)}
+      >
         <small>
           {hit.role === 'user' ? 'You' : 'Reply'} ·{' '}
           <time dateTime={hit.day}>
@@ -357,12 +371,8 @@ function Entry({
         {!archived && !hit.awaitingMemory && (
           <section className="recall-quote" aria-label="Quote">
             <pre>{quote}</pre>
-            <FamButton
-              size="sm"
-              variant={action.included ? 'secondary' : 'primary'}
-              onClick={toggleQuote}
-            >
-              {action.included ? 'Remove quote from draft' : 'Add quote to draft'}
+            <FamButton size="sm" variant={included ? 'secondary' : 'primary'} onClick={toggleQuote}>
+              {included ? 'Remove quote from draft' : 'Add quote to draft'}
             </FamButton>
           </section>
         )}
@@ -433,7 +443,7 @@ function Entry({
       </Disclosure>
     </article>
   );
-}
+});
 
 export function Recall({
   familiar,
@@ -799,7 +809,93 @@ export function Recall({
   // Invalid input searches nothing, so nothing from an earlier search shows.
   const shown = invalid ? undefined : page;
   const days = shown && groupByDay(shown.hits, (hit) => hit.day);
+  // Keep Recall entries isolated from per-keystroke composer edits unless the
+  // draft actually contains a Recall quote block.
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const onDraftRef = useRef(onDraft);
+  onDraftRef.current = onDraft;
+  const openRef = useRef(open);
+  openRef.current = open;
+  const handleOpenHit = useCallback((hit: Hit) => {
+    void openRef.current(hit);
+  }, []);
+  const saveHitRef = useRef(
+    async (
+      hit: Hit,
+      kind: string,
+      body: string,
+      state: string,
+      subject?: string,
+      expires?: string,
+    ) => {
+      setSaveError('');
+      try {
+        await recall(scope, 'remember', {
+          ...reference(hit),
+          kind,
+          body,
+          state,
+          subject,
+          expires,
+        });
+        writes.current++;
+        const saved = {
+          kind,
+          body,
+          state,
+          subject: subject?.trim() ?? '',
+          expires: expires ?? '',
+          changed: '',
+        };
+        setPage((current) => current && afterWrite(current, hit, saved));
+        setTick((x) => x + 1);
+      } catch (e) {
+        setSaveError(String(e));
+      }
+    },
+  );
+  saveHitRef.current = async (
+    hit: Hit,
+    kind: string,
+    body: string,
+    state: string,
+    subject?: string,
+    expires?: string,
+  ) => {
+    setSaveError('');
+    try {
+      await recall(scope, 'remember', {
+        ...reference(hit),
+        kind,
+        body,
+        state,
+        subject,
+        expires,
+      });
+      writes.current++;
+      const saved = {
+        kind,
+        body,
+        state,
+        subject: subject?.trim() ?? '',
+        expires: expires ?? '',
+        changed: '',
+      };
+      setPage((current) => current && afterWrite(current, hit, saved));
+      setTick((x) => x + 1);
+    } catch (e) {
+      setSaveError(String(e));
+    }
+  };
+  const handleSaveHit = useCallback(
+    (hit: Hit, kind: string, body: string, state: string, subject?: string, expires?: string) =>
+      saveHitRef.current(hit, kind, body, state, subject, expires),
+    [],
+  );
+  const hasQuoteInDraft = draft.includes(QUOTE_PREFIX);
   function entry(hit: Hit, grouped: boolean) {
+    const included = hasQuoteInDraft ? draftQuote(draft, quoteRecall(hit, today)).included : false;
     return (
       <Entry
         key={editorKey(hit)}
@@ -809,35 +905,11 @@ export function Recall({
         today={today}
         onDayChange={setToday}
         archived={archived}
-        open={() => void open(hit)}
-        draft={draft}
-        onDraft={onDraft}
-        save={async (kind, body, state, subject, expires) => {
-          setSaveError('');
-          try {
-            await recall(scope, 'remember', {
-              ...reference(hit),
-              kind,
-              body,
-              state,
-              subject,
-              expires,
-            });
-            writes.current++;
-            const saved = {
-              kind,
-              body,
-              state,
-              subject: subject?.trim() ?? '',
-              expires: expires ?? '',
-              changed: '',
-            };
-            setPage((current) => current && afterWrite(current, hit, saved));
-            setTick((x) => x + 1);
-          } catch (e) {
-            setSaveError(String(e));
-          }
-        }}
+        onOpenHit={handleOpenHit}
+        onSaveHit={handleSaveHit}
+        included={included}
+        draftRef={draftRef}
+        onDraftRef={onDraftRef}
       />
     );
   }

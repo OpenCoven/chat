@@ -6,6 +6,7 @@ import {
   ChatLayout,
   type ChatLayoutProps,
   composerCopy,
+  computeVirtualWindow,
   emptyThreadText,
   findMatches,
   LONG_WAIT_MS,
@@ -5109,5 +5110,21 @@ describe('handing off (#782)', () => {
     expect(screen.getByRole('region', { name: 'Activity' })).toHaveTextContent(
       'Modelgemini-4-neon-high',
     );
+  });
+});
+
+describe('computeVirtualWindow', () => {
+  it('mounts only the overscanned viewport slice while keeping pinned Find/Recall/tail targets', () => {
+    const heights = Array.from({ length: 300 }, () => 100);
+    // Scroll position 10,000px..10,600px => blocks 100..106 visible; overscan 10 => 90..116
+    const win = computeVirtualWindow(300, heights, 10_000, 600, 10, [12, 295, 299]);
+    expect(win.indices[0]).toBe(12);
+    expect(win.indices).toContain(100);
+    expect(win.indices).toContain(105);
+    expect(win.indices).toContain(295);
+    expect(win.indices).toContain(299);
+    expect(win.indices.length).toBeLessThan(40);
+    expect(win.topPadding).toBeGreaterThan(0);
+    expect(win.bottomPadding).toBeGreaterThan(0);
   });
 });

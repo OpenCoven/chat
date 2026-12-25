@@ -999,7 +999,7 @@
  * take the transcript's flexible track and push the composer off-screen.
  */
 .coven-chat .fr-thread,
-.coven-chat .fr-thread:has(.coven-lifecycle) {
+.coven-chat .fr-thread[data-has-lifecycle] {
   grid-template-rows: minmax(44px, auto) auto minmax(0, 1fr) auto;
 }
 
@@ -1171,6 +1171,10 @@
 /* The refresh control turns while the CLI is being read. */
 .coven-refreshing svg {
   animation: coven-refresh-spin 1s linear infinite;
+}
+
+.fr-inspector[aria-hidden="true"] .coven-refreshing svg {
+  animation-play-state: paused;
 }
 
 @keyframes coven-refresh-spin {
