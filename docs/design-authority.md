@@ -79,6 +79,7 @@ surface at 4.5:1, and the control outline at 3:1, in both schemes.
 | Motion | `--duration-fast` 120ms, `-base` 180ms, `-slow` 260ms, `--ease-standard`. The left rail keeps its own. |
 | Layers | `--layer-raised`, `-sticky`, `-scrim`, `-drawer`, `-popover` |
 | Faces | `--font-inter`, `--font-jetbrains-mono` (code, paths and identifiers only) |
+| Display face | `--font-display`, EB Garamond, for three titles only: setup, an empty chat, and the name on the portrait card (`src/design/display-type.css`) |
 
 Message text is `--type-prose` times the reader's Text size.
 
