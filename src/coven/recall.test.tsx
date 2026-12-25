@@ -907,6 +907,15 @@ it('clears the search words and keeps the caret in the field', async () => {
   expect(requests('search').at(-1)).toMatchObject({ query: '' });
 });
 
+it('says whether a memory has an end date', async () => {
+  await showRecall();
+  fireEvent.click(button('Memory and context'));
+  expect(screen.getByText(/No end date, so the memory stays/)).toBeInTheDocument();
+  change(screen.getByLabelText('Keep through'), '2030-01-02');
+  expect(screen.queryByText(/No end date/)).toBeNull();
+  expect(screen.getByText(/Clear the date to keep the memory/)).toBeInTheDocument();
+});
+
 it('names the familiar’s history and describes the prefix search', async () => {
   await showRecall();
   const search = screen.getByRole('searchbox', { name: 'Search this familiar’s history' });

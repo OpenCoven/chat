@@ -384,11 +384,18 @@ function Entry({
               </Select>
             </Field>
             <Field label="Keep through">
-              <TextInput type="date" value={expires} onChange={(e) => setExpires(e.target.value)} />
+              <TextInput
+                type="date"
+                data-empty={!expires}
+                value={expires}
+                onChange={(e) => setExpires(e.target.value)}
+              />
             </Field>
           </div>
           <small className="fr-field-hint">
-            Leave the date empty to keep the memory until you retract it.
+            {expires
+              ? 'Clear the date to keep the memory until you retract it.'
+              : 'No end date, so the memory stays until you retract it.'}
           </small>
           <CountedField
             id={`${fields}-subject`}
@@ -976,6 +983,7 @@ export function Recall({
                 <TextInput
                   type="date"
                   aria-describedby={!after && !before ? `${filtersId}-steps` : undefined}
+                  data-empty={!after}
                   value={after}
                   onChange={(e) => filter(setAfter, e.target.value)}
                   ref={fromDate}
@@ -995,6 +1003,7 @@ export function Recall({
                   type="date"
                   ref={throughDate}
                   onBlur={applyDates}
+                  data-empty={!before}
                   value={before}
                   onChange={(e) => filter(setBefore, e.target.value)}
                 />
@@ -1045,6 +1054,8 @@ export function Recall({
               <RowButton
                 key={chip.key}
                 className="fr-chip recall-chip"
+                data-kind={chip.key}
+                title={chip.label}
                 aria-label={`Remove filter: ${chip.label}`}
                 onClick={() => {
                   chip.clear();
@@ -1063,7 +1074,11 @@ export function Recall({
       </div>
       {(view === 'Topics' || view === 'Projects') && !group && groupList.length > 0 && (
         <>
-          <ul className="recall-groups" aria-label={view === 'Topics' ? 'Topics' : 'Projects'}>
+          <ul
+            className="recall-groups"
+            data-kind={axis}
+            aria-label={view === 'Topics' ? 'Topics' : 'Projects'}
+          >
             {groupList.slice(0, allGroups ? undefined : 6).map((g) => (
               <li key={g.name}>
                 <RowButton onClick={() => pick(choose, g.name)}>
@@ -1091,8 +1106,13 @@ export function Recall({
         <div className="recall-suggestions">
           <small className="fr-field-hint">Also discussed in these results</small>
           {related.map((name) => (
-            <RowButton key={name} className="fr-chip" onClick={() => pick(setTopic, name)}>
-              {name}
+            <RowButton
+              key={name}
+              className="fr-chip"
+              data-kind="topic"
+              onClick={() => pick(setTopic, name)}
+            >
+              <span>{name}</span>
             </RowButton>
           ))}
         </div>
@@ -1127,7 +1147,9 @@ export function Recall({
                     .filter((g) => g.name !== group)
                     .map((g) => (
                       <option key={g.name} value={g.name}>
-                        {g.name}
+                        {axis === 'topic'
+                          ? g.name.charAt(0).toUpperCase() + g.name.slice(1)
+                          : g.name}
                       </option>
                     ))}
                 </Select>

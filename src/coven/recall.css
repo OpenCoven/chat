@@ -40,8 +40,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
-  margin-inline: -12px;
-  padding: 12px 12px 8px;
+  margin-inline: -8px;
+  padding: 12px 8px 8px;
   border-bottom: 1px solid var(--border-hairline);
   background: var(--coven-layer-bg);
 }
@@ -85,9 +85,24 @@
   padding: 0;
 }
 
-/* What is on: the view, a date range, Decisions only, the open filters. */
-.recall-head .fr-btn:is([aria-pressed="true"], [aria-expanded="true"]) {
-  background: var(--bg-hover);
+/* The current view, marked as the shared segmented control marks its own. */
+.recall-views .fr-btn[aria-pressed="true"] {
+  border-color: var(--border-strong);
+  background: var(--segment-bg);
+  color: var(--text-primary);
+}
+
+/* A choice under the pointer gets a firmer edge; only a chosen one is filled. */
+.recall-filters .fr-btn[aria-pressed="false"]:hover {
+  border-color: var(--border-control);
+  background: transparent;
+}
+
+/* A filter that is on: a date range, Decisions only, the open panel. */
+.recall-filters .fr-btn[aria-pressed="true"],
+.recall-search-row .fr-btn[aria-expanded="true"] {
+  border-color: var(--action-border);
+  background: var(--selected-bg);
   color: var(--text-primary);
 }
 
@@ -112,6 +127,11 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+/* Dates, then Decisions only, then the way out. */
+.recall-dates ~ * {
+  margin-top: 8px;
 }
 
 .recall-filters-foot {
@@ -147,6 +167,20 @@
 
 .recall-hide {
   max-width: 100%;
+}
+
+/* Coven keeps topics in lower case. Projects are names, shown as they are. */
+.recall-groups[data-kind="topic"] strong::first-letter,
+.recall [data-kind="topic"] > span::first-letter {
+  text-transform: capitalize;
+}
+
+/*
+ * WebKit fills an empty date with today's; muted, it reads as a placeholder. The
+ * fill colour, because WebKit fades these digits from `color` until they can't be read.
+ */
+.recall .fr-input[data-empty="true"] {
+  -webkit-text-fill-color: var(--text-muted);
 }
 
 .recall-chip svg {

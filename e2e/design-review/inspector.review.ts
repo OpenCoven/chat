@@ -51,29 +51,31 @@ type RecallMode = {
   empty?: boolean;
   /** Long names and a long message, as people really write them. */
   long?: boolean;
+  /** Nothing answers, so the first load never ends. */
+  waiting?: boolean;
 };
 
 const EXCERPTS = [
-  ['Keep the archive local and rebuild the index only from Settings.', '2026-12-12', ['Archive']],
+  ['Keep the archive local and rebuild the index only from Settings.', '2026-12-12', ['archive']],
   [
     'We agreed the release notes go out after the installer checks pass.',
     '2026-12-11',
-    ['Release'],
+    ['release'],
   ],
   [
     'The build failed because the signing step ran before notarization.',
     '2026-12-03',
-    ['Release', 'Signing'],
+    ['release', 'signing'],
   ],
   [
     'Recall should stay per familiar; mentions never grant project access.',
     '2026-11-20',
-    ['Archive'],
+    ['archive'],
   ],
   [
     'Prefer the inset shell with Phosphor light icons and a sparse header.',
     '2026-10-30',
-    ['Design'],
+    ['design'],
   ],
 ] as const;
 
@@ -90,6 +92,7 @@ async function installRecall(page: Page, mode: RecallMode) {
     const excerpts = (window as unknown as { __excerpts: typeof EXCERPTS }).__excerpts;
     host.invoke = async (command, args) => {
       if (command !== 'coven_runtime_recall') return invoke(command, args);
+      if (m.waiting) await new Promise(() => {});
       const request = args.request as Record<string, string>;
       switch (request.action) {
         case 'step':
@@ -99,10 +102,10 @@ async function installRecall(page: Page, mode: RecallMode) {
         case 'groups':
           return {
             topics: [
-              { name: 'Release', count: 6, day: '2026-12-11' },
-              { name: 'Archive', count: 4, day: '2026-12-12' },
-              { name: 'Design', count: 2, day: '2026-10-30' },
-              { name: 'Signing', count: 1, day: '2026-12-03' },
+              { name: 'release', count: 6, day: '2026-12-11' },
+              { name: 'archive', count: 4, day: '2026-12-12' },
+              { name: 'design', count: 2, day: '2026-10-30' },
+              { name: 'signing', count: 1, day: '2026-12-03' },
               ...(m.long
                 ? [
                     {
@@ -165,7 +168,7 @@ async function installRecall(page: Page, mode: RecallMode) {
             ],
           };
         default:
-          throw new Error(request.action);
+          throw new Error('The local history could not be written.');
       }
     };
   }, mode);
@@ -238,7 +241,9 @@ for (const scheme of SCHEMES) {
       const filters = inspector.getByRole('button', { name: /^Filters/ });
       if (await filters.isVisible()) {
         await filters.click();
+        await shot(page, name('03a-filters-empty'));
         await inspector.getByRole('button', { name: 'Last month' }).click();
+        await inspector.getByRole('button', { name: 'Last week' }).hover();
         await shot(page, name('03b-filters-open'));
         await filters.click();
         await shot(page, name('03c-chips'));
@@ -254,7 +259,17 @@ for (const scheme of SCHEMES) {
       if (await context.isVisible()) {
         await context.click();
         await shot(page, name('07-memory-editor'));
+        await inspector.getByRole('button', { name: 'Save correction' }).first().click();
+        await inspector.getByRole('alert').scrollIntoViewIfNeeded();
+        await shot(page, name('07b-save-failed'));
       }
+      await page.close();
+
+      page = await recallPage(browser, scheme, size);
+      await withChat(page);
+      await installRecall(page, { waiting: true });
+      await openTab(page, 'Recall');
+      await shot(page, name('01b-first-load'));
       await page.close();
 
       page = await recallPage(browser, scheme, size);
