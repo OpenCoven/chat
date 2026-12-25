@@ -17,10 +17,19 @@
 }
 
 .coven-onboarding-card {
-  margin-block: auto;
-  width: min(560px, 100%);
   display: grid;
-  gap: 20px;
+  gap: 24px;
+  width: min(560px, 100%);
+  margin-block: auto;
+}
+
+/* At element weight, so a shared notice keeps its own colours. */
+:where(.coven-onboarding) :is(p, h1, h2) {
+  margin: 0;
+}
+
+:where(.coven-onboarding) p {
+  color: var(--text-secondary);
 }
 
 .coven-onboarding-header {
@@ -31,91 +40,256 @@
 }
 
 .coven-onboarding-header h1 {
-  margin: 4px 0 0;
-  font-size: 20px;
+  margin-block-start: 8px;
+  font-size: var(--type-display);
   font-weight: 600;
-  letter-spacing: -0.01em;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
 }
 
-.coven-onboarding-header p,
-.coven-onboarding-status {
-  display: block;
-  margin: 0;
-  color: var(--text-muted);
-  text-align: center;
+.coven-onboarding-header p {
+  max-width: 400px;
+  text-wrap: balance;
+  font-size: var(--type-lead);
 }
+
+.coven-onboarding-checking,
+.coven-onboarding-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* ---------------------------------------------------------- the four steps */
 
 .coven-onboarding-steps {
-  display: grid;
-  gap: 10px;
   margin: 0;
-  padding: 0;
+  padding: 0 20px;
   list-style: none;
 }
 
 .coven-onboarding-step {
   display: grid;
-  grid-template-columns: 18px 1fr;
+  grid-template-columns: 24px minmax(0, 1fr);
   gap: 12px;
-  padding: 14px 16px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 12px;
-  background: var(--bg-sunken);
+  padding: 16px 0;
 }
 
-.coven-onboarding-step > svg {
-  margin-top: 2px;
+.coven-onboarding-step + .coven-onboarding-step {
+  border-top: 1px solid var(--border-hairline);
+}
+
+/* The mark says the state by shape first: a tick, a ring, a circle, a warning. */
+.coven-onboarding-mark {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-pill);
   color: var(--text-muted);
+  font-size: var(--type-caption);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
-.coven-onboarding-step[data-done="true"] > svg {
-  color: var(--accent-presence);
+/* The filled glyphs have 2px of air around them; the rings get the same. */
+:is([data-state="waiting"], [data-state="next"]) > .coven-onboarding-mark {
+  width: 20px;
+  height: 20px;
+  margin: 2px;
 }
 
+[data-state="waiting"] > .coven-onboarding-mark {
+  border: 1px solid var(--border-strong);
+}
+
+[data-state="next"] > .coven-onboarding-mark {
+  border: 2px solid var(--accent-presence);
+  color: var(--text-primary);
+}
+
+[data-state="done"] > .coven-onboarding-mark {
+  color: var(--color-success);
+}
+
+[data-state="problem"] > .coven-onboarding-mark {
+  color: var(--color-danger);
+}
+
+/* A finished or a later step is one line: its name, then where it stands. */
 .coven-onboarding-step section {
   display: grid;
-  gap: 6px;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 8px 12px;
   min-width: 0;
 }
 
+.coven-onboarding-step section > * {
+  grid-column: 2;
+}
+
 .coven-onboarding-step h2 {
-  margin: 0;
-  font-size: 14px;
+  grid-column: 1;
+  font-size: var(--type-body);
+  font-weight: 500;
+  line-height: 24px;
+}
+
+/* 20px lines, on the 24px line the name and the mark share. */
+.coven-onboarding-step section > p {
+  padding-block: 2px;
+  line-height: 20px;
+}
+
+[data-state="waiting"] h2 {
+  color: var(--text-secondary);
+}
+
+[data-state="waiting"] p,
+[data-state="done"] p {
+  color: var(--text-muted);
+}
+
+/* The step to do now, or one that went wrong, opens to its full width. */
+:is([data-state="next"], [data-state="problem"]) > section {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+}
+
+:is([data-state="next"], [data-state="problem"]) > section > * {
+  grid-column: 1;
+}
+
+:is([data-state="next"], [data-state="problem"]) h2 {
+  font-size: var(--type-lead);
   font-weight: 600;
 }
 
-.coven-onboarding-step p {
-  margin: 0;
-  color: var(--text-muted);
+/* The disclosure's label starts where the step's text does. */
+.coven-onboarding-step .fr-disclosure {
+  justify-self: stretch;
+  min-width: 0;
+  margin-inline: -8px;
 }
+
+.coven-onboarding-step .fr-disclosure-trigger {
+  color: var(--text-secondary);
+}
+
+.coven-onboarding-step .fr-disclosure-panel:not([hidden]) {
+  display: grid;
+  gap: 8px;
+  padding-block: 4px;
+}
+
+.coven-onboarding-step .coven-onboarding-failure {
+  color: var(--color-danger);
+}
+
+/* ------------------------------------------------- commands and progress */
 
 .coven-onboarding-command {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  justify-self: stretch;
   gap: 8px;
   min-width: 0;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
 }
 
 /* The paragraph lets a long command shrink beside Copy command. */
 .coven-onboarding-command .coven-onboarding-command-text {
   min-width: 0;
+  color: var(--text-primary);
 }
 
-/* The code is inline in its paragraph (#590), so a command that wraps, such as
-   a sign-in link, would draw its border in open pieces per line. Clone closes
-   each piece. Don't make it a block: that could give AT-SPI a separate, empty
-   paragraph again. */
+/* The code is inline in its paragraph (#590). Don't make it a block: that could
+   give AT-SPI a separate, empty paragraph again. */
 .coven-onboarding-command code {
   overflow-wrap: anywhere;
+  font-size: var(--type-small);
   user-select: all;
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
 }
 
-.coven-onboarding-actions {
+.coven-onboarding-routes {
   display: flex;
-  justify-content: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  justify-self: stretch;
+  gap: 8px;
+}
+
+.coven-onboarding-routes > p {
+  flex: 1 1 100%;
+}
+
+.coven-onboarding-run {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  flex: 1 1 100%;
+  align-items: center;
+  justify-self: stretch;
+  gap: 8px 12px;
+}
+
+.coven-onboarding-run progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--bg-hover);
+  appearance: none;
+}
+
+.coven-onboarding-run progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.coven-onboarding-run progress::-webkit-progress-value {
+  border-radius: var(--radius-pill);
+  background: var(--accent-presence);
+  transition: width var(--duration-base) var(--ease-standard);
+}
+
+/* No amount to show: the whole bar breathes until the step ends. */
+.coven-onboarding-run progress:indeterminate {
+  background: var(--accent-presence);
+  animation: fr-breathe 1.6s ease-in-out infinite;
+}
+
+.coven-onboarding-run > .fr-btn {
+  justify-self: start;
+}
+
+.coven-onboarding-run-status {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+  font-size: var(--type-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.coven-onboarding-link {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 8px;
+}
+
+.coven-onboarding-familiar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-self: stretch;
+  gap: 8px;
+}
+
+.coven-onboarding-familiar .fr-input {
+  flex: 1 1 160px;
+  width: auto;
 }
 
 .coven-onboarding-visually-hidden {
@@ -123,65 +297,22 @@
   width: 1px;
   height: 1px;
   overflow: hidden;
-  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 
-.coven-onboarding-run {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
+@media (max-width: 520px) {
+  .fr-shell.coven-onboarding {
+    padding-block: 24px;
+  }
+
+  .coven-onboarding-steps {
+    padding: 0 16px;
+  }
 }
 
-.coven-onboarding-run progress {
-  flex: 1 1 160px;
-  min-width: 120px;
-  height: 6px;
-  accent-color: var(--accent-presence);
-}
-
-.coven-onboarding-run-status {
-  flex: 1 1 100%;
-  overflow-wrap: anywhere;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.coven-onboarding-failure {
-  color: var(--color-danger, var(--text-primary));
-}
-
-.coven-onboarding-manual .fr-disclosure-panel:not([hidden]) {
-  display: grid;
-  gap: 6px;
-}
-
-.coven-onboarding-link {
-  display: grid;
-  flex: 1 1 100%;
-  gap: 4px;
-}
-
-.coven-onboarding-familiar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.coven-onboarding-input {
-  flex: 1 1 180px;
-  min-width: 0;
-  padding: 6px 10px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 8px;
-  background: var(--bg-base);
-  color: var(--text-primary);
-  font: inherit;
-}
-
-.coven-onboarding-input:focus-visible {
-  outline: 2px solid var(--ring-focus, var(--accent-presence));
-  outline-offset: 1px;
+@media (prefers-reduced-motion: reduce) {
+  .coven-onboarding-run progress:indeterminate {
+    animation: none;
+  }
 }

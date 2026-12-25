@@ -319,6 +319,134 @@ for (const scheme of SCHEMES) {
       }
     });
 
+    test(`setup states (${scheme}, ${size})`, async ({ browser }) => {
+      const page = await open(
+        browser,
+        scheme,
+        size,
+        { population: 0 },
+        { available: false, setupComplete: false },
+      );
+      const heading = page.getByRole('heading', { name: 'Set up Coven Chat' });
+      await heading.waitFor();
+      // Each state is what the next check or run returns, so the page moves
+      // through them the way a reader would.
+      await page.evaluate(() => {
+        const host = window as unknown as {
+          __report?: object | string;
+          __run?: (emit: (message: object) => void) => Promise<void>;
+          __TAURI_INTERNALS__: {
+            invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown>;
+            callbacks?: unknown;
+          };
+        };
+        const invoke = host.__TAURI_INTERNALS__.invoke;
+        host.__TAURI_INTERNALS__.invoke = async (command, args) => {
+          if (command === 'setup_check' && host.__report) {
+            if (typeof host.__report === 'string') throw new Error(host.__report);
+            return { ...((await invoke(command, args)) as object), ...host.__report };
+          }
+          if (command === 'setup_run' && host.__run) {
+            const channel = args?.onEvent as { onmessage: (message: object) => void };
+            return host.__run((message) => channel.onmessage(message));
+          }
+          return invoke(command, args);
+        };
+      });
+      const report = (value: object | string) =>
+        page.evaluate((next) => Object.assign(window, { __report: next }), value);
+      const again = () => page.getByRole('button', { name: 'Check again' }).click();
+
+      await page.evaluate(() =>
+        Object.assign(window, {
+          __run: (emit: (message: object) => void) => {
+            emit({ type: 'progress', stage: 'download', received: 52, total: 100 });
+            return new Promise((_, fail) => {
+              setTimeout(
+                () => fail(new Error('Coven could not be downloaded. Check your connection.')),
+                2_000,
+              );
+            });
+          },
+        }),
+      );
+      await page.getByRole('button', { name: 'Install Coven' }).click();
+      await page.getByText('Downloading Coven… 52%').waitFor();
+      await shot(page, name('setup-5-installing'));
+      await page.getByRole('alert').waitFor();
+      await shot(page, name('setup-6-failed'));
+
+      const signedOut = {
+        ok: false,
+        engine: 'signed-out',
+        claude: 'signed-out',
+        chatgpt: 'signed-out',
+        claudeInstaller: 'curl -fsSL https://claude.ai/install.sh | bash',
+      };
+      await report({
+        coven: {
+          ok: true,
+          version: 'coven v0.5.3',
+          path: '/Users/fixture/.local/share/opencoven-chat/runtime/0.5.3/bin/coven',
+        },
+        engine: { ok: true },
+        signIn: signedOut,
+      });
+      await again();
+      await page.getByRole('button', { name: 'Sign in with Claude' }).waitFor();
+      await shot(page, name('setup-7-two-routes'));
+      await page.evaluate(() =>
+        Object.assign(window, {
+          __run: (emit: (message: object) => void) => {
+            emit({
+              type: 'link',
+              url: `https://claude.ai/oauth/authorize?code=true&state=${'a1b2c3d4'.repeat(12)}`,
+            });
+            return new Promise(() => {});
+          },
+        }),
+      );
+      await page.getByRole('button', { name: 'Sign in with Claude' }).click();
+      await page.getByText('If your browser did not open').waitFor();
+      await shot(page, name('setup-8-signing-in'));
+      await page.close();
+    });
+
+    test(`setup held (${scheme}, ${size})`, async ({ browser }) => {
+      const page = await browser.newPage({ viewport: VIEWPORTS[size], colorScheme: scheme });
+      await installRuntimeFixture(page, { available: false, setupComplete: false });
+      await page.addInitScript(() => {
+        const host = (
+          window as unknown as {
+            __TAURI_INTERNALS__: {
+              invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown>;
+            };
+          }
+        ).__TAURI_INTERNALS__;
+        const invoke = host.invoke;
+        let checks = 0;
+        host.invoke = async (command, args) => {
+          if (command !== 'setup_check') return invoke(command, args);
+          if (checks++) throw new Error('Local Coven is busy. Try again shortly.');
+          return {
+            ...((await invoke(command, args)) as object),
+            coven: {
+              ok: false,
+              databaseProblem:
+                'Chat could not recognize the Coven database. Keep your data in place, let active sessions finish, then choose Check again. Support code WARD_SCHEMA_UNKNOWN.',
+            },
+          };
+        };
+      });
+      await page.goto('/');
+      await page.getByRole('alert').waitFor();
+      await shot(page, name('setup-9-held'));
+      await page.getByRole('button', { name: 'Check again' }).click();
+      await page.getByText('Local Coven is busy').waitFor();
+      await shot(page, name('setup-10-check-failed'));
+      await page.close();
+    });
+
     test(`settings (${scheme}, ${size})`, async ({ browser }) => {
       const page = await open(browser, scheme, size, { seeded: true, update: true });
       await composer(page).waitFor();
