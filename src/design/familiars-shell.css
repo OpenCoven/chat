@@ -1857,19 +1857,12 @@
 }
 
 .fr-inspector-panel {
-  overflow-y: auto;
+  /* Always its scrollbar's 8px, so the content keeps its edge when it scrolls. */
+  overflow-y: scroll;
   min-height: 0;
-  padding: 0 16px 16px;
+  padding: 0 8px 16px 16px;
   display: grid;
   align-content: start;
-}
-
-/* Hold the scrollbar's place, so the content keeps its edge when it scrolls. */
-@supports (scrollbar-gutter: stable) {
-  .fr-inspector-panel {
-    padding-right: 8px;
-    scrollbar-gutter: stable;
-  }
 }
 
 .fr-stack {
