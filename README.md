@@ -314,17 +314,17 @@ Settings content scrolls inside its panel. Tab past **Close settings** to focus 
 
 **Settings › Model** chooses what runs your messages:
 
-- **Runs on** (Coven Code, Codex or Claude Code) applies when a familiar's chat starts. A chat
+- **Runs on** (Coven Code, Codex, Claude Code, or Antigravity) applies when a familiar's chat starts. A chat
   keeps what it started on, and the inspector's **Runs on** row shows it. Only Coven Code takes
-  attached files, so the composer doesn't offer attaching in a Codex or Claude Code chat.
+  attached files, so the composer doesn't offer attaching in a Codex, Claude Code, or Antigravity chat. Antigravity chats require the `agy` adapter in Coven (`coven adapter install agy`) and signing in with `agy login`.
 - **Model** saves a separate choice for each engine and passes the current chat's choice to the Coven CLI as `--model`. Switching engines or opening a chat on another engine restores that engine's choice, or **Engine default** when none is saved. Choose **Custom model** to enter an ID for that engine. Chat accepts an ID of up to 200 characters that starts with a letter or digit and uses only letters, digits and `_ . / : + -`, and won't send while the field holds anything else.
-- **Think longer** and **Speed** are passed as `--think` and `--speed`. Coven Code and Claude Code
-  use them. Codex ignores them, so Chat doesn't send them to a Codex chat.
+- **Think longer** and **Speed** are passed as `--think` and `--speed`. Coven Code, Claude Code, and Antigravity
+  use them (Antigravity maps them to reasoning effort for models without a fixed effort). Codex ignores them, so Chat doesn't send them to a Codex chat.
 - Model choices apply to messages sent from this window on the same engine, in new and existing chats. Thinking and speed remain window preferences. Messages sent from the iPhone companion use the engine's defaults.
 - When a run reports its model, the inspector's **Activity** tab shows it under **Model**.
 - **Model rounds** sets a positive whole-number allowance from 1 to 4294967295 for each Coven Code message or continuation, with a default of 50. Other engines keep their own behavior. The inspector shows the applied value, consumed rounds and source reported by the runtime; a saved preference alone does not prove application. This allowance is separate from token, cost and time limits. A chat started before Coven 0.5.1 has no allowance (see below). Paired iPhone sends use Chat's default of 50 for Coven Code.
 
-The presets include GPT-6 Astra, GPT-6.1 Sol, GPT-6.1 Terra and GPT-6 Luna, plus Claude Fable 5.2 and Opus, Sonnet and Haiku 5.5. Coven Code's GPT choices use Codex sign-in; standalone Codex receives bare model IDs. Older saved IDs remain editable under **Custom model** for their engine and are sent unchanged. A legacy Claude choice paired with Codex is retained for Coven Code, leaving Codex on its own default. A legacy bare GPT or OpenAI reasoning-model choice paired with Claude Code is retained for Codex. Legacy provider-qualified OpenAI/Codex IDs remain with Coven Code; other legacy custom IDs stay with the previously selected engine. Custom IDs are not checked against a preset allowlist, so their availability still depends on that engine and your provider account.
+The presets include GPT-6 Astra, GPT-6.1 Sol, GPT-6.1 Terra and GPT-6 Luna, Claude Fable 5.2 and Opus, Sonnet and Haiku 5.5, plus Google Antigravity's Gemini 4 Neon, Gemini 4 Carbon, Gemini 4 Helium, Gemini 4 Hydrogen, and Orchestrator models. Coven Code's GPT choices use Codex sign-in and its Google choices route through Antigravity CLI (`antigravity/…`); standalone Codex and Antigravity receive bare model IDs. Older saved IDs remain editable under **Custom model** for their engine and are sent unchanged. A legacy Claude choice paired with Codex is retained for Coven Code, leaving Codex on its own default. A legacy bare GPT or OpenAI reasoning-model choice paired with Claude Code or Antigravity is retained for Codex. Legacy provider-qualified OpenAI/Codex/Antigravity IDs remain with Coven Code, and bare legacy Gemini IDs stay with Antigravity (or Coven Code when already selected); other legacy custom IDs stay with the previously selected engine. Custom IDs are not checked against a preset allowlist, so their availability still depends on that engine and your provider account (Gemini 4 Neon, Gemini 4 Carbon, and Orchestrator require an eligible paid or Workspace/Enterprise Antigravity plan).
 
 ### Updates
 
@@ -343,7 +343,7 @@ Before the chat opens, Chat checks what it needs:
 - **Coven:** Chat checks the CLI version before using it. This build accepts Coven 0.5.3 with run-budget support. It skips incompatible copies even if they appear first in your terminal.
 - **Engine:** Chat checks for a stable Coven Code version of 0.9.4 or newer during setup and before each Coven Code message. If the CLI reports a prerelease, a development build or an unreadable version, use the engine update offered by setup. If you set `COVEN_ENGINE_BIN`, update that executable or remove the override first.
 - **Sign-in:** a model provider is signed in, through the engine's own sign-in, a Claude
-  subscription in Claude Code, or ChatGPT.
+  subscription in Claude Code, ChatGPT, or Google Antigravity (`agy login`).
 - **Familiar:** at least one familiar exists.
 
 When everything is in place, you see no setup screen and the chat opens as usual. Otherwise
@@ -391,10 +391,11 @@ variable, then reopen Chat.
   for your Claude subscription. Without Claude Code, setup shows Anthropic's installer command
   instead.
 - **Sign in with ChatGPT:** once the engine is installed, this runs its ChatGPT sign-in using the same account store as your conversations. Setup also checks that store when you reopen Chat.
+- **Sign in with Antigravity:** if you use Google Antigravity (`agy`), run `agy login` in a terminal and choose **Check again**. Setup probes `agy login --status` alongside Claude Code and ChatGPT.
 - **Fallback link:** both tools open your browser themselves. If one prints a link instead, setup
   shows it with a **Copy** control.
-- **Finder launches:** Chat tells the engine where Claude Code is, so runs started from a Chat
-  opened in Finder still reach it.
+- **Finder launches:** Chat tells the engine where Claude Code and Antigravity (`agy`) are, so runs started from a Chat
+  opened in Finder still reach them.
 
 **A familiar:** once Coven is installed, name your first familiar and choose **Create familiar**.
 Coven adds it to its list of familiars and creates its workspace, and the chat opens when every
@@ -421,7 +422,7 @@ assistant replies. When a capability is unavailable, Chat says so instead of sim
 Installing Coven doesn't configure a model provider, so complete any provider setup your CLI needs
 before you start a run.
 
-New chats run on Coven's bundled `coven-code` engine unless **Settings › Model** says Codex or Claude Code. Familiar chats run with full access under the desktop user's account, including sends from a paired iPhone. Familiars can change files and run commands without per-turn approval. The native runtime supports macOS, Linux, and Windows. Every run's process tree is contained (as a process group on macOS and Linux, and as a kill-on-close job on Windows), so **Stop** ends the Coven CLI together with everything it started.
+New chats run on Coven's bundled `coven-code` engine unless **Settings › Model** says Codex, Claude Code, or Antigravity. Familiar chats run with full access under the desktop user's account, including sends from a paired iPhone (including Antigravity runs with `--dangerously-skip-permissions`). Familiars can change files and run commands without per-turn approval. The native runtime supports macOS, Linux, and Windows. Every run's process tree is contained (as a process group on macOS and Linux, and as a kill-on-close job on Windows), so **Stop** ends the Coven CLI together with everything it started.
 
 The frozen SDK artifacts stay pinned. Chat doesn't expand their existing health and conformance
 contracts into undocumented chat methods, and the standalone runtime doesn't fall back to Cave.
@@ -469,7 +470,7 @@ Chat and Cave are separate applications. There's no Cave import action or runtim
 and Cave history doesn't appear in Chat. Chat doesn't automatically delete previously saved import
 files or submit them to a model. Only app-owned history can become a familiar's one Chat thread.
 
-Claude Code and Codex threads continue from the harness's own session store. Coven Code messages require a Coven adapter and engine that declare run-budget v1 support. They resume the actual saved engine transcript, including tool results. If native engine history is missing, stale or mismatched, Chat preserves the saved conversation and reports the failure. A failed or unconfirmed save disables saved continuation. When an older Chat version explicitly carried earlier messages forward by replaying its transcript and has no corresponding engine save, Chat can migrate that conversation once. The first new message carries recent visible messages into a new saved engine session. A notice in the chat records how much was carried forward. Earlier files stay accessible in the conversation, and subsequent messages resume the new engine session. Other older chats use their existing native history. Coven resumes its engine history only without an allowance, so when Coven says so before starting anything, Chat sends that message again without one, once. Those messages run with no model-round limit, and the inspector's **Model rounds** reads **None: this chat started before Coven 0.5.1**.
+Claude Code, Codex, and Antigravity threads continue from the harness's own session store. Coven Code messages require a Coven adapter and engine that declare run-budget v1 support. They resume the actual saved engine transcript, including tool results. If native engine history is missing, stale or mismatched, Chat preserves the saved conversation and reports the failure. A failed or unconfirmed save disables saved continuation. When an older Chat version explicitly carried earlier messages forward by replaying its transcript and has no corresponding engine save, Chat can migrate that conversation once. The first new message carries recent visible messages into a new saved engine session. A notice in the chat records how much was carried forward. Earlier files stay accessible in the conversation, and subsequent messages resume the new engine session. Other older chats use their existing native history. Coven resumes its engine history only without an allowance, so when Coven says so before starting anything, Chat sends that message again without one, once. Those messages run with no model-round limit, and the inspector's **Model rounds** reads **None: this chat started before Coven 0.5.1**.
 
 When a Coven Code message exhausts its model-round allowance, Chat keeps partial output and marks the work unfinished. **Continue saved work** appears only after the native runtime settles and confirms saved backing history; it starts another finite allowance on the same engine conversation. Stop, provider and authentication failures remain separate outcomes.
 
