@@ -892,6 +892,23 @@ describe('Missions tab errors', () => {
     );
     expect(await screen.findByRole('button', { name: 'New mission' })).toBeVisible();
     expect(screen.queryByRole('list', { name: 'How a mission works' })).toBeNull();
+    // The list leads once there is one; the explanation goes too.
+    expect(screen.queryByText(/look into something in a project/)).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Missions' })).toBeVisible();
+  });
+
+  it('sends the time limit that was chosen', async () => {
+    const api = client();
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    const limits = within(await screen.findByRole('group', { name: 'Time limit' }));
+    expect(limits.getByRole('button', { name: '10 min' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(limits.getByRole('button', { name: '30 min' }));
+    await compose();
+    expect(screen.getByRole('region', { name: 'Review mission' })).toHaveTextContent('30 minutes');
+    fireEvent.click(screen.getByRole('button', { name: 'Send mission' }));
+    await waitFor(() =>
+      expect(api.submit).toHaveBeenCalledWith(expect.objectContaining({ timeoutMinutes: 30 })),
+    );
   });
 
   it('keeps the form while someone is in it, even when its text is cleared', async () => {

@@ -300,6 +300,14 @@ function view(state: string, extra: Record<string, unknown> = {}) {
   };
 }
 
+const ended = (outcome: string) => ({
+  outcome,
+  settledAt: '2026-12-13T12:10:00.000Z',
+  observation: 'partial',
+  reports: 0,
+  usage: null,
+});
+
 const MISSION_STATES: [string, MissionScript][] = [
   ['01-update-coven', { prepare: [{ status: 'unavailable', reason: 'update-coven', detail: '' }] }],
   ['02-form', { prepare: [ready] }],
@@ -385,6 +393,41 @@ const MISSION_STATES: [string, MissionScript][] = [
       ],
     },
   ],
+  [
+    '17-several',
+    {
+      prepare: [ready],
+      list: ['b', 'c', 'd'].map((c) => ({
+        missionId: `mission-${c.repeat(32)}`,
+        phase: 'terminal',
+      })),
+      get: [
+        view('running', {
+          statement:
+            'Which of the scheduled jobs in the release pipeline still write to the old archive, and why?',
+          projectCwd:
+            '/Users/someone/Documents/clients/northwind-trading/services/release-pipeline',
+          scopes: [
+            {
+              path: 'services/release/configuration/environments/production.yaml',
+              recursive: false,
+            },
+            { path: 'services/release/jobs', recursive: true },
+          ],
+        }),
+        view('failed', {
+          missionId: `mission-${'c'.repeat(32)}`,
+          reason: 'timeout',
+          result: ended('failed'),
+        }),
+        view('cancelled', {
+          missionId: `mission-${'d'.repeat(32)}`,
+          statement: 'Slow tests',
+          result: ended('cancelled'),
+        }),
+      ],
+    },
+  ],
   ['14-other-claude', { prepare: [{ ...ready, claudeFound: '2.1.348' }] }],
   [
     '07-failed',
@@ -435,6 +478,10 @@ for (const scheme of SCHEMES) {
         if (state === '05-finished') {
           await inspector.getByRole('button', { name: 'Remove', exact: true }).click();
           await shot(page, name('05b-remove-confirm'));
+        }
+        if (state === '17-several') {
+          await inspector.getByRole('button', { name: 'New mission' }).click();
+          await shot(page, name('17b-another'));
         }
         await page.close();
       }
