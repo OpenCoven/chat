@@ -1,8 +1,12 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import chatIconUrl from '../../assets/brand/chat-app-icon-rounded.svg';
 import packageJson from '../../package.json';
-import { cx } from '../design/familiars-ui';
+import { Field, Radio, SearchField, Select, Switch, TextInput } from '../design/controls';
+import { Dialog, DialogHeader } from '../design/dialog';
+import { cx, FamButton, RowButton, Segmented } from '../design/familiars-ui';
+import { EmptyState, Notice, StatusPill } from '../design/inspector';
 import { Icon, type IconName } from '../design/minimal-icons';
+import { Kbd, SectionHeading } from '../design/surfaces';
 import type { CovenProjectAccess, PermissionLogEntry } from '../lib/coven-runtime';
 import { CopyButton } from './copy-button';
 import { FamiliarAvatar } from './familiar-avatar';
@@ -24,6 +28,7 @@ import {
   TEXT_SIZE_LABEL,
   TEXT_SIZES,
 } from './preferences';
+import { RuntimeDetails } from './runtime-details';
 import './settings-dialog.css';
 
 export type SettingsSection =
@@ -156,9 +161,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const active = SECTIONS.find((item) => item.id === props.section) ?? SECTIONS[0];
   const titleId = useId();
   return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: a click on the backdrop closes; Escape is the keyboard path, handled by the native dialog.
-    <dialog
+    // A click on the backdrop closes; Escape is the keyboard path, handled by the native dialog.
+    <Dialog
       ref={dialog}
+      size="xl"
       className="coven-settings"
       aria-label="Settings"
       onClose={onClose}
@@ -166,75 +172,64 @@ export function SettingsDialog(props: SettingsDialogProps) {
         if (event.target === event.currentTarget) closeModal(event.currentTarget);
       }}
     >
-      <div className="coven-settings-frame">
-        <nav className="coven-settings-nav" aria-label="Settings sections">
-          <div className="coven-settings-brand">
-            <span className="coven-settings-eyebrow">Coven Chat</span>
-            <span className="coven-settings-heading">Settings</span>
-          </div>
-          <ul>
-            {SECTIONS.map((item) => (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  className="coven-settings-nav-item"
-                  aria-current={item.id === active?.id ? 'page' : undefined}
-                  onFocus={(event) =>
-                    event.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-                  }
-                  onClick={() => props.onSection(item.id)}
-                >
-                  <span className="coven-settings-nav-icon" aria-hidden="true">
-                    {item.icon === '⌘' ? '⌘' : <Icon name={item.icon} size={15} />}
-                  </span>
-                  {item.label}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </nav>
-        <section className="coven-settings-body" aria-labelledby={titleId}>
-          <header className="coven-settings-head">
-            <div>
-              <h2 id={titleId}>{active?.label}</h2>
-              <p>{active?.blurb}</p>
-            </div>
-            <button
-              type="button"
-              className="coven-settings-close"
-              aria-label="Close settings"
-              title="Close (Esc)"
-              onClick={() => dialog.current && closeModal(dialog.current)}
-            >
-              <Icon name="x" size={15} />
-            </button>
-          </header>
-          <section
-            key={active?.id}
-            className="coven-settings-scroll"
-            aria-label="Settings content"
-            // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users need to scroll sections that have no controls, such as Shortcuts.
-            tabIndex={0}
-          >
-            {active?.id === 'general' ? <GeneralSection {...props} /> : null}
-            {active?.id === 'model' ? <ModelSection {...props} /> : null}
-            {active?.id === 'chats' ? <ChatsSection {...props} /> : null}
-            {active?.id === 'access' ? <AccessSection {...props} /> : null}
-            {active?.id === 'devices' ? <DevicesSection {...props} /> : null}
-            {active?.id === 'shortcuts' ? <ShortcutsSection /> : null}
-            {active?.id === 'about' ? <AboutSection {...props} /> : null}
-          </section>
+      <nav className="coven-settings-nav" aria-label="Settings sections">
+        <p className="coven-settings-heading">Settings</p>
+        <ul>
+          {SECTIONS.map((item) => (
+            <li key={item.id}>
+              <RowButton
+                className="coven-settings-nav-item"
+                aria-current={item.id === active?.id ? 'page' : undefined}
+                onFocus={(event) =>
+                  event.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+                }
+                onClick={() => props.onSection(item.id)}
+              >
+                <span className="coven-settings-nav-icon" aria-hidden="true">
+                  {item.icon === '⌘' ? '⌘' : <Icon name={item.icon} size={16} />}
+                </span>
+                {item.label}
+              </RowButton>
+            </li>
+          ))}
+        </ul>
+        <p className="coven-settings-brand">Coven Chat</p>
+      </nav>
+      <section className="coven-settings-body" aria-labelledby={titleId}>
+        <DialogHeader
+          className="coven-settings-head"
+          title={active?.label}
+          titleId={titleId}
+          description={active?.blurb}
+          closeLabel="Close settings"
+          onClose={() => dialog.current && closeModal(dialog.current)}
+        />
+        <section
+          key={active?.id}
+          className="fr-dialog-body coven-settings-scroll"
+          aria-label="Settings content"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users need to scroll sections that have no controls, such as Shortcuts.
+          tabIndex={0}
+        >
+          {active?.id === 'general' ? <GeneralSection {...props} /> : null}
+          {active?.id === 'model' ? <ModelSection {...props} /> : null}
+          {active?.id === 'chats' ? <ChatsSection {...props} /> : null}
+          {active?.id === 'access' ? <AccessSection {...props} /> : null}
+          {active?.id === 'devices' ? <DevicesSection {...props} /> : null}
+          {active?.id === 'shortcuts' ? <ShortcutsSection /> : null}
+          {active?.id === 'about' ? <AboutSection {...props} /> : null}
         </section>
-      </div>
-    </dialog>
+      </section>
+    </Dialog>
   );
 }
 
-function Group({ title, children }: Readonly<{ title: string; children: ReactNode }>) {
+/** One card of rows. A lone group needs no name: the section's title is already it. */
+function Group({ title, children }: Readonly<{ title?: string; children: ReactNode }>) {
   return (
     <div className="coven-settings-group">
-      <h3 className="coven-settings-group-title">{title}</h3>
-      <div className="coven-settings-card">{children}</div>
+      {title ? <SectionHeading>{title}</SectionHeading> : null}
+      <div className="fr-card fr-rows">{children}</div>
     </div>
   );
 }
@@ -248,7 +243,7 @@ function Row({
 }: Readonly<{
   label: string;
   hint?: ReactNode;
-  control: ReactNode;
+  control?: ReactNode;
   htmlFor?: string;
   /** Puts a wide control under its label instead of beside it. */
   stacked?: boolean;
@@ -257,7 +252,7 @@ function Row({
     // The copy is paragraphs, not spans: WebKitGTK hands AT-SPI no text for a
     // row drawn only in spans, so Orca had nothing to read here (#548).
     <div className={cx('coven-settings-row', stacked && 'coven-settings-row--stacked')}>
-      <div className="coven-settings-row-copy">
+      <div className="fr-row-copy">
         {htmlFor ? (
           <label className="coven-settings-row-label" htmlFor={htmlFor}>
             {label}
@@ -267,32 +262,8 @@ function Row({
         )}
         {hint ? <p className="coven-settings-row-hint">{hint}</p> : null}
       </div>
-      <div className="coven-settings-row-control">{control}</div>
+      {control ? <div className="coven-settings-row-control">{control}</div> : null}
     </div>
-  );
-}
-
-/** A native checkbox drawn as a switch, so it keeps the checkbox's semantics. */
-function Switch({
-  id,
-  checked,
-  disabled,
-  onChange,
-}: Readonly<{
-  id: string;
-  checked: boolean;
-  disabled?: boolean | undefined;
-  onChange: (value: boolean) => void;
-}>) {
-  return (
-    <input
-      id={id}
-      type="checkbox"
-      className="coven-switch"
-      checked={checked}
-      disabled={disabled}
-      onChange={(event) => onChange(event.target.checked)}
-    />
   );
 }
 
@@ -304,26 +275,28 @@ function GeneralSection({ preferences, onPreferences }: SettingsDialogProps) {
       <Group title="Text size">
         <fieldset className="coven-text-sizes" aria-label="Text size">
           {TEXT_SIZES.map((size) => (
+            // biome-ignore lint/a11y/noLabelWithoutControl: Radio is the control inside it.
             <label
               key={size}
               className="coven-text-size"
               data-checked={preferences.textSize === size || undefined}
             >
-              <input
-                type="radio"
-                name="coven-text-size"
-                value={size}
-                checked={preferences.textSize === size}
-                onChange={() => onPreferences({ textSize: size })}
-              />
               <span
                 className="coven-text-size-sample"
                 aria-hidden="true"
-                style={{ fontSize: `${Math.round(17 * TEXT_SCALE[size])}px` }}
+                style={{ fontSize: `${Math.round(18 * TEXT_SCALE[size])}px` }}
               >
                 Aa
               </span>
-              <span className="coven-text-size-label">{TEXT_SIZE_LABEL[size]}</span>
+              <span className="coven-text-size-label">
+                <Radio
+                  name="coven-text-size"
+                  value={size}
+                  checked={preferences.textSize === size}
+                  onChange={() => onPreferences({ textSize: size })}
+                />
+                {TEXT_SIZE_LABEL[size]}
+              </span>
             </label>
           ))}
         </fieldset>
@@ -334,30 +307,25 @@ function GeneralSection({ preferences, onPreferences }: SettingsDialogProps) {
           Messages in every chat read at this size.
         </p>
       </Group>
-      <Group title="Inspector">
+      <Group title="Layout">
         <Row
           label="Inspector width"
           hint="Drag the edge between the inspector and the conversation, or focus its Resize inspector handle and use the arrow keys, Home and End. The conversation keeps at least 440px."
           control={
             <div className="coven-inspector-width">
-              <p id={widthId} className="coven-inspector-width-value">
-                {preferences.inspectorWidth}px
-              </p>
-              <button
-                type="button"
-                className="fr-btn fr-btn--secondary fr-btn--sm"
+              <p id={widthId}>{preferences.inspectorWidth}px</p>
+              <FamButton
+                size="sm"
                 aria-label="Reset inspector width"
                 aria-describedby={widthId}
                 disabled={preferences.inspectorWidth === INSPECTOR_DEFAULT_WIDTH}
                 onClick={() => onPreferences({ inspectorWidth: INSPECTOR_DEFAULT_WIDTH })}
               >
                 Reset
-              </button>
+              </FamButton>
             </div>
           }
         />
-      </Group>
-      <Group title="Tool activity">
         <Row
           label="Group tool calls"
           htmlFor={groupId}
@@ -366,43 +334,12 @@ function GeneralSection({ preferences, onPreferences }: SettingsDialogProps) {
             <Switch
               id={groupId}
               checked={preferences.groupTools}
-              onChange={(groupTools) => onPreferences({ groupTools })}
+              onChange={(event) => onPreferences({ groupTools: event.target.checked })}
             />
           }
         />
       </Group>
     </>
-  );
-}
-
-/** A set of mutually exclusive choices drawn as one segmented control. */
-function Choices<T extends string>({
-  label,
-  options,
-  labels,
-  value,
-  onChange,
-}: Readonly<{
-  label: string;
-  options: readonly T[];
-  labels: Readonly<Record<T, string>>;
-  value: T;
-  onChange: (value: T) => void;
-}>) {
-  return (
-    <fieldset className="fr-segmented" aria-label={label}>
-      {options.map((option) => (
-        <button
-          key={option}
-          type="button"
-          className="fr-segmented-option"
-          aria-pressed={value === option}
-          onClick={() => onChange(option)}
-        >
-          {labels[option]}
-        </button>
-      ))}
-    </fieldset>
   );
 }
 
@@ -462,10 +399,10 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
           label="Runs on"
           hint="A familiar's chat starts on this and keeps it from then on. Only Coven Code takes attached files."
           control={
-            <Choices
+            <Segmented
               label="Runs on"
               options={HARNESSES}
-              labels={HARNESS_LABEL}
+              getLabel={(value) => HARNESS_LABEL[value]}
               value={preferences.harness}
               onChange={(harness) => {
                 setEditingCustom(false);
@@ -480,21 +417,11 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
           stacked
           label="Model"
           htmlFor={modelId}
-          hint={
-            validModel ? (
-              `Models are saved separately for each engine. This chat uses ${HARNESS_LABEL[harness]}. Choose Engine default or enter an ID for this engine under Custom model.`
-            ) : (
-              <span id={modelErrorId} className="coven-settings-row-error">
-                A model id starts with a letter or digit and uses only letters, digits and _ . / : +
-                -. Messages won't send until you correct it or clear it.
-              </span>
-            )
-          }
+          hint={`This chat uses ${HARNESS_LABEL[harness]}, and each engine keeps its own choice. For a model that isn't listed, choose Custom model and enter its ID.`}
           control={
             <div className="coven-model-controls">
-              <select
+              <Select
                 id={modelId}
-                className="coven-model-select"
                 value={custom ? CUSTOM_MODEL : model}
                 onChange={(event) => {
                   const model = event.target.value;
@@ -513,28 +440,37 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
                   </optgroup>
                 ))}
                 <option value={CUSTOM_MODEL}>Custom model</option>
-              </select>
+              </Select>
               {custom ? (
-                <>
-                  <label className="coven-settings-row-label" htmlFor={customId}>
-                    Custom model ID
-                  </label>
-                  <span className="coven-access-filter coven-model-field">
-                    <input
-                      id={customId}
-                      type="text"
-                      placeholder="provider/model"
-                      spellCheck={false}
-                      autoComplete="off"
-                      autoCapitalize="off"
-                      maxLength={MODEL_MAX}
-                      value={model}
-                      aria-invalid={validModel ? undefined : true}
-                      aria-describedby={validModel ? undefined : modelErrorId}
-                      onChange={(event) => chooseModel(event.target.value.trim())}
-                    />
-                  </span>
-                </>
+                <Field
+                  label="Custom model ID"
+                  error={
+                    validModel ? null : (
+                      <span id={modelErrorId}>
+                        A custom model ID starts with a letter or digit and uses only letters,
+                        digits and _ . / : + -. Messages won't send until you correct it or clear
+                        it.
+                      </span>
+                    )
+                  }
+                >
+                  <TextInput
+                    mono
+                    id={customId}
+                    // The error is inside the label too; it describes the field, not names it.
+                    aria-label="Custom model ID"
+                    type="text"
+                    placeholder="provider/model"
+                    spellCheck={false}
+                    autoComplete="off"
+                    autoCapitalize="off"
+                    maxLength={MODEL_MAX}
+                    value={model}
+                    aria-invalid={validModel ? undefined : true}
+                    aria-describedby={validModel ? undefined : modelErrorId}
+                    onChange={(event) => chooseModel(event.target.value.trim())}
+                  />
+                </Field>
               ) : null}
             </div>
           }
@@ -545,7 +481,7 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
             htmlFor={budgetId}
             hint={
               validBudget ? (
-                'A finite allowance for each message or continuation. Default: 50. A round may run tools; this is separate from time, tokens and cost.'
+                'The most rounds one message or continuation may take. A round may run tools. The default is 50. Time, tokens and cost are separate.'
               ) : (
                 <span id={budgetErrorId} className="coven-settings-row-error">
                   Choose a whole number from 1 to 4294967295 before sending.
@@ -553,9 +489,9 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
               )
             }
             control={
-              <input
+              <TextInput
                 id={budgetId}
-                className="coven-model-select"
+                className="coven-model-rounds"
                 type="text"
                 inputMode="numeric"
                 maxLength={10}
@@ -579,7 +515,7 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
             <Switch
               id={thinkId}
               checked={preferences.think}
-              onChange={(think) => onPreferences({ think })}
+              onChange={(event) => onPreferences({ think: event.target.checked })}
             />
           }
         />
@@ -588,10 +524,10 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
           label="Speed"
           hint="How long to spend on a reply. Coven Code and Claude Code use it. Codex ignores it, so Chat doesn't send it there."
           control={
-            <Choices
+            <Segmented
               label="Speed"
               options={SPEEDS}
-              labels={SPEED_LABEL}
+              getLabel={(value) => SPEED_LABEL[value]}
               value={preferences.speed}
               onChange={(speed) => onPreferences({ speed })}
             />
@@ -614,7 +550,7 @@ function ChatsSection({
 }: SettingsDialogProps) {
   const archivedId = useId();
   return (
-    <Group title="Sidebar">
+    <Group>
       {onArchivedFilter ? (
         <Row
           label="Show archived chats"
@@ -625,15 +561,14 @@ function ChatsSection({
               id={archivedId}
               checked={Boolean(archivedFilter)}
               disabled={archivedFilterDisabled}
-              onChange={onArchivedFilter}
+              onChange={(event) => onArchivedFilter(event.target.checked)}
             />
           }
         />
       ) : (
         <Row
           label="Archived chats"
-          hint="Archiving is not available while Chat cannot reach Coven."
-          control={null}
+          hint="Archiving isn't available while Chat can't reach Coven. Refresh local data under About."
         />
       )}
     </Group>
@@ -682,11 +617,11 @@ function PermissionLog({ onPermissionLog, familiarName }: SettingsDialogProps) {
   return (
     <Group title="Permission log">
       {log === null ? (
-        <p className="coven-settings-footnote">Reading the log…</p>
+        <p className="coven-settings-note">Reading the log…</p>
       ) : log.error ? (
-        <p className="coven-settings-footnote">{log.error}</p>
+        <p className="coven-settings-note coven-settings-row-error">{log.error}</p>
       ) : log.entries.length === 0 ? (
-        <p className="coven-settings-footnote">
+        <p className="coven-settings-note">
           Nothing yet. When a familiar asks for permission, the request, your answer and each tool
           call Coven reports from the allowed turn appear here.
         </p>
@@ -704,7 +639,7 @@ function PermissionLog({ onPermissionLog, familiarName }: SettingsDialogProps) {
           {log.entries.map((entry, index) => (
             <li
               key={`${entry.approvalId}-${entry.at}-${index}`}
-              className={`coven-permission-log-entry coven-permission-log-entry--${entry.event}`}
+              className="coven-permission-log-entry"
             >
               <time dateTime={new Date(entry.at).toISOString()}>
                 {new Date(entry.at).toLocaleString()}
@@ -753,10 +688,9 @@ function FamiliarAccess({
   }
   if (!familiar) {
     return (
-      <div className="coven-settings-empty">
-        <Icon name="folder-open" size={22} />
-        <p>Select a familiar to see the projects Coven declares for it.</p>
-      </div>
+      <EmptyState icon="folder-open" title="No familiar selected">
+        Select a familiar to see the projects Coven declares for it.
+      </EmptyState>
     );
   }
   const all = familiar.projectAccess;
@@ -769,80 +703,66 @@ function FamiliarAccess({
     <>
       <div className="coven-access-hero">
         <FamiliarAvatar name={familiar.name} avatarUrl={familiar.avatarUrl} size={36} />
-        <div className="coven-access-hero-copy">
-          <span className="coven-access-hero-name">{familiar.name}</span>
-          <span className="coven-access-hero-hint">
-            Declared in Coven's project registry and grants
-          </span>
+        <div className="fr-row-copy">
+          <p className="coven-settings-row-label">{familiar.name}</p>
+          <p className="coven-settings-row-hint">Declared in Coven's project registry and grants</p>
         </div>
-        {all.length ? (
-          <div className="coven-access-stats">
-            <span className="coven-access-stat">
-              <strong>{all.length}</strong> {all.length === 1 ? 'project' : 'projects'}
-            </span>
-            {writes ? (
-              <span className="coven-access-stat coven-access-stat--write">
-                <strong>{writes}</strong> read and write
-              </span>
-            ) : null}
-            {all.length - writes ? (
-              <span className="coven-access-stat">
-                <strong>{all.length - writes}</strong> read only
-              </span>
-            ) : null}
-          </div>
-        ) : null}
-        <button
-          type="button"
-          className="fr-btn fr-btn--secondary fr-btn--sm"
+        <FamButton
+          size="sm"
+          busy={refreshing}
           disabled={refreshDisabled || refreshing}
           onClick={() => void refreshAccess()}
         >
           {refreshing ? 'Refreshing project access…' : 'Refresh project access'}
-        </button>
+        </FamButton>
       </div>
       {refreshError ? (
-        <p className="coven-settings-row-error" role="alert">
-          {refreshError}
-        </p>
+        <Notice tone="danger" alert title="Couldn't refresh project access">
+          Try again. If it keeps failing, check that Coven is running.
+        </Notice>
       ) : null}
       {all.length ? (
-        <>
+        <div className="coven-settings-group">
+          <SectionHeading
+            action={
+              <span className="coven-access-counts">
+                {[
+                  writes ? `${writes} read and write` : '',
+                  all.length - writes ? `${all.length - writes} read only` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            }
+          >
+            {all.length} {all.length === 1 ? 'project' : 'projects'}
+          </SectionHeading>
           {all.length > 6 || query ? (
-            <label className="coven-access-filter">
-              <Icon name="magnifying-glass" size={13} />
-              <input
-                type="search"
-                aria-label="Filter projects"
-                autoComplete="off"
-                placeholder="Filter projects"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            </label>
+            <SearchField
+              aria-label="Filter projects"
+              placeholder="Filter projects"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
           ) : null}
-          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users must be able to focus and scroll the project list. */}
-          <section className="coven-access-scroll" aria-label="Project access list" tabIndex={0}>
+          <section
+            className="fr-card coven-access-scroll"
+            aria-label="Project access list"
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users must be able to focus and scroll the project list.
+            tabIndex={0}
+          >
             <ul
-              className="coven-access-list"
+              className="fr-rows coven-access-list"
               aria-label={`${familiar.name}'s declared project access`}
             >
               {shown.map((project) => (
                 <li key={`${project.path}:${project.access}`} className="coven-access-item">
-                  <span className="coven-access-icon" aria-hidden="true">
-                    <Icon name="folder-open" size={14} />
-                  </span>
                   <span className="coven-access-name">{project.name}</span>
-                  <span
-                    className={cx(
-                      'coven-access-pill',
-                      project.access === 'write' && 'coven-access-pill--write',
-                    )}
-                  >
+                  <StatusPill tone={project.access === 'write' ? 'warning' : 'neutral'}>
                     {project.access === 'write' ? 'Read and write' : 'Read only'}
-                  </span>
+                  </StatusPill>
                   <span className="coven-access-path" title={project.path}>
-                    {homeRelative(project.path)}
+                    <bdi dir="ltr">{homeRelative(project.path)}</bdi>
                   </span>
                   <CopyButton
                     className="coven-access-copy"
@@ -852,20 +772,22 @@ function FamiliarAccess({
                 </li>
               ))}
               {shown.length === 0 ? (
-                <li className="coven-access-none">No projects match “{query.trim()}”.</li>
+                <li className="coven-settings-note">No projects match “{query.trim()}”.</li>
               ) : null}
             </ul>
           </section>
-        </>
-      ) : (
-        <div className="coven-settings-empty">
-          <Icon name="folder-open" size={22} />
-          <p>
-            {familiar.projectAccessUnavailable
-              ? `Chat could not read Coven's project registry or grants, so ${familiar.name}'s declared access is unknown. Check them in Coven, then refresh.`
-              : `No project access is declared for ${familiar.name} in Coven's project registry or grants.`}
-          </p>
         </div>
+      ) : (
+        <EmptyState
+          icon="folder-open"
+          title={
+            familiar.projectAccessUnavailable ? 'Project access is unknown' : 'No projects yet'
+          }
+        >
+          {familiar.projectAccessUnavailable
+            ? `Chat could not read Coven's project registry or grants, so ${familiar.name}'s declared access is unknown. Check them in Coven, then refresh.`
+            : `No project access is declared for ${familiar.name} in Coven's project registry or grants.`}
+        </EmptyState>
       )}
       <p className="coven-settings-footnote">
         To edit grants, open the familiar's Projects tab in Coven Cave, then refresh project access
@@ -878,42 +800,34 @@ function FamiliarAccess({
 
 function DevicesSection({ companion }: SettingsDialogProps) {
   return (
-    <>
-      <Group title="iPhone">
-        <Row
-          label="iPhone companion"
-          hint="Chat with your familiars from your iPhone. Keep this Mac awake with Chat running, on the same local network."
-          control={<span className="coven-settings-companion">{companion}</span>}
-        />
-      </Group>
-      <Group title="Remote screen">
-        <Row
-          label="Screen tab"
-          hint="The Screen tab in a familiar's details panel opens a remote desktop over VNC. It starts view only."
-          control={null}
-        />
-      </Group>
-    </>
+    <Group>
+      <Row
+        label="iPhone companion"
+        hint="Chat with your familiars from your iPhone. Keep this Mac awake with Chat running, on the same local network."
+        control={companion}
+      />
+      <Row
+        label="Remote screen"
+        hint="The Screen tab in a familiar's details panel opens a remote desktop over VNC. It starts view only."
+      />
+    </Group>
   );
 }
 
 function ShortcutsSection() {
-  const shortcuts = shortcutList(isApplePlatform());
   return (
-    <div className="coven-settings-card coven-shortcuts">
-      {shortcuts.map((shortcut) => (
-        <div className="coven-shortcut" key={shortcut.label}>
-          <span>{shortcut.label}</span>
+    <Group>
+      {shortcutList(isApplePlatform()).map((shortcut) => (
+        <div className="coven-settings-row coven-shortcut" key={shortcut.label}>
+          <p>{shortcut.label}</p>
           <span className="coven-shortcut-keys">
             {shortcut.keys.map((key) => (
-              <kbd key={key} className="coven-keycap">
-                {key}
-              </kbd>
+              <Kbd key={key}>{key}</Kbd>
             ))}
           </span>
         </div>
       ))}
-    </div>
+    </Group>
   );
 }
 
@@ -927,39 +841,33 @@ function AboutSection({
   return (
     <>
       <div className="coven-about-hero">
-        <img className="coven-about-mark" src={chatIconUrl} alt="" width={44} height={44} />
-        <div>
-          <span className="coven-about-name">Coven Chat</span>
-          <span className="coven-about-version">Version {packageJson.version}</span>
+        {/* The app icon (assets/brand/chat-app-icon-rounded.svg) carries its own tile. */}
+        <img src={chatIconUrl} alt="" width={40} height={40} />
+        <div className="fr-row-copy">
+          <p className="coven-about-name">Coven Chat</p>
+          <p className="coven-about-version">Version {packageJson.version}</p>
         </div>
       </div>
-      {updates ? (
-        <div className="coven-settings-group">
-          <h3 className="coven-settings-group-title">Updates</h3>
-          <div className="coven-settings-card">{updates}</div>
-        </div>
-      ) : null}
+      {updates ? <Group title="Updates">{updates}</Group> : null}
       <Group title="Coven CLI">
         <Row
           label={connected ? 'Connected' : 'Not connected'}
           hint={status || 'Chat has not reached the Coven CLI yet.'}
           control={
-            <button
-              type="button"
-              className="fr-btn fr-btn--secondary coven-settings-button"
-              disabled={refreshDisabled}
-              onClick={onRefresh}
-            >
+            <FamButton disabled={refreshDisabled} onClick={onRefresh}>
               Refresh local data
-            </button>
+            </FamButton>
           }
+        />
+        <RuntimeDetails
+          label="Version"
+          hint="See which Coven installation Chat uses, and copy the details for support."
         />
       </Group>
       <Group title="Privacy">
         <Row
           label="What this window stores"
           hint="Your place in the app and these preferences, in local storage. Drafts stay in memory, and message text is never written there."
-          control={null}
         />
       </Group>
     </>
