@@ -419,25 +419,23 @@
   opacity: 1;
 }
 
-/* The inspector's access line opens Settings at Access, where the full list lives. */
+/* A fact that opens the setting behind it, where the full list lives. */
 .coven-access-summary {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-primary);
-  font: inherit;
-  text-align: right;
-  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  margin-inline-end: -2px;
+  text-align: end;
+}
+
+.coven-access-summary > svg {
+  color: var(--text-muted);
 }
 
 .coven-access-summary:hover {
-  color: var(--accent-presence);
-}
-
-.coven-access-summary:focus-visible {
-  outline: 2px solid var(--ring-focus);
-  outline-offset: 2px;
-  border-radius: var(--radius-xs);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
 .coven-chat .coven-error-retry {
@@ -470,18 +468,6 @@
   outline: 2px solid var(--ring-focus);
   outline-offset: 1px;
   opacity: 1;
-}
-
-.coven-details {
-  padding: 20px;
-  color: var(--text-secondary);
-  overflow-wrap: anywhere;
-}
-
-.coven-details h2 {
-  color: var(--text-primary);
-  font-size: var(--type-lead);
-  font-weight: 500;
 }
 
 .coven-chat .fr-conv {
@@ -741,11 +727,11 @@
 
 /* ---------------------------------------------------------- inspector rows */
 
-.coven-chat .fr-row {
+.fr-inspector .fr-row {
   grid-template-columns: auto minmax(0, 1fr);
 }
 
-.coven-chat .fr-row-value {
+.fr-inspector .fr-row-value {
   justify-content: flex-end;
   min-width: 0;
   text-align: right;
@@ -772,6 +758,23 @@
 .coven-row-value--path > bdi {
   direction: ltr;
   unicode-bidi: isolate;
+}
+
+/* Said once under the facts it explains, not a card of its own. */
+.coven-panel-note {
+  margin: 0;
+  padding: 0 4px;
+  color: var(--text-muted);
+  font-size: var(--type-small);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.coven-overview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 /* A path row keeps its copy control beside the truncated value. */

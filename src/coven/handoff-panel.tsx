@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Disclosure, FamButton } from '../design/familiars-ui';
+import { InspectorEmpty, InspectorNotice } from '../design/inspector';
+import { Skeleton } from '../design/surfaces';
 import { type CovenHandoff, DamagedHandoffs } from '../lib/coven-runtime';
 import { handoffStatusText, handoffTurn } from './handoff';
 import type { HandoffFamiliar } from './handoff-dialog';
@@ -78,45 +80,54 @@ export function HandoffPanel({
 
   if (load.kind === 'loading')
     return (
-      <div className="coven-details fr-card fr-card--lift">
-        <p>Reading handoffs…</p>
+      <div className="fr-stack">
+        <p className="coven-panel-note">Reading handoffs…</p>
+        <Skeleton lines={3} />
       </div>
     );
   if (load.kind === 'error')
     return (
-      <div className="coven-details fr-card fr-card--lift" role="alert">
-        <p>
+      <div className="fr-stack">
+        <InspectorNotice
+          tone="danger"
+          alert
+          title="Handoffs couldn’t be read"
+          action={
+            <FamButton size="sm" onClick={() => read()}>
+              Try again
+            </FamButton>
+          }
+          {...(load.token
+            ? {
+                details: (
+                  <Disclosure label="Reset handoff list…">
+                    <p>
+                      Chat will back up the old list and start an empty one for all familiars. Your
+                      chats and drafts stay as they are.
+                    </p>
+                    <FamButton size="sm" onClick={() => read(load.token)}>
+                      Back up and reset
+                    </FamButton>
+                  </Disclosure>
+                ),
+              }
+            : {})}
+        >
           {load.token
             ? load.message
             : `Chat couldn't read its handoffs, so this list may be missing some. ${load.message}`}
-        </p>
-        <FamButton size="sm" onClick={() => read()}>
-          Try again
-        </FamButton>
-        {load.token ? (
-          <Disclosure label="Reset handoff list…">
-            <p>
-              Chat will back up the old list and start an empty one for all familiars. Your chats
-              and drafts stay as they are.
-            </p>
-            <FamButton size="sm" onClick={() => read(load.token)}>
-              Back up and reset
-            </FamButton>
-          </Disclosure>
-        ) : null}
+        </InspectorNotice>
       </div>
     );
   if (!load.handoffs.length)
     return (
-      <div className="coven-details fr-card fr-card--lift">
-        <p>
-          {load.reset ? (
-            <output>Chat backed up the old list. You can hand off again.</output>
-          ) : (
-            'No handoffs yet. Use Hand off… beside Add context to pass work from this chat to another familiar.'
-          )}
-        </p>
-      </div>
+      <InspectorEmpty title={load.reset ? 'Start again' : 'No handoffs yet'}>
+        {load.reset ? (
+          <output>Chat backed up the old list. You can hand off again.</output>
+        ) : (
+          'Use Hand off… beside Add context to pass work from this chat to another familiar.'
+        )}
+      </InspectorEmpty>
     );
 
   return (
@@ -129,7 +140,7 @@ export function HandoffPanel({
           const { brief, result } = handoffTurn(handoff);
           const started = new Date(handoff.startedMs).toISOString();
           return (
-            <li key={handoff.runId} className="coven-handoff-item fr-card fr-card--lift">
+            <li key={handoff.runId} className="coven-handoff-item fr-card">
               <div className="coven-handoff-item-head">
                 <span className="coven-handoff-item-title">
                   {sent ? `To ${receiver}` : `From ${name(handoff.fromFamiliarId)}`}
@@ -182,7 +193,6 @@ export function HandoffPanel({
                 {sent && result && handoff.status === 'finished' ? (
                   <FamButton
                     size="sm"
-                    variant="primary"
                     onClick={() =>
                       setNotice({
                         run: handoff.runId,

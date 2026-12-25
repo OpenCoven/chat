@@ -1,5 +1,5 @@
-/* The inspector can be just 280px wide. Keep the destinations in a single
- * column, and let the controls wrap independently of the remote desktop. */
+/* Remote screen. The panel can be just 280px wide: one column of destinations,
+   and controls that wrap independently of the remote desktop. */
 .coven-screen,
 .coven-screen-group {
   display: grid;
@@ -10,18 +10,17 @@
 }
 
 .coven-screen {
-  margin-top: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 10px;
-  background: var(--bg-raised);
+  padding-top: 12px;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--type-small);
   line-height: 1.5;
 }
 
 .coven-screen-group {
-  padding: 10px 0 4px;
+  padding: 12px 0 8px;
+}
+
+.coven-screen-group + .coven-screen-group {
   border-top: 1px solid var(--border-hairline);
 }
 
@@ -35,24 +34,23 @@
   flex: 1 1 100px;
   min-width: 0;
   color: var(--text-primary);
+  font-size: var(--type-body);
   font-weight: 600;
-  font-size: 13px;
 }
 
 .coven-screen > .coven-screen-bar:first-child h3 {
-  font-size: 14px;
+  font-size: var(--type-lead);
 }
 
 .coven-screen h3:focus-visible,
 .coven-screen-item:focus-visible {
-  outline: 2px solid var(--ring-focus);
+  outline: var(--ring-width) solid var(--ring-focus);
   outline-offset: -2px;
 }
 
 .coven-screen-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
   max-height: min(36vh, 320px);
   overflow: auto;
   overscroll-behavior: contain;
@@ -61,92 +59,67 @@
   list-style: none;
 }
 
-.coven-screen-account {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-}
-
-.coven-screen-account strong {
-  color: var(--text-primary);
-  font-weight: 550;
-  min-width: 0;
-  margin-inline-end: auto;
-  overflow-wrap: anywhere;
-}
-
-.coven-screen-account span {
-  background: var(--bg-sunken);
-  padding: 2px 8px;
-  border-radius: var(--radius-control);
-  font-size: 11px;
-}
-
-.coven-screen-account span[data-subscribed="true"] {
-  background: color-mix(in srgb, var(--accent-presence) 9%, var(--bg-raised));
-  color: var(--text-primary);
-}
-
-.coven-screen-account-actions .fr-btn {
-  flex: auto;
+.coven-screen-list.fr-card > li + li {
+  border-top: 1px solid var(--border-hairline);
 }
 
 .coven-screen-item {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 8px;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: 12px;
   align-items: center;
   width: 100%;
-  padding: 5px 8px;
-  text-align: start;
-  border-radius: var(--radius-control);
-  border: 1px solid var(--border-hairline);
-  background: var(--bg-elevated);
-  color: var(--accent-presence);
+  min-height: 48px;
+  padding: 6px 12px;
+  color: var(--text-secondary);
   font: inherit;
-  cursor: pointer;
   overflow-wrap: anywhere;
 }
 
-.coven-screen-item[data-ready="true"] {
-  background: color-mix(in srgb, var(--accent-presence) 6%, var(--bg-raised));
-  border-color: color-mix(in srgb, var(--accent-presence) 22%, var(--border-hairline));
+.coven-screen-item[data-ready="true"] > svg:first-child {
+  color: var(--accent-presence);
 }
 
-.coven-screen-item[data-ready="false"] {
-  color: var(--text-secondary);
-}
-
-.coven-screen-item:disabled {
-  background: transparent;
-  cursor: default;
+.coven-screen-item > svg:last-child {
+  color: var(--text-muted);
 }
 
 .coven-screen-item:enabled:hover {
   background: var(--bg-hover);
-  border-color: var(--border-strong);
 }
 
 .coven-screen-item strong {
   display: block;
-  font-weight: 550;
   color: var(--text-primary);
+  font-size: var(--type-body);
+  font-weight: 500;
 }
 
 .coven-screen-item span span {
   color: var(--text-secondary);
-  font-size: 11px;
 }
 
+.coven-screen-account,
 .coven-screen-bar,
 .coven-screen-form,
 .coven-screen-password {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 8px;
+  gap: 8px;
   min-width: 0;
+}
+
+.coven-screen-account strong {
+  min-width: 0;
+  margin-inline-end: auto;
+  color: var(--text-primary);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.coven-screen-account-actions .fr-btn {
+  flex: auto;
 }
 
 .coven-screen-form[hidden] {
@@ -160,53 +133,21 @@
 
 .coven-screen-label {
   flex: none;
-}
-
-.coven-screen-input {
-  box-sizing: border-box;
-  flex: 1 1 100%;
-  min-width: 0;
-  width: 100%;
-  padding: 6px 9px;
-  border: 1px solid var(--border-strong);
-  border-radius: 7px;
-  background: var(--bg-sunken);
-  color: var(--text-primary);
-  font: inherit;
-}
-
-.coven-screen-input:focus-visible {
-  outline: none;
-  border-color: var(--ring-focus);
-  box-shadow: 0 0 0 1px var(--ring-focus);
-}
-
-.coven-screen-input::placeholder {
   color: var(--text-secondary);
-  opacity: 1;
+  font-weight: 500;
 }
 
-.coven-screen-input:disabled {
-  opacity: 0.6;
+.coven-screen :is(.fr-input, .fr-search-field) {
+  flex: 1 1 100%;
 }
 
 .coven-screen-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-height: 28px;
   margin-inline-end: auto;
   cursor: pointer;
-}
-
-.coven-screen-toggle input {
-  margin: 0;
-  accent-color: var(--accent-presence);
-}
-
-.coven-screen-toggle input:focus-visible {
-  outline: 2px solid var(--ring-focus);
-  outline-offset: 2px;
 }
 
 .coven-screen-status {
@@ -218,8 +159,18 @@
   color: var(--accent-presence);
 }
 
+.coven-screen[data-phase="ended"] .coven-screen-status,
 .coven-screen [role="alert"] {
-  color: color-mix(in oklch, var(--color-danger) 65%, var(--text-primary));
+  padding: 8px 12px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+}
+
+.coven-screen [role="alert"] {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--color-danger);
 }
 
 .coven-screen .fr-segmented {
@@ -233,9 +184,8 @@
 
 .coven-screen .fr-segmented-option {
   flex: auto;
-  white-space: nowrap;
-  padding-inline: 6px;
   min-height: 24px;
+  padding-inline: 6px;
 }
 
 .coven-screen-surface {
@@ -245,13 +195,13 @@
   min-height: 0;
   width: 100%;
   overflow: hidden;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--bg-sunken);
 }
 
 .coven-screen-surface:focus-within {
-  outline: 2px solid var(--ring-focus);
-  outline-offset: 2px;
+  outline: var(--ring-width) solid var(--ring-focus);
+  outline-offset: var(--ring-offset);
 }
 
 /* noVNC owns scrolling and scales the framebuffer and input together.
@@ -266,7 +216,12 @@
   max-width: none;
 }
 
-.coven-screen-expanded[open] {
+.coven-screen-surface[data-view-only="true"] canvas {
+  cursor: default !important;
+}
+
+/* The expanded screen: the shared sheet, as large as the window. */
+.fr-dialog.coven-screen-expanded[open] {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(120px, 1fr);
@@ -277,34 +232,11 @@
   max-width: none;
   max-height: none;
   padding: 12px;
-  border-radius: 12px;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-raised);
   color: var(--text-secondary);
-}
-
-.coven-screen-expanded::backdrop {
-  background: rgba(0, 0, 0, 0.72);
 }
 
 .coven-screen-expanded .coven-screen-surface {
   aspect-ratio: auto;
-}
-
-.coven-screen .fr-btn--primary {
-  min-height: 32px;
-  font-size: 12px;
-}
-
-.coven-screen[data-phase="ended"] .coven-screen-status,
-.coven-screen [role="alert"] {
-  padding: 8px 10px;
-  background: var(--bg-sunken);
-  border-radius: var(--radius-control);
-}
-
-.coven-screen-surface[data-view-only="true"] canvas {
-  cursor: default !important;
 }
 
 .coven-screen-expanded .coven-screen-tools {
@@ -321,11 +253,11 @@
   margin-inline-end: 0;
 }
 
+.coven-screen-hint {
+  font-size: var(--type-caption);
+}
+
 .coven-screen-hint strong {
   color: var(--accent-presence);
   font-weight: 600;
-}
-
-.coven-screen-hint {
-  font-size: 11px;
 }

@@ -28,6 +28,7 @@ import {
   ThinkingIndicator,
   titleCase,
 } from '../design/familiars-ui';
+import { InspectorEmpty } from '../design/inspector';
 import { Icon } from '../design/minimal-icons';
 import type {
   ChatLifecycle,
@@ -2757,18 +2758,17 @@ export function ChatLayout(props: ChatLayoutProps) {
               title={RIGHT_RAIL_HINT}
             >
               {familiar ? (
-                <FamiliarAvatar name={name} avatarUrl={familiar.avatarUrl} size={22} ring />
+                <FamiliarAvatar name={name} avatarUrl={familiar.avatarUrl} size={24} />
               ) : (
                 // .fr-inspector-head is a 3-column grid whose first column is a
-                // fixed 22px avatar slot; leaving it empty shifts the name into
-                // 22px and wraps it over the close icon.
+                // fixed 24px avatar slot; leaving it empty shifts the name into
+                // 24px and wraps it over the close icon.
                 <span className="fr-inspector-mark" aria-hidden="true" />
               )}
               <span className="fr-inspector-who">
-                <span className="fr-inspector-name">{familiar ? name : 'Coven CLI'}</span>
-                <span className="fr-inspector-kind">
-                  {familiar ? 'Coven familiar' : 'No familiar selected'}
-                </span>
+                {/* The portrait below, and the chat's own header, name the familiar. */}
+                <span className="fr-inspector-name">{familiar ? 'Details' : 'Coven CLI'}</span>
+                {familiar ? null : <span className="fr-inspector-kind">No familiar selected</span>}
               </span>
               <Icon name="sidebar-simple" size={15} />
             </RowButton>
@@ -2779,6 +2779,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                 onChange={setTab}
                 getLabel={titleCase}
                 label="Familiar details"
+                variant="tabs"
               />
             </div>
             <section className="fr-inspector-panel" aria-label={titleCase(tab)}>
@@ -2800,7 +2801,9 @@ export function ChatLayout(props: ChatLayoutProps) {
                     }}
                   />
                 ) : (
-                  <p>Open a saved conversation to explore its history.</p>
+                  <InspectorEmpty icon="magnifying-glass" title="Recall">
+                    Open a saved conversation to explore its history.
+                  </InspectorEmpty>
                 ))}
               {tab === 'overview' ? (
                 <div className="fr-stack">
@@ -2824,15 +2827,12 @@ export function ChatLayout(props: ChatLayoutProps) {
                       </section>
                     </FamiliarPortrait>
                   ) : (
-                    <div className="fr-card fr-card--lift fr-overview-purpose">
-                      <span className="fr-eyebrow">Overview</span>
-                      <span className="fr-purpose">
-                        {overviewEmptyText(props.connected, props.familiars.length > 0)}
-                      </span>
-                    </div>
+                    <InspectorEmpty icon="chats-circle" title="Familiar details">
+                      {overviewEmptyText(props.connected, props.familiars.length > 0)}
+                    </InspectorEmpty>
                   )}
                   {familiar ? (
-                    <div className="fr-card fr-card--lift fr-rows">
+                    <div className="fr-card fr-rows">
                       <div className="fr-row">
                         <span className="fr-row-label">Identity</span>
                         <span className="coven-row-path">
@@ -2882,8 +2882,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                       </div>
                       <div className="fr-row">
                         <span className="fr-row-label">Runs on</span>
-                        <button
-                          type="button"
+                        <RowButton
                           className="coven-access-summary"
                           aria-haspopup="dialog"
                           title={
@@ -2894,8 +2893,8 @@ export function ChatLayout(props: ChatLayoutProps) {
                           onClick={(event) => openSettings('model', event.currentTarget)}
                         >
                           {harnessLabel(chatHarness ?? run.harness)}
-                          <span aria-hidden="true"> ›</span>
-                        </button>
+                          <Icon name="caret-right" size={12} />
+                        </RowButton>
                       </div>
                       <div className="fr-row">
                         <span className="fr-row-label">Last activity</span>
@@ -2913,50 +2912,52 @@ export function ChatLayout(props: ChatLayoutProps) {
                       </div>
                       <div className="fr-row">
                         <span className="fr-row-label">Declared access</span>
-                        <button
-                          type="button"
+                        <RowButton
                           className="coven-access-summary"
                           aria-haspopup="dialog"
                           onClick={(event) => openSettings('access', event.currentTarget)}
                         >
                           {accessSummary(projectAccess, familiar.projectAccessUnavailable)}
-                          <span aria-hidden="true"> ›</span>
-                        </button>
+                          <Icon name="caret-right" size={12} />
+                        </RowButton>
                       </div>
                     </div>
                   ) : null}
-                  {session && props.onLifecycle && (
-                    <ChatLifecycleActions
-                      key={session.id}
-                      id={session.id}
-                      title={session.title}
-                      archived={Boolean(props.selectedArchived)}
-                      disabled={
-                        props.busy ||
-                        props.loading ||
-                        Boolean(props.attaching) ||
-                        Boolean(props.lifecycleBusy) ||
-                        Boolean(props.lifecycleLocked)
-                      }
-                      pending={Boolean(props.lifecycleBusy)}
-                      error={props.error}
-                      onChange={props.onLifecycle}
-                    />
-                  )}
-                  <FamButton
-                    size="sm"
-                    leadingIcon="arrow-clockwise"
-                    className={props.loading ? 'coven-refreshing' : undefined}
-                    onClick={props.onRefresh}
-                    disabled={props.busy || props.loading || props.lifecycleBusy}
-                  >
-                    Refresh local data
-                  </FamButton>
+                  <div className="coven-overview-actions">
+                    {session && props.onLifecycle && (
+                      <ChatLifecycleActions
+                        key={session.id}
+                        id={session.id}
+                        title={session.title}
+                        archived={Boolean(props.selectedArchived)}
+                        disabled={
+                          props.busy ||
+                          props.loading ||
+                          Boolean(props.attaching) ||
+                          Boolean(props.lifecycleBusy) ||
+                          Boolean(props.lifecycleLocked)
+                        }
+                        pending={Boolean(props.lifecycleBusy)}
+                        error={props.error}
+                        onChange={props.onLifecycle}
+                      />
+                    )}
+                    <FamButton
+                      size="sm"
+                      variant="ghost"
+                      leadingIcon="arrow-clockwise"
+                      className={props.loading ? 'coven-refreshing' : undefined}
+                      onClick={props.onRefresh}
+                      disabled={props.busy || props.loading || props.lifecycleBusy}
+                    >
+                      Refresh local data
+                    </FamButton>
+                  </div>
                 </div>
               ) : null}
               {tab === 'activity' ? (
                 <div className="fr-stack">
-                  <div className="fr-card fr-card--lift fr-rows">
+                  <div className="fr-card fr-rows">
                     <div className="fr-row">
                       <span className="fr-row-label">Run</span>
                       <span className="fr-row-value">
@@ -3025,12 +3026,10 @@ export function ChatLayout(props: ChatLayoutProps) {
                       </span>
                     </div>
                   </div>
-                  <div className="coven-details fr-card fr-card--lift">
-                    <p>
-                      Counts cover the loaded transcript. Tool activity appears in the conversation;
-                      tokens, cost and timing are not reported by this CLI integration.
-                    </p>
-                  </div>
+                  <p className="coven-panel-note">
+                    Counts cover the loaded transcript. Tool activity appears in the conversation;
+                    tokens, cost and timing are not reported by this CLI integration.
+                  </p>
                 </div>
               ) : null}
               {tab === 'handoffs' ? (
@@ -3056,27 +3055,32 @@ export function ChatLayout(props: ChatLayoutProps) {
                     }}
                   />
                 ) : (
-                  <div className="coven-details fr-card fr-card--lift">
-                    <p>Select a familiar to see its handoffs.</p>
-                  </div>
+                  <InspectorEmpty icon="arrow-up" title="Handoffs">
+                    Select a familiar to see its handoffs.
+                  </InspectorEmpty>
                 )
               ) : null}
               {tab === 'missions' ? (
                 familiar ? (
                   <MissionPanel key={familiar.id} familiar={familiar} name={name} />
                 ) : (
-                  <div className="coven-details fr-card fr-card--lift">
-                    <p>{missionsEmptyText(props.connected, props.familiars.length > 0)}</p>
-                    {props.connected && props.familiars.length > 0 ? null : (
-                      <FamButton
-                        size="sm"
-                        onClick={props.onRefresh}
-                        disabled={props.busy || props.loading}
-                      >
-                        Refresh local data
-                      </FamButton>
-                    )}
-                  </div>
+                  <InspectorEmpty
+                    icon="chats-circle"
+                    title="Missions"
+                    action={
+                      props.connected && props.familiars.length > 0 ? null : (
+                        <FamButton
+                          size="sm"
+                          onClick={props.onRefresh}
+                          disabled={props.busy || props.loading}
+                        >
+                          Refresh local data
+                        </FamButton>
+                      )
+                    }
+                  >
+                    {missionsEmptyText(props.connected, props.familiars.length > 0)}
+                  </InspectorEmpty>
                 )
               ) : null}
               {screenOpen ? (
