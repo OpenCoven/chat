@@ -64,6 +64,8 @@
 /* The question takes its own line, so its two answers stay side by side. */
 .coven-companion-confirm > .fr-dialog-note {
   flex-basis: 100%;
+  color: var(--text-primary);
+  font-size: var(--type-body);
 }
 
 @media (max-width: 640px) {

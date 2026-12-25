@@ -92,6 +92,8 @@ type Host = {
   companion?: boolean;
   handoffs?: boolean;
   readDelay?: number;
+  /** The seeded reply's link is past what Chat reviews. */
+  longLink?: boolean;
 };
 
 async function open(
@@ -162,7 +164,11 @@ async function open(
       );
     },
     {
-      events: EVENTS,
+      events: host.longLink
+        ? (JSON.parse(
+            JSON.stringify(EVENTS).replace('releases/guide', `releases/${'guide-'.repeat(1500)}`),
+          ) as typeof EVENTS)
+        : EVENTS,
       seeded: host.seeded ?? false,
       archived: host.archived ?? false,
       handoffs: host.handoffs ?? false,
@@ -260,6 +266,22 @@ async function open(
 async function shot(page: Page, name: string) {
   await page.waitForTimeout(450);
   await page.screenshot({ path: join(OUT, `${name}.png`) });
+}
+
+/** From now on the host refuses one command, as it would with the reason given. */
+async function refuse(page: Page, command: string, reason: string) {
+  await page.evaluate(
+    ([refused, why]) => {
+      const host = (
+        window as unknown as {
+          __TAURI_INTERNALS__: { invoke: (command: string, args?: unknown) => Promise<unknown> };
+        }
+      ).__TAURI_INTERNALS__;
+      const invoke = host.invoke.bind(host);
+      host.invoke = (name, args) => (name === refused ? Promise.reject(why) : invoke(name, args));
+    },
+    [command, reason],
+  );
 }
 
 const composer = (page: Page) => page.getByRole('textbox', { name: /^Message / });
@@ -379,8 +401,18 @@ for (const scheme of SCHEMES) {
       await inspectorTab(page, 'Overview');
       await page.getByRole('button', { name: 'Delete chat', exact: true }).click();
       await shot(page, name('dialog-delete'));
+      await refuse(page, 'coven_runtime_chat_lifecycle', 'The history folder is read-only.');
+      await page.getByRole('button', { name: 'Delete from Chat' }).click();
+      await page.getByRole('dialog').getByRole('alert').waitFor();
+      await shot(page, name('dialog-delete-failed'));
       await page.getByRole('button', { name: 'Keep chat' }).click();
       await page.close();
+
+      const long = await open(browser, scheme, size, { seeded: true, longLink: true });
+      await long.getByRole('link', { name: 'the release guide' }).click();
+      await long.getByRole('dialog', { name: 'This link is too long to review' }).waitFor();
+      await shot(long, name('dialog-link-long'));
+      await long.close();
 
       const phone = await open(browser, scheme, size, { seeded: true, companion: true });
       await composer(phone).waitFor();
@@ -397,6 +429,10 @@ for (const scheme of SCHEMES) {
       await phone.getByRole('button', { name: 'Forget all phones' }).click();
       await phone.getByText('Companion is off').waitFor();
       await shot(phone, name('dialog-iphone-off'));
+      await refuse(phone, 'companion_enable', 'No local network is available. Join Wi-Fi first.');
+      await phone.getByRole('button', { name: 'Turn on companion' }).click();
+      await phone.getByRole('dialog').getByRole('alert').waitFor();
+      await shot(phone, name('dialog-iphone-failed'));
       await phone.close();
     });
 

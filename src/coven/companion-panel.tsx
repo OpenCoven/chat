@@ -39,6 +39,16 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
   const [error, setError] = useState('');
   const [qr, setQr] = useState('');
   const [confirmForget, setConfirmForget] = useState(false);
+  const forget = useRef<HTMLButtonElement>(null);
+  const keep = useRef<HTMLButtonElement>(null);
+  const asked = useRef(false);
+  // The question takes the actions' place, so focus goes to its safe answer,
+  // there again if forgetting fails, and back once it's answered.
+  useEffect(() => {
+    if (busy || (!confirmForget && !asked.current)) return;
+    asked.current = confirmForget;
+    (confirmForget ? keep : forget).current?.focus();
+  }, [busy, confirmForget]);
   useEffect(() => {
     alive.current = true;
     dialog.current?.showModal?.();
@@ -173,9 +183,37 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
           </div>
         )}
       </DialogBody>
-      {status && (
+      {confirmForget ? (
+        <DialogFooter
+          divided
+          className="coven-companion-confirm"
+          note={
+            <span id="companion-forget">
+              Forget all paired phones? They will need a new pairing code to connect again.
+            </span>
+          }
+        >
+          <FamButton
+            ref={keep}
+            variant="ghost"
+            aria-describedby="companion-forget"
+            disabled={busy}
+            onClick={() => setConfirmForget(false)}
+          >
+            Cancel
+          </FamButton>
+          <FamButton variant="danger" disabled={busy} onClick={() => void change('forget')}>
+            Forget all phones
+          </FamButton>
+        </DialogFooter>
+      ) : status ? (
         <DialogFooter divided>
-          <FamButton variant="ghost" disabled={busy} onClick={() => setConfirmForget(true)}>
+          <FamButton
+            ref={forget}
+            variant="ghost"
+            disabled={busy}
+            onClick={() => setConfirmForget(true)}
+          >
             Forget paired phones
           </FamButton>
           <FamButton
@@ -186,21 +224,7 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
             {status.enabled ? 'Turn off' : 'Turn on companion'}
           </FamButton>
         </DialogFooter>
-      )}
-      {confirmForget && (
-        <DialogFooter
-          divided
-          className="coven-companion-confirm"
-          note="Forget all paired phones? They will need a new pairing code to connect again."
-        >
-          <FamButton variant="ghost" disabled={busy} onClick={() => setConfirmForget(false)}>
-            Cancel
-          </FamButton>
-          <FamButton variant="danger" disabled={busy} onClick={() => void change('forget')}>
-            Forget all phones
-          </FamButton>
-        </DialogFooter>
-      )}
+      ) : null}
     </Dialog>
   );
 }

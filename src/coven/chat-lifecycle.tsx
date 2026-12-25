@@ -42,7 +42,21 @@ export function ChatLifecycleActions({
   // Focus goes back to the Delete button once the dialog closes.
   const trigger = useRef<HTMLButtonElement>(null);
   const [confirming, setConfirming] = useState(false);
+  // `error` is the whole window's, so it counts as this deletion's only when it
+  // is there as a deletion pressed in this opening settles.
+  const attempt = useRef<'none' | 'pressed' | 'running'>('none');
+  const [failure, setFailure] = useState('');
   useEffect(() => {
+    if (pending) {
+      if (attempt.current === 'pressed') attempt.current = 'running';
+    } else if (attempt.current === 'running') {
+      attempt.current = 'none';
+      setFailure(error);
+    }
+  }, [pending, error]);
+  useEffect(() => {
+    attempt.current = 'none';
+    setFailure('');
     if (confirming) dialog.current?.showModal();
     else if (dialog.current?.open) dialog.current.close();
   }, [confirming]);
@@ -109,9 +123,9 @@ export function ChatLifecycleActions({
             be restored. Coven keeps its own record of the session. This does not cancel a running
             agent.
           </p>
-          {confirming && error ? (
+          {failure ? (
             <Notice tone="danger" title="This chat wasn’t deleted" alert>
-              {error}
+              {failure}
             </Notice>
           ) : null}
         </DialogBody>
@@ -119,7 +133,15 @@ export function ChatLifecycleActions({
           <FamButton variant="ghost" disabled={pending} onClick={() => setConfirming(false)}>
             Keep chat
           </FamButton>
-          <FamButton variant="danger" disabled={disabled} onClick={() => onChange('deleted')}>
+          <FamButton
+            variant="danger"
+            disabled={disabled}
+            onClick={() => {
+              attempt.current = 'pressed';
+              setFailure('');
+              onChange('deleted');
+            }}
+          >
             {pending ? 'Deleting…' : 'Delete from Chat'}
           </FamButton>
         </DialogFooter>

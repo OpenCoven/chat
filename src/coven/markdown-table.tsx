@@ -317,14 +317,24 @@ function ExpandedTable({
         }
       }}
     >
-      <DialogHeader title="Expanded table" titleId={titleId} onClose={finish} closeRef={first} />
-      <div className="coven-table-dialog-bar">
-        <p id={descriptionId}>
-          The table as it read when you expanded it. If the reply has changed since, close this and
-          expand it again.
-        </p>
-        <CopyButton text={source} label="Copy table Markdown" />
-      </div>
+      <DialogHeader
+        divided
+        title="Expanded table"
+        titleId={titleId}
+        description="The table as it read when you expanded it. If the reply has changed since, close this and expand it again."
+        descriptionId={descriptionId}
+        actions={
+          // Close takes focus first and Tab goes on to Copy; the sheet draws them as every sheet does.
+          <>
+            <FamIconButton ref={first} icon="x" size="sm" label="Close" onClick={finish} />
+            <CopyButton
+              className="coven-table-dialog-copy"
+              text={source}
+              label="Copy table Markdown"
+            />
+          </>
+        }
+      />
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the snapshot scrolls both ways and needs keyboard scrolling. */}
       <section className="fr-dialog-body coven-table-dialog-body" aria-label="Table" tabIndex={0}>
         {/* Links in the snapshot review inside this dialog, so the review stacks above it. */}

@@ -24,6 +24,10 @@
   margin: 0;
 }
 
+.coven-formatted .fr-dialog .fr-dialog-title {
+  font-size: var(--type-prose);
+}
+
 .coven-link-review-facts {
   display: grid;
   gap: 4px;

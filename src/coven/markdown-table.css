@@ -38,7 +38,7 @@
 .coven-markdown-table th {
   background: transparent;
   color: var(--text-secondary);
-  font-size: var(--type-small);
+  font-size: max(var(--type-caption), 0.75em);
   font-weight: 500;
   vertical-align: bottom;
 }
@@ -52,27 +52,14 @@
   border-bottom: 0;
 }
 
-/* The expanded table: a sheet as wide as the table needs, up to the window. */
+/* The expanded table: as much of the window as it can use, at the message's own size. */
 .fr-dialog.coven-table-dialog {
-  width: fit-content;
-  min-width: min(560px, calc(100vw - 32px));
-  max-width: min(1200px, calc(100vw - 32px));
+  width: min(1200px, calc(100vw - 32px));
 }
 
-.coven-table-dialog-bar {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  flex: none;
-  margin-top: -8px;
-  padding: 0 18px 12px 24px;
-  border-bottom: 1px solid var(--border-hairline);
-}
-
-.coven-table-dialog-bar > p {
-  margin: 0;
-  color: var(--text-secondary);
+/* Drawn before Close, as on the other sheets, though Tab reaches it after. */
+.coven-table-dialog-copy {
+  order: -1;
 }
 
 /* The snapshot scrolls both ways inside the sheet; the window behind it never moves. */
@@ -80,6 +67,7 @@
   display: block;
   padding-top: 8px;
   overflow: auto;
+  font-size: max(var(--type-lead), calc(var(--type-prose) * var(--coven-text-scale, 1)));
   overscroll-behavior: contain;
 }
 
@@ -100,6 +88,27 @@
   overflow: visible;
 }
 
+/* Unlike the message around it, a cell never narrows by breaking inside a word. */
 .coven-table-dialog-body :is(th, td) {
   max-width: none;
+  overflow-wrap: break-word;
+}
+
+/* A narrow window gives its width to the cells, which wrap before the sheet scrolls. */
+@media (max-width: 640px) {
+  .coven-table-dialog > :is(.fr-dialog-header, .coven-table-dialog-body) {
+    padding-inline: 16px;
+  }
+
+  .coven-table-dialog-body > .coven-formatted {
+    width: min-content;
+  }
+
+  .coven-table-dialog-body .coven-markdown-table table {
+    width: 100%;
+  }
+
+  .coven-table-dialog-body :is(th, td):not(:last-child) {
+    padding-inline-end: 12px;
+  }
 }

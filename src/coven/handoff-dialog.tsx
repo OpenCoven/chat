@@ -51,6 +51,7 @@ export function HandoffDialog({
   const [brief, setBrief] = useState(initialBrief);
   const titleId = useId();
   const briefId = useId();
+  const limitId = useId();
   const candidates = familiars.filter((familiar) => familiar.id !== from.id);
   const receiver = candidates.find((familiar) => familiar.id === to);
   const bytes = briefBytes(brief);
@@ -161,6 +162,7 @@ export function HandoffDialog({
                 value={brief}
                 rows={6}
                 aria-invalid={tooLong || undefined}
+                aria-describedby={tooLong ? limitId : undefined}
                 onChange={(event) => setBrief(event.target.value)}
                 placeholder="What should they do, and what do they need to know?"
               />
@@ -170,7 +172,7 @@ export function HandoffDialog({
                 </output>
               ) : null}
               {tooLong ? (
-                <output className="fr-field-error">
+                <output id={limitId} className="fr-field-error">
                   The brief is {bytes.toLocaleString('en-US')} bytes; a handoff carries up to{' '}
                   {HANDOFF_PROMPT_LIMIT_BYTES.toLocaleString('en-US')}. Shorten it.
                 </output>
