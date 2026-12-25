@@ -94,18 +94,10 @@
   overflow-wrap: break-word;
 }
 
-/* A narrow window gives its width to the cells, which wrap before the sheet scrolls. */
+/* A narrow window gives the table more of its width; it still scrolls across. */
 @media (max-width: 640px) {
   .coven-table-dialog > :is(.fr-dialog-header, .coven-table-dialog-body) {
     padding-inline: 16px;
-  }
-
-  .coven-table-dialog-body > .coven-formatted {
-    width: min-content;
-  }
-
-  .coven-table-dialog-body .coven-markdown-table table {
-    width: 100%;
   }
 
   .coven-table-dialog-body :is(th, td):not(:last-child) {
