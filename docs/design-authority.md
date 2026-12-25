@@ -43,7 +43,8 @@ raw value of its own. `src/design/luxe-guard.test.ts` holds that.
 | Muted text | `--text-muted` | `#9c97a4` | `#65606c` |
 | Hairline, every boundary | `--border-hairline` | `#333333` | `#dedae3` |
 | A floating edge, or a hovered one | `--border-strong` | `#474747` | `#c6c0ce` |
-| The outline of something you tick | `--border-control` | `#747474` | `#8a8493` |
+| The outline of something you fill in or tick | `--border-control` | `#747474` | `#8a8493` |
+| The current choice in a segmented control | `--segment-bg` | `#333333` | `#ffffff` |
 
 These are Cave's values (`coven-cave/src/styles/globals/foundations.css`).
 Two are Chat's own: `--bg-elevated` in the dark, a step between Cave's second
