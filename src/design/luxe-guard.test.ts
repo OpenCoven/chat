@@ -20,6 +20,12 @@ const TOKENS = 'src/design/familiars-shell.css';
 
 /** Exact text a file may keep, and why. */
 const EXCEPTIONS: Readonly<Record<string, readonly { text: string; why: string }[]>> = {
+  'src/design/familiars-shell.css': [
+    {
+      text: 'linear-gradient(to top, var(--thread-ground, var(--bg-base)), transparent)',
+      why: 'Not decoration: it fades scrolled text out above the composer, where it was cut mid-letter.',
+    },
+  ],
   'src/ui/textarea.tsx': [
     {
       text: '<textarea',

@@ -1612,7 +1612,8 @@ export function ChatLayout(props: ChatLayoutProps) {
       return;
     }
     if (transcript && nearBottom.current && !quote.holding)
-      transcript.scrollTop = transcript.scrollHeight;
+      // With no messages there is no end to follow; what's wrong comes first.
+      transcript.scrollTop = props.messages.length ? transcript.scrollHeight : 0;
   }, [
     props.messages,
     props.sessionId,
@@ -2476,7 +2477,12 @@ export function ChatLayout(props: ChatLayoutProps) {
                   </span>
                   {!props.connected && props.setup ? <SetupStep step={props.setup} /> : null}
                   {!props.connected || !props.familiars.length ? (
-                    <FamButton size="sm" disabled={refreshBlocked} onClick={props.onRefresh}>
+                    <FamButton
+                      size="sm"
+                      variant="primary"
+                      disabled={refreshBlocked}
+                      onClick={props.onRefresh}
+                    >
                       {props.connected ? 'Check for familiars' : 'Check again'}
                     </FamButton>
                   ) : null}

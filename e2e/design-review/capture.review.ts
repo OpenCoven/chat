@@ -808,8 +808,12 @@ for (const scheme of SCHEMES) {
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await page.waitForTimeout(800);
     await page.mouse.move(1, 1);
-    for (const selector of ['.coven-error-text', '.coven-notice--diagnostic .coven-notice-text']) {
-      await expect(page.locator(selector)).toHaveCSS('font-size', '14.64px');
+    // 13px body and 12px small text, at the Larger setting.
+    for (const [selector, size] of [
+      ['.coven-error-text', '15.86px'],
+      ['.coven-notice--diagnostic .coven-notice-text', '14.64px'],
+    ] as const) {
+      await expect(page.locator(selector)).toHaveCSS('font-size', size);
     }
     await shot(page, `failed-${scheme}-narrow-larger`);
     record(`failed-${scheme}-narrow-larger-text`, await inventoryText(page, 'body'));
