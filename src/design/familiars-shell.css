@@ -784,6 +784,11 @@
   inset-inline: 0;
 }
 
+/* The words fill their tab, so the ring stands clear of them. */
+.fr-tabs .fr-segmented-option:focus-visible {
+  outline-offset: 2px;
+}
+
 @container (max-width: 295px) {
   .fr-tabs .fr-segmented {
     display: grid;

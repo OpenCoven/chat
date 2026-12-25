@@ -866,8 +866,11 @@
 .coven-chat .coven-notice--diagnostic {
   display: flex;
   align-items: flex-start;
-  justify-content: center;
   gap: 8px;
+  /* On the replies' text edge: past the 24px portrait and its gap. */
+  max-width: none;
+  margin: 0;
+  padding-inline-start: 36px;
   text-align: left;
   text-wrap: wrap;
 }
