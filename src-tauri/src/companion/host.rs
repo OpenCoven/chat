@@ -69,7 +69,7 @@ impl Host {
         backend: Arc<dyn Backend>,
         runs: BTreeMap<String, Arc<RunRecord>>,
     ) -> Result<Arc<Self>, String> {
-        if !(ip.is_private() || cfg!(test) && ip.is_loopback()) {
+        if !(ip.is_private() || super::network::is_tailnet(ip) || cfg!(test) && ip.is_loopback()) {
             return Err("Connect your Mac to a private local network first.".into());
         }
         let mut identity = Identity::load(data)?;
@@ -137,7 +137,7 @@ impl Host {
                     Some(_) = connections.join_next(), if !connections.is_empty() => {},
                     accepted = listener.accept() => {
                         let Ok((socket, peer)) = accepted else { break; };
-                        if connections.len() >= 16 || !allowed_peer(peer) { continue; }
+                        if connections.len() >= 16 || !allowed_peer(ip, peer) { continue; }
                         let host = task_host.clone();
                         let acceptor = acceptor.clone();
                         connections.spawn(async move {
@@ -164,8 +164,9 @@ impl Host {
                 }
             }
         }));
+        // Bonjour reaches only the local network; a tailnet address stays off it.
         #[cfg(target_os = "macos")]
-        if !cfg!(test) {
+        if !cfg!(test) && !super::network::is_tailnet(ip) {
             // dns-sd is provided by macOS. It owns the advertisement only;
             // TLS pinning remains the sole server identity check.
             let child = std::process::Command::new("/usr/bin/dns-sd")
@@ -482,8 +483,9 @@ impl Drop for Host {
         let _ = self.disable();
     }
 }
-fn allowed_peer(peer: SocketAddr) -> bool {
-    matches!(peer.ip(),std::net::IpAddr::V4(ip) if ip.is_private() || (cfg!(test) && ip.is_loopback()))
+fn allowed_peer(host: Ipv4Addr, peer: SocketAddr) -> bool {
+    matches!(peer.ip().to_canonical(), std::net::IpAddr::V4(ip)
+        if super::network::allowed(host, ip) || (cfg!(test) && ip.is_loopback()))
 }
 fn error(code: u16, message: &str) -> (u16, Value) {
     (code, json!({"error":message}))

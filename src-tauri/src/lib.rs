@@ -283,6 +283,7 @@ fn builder() -> tauri::Builder<tauri::Wry> {
             companion::companion_enable,
             companion::companion_disable,
             companion::companion_forget,
+            companion::companion_set_network,
             companion::companion_active_run,
             coven_runtime::coven_runtime_status,
             coven_runtime::coven_runtime_familiars,

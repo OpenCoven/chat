@@ -1,7 +1,12 @@
 import QRCode from 'qrcode';
 import { useEffect, useRef, useState } from 'react';
 import { Disclosure, FamButton } from '../design/familiars-ui';
-import { type Companion, type CompanionStatus, defaultCompanion } from '../lib/companion';
+import {
+  type Companion,
+  type CompanionNetwork,
+  type CompanionStatus,
+  defaultCompanion,
+} from '../lib/companion';
 import { CopyButton } from './copy-button';
 import './companion-panel.css';
 
@@ -73,6 +78,7 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
     };
   }, [client]);
   const link = status?.enabled ? status.pairingLink : undefined;
+  const tailscale = status?.network === 'tailscale';
   useEffect(() => {
     let current = true;
     setQr('');
@@ -88,13 +94,16 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
       current = false;
     };
   }, [link]);
-  async function change(action: 'enable' | 'disable' | 'forget') {
+  async function change(action: 'enable' | 'disable' | 'forget' | { network: CompanionNetwork }) {
     operation.current += 1;
     mutating.current = true;
     setBusy(true);
     setError('');
     try {
-      const value = await client[action]();
+      const value =
+        typeof action === 'string'
+          ? await client[action]()
+          : await client.setNetwork(action.network);
       if (alive.current) {
         setStatus(value);
         setConfirmForget(false);
@@ -124,8 +133,36 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
       </div>
       <p>
         Chat with your familiars from your iPhone. Keep this Mac awake with Chat running, on the
-        same local network.
+        same local network or the same Tailscale network.
       </p>
+      {status && (status.tailscaleAvailable || status.network === 'tailscale') && (
+        <fieldset className="coven-companion-network" disabled={busy}>
+          <legend>Connect over</legend>
+          <label>
+            <input
+              type="radio"
+              name="companion-network"
+              checked={tailscale === false}
+              onChange={() => void change({ network: 'lan' })}
+            />
+            Local network
+          </label>
+          <label>
+            <input
+              type="radio"
+              name="companion-network"
+              checked={tailscale}
+              onChange={() => void change({ network: 'tailscale' })}
+            />
+            Tailscale
+          </label>
+          <p className="coven-companion-note">
+            {tailscale
+              ? 'Works anywhere your iPhone is signed in to the same tailnet. Phones paired on the local network need this new code.'
+              : 'Choose Tailscale to reach this Mac away from home. Your iPhone needs the Tailscale app on the same tailnet.'}
+          </p>
+        </fieldset>
+      )}
       <output>
         {busy
           ? 'Checking companion…'
@@ -149,10 +186,17 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
           </label>
           <CopyButton text={link} label="Copy pairing link" />
           <Disclosure label="My iPhone can’t connect">
-            <p>
-              Connect both devices to the same Wi-Fi. If macOS asks, allow incoming connections for
-              Coven Chat. On the iPhone, check Chat’s Local Network access in Settings.
-            </p>
+            {tailscale ? (
+              <p>
+                Open Tailscale on both devices and check they’re signed in to the same tailnet. If
+                macOS asks, allow incoming connections for Coven Chat.
+              </p>
+            ) : (
+              <p>
+                Connect both devices to the same Wi-Fi. If macOS asks, allow incoming connections
+                for Coven Chat. On the iPhone, check Chat’s Local Network access in Settings.
+              </p>
+            )}
             <p>In a paired conversation, choose Reconnect to Mac.</p>
           </Disclosure>
           <p className="coven-companion-note">

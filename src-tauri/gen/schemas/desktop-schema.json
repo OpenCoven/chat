@@ -315,6 +315,12 @@
           "markdownDescription": "Enables the companion_forget command without any pre-configured scope."
         },
         {
+          "description": "Enables the companion_set_network command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-companion-set-network",
+          "markdownDescription": "Enables the companion_set_network command without any pre-configured scope."
+        },
+        {
           "description": "Enables the companion_status command without any pre-configured scope.",
           "type": "string",
           "const": "allow-companion-status",
@@ -709,6 +715,12 @@
           "type": "string",
           "const": "deny-companion-forget",
           "markdownDescription": "Denies the companion_forget command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the companion_set_network command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-companion-set-network",
+          "markdownDescription": "Denies the companion_set_network command without any pre-configured scope."
         },
         {
           "description": "Denies the companion_status command without any pre-configured scope.",

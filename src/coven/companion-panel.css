@@ -68,3 +68,21 @@
   margin-top: 16px;
   border-top: 1px solid var(--border-strong, GrayText);
 }
+.coven-companion-network {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  border: 1px solid var(--border-subtle, GrayText);
+  border-radius: 12px;
+  padding: 8px 12px 12px;
+  margin: 0 0 12px;
+}
+.coven-companion-network label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.coven-companion-network .coven-companion-note {
+  flex-basis: 100%;
+  margin: 0;
+}
