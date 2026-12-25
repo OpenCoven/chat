@@ -51,6 +51,7 @@
   --warning-bg: color-mix(in oklch, var(--color-warning) 9%, transparent);
   --warning-border: color-mix(in oklch, var(--color-warning) 34%, transparent);
   --selected-bg: color-mix(in oklch, var(--accent-presence) 11%, transparent);
+  --segment-bg: #333333;
 
   --backdrop: rgba(0, 0, 0, 0.6);
   --scrollbar-thumb: rgba(255, 255, 255, 0.14);
@@ -129,6 +130,7 @@
     --danger-border: color-mix(in oklch, var(--color-danger) 30%, transparent);
     --warning-bg: color-mix(in oklch, var(--color-warning) 7%, #ffffff);
     --selected-bg: color-mix(in oklch, var(--accent-presence) 10%, transparent);
+    --segment-bg: #ffffff;
     --backdrop: rgba(19, 19, 19, 0.38);
     --scrollbar-thumb: rgba(19, 19, 19, 0.2);
     --shadow-inset: inset 0 1px 1px rgba(28, 26, 33, 0.04);
@@ -498,7 +500,7 @@
   width: 100%;
   min-width: 0;
   height: 32px;
-  border: 1px solid var(--border-hairline);
+  border: 1px solid var(--border-control);
   border-radius: var(--radius-md);
   background: var(--bg-sunken);
   color: var(--text-primary);
@@ -528,7 +530,7 @@
 .fr-input:hover,
 .fr-select > select:hover,
 .fr-search-field:hover {
-  border-color: var(--border-strong);
+  border-color: var(--text-muted);
 }
 
 .fr-input:focus-visible,
@@ -546,6 +548,7 @@
 
 .fr-input[aria-invalid="true"] {
   border-color: var(--color-danger);
+  outline-color: var(--color-danger);
 }
 
 .fr-input:disabled,
@@ -738,8 +741,9 @@
 }
 
 .fr-segmented-option[aria-pressed="true"] {
-  background: var(--bg-hover);
+  background: var(--segment-bg);
   color: var(--text-primary);
+  box-shadow: 0 0 0 1px var(--border-strong);
 }
 
 /* Tabs: one line of words, the current one underlined. */
@@ -761,6 +765,7 @@
 
 .fr-segmented--tabs .fr-segmented-option[aria-pressed="true"] {
   background: transparent;
+  box-shadow: none;
 }
 
 .fr-segmented--tabs .fr-segmented-option[aria-pressed="true"]::after {
@@ -977,6 +982,7 @@
 
 .fr-dialog-description {
   margin: 0;
+  text-wrap: pretty;
   color: var(--text-secondary);
 }
 
@@ -1342,7 +1348,6 @@
   height: 6px;
   border-radius: var(--radius-pill);
   background: var(--accent-presence);
-  animation: fr-breathe 1.6s ease-in-out infinite;
 }
 
 .fr-counted {
@@ -1449,7 +1454,6 @@
 
   .fr-msg,
   .fr-thinking-dot,
-  .fr-pill-dot,
   .fr-skeleton > span,
   .fr-btn[data-busy] .fr-btn-icon,
   .fr-dialog[open],
