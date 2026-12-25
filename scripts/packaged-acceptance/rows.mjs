@@ -448,23 +448,21 @@ export async function quoteRow(s, familiar, requests) {
     await freshly(async () => {
       // A retry starts over: the attempt before it may have let the passage go.
       if ((await s.all('button', 'Quote selection')).length === 0) await selectText(s, passage);
-      // Looked up each time: selecting again can draw the action anew.
-      const before = async () =>
-        s.execute(
-          `const focusable = [...document.querySelectorAll('a[href], button, textarea, input, select, [tabindex]')]
+      const first = await s.one('button', 'Quote selection');
+      const previous = await s.execute(
+        `const focusable = [...document.querySelectorAll('a[href], button, textarea, input, select, [tabindex]')]
           .filter((node) => !node.disabled && node.tabIndex >= 0 && node.getClientRects().length > 0);
         const index = focusable.indexOf(arguments[0]);
         return index > 0 ? focusable[index - 1] : null;`,
-          await s.one('button', 'Quote selection'),
-        );
-      let previous = await before();
+        first,
+      );
       row.check('a control precedes the action in the tab order', Boolean(previous));
-      const nameOf = (control) =>
-        control.evaluate(
+      row.note(
+        'the control before the action',
+        await previous.evaluate(
           "return (node.getAttribute('aria-label') || node.textContent || node.tagName).trim().slice(0, 60);",
-        );
-      const name = await nameOf(previous);
-      row.note('the control before the action', name);
+        ),
+      );
       await previous.focus();
       // The control before the action is a link inside the reply. Focusing it can
       // collapse the selection, and WebKitGTK may deliver that selectionchange
@@ -474,21 +472,21 @@ export async function quoteRow(s, familiar, requests) {
       // does for a reader who selects and then tabs from there.
       await sleep(250);
       await selectText(s, passage);
-      // Bringing the reply into view scrolls the conversation, and "Jump to latest"
-      // joins the tab order before the action only once that scroll is handled,
-      // which can be after the lookup above. Start from it when it has.
-      const settled = await before();
-      const settledName = settled && (await nameOf(settled));
-      if (settledName && settledName !== name) {
-        row.note('the control before the action once the scroll was handled', settledName);
-        previous = settled;
-        await previous.focus();
-        await sleep(250);
-        await selectText(s, passage);
-      }
       const action = await s.one('button', 'Quote selection');
       row.expect('focus stays on the control before the action', await s.isActive(previous), true);
       await s.press(Key.Tab);
+      // Bringing the reply into view scrolls the conversation. WebKitGTK can report
+      // that scroll as late as this key press, and "Jump to latest" then joins the tab
+      // order between the two. It belongs there, so a reader presses Tab once more.
+      const between = await s.execute(
+        `const node = document.activeElement;
+        return node !== arguments[0] && node?.matches('.coven-jump-latest') ? node.textContent.trim() : null;`,
+        action,
+      );
+      if (between) {
+        row.note('a control that joined the tab order before the action', between);
+        await s.press(Key.Tab);
+      }
       row.expect(
         'Tab reaches the action with the passage still captured',
         await s.isActive(action),
