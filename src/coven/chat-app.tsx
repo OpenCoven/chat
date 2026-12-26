@@ -939,7 +939,12 @@ export function ChatApp({
     );
     const key = draftKey(current);
     const { prompt, selectedFiles } = turn;
-    const run = { id: crypto.randomUUID(), key, cancelRequested: false, settled: false };
+    const run: NonNullable<typeof activeRun.current> = {
+      id: crypto.randomUUID(),
+      key,
+      cancelRequested: false,
+      settled: false,
+    };
     activeRun.current = run;
     setRetryKey('');
     const draftVersion = draftVersions.current[key] ?? 0;
@@ -998,6 +1003,8 @@ export function ChatApp({
         navigationRef.current.familiarId === current.familiarId ? depthRef.current : 1;
       const canTailAppend =
         !hadRequest &&
+        // What the reader came back to is a copy from when they left.
+        !run.left &&
         Boolean(current.sessionId) &&
         requestedDepth === 1 &&
         !partialRef.current &&
