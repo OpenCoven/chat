@@ -244,6 +244,7 @@ fn inspect_with(
 }
 
 pub(crate) fn check(program: &Path) -> Result<&'static str, &'static str> {
+    profile_stage!(database_audit);
     let paths = super::selected_json(
         program,
         &["config", "paths", "--json"],

@@ -81,6 +81,7 @@ fn check_daemon(home: &Path) -> Result<DaemonStatus, String> {
 }
 
 pub(crate) fn daemon_preflight_status() -> Result<DaemonStatus, String> {
+    profile_stage!(daemon_preflight);
     let profile = match std::env::var_os("COVEN_HOME").filter(|value| !value.is_empty()) {
         Some(value) => PathBuf::from(value),
         None => home()?.join(".coven"),
@@ -96,6 +97,7 @@ pub(crate) fn daemon_preflight() -> Result<(), String> {
 }
 
 fn version(path: &Path, timeout: Duration) -> Option<String> {
+    profile_stage!(cli_version);
     let mut command = child_env::command(path);
     command
         .arg("--version")
@@ -219,6 +221,7 @@ fn inspect_with(
     paths: Vec<PathBuf>,
     mut probe: impl FnMut(&Path, Duration) -> Option<String>,
 ) -> Discovery {
+    profile_stage!(cli_selection);
     let mut fallback = Discovery::Missing;
     let mut seen = HashSet::new();
     let deadline = Instant::now() + Duration::from_secs(8);
