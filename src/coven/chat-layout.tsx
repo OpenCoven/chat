@@ -110,6 +110,11 @@ import { SetupStep } from './setup-step';
 import { UpdatesPanel, useUpdateOffered } from './updates-panel';
 import { useNow } from './use-now';
 import { useViewportTier } from './viewport';
+// The late panels' styles come with the app. One arriving later makes the
+// browser drop a focus change made at that moment.
+import './handoff-panel.css';
+import './mission-panel.css';
+import './recall.css';
 import '../design/familiars-shell.css';
 import './chat-app.css';
 import './attachments.css';
