@@ -36,7 +36,6 @@ export function ContextPicker({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
-  const [keyboardActive, setKeyboardActive] = useState(false);
   const selection = useRef({ start: 0, end: 0 });
   const restoreCaret = useRef<number | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -104,7 +103,6 @@ export function ContextPicker({
           };
           setQuery('');
           setActive(0);
-          setKeyboardActive(false);
           setOpen(true);
         }}
       >
@@ -159,13 +157,11 @@ export function ContextPicker({
             onChange={(event) => {
               setQuery(event.target.value);
               setActive(0);
-              setKeyboardActive(true);
             }}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing || event.keyCode === 229) return;
               if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 event.preventDefault();
-                setKeyboardActive(true);
                 setActive(
                   matches.length
                     ? (activeIndex + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) %
@@ -214,9 +210,6 @@ export function ContextPicker({
                         aria-label={`${reference.label} ${reference.detail}`}
                         aria-describedby={
                           details.map(({ field }) => `${optionId}-${field}`).join(' ') || undefined
-                        }
-                        data-keyboard-active={
-                          (keyboardActive && index === activeIndex) || undefined
                         }
                         className="chat-context-option"
                         onClick={() => select(reference)}
