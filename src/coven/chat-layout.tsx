@@ -2647,12 +2647,15 @@ export function ChatLayout(props: ChatLayoutProps) {
                   sendBlocked={checking ? 'checking' : reviewFiles ? 'files' : undefined}
                   onStop={() => {
                     // The Stop control goes away with the run, so its focus comes here at once.
+                    // WebKit never focuses a clicked button: there, focus is on nothing.
+                    const active = document.activeElement;
+                    const field = composerRef.current;
                     if (
-                      composerRef.current
-                        ?.closest('[data-slot="composer"]')
-                        ?.contains(document.activeElement)
+                      !active ||
+                      active === document.body ||
+                      field?.closest('[data-slot="composer"]')?.contains(active)
                     )
-                      composerRef.current.focus();
+                      field?.focus();
                     props.onCancel();
                   }}
                   allowAttachmentOnly
