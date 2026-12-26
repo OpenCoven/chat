@@ -234,7 +234,8 @@ A run belongs to the familiar it was sent to. If you switch to another familiar 
 - that familiar's row in the familiar list reads **Responding…**;
 - the status beside the composer names them and says the composer is free once their run finishes
   or is stopped;
-- the thread you're viewing doesn't claim the run.
+- the thread you're viewing doesn't claim the run;
+- when you go back to them, their conversation is as you left it, with the reply still arriving.
 
 When the reply ends, the familiar's row reads **Checking…** while Chat checks the saved conversation. Send waits for that check. You can keep typing in an enabled draft. The same goes after **Stop**: keep typing while the reply stops. If a different saved chat has to load, the editor turns off until it is read, then takes focus back unless you have moved on.
 
