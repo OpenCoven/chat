@@ -55,6 +55,16 @@ describe('Composer', () => {
     );
   });
 
+  it('sends once for one press of Enter, however long it is held', () => {
+    const { props } = renderComposer({ value: 'Ready' });
+    const field = screen.getByRole('textbox', { name: 'Message Astra' });
+    // A key held on Stop repeats in the field once focus moves there.
+    expect(fireEvent.keyDown(field, { key: 'Enter', repeat: true })).toBe(false);
+    expect(props.onSend).not.toHaveBeenCalled();
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(props.onSend).toHaveBeenCalledOnce();
+  });
+
   it('sends on Enter and ⌘Enter, breaks a line on Shift+Enter', () => {
     const { props } = renderComposer({ value: 'Ready' });
     const field = screen.getByRole('textbox', { name: 'Message Astra' });

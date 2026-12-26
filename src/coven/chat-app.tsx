@@ -1151,7 +1151,9 @@ export function ChatApp({
             // to send the same files belong only to the original conversation.
             targetLost = head
               ? head.id !== current.sessionId && head.id !== streamedSession
-              : Boolean(current.sessionId || streamedSession);
+              : // A first message that failed before its chat was saved leaves the
+                // reader where they were, so it still says why.
+                Boolean(current.sessionId);
             if (targetLost) {
               setRunOutputs((previous) => {
                 const remaining = { ...previous };
@@ -1205,6 +1207,8 @@ export function ChatApp({
               `Could not reload chats. Refresh local data in the details panel before sending again. ${errorText(failure)}`,
             );
             setAvailable(false);
+            // Going offline drops any chat still being read, and Refresh waits for loading.
+            setLoading(false);
           }
         }
       }

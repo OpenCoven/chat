@@ -1110,7 +1110,7 @@ async function tableSteps(lane, familiar, frames, row) {
     row.note('window after resizing to 480x520', window?.frame);
     await app.click((await app.all('button', 'Expand table')).at(-1));
     const sheet = await app.one('dialog', 'Expanded table');
-    row.expect('focus when the sheet opens', await app.focusedName(), 'Close');
+    row.expect('focus when the sheet opens', await app.focusedName(), 'Copy table Markdown');
     row.check('the sheet fits the window', inside(sheet.frame, window?.frame), {
       sheet: sheet.frame,
       window: window?.frame,

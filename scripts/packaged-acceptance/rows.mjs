@@ -730,7 +730,7 @@ export async function tableRow(s, familiar) {
     const expand = await s.one('button', 'Expand table');
     await expand.click();
     const sheet = await s.one('dialog', 'Expanded table');
-    row.expect('focus when the sheet opens', await focusedName(s), 'Close');
+    row.expect('focus when the sheet opens', await focusedName(s), 'Copy table Markdown');
     const fit = await sheet.evaluate(`const box = node.getBoundingClientRect();
       const scroller = [...node.querySelectorAll('*')].find((el) => el.scrollWidth > el.clientWidth + 1);
       return {

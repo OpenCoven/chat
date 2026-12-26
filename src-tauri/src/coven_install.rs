@@ -316,7 +316,7 @@ pub(crate) async fn install(
         let candidate = ready.join(release.files[0]);
         crate::coven_runtime::cli_selection::validate_staged(candidate, &staging, cancel)?;
         if cancel.load(Ordering::SeqCst) {
-            return Err("Coven installation cancelled.".into());
+            return Err(crate::coven_runtime::RUN_CANCELLED.into());
         }
         activate(&ready, &destination, || {
             let installed = crate::coven_runtime::resolve_cli()?;

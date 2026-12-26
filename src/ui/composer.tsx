@@ -175,7 +175,8 @@ export function Composer({
       if (running) {
         return;
       }
-      if (ready) {
+      // A held key that started on another control isn't a request to send.
+      if (ready && !event.repeat) {
         onSend?.();
       }
     }
