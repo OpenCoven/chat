@@ -7,7 +7,13 @@ import {
   settleInspectorWidth,
 } from './inspector-width';
 
-type Drag = Readonly<{ pointerId: number; startX: number; startWidth: number; width: number }>;
+type Drag = Readonly<{
+  pointerId: number;
+  startX: number;
+  startWidth: number;
+  width: number;
+  direction: 'ltr' | 'rtl';
+}>;
 
 const KEYS = 'Arrow keys resize it, Home and End reach the limits.';
 
@@ -40,7 +46,7 @@ export function InspectorResizer({
   width: number;
   /** How wide it may be in this window. */
   room: number;
-  direction: 'ltr' | 'rtl';
+  direction: 'ltr' | 'rtl' | (() => 'ltr' | 'rtl');
   /** A width to show while a drag is under way, or null when it ends. */
   onPreview: (width: number | null) => void;
   /** A width to keep as the preference. */
@@ -65,10 +71,12 @@ export function InspectorResizer({
     onCommit(current.width);
   };
 
+  const resolveDirection = () => (typeof direction === 'function' ? direction() : direction);
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     // A dialog takes its own keys; the rail behind it stays put.
     if (document.querySelector('dialog[open]')) return;
-    const next = keyboardInspectorWidth(event.key, width, room, direction);
+    const next = keyboardInspectorWidth(event.key, width, room, resolveDirection());
     if (next === null) return;
     event.preventDefault();
     if (next !== width) onCommit(next);
@@ -106,13 +114,14 @@ export function InspectorResizer({
             startX: event.clientX,
             startWidth: width,
             width,
+            direction: resolveDirection(),
           };
           onPreview(width);
         }}
         onPointerMove={(event) => {
           const current = drag.current;
           if (!current || current.pointerId !== event.pointerId) return;
-          const travel = (current.startX - event.clientX) * (direction === 'rtl' ? -1 : 1);
+          const travel = (current.startX - event.clientX) * (current.direction === 'rtl' ? -1 : 1);
           const next = preferredInspectorWidth(current.startWidth + travel);
           drag.current = { ...current, width: next };
           onPreview(next);
