@@ -1,11 +1,13 @@
 import {
   type CSSProperties,
+  lazy,
   memo,
   PureComponent,
   type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type RefObject,
+  Suspense,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -57,16 +59,14 @@ import { CompanionPanel } from './companion-panel';
 import { ContextPicker } from './context-picker';
 import { CopyButton } from './copy-button';
 import type { ChatMessage, ResearchAction, RunBudgetEvidence } from './events';
-import { LinkReviewContext } from './external-link-review';
+import { LinkReviewContext, LinkReviewScope } from './external-link-review';
 import { FamiliarAvatar } from './familiar-avatar';
 import { FamiliarPortrait } from './familiar-portrait';
 import { FormattedMessage, REVEAL_EVENT, ToolActivity, type ToolRow } from './formatted-message';
 import { HandoffDialog } from './handoff-dialog';
-import { HandoffPanel } from './handoff-panel';
 import { InspectorResizer } from './inspector-resizer';
 import { inspectorRoom, settleInspectorWidth } from './inspector-width';
 import { useMentionCompletion } from './mention-completion';
-import { MissionPanel } from './mission-panel';
 import {
   canAttach,
   harnessLabel,
@@ -96,7 +96,7 @@ import {
   useTypeToCompose,
   useWindowEscape,
 } from './rail-shortcuts';
-import { type Location, Recall } from './recall';
+import type { Location } from './recall';
 import { dayLabel } from './recall-dates';
 import {
   activityTime,
@@ -114,6 +114,15 @@ import { useViewportTier } from './viewport';
 import '../design/familiars-shell.css';
 import './chat-app.css';
 import './attachments.css';
+
+// Loaded when the reader first opens them, so the chat itself starts sooner.
+const LazyRecall = lazy(() => import('./recall').then((m) => ({ default: m.Recall })));
+const LazyMissionPanel = lazy(() =>
+  import('./mission-panel').then((m) => ({ default: m.MissionPanel })),
+);
+const LazyHandoffPanel = lazy(() =>
+  import('./handoff-panel').then((m) => ({ default: m.HandoffPanel })),
+);
 
 export type ChatLayoutProps = Readonly<{
   familiars: readonly {
@@ -1770,6 +1779,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   );
   const activeMatch =
     findOpen && matches.length ? matches[Math.min(findAt, matches.length - 1)] : undefined;
+  // Only an archived chat has the Restore row in its header.
+  const hasLifecycle = Boolean(session && props.onLifecycle && props.selectedArchived);
   const openFind = useCallback(() => {
     // The find bar is part of the chat, so a drawer covering it closes first.
     if (drawers) setSidebar(false);
@@ -2230,6 +2241,7 @@ export function ChatLayout(props: ChatLayoutProps) {
           className="fr-thread"
           {...dropProps}
           data-dragging={dragging || undefined}
+          data-has-lifecycle={hasLifecycle || undefined}
           // A drawer covers the chat: its controls leave the Tab order until it closes.
           inert={scrim}
         >
@@ -2242,7 +2254,7 @@ export function ChatLayout(props: ChatLayoutProps) {
               </span>
             </div>
           ) : null}
-          <header className="fr-thread-header">
+          <header className="fr-thread-header" data-has-lifecycle={hasLifecycle || undefined}>
             <div className="fr-thread-header-lead">
               {!drawers && !inspector ? (
                 <FamIconButton
@@ -2485,26 +2497,28 @@ export function ChatLayout(props: ChatLayoutProps) {
                 messages={props.messages}
               />
               <LinkReviewContext.Provider value={linkReview}>
-                <TranscriptBlocks
-                  onReadAttachment={props.onReadAttachment}
-                  blocks={blocks}
-                  name={name}
-                  avatarUrl={familiar?.avatarUrl}
-                  withCard={Boolean(familiar)}
-                  cardOpen={inspector && tab === 'overview'}
-                  onShowCard={onShowCard}
-                  onDraftNextStep={composerDisabled ? undefined : draftNextStep}
-                  onResumeResearch={
-                    hasResearchActions &&
-                    props.ready &&
-                    !props.busy &&
-                    !props.loading &&
-                    onResumeResearch
-                      ? resumeResearch
-                      : undefined
-                  }
-                  onOpenFamiliar={onOpenFamiliar}
-                />
+                <LinkReviewScope>
+                  <TranscriptBlocks
+                    onReadAttachment={props.onReadAttachment}
+                    blocks={blocks}
+                    name={name}
+                    avatarUrl={familiar?.avatarUrl}
+                    withCard={Boolean(familiar)}
+                    cardOpen={inspector && tab === 'overview'}
+                    onShowCard={onShowCard}
+                    onDraftNextStep={composerDisabled ? undefined : draftNextStep}
+                    onResumeResearch={
+                      hasResearchActions &&
+                      props.ready &&
+                      !props.busy &&
+                      !props.loading &&
+                      onResumeResearch
+                        ? resumeResearch
+                        : undefined
+                    }
+                    onOpenFamiliar={onOpenFamiliar}
+                  />
+                </LinkReviewScope>
               </LinkReviewContext.Provider>
               {historyError ? null : errorCard}
               {props.budget?.unfinished ? (
@@ -2929,21 +2943,23 @@ export function ChatLayout(props: ChatLayoutProps) {
             <section className="fr-inspector-panel" aria-label={titleCase(tab)}>
               {tab === 'recall' &&
                 (session && familiar && !session.unavailable ? (
-                  <Recall
-                    key={`${familiar.id}:${session.id}`}
-                    familiar={familiar.id}
-                    head={session.id}
-                    draft={props.draft}
-                    archived={!!session.archived}
-                    onOpen={(location) => {
-                      setVisits((v) => [...v.slice(-4), location]);
-                      if (inspectorOverlay) closeDrawers();
-                    }}
-                    onDraft={(draft) => {
-                      props.onDraft(draft);
-                      if (inspectorOverlay) closeDrawers();
-                    }}
-                  />
+                  <Suspense fallback={null}>
+                    <LazyRecall
+                      key={`${familiar.id}:${session.id}`}
+                      familiar={familiar.id}
+                      head={session.id}
+                      draft={props.draft}
+                      archived={!!session.archived}
+                      onOpen={(location) => {
+                        setVisits((v) => [...v.slice(-4), location]);
+                        if (inspectorOverlay) closeDrawers();
+                      }}
+                      onDraft={(draft) => {
+                        props.onDraft(draft);
+                        if (inspectorOverlay) closeDrawers();
+                      }}
+                    />
+                  </Suspense>
                 ) : (
                   <InspectorEmpty icon="magnifying-glass" title="Recall">
                     Send {name} a message first. Recall searches your chats together.
@@ -3180,26 +3196,28 @@ export function ChatLayout(props: ChatLayoutProps) {
               ) : null}
               {tab === 'handoffs' ? (
                 familiar && props.listHandoffs ? (
-                  <HandoffPanel
-                    key={familiar.id}
-                    familiarId={familiar.id}
-                    familiars={props.familiars}
-                    listHandoffs={props.listHandoffs}
-                    refreshKey={`${props.busy}:${props.handoffsStarted ?? 0}`}
-                    onOpenChat={onOpenFamiliar}
-                    onAddResult={(result) => {
-                      const quoted = appendQuote(props.draft, result, PROMPT_LIMIT_BYTES);
-                      if (quoted.kind === 'ready') {
-                        props.onDraft(quoted.draft);
-                        return undefined;
-                      }
-                      if (quoted.kind === 'too-long')
-                        return 'The reply is too long to quote. Copy the part you need from the reply above.';
-                      if (quoted.kind === 'draft-too-long')
-                        return 'Your message would be too long with the reply added. Shorten it first.';
-                      return 'There was no reply text to add.';
-                    }}
-                  />
+                  <Suspense fallback={null}>
+                    <LazyHandoffPanel
+                      key={familiar.id}
+                      familiarId={familiar.id}
+                      familiars={props.familiars}
+                      listHandoffs={props.listHandoffs}
+                      refreshKey={`${props.busy}:${props.handoffsStarted ?? 0}`}
+                      onOpenChat={onOpenFamiliar}
+                      onAddResult={(result) => {
+                        const quoted = appendQuote(props.draft, result, PROMPT_LIMIT_BYTES);
+                        if (quoted.kind === 'ready') {
+                          props.onDraft(quoted.draft);
+                          return undefined;
+                        }
+                        if (quoted.kind === 'too-long')
+                          return 'The reply is too long to quote. Copy the part you need from the reply above.';
+                        if (quoted.kind === 'draft-too-long')
+                          return 'Your message would be too long with the reply added. Shorten it first.';
+                        return 'There was no reply text to add.';
+                      }}
+                    />
+                  </Suspense>
                 ) : (
                   <InspectorEmpty icon="arrow-up" title="Handoffs">
                     Select a familiar to see its handoffs.
@@ -3208,7 +3226,9 @@ export function ChatLayout(props: ChatLayoutProps) {
               ) : null}
               {tab === 'missions' ? (
                 familiar ? (
-                  <MissionPanel key={familiar.id} familiar={familiar} name={name} />
+                  <Suspense fallback={null}>
+                    <LazyMissionPanel key={familiar.id} familiar={familiar} name={name} />
+                  </Suspense>
                 ) : (
                   <InspectorEmpty
                     icon="chats-circle"

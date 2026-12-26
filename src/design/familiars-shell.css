@@ -170,7 +170,6 @@
   font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
   transition: grid-template-columns var(--duration-base) var(--ease-standard);
 }
 
