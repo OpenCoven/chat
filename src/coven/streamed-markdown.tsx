@@ -6,9 +6,10 @@ type Node = {
   type: string;
   tagName?: string;
   position?: { start: { offset?: number }; end: { offset?: number } };
+  data?: { source?: string };
   children?: Node[];
 };
-type Found = { cut: number; index: number };
+type Found = { cut: number; lineEnd: number; index: number };
 
 /** A link or footnote definition changes how the rest of the reply reads, wherever it is. */
 function defines(node: Node): boolean {
@@ -37,7 +38,8 @@ function findCut(found: Found, text: string) {
       const start = blocks[at]?.position?.start.offset;
       const before = blocks[at - 1];
       if (start === undefined || !before || blocks[at]?.type === 'html') continue;
-      if (!text.includes('\n', start)) continue;
+      const lineEnd = text.indexOf('\n', start) + 1;
+      if (!lineEnd) continue;
       const line = text.lastIndexOf('\n', start - 1) + 1;
       const from = before.position?.start.offset ?? 0;
       const above = text.lastIndexOf('\n', from - 1) + 1;
@@ -46,33 +48,30 @@ function findCut(found: Found, text: string) {
       if (text.slice(line, start).trim() || indentedCode(blocks[at], text, line)) continue;
       if (indentedCode(before, text, above)) continue;
       if (!/\n[ \t]*\n$/.test(text.slice(from, line))) continue;
+      // The parser drops a byte-order mark where it starts reading.
+      if (text[line] === '\uFEFF') continue;
       found.cut = line;
+      found.lineEnd = lineEnd;
       return;
     }
   };
 }
 
-/** Finds the same place among the rendered blocks, and gives tables their place in the whole reply. */
-function place(found: Found, base: number) {
+/** Finds the same place among the rendered blocks, and gives each table the text it was read from. */
+function place(found: Found, text: string) {
   return (tree: Node) => {
     // Raw HTML is never shown. Taken out here, so the count matches what is drawn.
     const blocks = (tree.children ?? []).filter((node) => node.type !== 'raw');
     tree.children = blocks;
     if (found.cut)
       found.index = blocks.findIndex((node) => (node.position?.start.offset ?? -1) >= found.cut);
-    if (base) shiftTables(tree, base);
+    attachSource(tree, text);
   };
 }
 
-function shiftTables(node: Node, base: number) {
-  if (node.tagName === 'table' && node.position) {
-    const { start, end } = node.position;
-    node.position = {
-      start: { offset: (start.offset ?? 0) + base },
-      end: { offset: (end.offset ?? 0) + base },
-    };
-  }
-  for (const child of node.children ?? []) shiftTables(child, base);
+function attachSource(node: Node, source: string) {
+  if (node.tagName === 'table') node.data = { ...node.data, source };
+  for (const child of node.children ?? []) attachSource(child, source);
 }
 
 /**
@@ -82,16 +81,20 @@ function shiftTables(node: Node, base: number) {
  */
 export function createStreamedMarkdown(options: Omit<Options, 'children'>) {
   let source = '';
+  // The finished blocks, and the line after them that showed they were finished.
+  let proof = '';
   let finished: ReactNode[] = [];
+  const restart = () => {
+    source = '';
+    proof = '';
+    finished = [];
+  };
 
   return (text: string): ReactNode => {
-    if (!text.startsWith(source)) {
-      source = '';
-      finished = [];
-    }
+    if (!text.startsWith(proof)) restart();
     const read = (base: number) => {
       const rest = base ? text.slice(base) : text;
-      const found: Found = { cut: 0, index: -1 };
+      const found: Found = { cut: 0, lineEnd: 0, index: -1 };
       let definitions = false;
       const root = Markdown({
         ...options,
@@ -103,7 +106,7 @@ export function createStreamedMarkdown(options: Omit<Options, 'children'>) {
             if (!definitions) findCut(found, rest)(tree);
           },
         ],
-        rehypePlugins: [...(options.rehypePlugins ?? []), () => place(found, base)],
+        rehypePlugins: [...(options.rehypePlugins ?? []), () => place(found, rest)],
       });
       const children = (root.props as { children?: ReactNode }).children;
       const blocks: ReactNode[] = Array.isArray(children)
@@ -115,8 +118,7 @@ export function createStreamedMarkdown(options: Omit<Options, 'children'>) {
     };
     let result = read(source.length);
     if (result.definitions && source) {
-      source = '';
-      finished = [];
+      restart();
       result = read(0);
     }
     const { found } = result;
@@ -136,6 +138,7 @@ export function createStreamedMarkdown(options: Omit<Options, 'children'>) {
     const all = finished.length ? [...finished, ...blocks] : blocks;
     if (found.cut && found.index > 0) {
       finished = all.slice(0, finished.length + found.index);
+      proof = text.slice(0, source.length + found.lineEnd);
       source = text.slice(0, source.length + found.cut);
     }
     return all;
