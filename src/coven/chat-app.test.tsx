@@ -1454,6 +1454,22 @@ describe('canonical familiar controller', () => {
     },
   );
 
+  it.each(['startup', 'refresh'])('locks the first listed head during %s', async (phase) => {
+    const api = runtime();
+    if (phase === 'refresh') await ready(api);
+    const next = { ...first, id: 'awaiting-archive-check' };
+    const reading = deferred<CovenSessionRead>();
+    vi.mocked(api.listSessions).mockResolvedValueOnce([next, second]);
+    vi.mocked(api.readSession).mockReturnValueOnce(reading.promise);
+    counters.observe.mockClear();
+    if (phase === 'refresh') click('Refresh');
+    else render(<ChatApp runtime={api} />);
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
+    expect(counters.observe.mock.calls.find(([id]) => id === next.id)).toEqual([next.id, true]);
+    await act(async () => reading.resolve({ session: { ...next, cliArchived: true }, events: [] }));
+    expect(screen.getByRole('textbox')).toBeDisabled();
+  });
+
   it.each(['failed reply', 'familiar switch'])(
     'locks the changed head on its first commit after a %s',
     async (reason) => {

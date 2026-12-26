@@ -279,6 +279,7 @@ export function ChatApp({
     setRunOutputs({});
     setRetryKey('');
     async function start() {
+      let reading = false;
       try {
         const health = await runtime.status({ workspace: true });
         if (lifetime.current !== life) return;
@@ -299,9 +300,15 @@ export function ChatApp({
         setSessions(nextSessions);
         setAvailable(true);
         setStatus(`Coven ${health.version ?? 'CLI'} · local sessions`);
-        navigate(
-          selectCanonical(navigationRef.current, nextFamiliars, nextSessions, archivedRef.current),
+        const next = selectCanonical(
+          navigationRef.current,
+          nextFamiliars,
+          nextSessions,
+          archivedRef.current,
         );
+        navigate(next);
+        // Keep the initial lock until the history effect verifies the listed head.
+        reading = Boolean(next.sessionId);
       } catch (failure) {
         if (lifetime.current === life) {
           setError(errorText(failure));
@@ -310,7 +317,7 @@ export function ChatApp({
           );
         }
       } finally {
-        if (lifetime.current === life) setLoading(false);
+        if (lifetime.current === life && !reading) setLoading(false);
       }
     }
     void start();
