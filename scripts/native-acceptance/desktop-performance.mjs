@@ -9,11 +9,13 @@ import { DatabaseSync } from 'node:sqlite';
 import { App, Native, until, walk } from './driver.mjs';
 import { startModelFixture } from './fixture.mjs';
 import { instrument } from './launch-trace.mjs';
+import { pairedProfiles } from './paired-profiles.mjs';
+import { watchProfile } from './profile-interrupt.mjs';
 import { Lane, runPending } from './rows.mjs';
 import { verifySuccessor } from './successor.mjs';
 import { idOf } from './unavailable-row.mjs';
 
-const [cli, engine, count = '4'] = process.argv.slice(2);
+const [cli, engine, count = '4', mode, baseline, candidate, output] = process.argv.slice(2);
 assert.equal(process.platform, 'darwin');
 assert(cli && engine, 'Pass paths to the Coven 0.5.3 and coven-code 0.9.4 binaries');
 assert(Number.isSafeInteger(+count) && +count > 0, 'Expected a positive sample count');
@@ -29,7 +31,7 @@ const budgets = { startup: 19, reopen: 22, fresh: 14, resumed: 14 };
 const run = (command, args, options) =>
   execFileSync(command, args, { stdio: 'inherit', ...options });
 
-async function measure(home, port) {
+async function measure(home, port, binary, results, save) {
   const coven = join(home, '.local/bin/coven');
   const selected = join(home, '.coven/engine/0.9.4/coven-code');
   instrument(cli, coven, 'cli');
@@ -68,6 +70,12 @@ async function measure(home, port) {
   const trace = () => readFileSync(join(home, 'launches'), 'utf8').trim().split('\n');
   const native = new Native(driver, []);
   let child;
+  const monitor = watchProfile(() => child);
+  const callDriver = native.call.bind(native);
+  native.call = (...args) => {
+    monitor.signal.throwIfAborted();
+    return callDriver(...args);
+  };
   async function stop() {
     if (!child || child.exitCode !== null || child.signalCode) return;
     const exit = once(child, 'exit');
@@ -82,6 +90,7 @@ async function measure(home, port) {
   async function launch(stage) {
     const offset = trace().length;
     const start = performance.now();
+    monitor.signal.throwIfAborted();
     child = spawn(binary, [], { cwd: home, env, stdio: 'ignore' });
     await once(child, 'spawn');
     const app = new App(native, child.pid);
@@ -113,6 +122,7 @@ async function measure(home, port) {
       await until('saved replies', async () => (await app.count('heading', reply)) === 8);
     }
     results.push({ stage, ms: performance.now() - start, processes: trace().length - offset });
+    save();
     return { app, lane };
   }
   try {
@@ -168,6 +178,7 @@ async function measure(home, port) {
         processes: commands.length,
         listed: commands.includes('cli sessions --all'),
       });
+      save();
     }
     await stop();
     await launch('reopen');
@@ -177,55 +188,76 @@ async function measure(home, port) {
     );
     assert.equal(native.restarts.length, 0, 'Accessibility driver restarted');
   } finally {
-    native.close();
-    await stop();
+    try {
+      native.close();
+      await stop();
+    } finally {
+      monitor.close();
+    }
+    monitor.signal.throwIfAborted();
   }
 }
 
 try {
   run('swiftc', ['-O', '-o', driver, 'scripts/native-acceptance/mac/NativeDriver.swift']);
-  run(
-    'corepack',
-    [
-      'pnpm',
-      'app:build',
-      '--no-bundle',
-      '--config',
-      '{"identifier":"ai.opencoven.chat.performance"}',
-    ],
-    { env: { ...process.env, CARGO_TARGET_DIR: target } },
-  );
-  for (let i = 0; i < +count; i++) {
-    console.log('Sample', i + 1, 'load', loadavg());
+  async function sample(executable, rows, save) {
     const fixture = await startModelFixture();
     try {
-      await measure(mkdtempSync(join(out, 'home-')), fixture.port);
+      await measure(mkdtempSync(join(out, 'home-')), fixture.port, executable, rows, save);
     } finally {
       await fixture.close();
     }
   }
-  for (const [stage, budget] of Object.entries(budgets)) {
-    const rows = results.filter((r) => r.stage === stage);
-    const times = rows.map((r) => r.ms).sort((a, b) => a - b);
-    const n = times.length;
-    const median = (times[Math.floor((n - 1) / 2)] + times[Math.floor(n / 2)]) / 2;
-    console.log({
-      stage,
-      n,
-      median,
-      p95: times[Math.ceil(n * 0.95) - 1],
-      maxProcesses: Math.max(...rows.map((r) => r.processes)),
-      budget,
+  if (mode === '--paired') {
+    await pairedProfiles({
+      roots: [baseline, candidate],
+      output,
+      count: +count,
+      cli: resolve(cli),
+      engine: resolve(engine),
+      target: join(out, 'targets'),
+      measure: sample,
     });
-  }
-  for (const r of results) {
-    assert(!r.listed, 'Send listed unrelated sessions');
-    assert(
-      r.processes > 0 && r.processes <= budgets[r.stage],
-      `${r.stage}: ${r.processes} processes, budget ${budgets[r.stage]}`,
+  } else {
+    assert.equal(mode, undefined);
+    run(
+      'corepack',
+      [
+        'pnpm',
+        'app:build',
+        '--no-bundle',
+        '--config',
+        '{"identifier":"ai.opencoven.chat.performance"}',
+      ],
+      { env: { ...process.env, CARGO_TARGET_DIR: target } },
     );
+    for (let i = 0; i < +count; i++) {
+      console.log('Sample', i + 1, 'load', loadavg());
+      await sample(binary, results, () => {});
+    }
+    for (const [stage, budget] of Object.entries(budgets)) {
+      const rows = results.filter((r) => r.stage === stage);
+      const times = rows.map((r) => r.ms).sort((a, b) => a - b);
+      const n = times.length;
+      const median = (times[Math.floor((n - 1) / 2)] + times[Math.floor(n / 2)]) / 2;
+      console.log({
+        stage,
+        n,
+        median,
+        p95: times[Math.ceil(n * 0.95) - 1],
+        maxProcesses: Math.max(...rows.map((r) => r.processes)),
+        budget,
+      });
+    }
+    for (const r of results) {
+      assert(!r.listed, 'Send listed unrelated sessions');
+      assert(
+        r.processes > 0 && r.processes <= budgets[r.stage],
+        `${r.stage}: ${r.processes} processes, budget ${budgets[r.stage]}`,
+      );
+    }
   }
 } finally {
-  console.log(JSON.stringify(results));
+  if (!mode) console.log(JSON.stringify(results));
   rmSync(out, { recursive: true, force: true });
 }
