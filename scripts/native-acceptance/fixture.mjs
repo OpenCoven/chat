@@ -128,9 +128,11 @@ function events(res, model) {
 }
 
 /** Starts the endpoint on 127.0.0.1 and resolves to { port, close }. */
-export function startModelFixture({ log } = {}) {
+export function startModelFixture({ log, onMessage } = {}) {
   const heldReviews = new Set();
   const server = createServer((req, res) => {
+    const messageRequest = req.method === 'POST' && req.url?.split('?')[0] === '/v1/messages';
+    const emitted = messageRequest ? onMessage?.() : undefined;
     let body = '';
     req.setEncoding('utf8');
     req.on('data', (chunk) => {
@@ -174,11 +176,13 @@ export function startModelFixture({ log } = {}) {
         return;
       }
       if (step) {
+        emitted?.();
         sendModelStep(res, parsed.model, step, parsed.stream);
         return;
       }
       const text =
         memoryReply(token, parsed.messages) ?? EXTRA[token] ?? packagedReply(parsed.messages);
+      emitted?.();
       if (!parsed.stream) {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(
