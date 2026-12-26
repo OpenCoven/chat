@@ -1367,6 +1367,93 @@ describe('canonical familiar controller', () => {
     },
   );
 
+  it.each([false, true])(
+    'keeps an untouched retry when the failed run started the next saved chat (edited %s)',
+    async (edited) => {
+      const api = runtime();
+      await ready(api);
+      const sibling = { ...first, id: 'initialized', status: 'failed' };
+      const pending = deferred<CovenRunResult>();
+      vi.mocked(api.listSessions).mockResolvedValueOnce([sibling, second]);
+      vi.mocked(api.send).mockImplementationOnce((_input, onEvent) => {
+        onEvent?.({ type: 'system', subtype: 'init', session_id: sibling.id });
+        return pending.promise;
+      });
+      await attachNote();
+      draft('same input');
+      click('Send');
+      if (edited) draft('a different message');
+      await act(async () => pending.reject(new Error('engine failed')));
+      await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+      expect(screen.getByTestId('head')).toHaveTextContent(sibling.id);
+      if (edited) {
+        expect(screen.queryByText('Try again')).toBeNull();
+        click('Send');
+        expect(api.send).toHaveBeenCalledOnce();
+        click('Use files');
+        click('Send');
+      } else {
+        expect(screen.queryByText('Use files')).toBeNull();
+        click('Try again');
+      }
+      await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+      expect(vi.mocked(api.send).mock.calls[1]?.[0].attachments).toHaveLength(1);
+    },
+  );
+
+  it.each(['refresh', 'phone deletion', 'background deletion'])(
+    'checks restored files again after %s',
+    async (source) => {
+      const api = runtime();
+      let receive: (value: import('../lib/companion-runs').CompanionRunEvent) => void = () => {};
+      await act(async () => {
+        render(
+          <ChatApp
+            runtime={api}
+            observePhoneRuns={async (callback) => {
+              receive = callback;
+              return () => {};
+            }}
+          />,
+        );
+      });
+      await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+      vi.mocked(api.send).mockImplementationOnce(async (_input, onEvent) => {
+        onEvent?.({ type: 'text_delta', session_id: first.id, text: 'Old incomplete output' });
+        throw new Error('engine failed');
+      });
+      await attachNote();
+      draft('keep my note');
+      click('Send');
+      await screen.findByText('Try again');
+      expect(screen.queryByText('Use files')).toBeNull();
+      const replaced = source === 'refresh';
+      vi.mocked(api.listSessions).mockResolvedValue(
+        replaced ? [{ ...first, id: 'replacement' }, second] : [second],
+      );
+      if (source === 'background deletion') click('Other familiar');
+      if (replaced) click('Refresh');
+      else
+        await act(async () => receive({ runId: 'remote', familiarId: 'f', status: 'completed' }));
+      if (source === 'background deletion') {
+        await waitFor(() => expect(api.readSession).toHaveBeenCalledWith(second.id, 1));
+        expect(screen.getByTestId('head')).toHaveTextContent(second.id);
+        click('First familiar');
+      }
+      await waitFor(() => expect(screen.getByTestId('head').textContent).not.toBe(first.id));
+      expect(screen.queryByText('Old incomplete output')).toBeNull();
+      expect(screen.queryByText('Try again')).toBeNull();
+      expect(screen.getByRole('textbox')).toHaveValue('keep my note');
+      expect(screen.getByText('Use files')).toBeInTheDocument();
+      click('Send');
+      expect(api.send).toHaveBeenCalledOnce();
+      click('Use files');
+      click('Send');
+      await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+      expect(vi.mocked(api.send).mock.calls[1]?.[0].attachments).toHaveLength(1);
+    },
+  );
+
   it.each(['failed reply', 'familiar switch'])(
     'locks the changed head on its first commit after a %s',
     async (reason) => {

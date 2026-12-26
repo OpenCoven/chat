@@ -92,7 +92,7 @@ function writeNavigation(navigation: Navigation) {
     JSON.stringify({ familiarId: navigation.familiarId, sessionId: navigation.sessionId }),
   );
 }
-function draftKey(navigation: Navigation) {
+function draftKey(navigation: Pick<Navigation, 'familiarId'>) {
   return JSON.stringify([navigation.familiarId, '']);
 }
 
@@ -208,7 +208,12 @@ export function ChatApp({
   const readId = useRef(0);
   const readingSession = useRef('');
   const settledSession = useRef<{ id: string; depth: number } | null>(null);
-  const activeRun = useRef<{ id: string; cancelRequested: boolean; settled: boolean } | null>(null);
+  const activeRun = useRef<{
+    id: string;
+    key: string;
+    cancelRequested: boolean;
+    settled: boolean;
+  } | null>(null);
 
   // Publish the lock with the selection. Waiting for the read effect exposes
   // an editable composer for one commit before the new history is available.
@@ -263,6 +268,7 @@ export function ChatApp({
     setSetup(undefined);
     setEvents([]);
     setRunOutputs({});
+    setRetryKey('');
     async function start() {
       try {
         const health = await runtime.status({ workspace: true });
@@ -314,6 +320,25 @@ export function ChatApp({
     };
   }, [runtime, refresh]);
 
+  // A listing also replaces background selections. A prior error or partial
+  // reply must not follow a familiar into a different conversation. The active
+  // run checks its own parent and successor separately during reconciliation.
+  function publishListing(next: CovenSessionHead[]) {
+    const running = activeRun.current?.key;
+    setSessions(next);
+    setRunOutputs((previous) => {
+      if (!Object.keys(previous).length) return previous;
+      const heads = new Map(
+        next.map((head) => [draftKey({ familiarId: head.familiarId ?? '' }), head.id]),
+      );
+      return Object.fromEntries(
+        Object.entries(previous).filter(
+          ([key, output]) => key === running || output.sessionId === (heads.get(key) ?? ''),
+        ),
+      );
+    });
+  }
+
   // Phone runs use the same host guard, but belong to the phone: closing this
   // webview must not cancel them. Completion reloads the shared saved history.
   // biome-ignore lint/correctness/useExhaustiveDependencies: navigate reads refs and stable setters.
@@ -347,24 +372,16 @@ export function ChatApp({
       try {
         const next = await runtime.listSessions();
         if (!alive || lifetime.current !== life) return;
-        setSessions(next);
+        publishListing(next);
         const current = navigationRef.current;
         const head = next.find((item) => item.familiarId === current.familiarId);
-        if (!head) {
-          if (current.sessionId) navigate({ ...current, sessionId: '' });
+        if ((head?.id ?? '') !== current.sessionId) {
+          setRetryKey((key) => (key === draftKey(current) ? '' : key));
+          navigateForRead({ ...current, sessionId: head?.id ?? '' });
           return;
         }
+        if (!head || head.unavailable) return;
         selected = current.familiarId;
-        if (head.id !== current.sessionId) {
-          setRunOutputs((previous) => {
-            const next = { ...previous };
-            delete next[draftKey(current)];
-            return next;
-          });
-          navigate({ ...current, sessionId: head.id });
-          return;
-        }
-        if (head.unavailable) return;
         requestedHead = head.id;
         request = ++readId.current;
         const result = await runtime.readSession(head.id, depthRef.current);
@@ -612,7 +629,10 @@ export function ChatApp({
     const key = draftKey(current);
     const prompt = current.drafts[key] ?? '';
     const selectedFiles = attachmentRef.current[key] ?? [];
-    if (selectedFiles.some((file) => file.needsReview)) return;
+    if (
+      selectedFiles.some((file) => file.needsReview || file.approvedSession !== current.sessionId)
+    )
+      return;
     if (
       activeRun.current ||
       phoneRunRef.current ||
@@ -843,7 +863,7 @@ export function ChatApp({
     const current = navigationRef.current;
     const key = draftKey(current);
     const { prompt, selectedFiles } = turn;
-    const run = { id: crypto.randomUUID(), cancelRequested: false, settled: false };
+    const run = { id: crypto.randomUUID(), key, cancelRequested: false, settled: false };
     activeRun.current = run;
     setRetryKey('');
     const draftVersion = draftVersions.current[key] ?? 0;
@@ -865,6 +885,7 @@ export function ChatApp({
     let streamedSession = '';
     let successor = '';
     let targetLost = false;
+    let ownHead = current.sessionId;
     let flush: ReturnType<typeof setTimeout> | null = null;
     let completed = false;
     let providerInterrupted = false;
@@ -1030,8 +1051,8 @@ export function ChatApp({
                 return remaining;
               });
               setRetryKey('');
-            }
-            setSessions(nextSessions);
+            } else ownHead = head?.id ?? '';
+            publishListing(nextSessions);
             const latest = navigationRef.current;
             const selected = selectCanonical(latest, familiars, nextSessions, archivedRef.current);
             navigateForRead(selected);
@@ -1051,14 +1072,15 @@ export function ChatApp({
       if (lifetime.current === life) {
         // Recheck after the reload. The reader can edit the replacement
         // draft even while a failed turn is waiting for its session list.
-        if (
-          selectedFiles.length &&
-          attachmentRef.current[key] === selectedFiles &&
-          (targetLost || (draftVersions.current[key] ?? 0) !== draftVersion)
-        ) {
+        if (selectedFiles.length && attachmentRef.current[key] === selectedFiles) {
+          // A failed run can save the next chat in this conversation before it stops. An
+          // untouched retry follows it there; an edited draft or another chat asks again.
+          const review = targetLost || (draftVersions.current[key] ?? 0) !== draftVersion;
           attachmentRef.current = {
             ...attachmentRef.current,
-            [key]: selectedFiles.map((file) => ({ ...file, needsReview: true })),
+            [key]: selectedFiles.map((file) =>
+              review ? { ...file, needsReview: true } : { ...file, approvedSession: ownHead },
+            ),
           };
           setAttachments(attachmentRef.current);
         }
@@ -1120,6 +1142,7 @@ export function ChatApp({
     }
     if (lifecyclePending.current || selecting.current) return;
     const key = draftKey(navigationRef.current);
+    const approvedSession = navigationRef.current.sessionId;
     selecting.current = true;
     setRetryKey('');
     setAttaching(true);
@@ -1127,7 +1150,7 @@ export function ChatApp({
       const existing = attachmentRef.current[key] ?? [];
       if (existing.length + files.length > MAX_ATTACHMENTS)
         throw new Error('Attach at most 4 files per message.');
-      const added = await readAttachments(files);
+      const added = (await readAttachments(files)).map((file) => ({ ...file, approvedSession }));
       attachmentRef.current = { ...attachmentRef.current, [key]: [...existing, ...added] };
       setAttachments(attachmentRef.current);
       setError('');
@@ -1166,7 +1189,7 @@ export function ChatApp({
           : sessions.map((item) =>
               item.id === current.sessionId ? { ...item, archived: next === 'archived' } : item,
             );
-      setSessions(nextSessions);
+      publishListing(nextSessions);
       const latest = navigationRef.current;
       const drafts = { ...latest.drafts };
       const suffix = `,${JSON.stringify(current.sessionId)}]`;
@@ -1245,6 +1268,15 @@ export function ChatApp({
     }
     return byFamiliar;
   }, [familiars, navigation]);
+  const staged = attachments[draftKey(navigation)];
+  // Draft text follows the familiar. Consent to send bytes belongs to one head.
+  const visibleFiles = useMemo(
+    () =>
+      (staged ?? []).map((file) =>
+        file.approvedSession === navigation.sessionId ? file : { ...file, needsReview: true },
+      ),
+    [staged, navigation.sessionId],
+  );
   const live = runOutputs[draftKey(navigation)];
   const projection = useMemo(
     () =>
@@ -1318,11 +1350,12 @@ export function ChatApp({
       lifecycleBusy={changingLifecycle}
       lifecycleLocked={!available || chatUnavailable}
       onLifecycle={(next) => void changeLifecycle(next)}
-      attachments={attachments[draftKey(navigation)] ?? []}
+      attachments={visibleFiles}
       onConfirmFiles={() => {
         const key = draftKey(navigation);
         if (
           key !== draftKey(navigationRef.current) ||
+          navigation.sessionId !== navigationRef.current.sessionId ||
           activeRun.current ||
           selecting.current ||
           lifecyclePending.current
@@ -1332,7 +1365,11 @@ export function ChatApp({
         if (!files || files !== attachments[key]) return;
         attachmentRef.current = {
           ...attachmentRef.current,
-          [key]: files.map((file) => ({ ...file, needsReview: false })),
+          [key]: files.map((file) => ({
+            ...file,
+            needsReview: false,
+            approvedSession: navigation.sessionId,
+          })),
         };
         setAttachments(attachmentRef.current);
       }}
@@ -1415,6 +1452,7 @@ export function ChatApp({
       {...(runOutputs[draftKey(navigation)]?.error &&
       !busy &&
       !chatUnavailable &&
+      !visibleFiles.some((file) => file.needsReview) &&
       retryKey === draftKey(navigation)
         ? { onRetry: (options: RunOptions) => void send(options) }
         : {})}
