@@ -601,25 +601,25 @@ export async function installRuntimeFixture(
                 const turn = (selected.events ?? []).filter(
                   (event) => event.session_id === selected.session.id,
                 );
-                if (
+                const alone =
                   args.tailOnly === true &&
                   (args.depth ?? 1) === 1 &&
+                  Boolean(args.parent) &&
                   turn.some(
                     (event) =>
-                      event.source === 'chat-input' &&
-                      Boolean(args.parent) &&
-                      event.parent_session_id === args.parent,
-                  )
-                )
-                  return { ...selected, events: turn, hasMore: false, appendedTo: args.parent };
+                      event.source === 'chat-input' && event.parent_session_id === args.parent,
+                  );
+                const answer = alone
+                  ? { ...selected, events: turn, hasMore: false, appendedTo: args.parent }
+                  : selected;
                 // A real read goes through the CLI and takes a moment; the composer
                 // is turned off until it's done.
                 if (window.__fixtureReadDelayMs) {
                   return new Promise((resolve) =>
-                    setTimeout(() => resolve(selected), window.__fixtureReadDelayMs),
+                    setTimeout(() => resolve(answer), window.__fixtureReadDelayMs),
                   );
                 }
-                return selected;
+                return answer;
               }
               case 'coven_runtime_read_attachment': {
                 record(command, args);
