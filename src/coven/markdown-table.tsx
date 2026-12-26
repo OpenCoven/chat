@@ -236,7 +236,6 @@ function ExpandedTable({
 }>) {
   const { source, origin, fallback } = snapshot;
   const dialog = useRef<HTMLDialogElement>(null);
-  const first = useRef<HTMLButtonElement>(null);
   const finished = useRef(false);
   const titleId = useId();
   const descriptionId = useId();
@@ -248,7 +247,7 @@ function ExpandedTable({
     finished.current = false;
     expandedOwner = owner;
     openModal(node);
-    first.current?.focus();
+    node.querySelector('button')?.focus();
     return () => {
       if (finished.current) return;
       // The table's message or conversation went away while it was expanded.
@@ -323,17 +322,8 @@ function ExpandedTable({
         titleId={titleId}
         description="The table as it read when you expanded it. If the reply has changed since, close this and expand it again."
         descriptionId={descriptionId}
-        actions={
-          // Close takes focus first and Tab goes on to Copy; the sheet draws them as every sheet does.
-          <>
-            <FamIconButton ref={first} icon="x" size="sm" label="Close" onClick={finish} />
-            <CopyButton
-              className="coven-table-dialog-copy"
-              text={source}
-              label="Copy table Markdown"
-            />
-          </>
-        }
+        actions={<CopyButton text={source} label="Copy table Markdown" />}
+        onClose={finish}
       />
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the snapshot scrolls both ways and needs keyboard scrolling. */}
       <section className="fr-dialog-body coven-table-dialog-body" aria-label="Table" tabIndex={0}>

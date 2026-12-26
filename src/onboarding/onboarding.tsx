@@ -57,7 +57,7 @@ type StepState = 'done' | 'next' | 'waiting' | 'problem';
 type Place = { number: number; next: boolean };
 
 /** The native message for a stopped run. */
-const RUN_CANCELLED = 'Coven run cancelled.';
+const RUN_CANCELLED = 'You stopped this run.';
 
 function runId() {
   return `setup-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;

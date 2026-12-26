@@ -880,7 +880,7 @@ export async function installRuntimeFixture(
                 });
               }
               case 'coven_runtime_cancel':
-                rejectRun?.(new Error('Coven run was cancelled.'));
+                rejectRun?.(new Error('You stopped this run.'));
                 return null;
               case 'coven_runtime_approvals':
                 return approvals;

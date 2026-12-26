@@ -70,16 +70,13 @@
 
 .chat-context-option {
   display: grid;
-  gap: 2px;
+  grid-template-columns: 32px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
   width: 100%;
-  padding: 8px;
+  min-height: 48px;
+  padding: 6px 8px;
   border-radius: var(--radius-md);
-  overflow-wrap: anywhere;
-}
-
-.chat-context-option small {
-  color: var(--text-secondary);
-  font-size: var(--type-caption);
 }
 
 .chat-context-option:hover {
@@ -90,55 +87,38 @@
   background: var(--selected-bg);
 }
 
-/* Three portraits across, two in a narrow window. */
-.chat-context-familiar-grid {
+.chat-context-marker {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr));
-  gap: 8px;
+  place-items: center;
+  color: var(--text-secondary);
 }
 
-.chat-context-familiar {
-  min-inline-size: 0;
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-md);
+.chat-context-copy {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.chat-context-familiar:hover {
-  border-color: var(--border-strong);
+/* The name reads first; what tells two of a name apart sits beside it. */
+.chat-context-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
 }
 
-.chat-context-familiar[data-keyboard-active] {
-  outline: var(--ring-width) solid var(--ring-focus);
-  outline-offset: -1px;
+.chat-context-name strong {
+  font-weight: 500;
 }
 
-.chat-context-familiar .familiar-portrait {
-  /* Tall enough that the face still shows above the details. */
-  block-size: 11rem;
-}
-
-.chat-context-familiar .familiar-portrait-panel {
-  overflow: hidden;
-  padding: 8px;
+.chat-context-copy small {
+  color: var(--text-secondary);
   font-size: var(--type-caption);
 }
 
-.chat-context-familiar [data-detail] {
-  min-inline-size: 0;
+/* One line, so a long purpose never pushes the next familiar away. */
+.chat-context-copy [data-detail] {
   overflow: hidden;
-  color: var(--text-secondary);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.chat-context-familiar [data-detail="role"] {
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
-.chat-context-familiar [data-detail="purpose"] {
-  display: -webkit-box;
-  white-space: normal;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
 }

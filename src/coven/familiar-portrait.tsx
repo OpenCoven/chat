@@ -6,23 +6,18 @@ export function FamiliarPortrait({
   name,
   avatarUrl,
   children,
-  overview = false,
 }: Readonly<{
   name: string;
   avatarUrl?: string | undefined;
   children: ReactNode;
-  overview?: boolean;
 }>) {
-  const Container = overview ? 'div' : 'span';
   return (
-    <Container
-      className={overview ? 'familiar-portrait familiar-portrait--overview' : 'familiar-portrait'}
-    >
+    <div className="familiar-portrait familiar-portrait--overview">
       <FamiliarAvatar name={name} avatarUrl={avatarUrl} size={128} />
-      <Container className="familiar-portrait-window">{children}</Container>
+      <div className="familiar-portrait-window">{children}</div>
       <span className="familiar-portrait-name" title={name}>
         <bdi>{name}</bdi>
       </span>
-    </Container>
+    </div>
   );
 }

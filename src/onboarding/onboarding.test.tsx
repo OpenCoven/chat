@@ -501,7 +501,7 @@ describe('first-run setup', () => {
   it('stops a running install with Cancel', async () => {
     let reject: (error: Error) => void = () => {};
     const cancel = vi.fn(async () => {
-      reject(new Error('Coven run cancelled.'));
+      reject(new Error('You stopped this run.'));
     });
     const setup: Setup = {
       check: vi.fn(async () => report({ coven: { ok: false }, engine: { ok: false } })),

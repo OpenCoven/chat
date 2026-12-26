@@ -592,7 +592,7 @@ test('sends actual attachment bytes and retains them after cancellation', async 
     attachments: [{ name: 'context.md', bytes: Array.from(Buffer.from('Actual context bytes.')) }],
   });
   await page.getByRole('button', { name: 'Stop run', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('cancelled');
+  await expect(page.getByRole('alert')).toContainText('You stopped this run.');
   await expect(page.getByRole('region', { name: 'Message composer' })).toContainText('context.md');
   await expect(page.getByRole('region', { name: 'Message composer' })).toContainText('21 bytes');
   await page.getByRole('button', { name: 'Remove context.md' }).click();
@@ -771,7 +771,7 @@ test('cancellation retains the submitted draft instead of pretending success', a
   await composer.fill('Keep this draft after cancellation');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await page.getByRole('button', { name: 'Stop run', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('cancelled');
+  await expect(page.getByRole('alert')).toContainText('You stopped this run.');
   await expect(composer).toHaveValue('Keep this draft after cancellation');
   expect(await page.evaluate(() => window.__covenFixture.calls)).toContain('coven_runtime_cancel');
 });
@@ -1078,7 +1078,7 @@ test('keeps cancellation available after switching to another familiar', async (
     .locator('.coven-agent-face')
     .click();
   await expect(composer).toHaveValue('Keep the running familiar draft');
-  await expect(page.getByRole('alert')).toContainText('cancelled');
+  await expect(page.getByRole('alert')).toContainText('You stopped this run.');
   expect(await page.evaluate(() => window.__covenFixture.calls)).toContain('coven_runtime_cancel');
   expect(
     await page.evaluate(() => ({
@@ -1353,7 +1353,7 @@ test('renders native PNG avatars in the familiar list, conversation, and inspect
   }
 });
 
-test('reveals familiar card details on hover and keyboard focus without moving their names', async ({
+test('lists familiars as steady rows, and reveals the portrait’s details without moving its name', async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -1363,31 +1363,22 @@ test('reveals familiar card details on hover and keyboard focus without moving t
   await page.getByRole('button', { name: 'Add context', exact: true }).click();
   const search = page.getByRole('combobox', { name: 'Search familiars and workspaces' });
   const first = page.getByRole('option', { name: 'Local familiar fixture-familiar', exact: true });
-  const details = first.locator('.familiar-portrait-panel');
-  const caption = first.locator('.familiar-portrait-name');
-  await expect(caption).toHaveText('Local familiar');
   await expect(first.locator('img')).toBeVisible();
-  await expect(details).toHaveCSS('opacity', '0');
-  const rest = await caption.boundingBox();
-  await first.hover();
-  await expect(details).toHaveCSS('opacity', '1');
-  await expect(details).toContainText('Design steward');
-  expect(await caption.boundingBox()).toEqual(rest);
+  await expect(first).toContainText('Design steward');
   await page.screenshot({
     path: testInfo.outputPath('familiar-roster.png'),
     animations: 'disabled',
   });
 
-  await search.hover();
   await search.press('ArrowDown');
   const second = page.getByRole('option', { name: 'Familiar 1 fixture-familiar-1', exact: true });
-  const secondDetails = second.locator('.familiar-portrait-panel');
   await expect(second).toHaveAttribute('aria-selected', 'true');
-  await expect(details).toHaveCSS('opacity', '0');
-  await expect(secondDetails).toHaveCSS('opacity', '1');
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(secondDetails).toHaveCSS('transition-property', 'none');
-  await expect(secondDetails).toHaveCSS('transform', 'none');
+  // Rows, one under the other, that never grow or move when chosen.
+  const rows = [await first.boundingBox(), await second.boundingBox()];
+  expect(rows[1]?.x).toBe(rows[0]?.x);
+  expect(rows[1]?.y).toBeGreaterThanOrEqual((rows[0]?.y ?? 0) + (rows[0]?.height ?? 0));
+  await second.hover();
+  expect([await first.boundingBox(), await second.boundingBox()]).toEqual(rows);
   await search.press('Enter');
   await expect(composer).toHaveValue('@{Familiar 1} (id: "fixture-familiar-1") ');
   await expect(composer).toBeFocused();
@@ -1406,6 +1397,8 @@ test('reveals familiar card details on hover and keyboard focus without moving t
   await expect(portrait.locator('img')).toBeVisible();
   await expect(portrait.locator('.familiar-portrait-name')).toHaveText('Local familiar');
   await expect(purpose).toHaveCSS('opacity', '0');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(purpose).toHaveCSS('transition-property', 'none');
   const before = await portrait.boundingBox();
   await purpose.focus();
   await expect(purpose).toHaveCSS('opacity', '1');
@@ -1422,21 +1415,21 @@ test('reveals familiar card details on hover and keyboard focus without moving t
   });
 });
 
-test.describe('familiar cards on touch', () => {
+test.describe('familiar rows on touch', () => {
   test.use({ hasTouch: true, viewport: { width: 420, height: 720 } });
 
-  test('keeps details visible and inserts a reference with one tap', async ({ page }, testInfo) => {
+  test('shows details and inserts a reference with one tap', async ({ page }, testInfo) => {
     await installRuntimeFixture(page, true, undefined, 2);
     await page.goto('/');
     await page.getByRole('button', { name: 'Add context', exact: true }).tap();
-    const card = page.getByRole('option', { name: 'Familiar 1 fixture-familiar-1', exact: true });
-    await expect(card.locator('.familiar-portrait-panel')).toHaveCSS('opacity', '1');
-    await expect(card.locator('.familiar-portrait-name')).toBeInViewport();
+    const row = page.getByRole('option', { name: 'Familiar 1 fixture-familiar-1', exact: true });
+    await expect(row).toContainText('A detailed familiar purpose.');
+    await expect(row).toBeInViewport();
     await page.screenshot({
       path: testInfo.outputPath('familiar-roster-touch.png'),
       animations: 'disabled',
     });
-    await card.tap();
+    await row.tap();
     await expect(page.getByRole('textbox', { name: 'Message Local familiar' })).toHaveValue(
       '@{Familiar 1} (id: "fixture-familiar-1") ',
     );
@@ -2748,7 +2741,7 @@ for (const width of [480, 1160]) {
     await composer.fill('Keep this draft.');
     await page.getByRole('button', { name: 'Stop run' }).click();
     const alert = page.getByRole('alert');
-    await expect(alert).toContainText('cancelled');
+    await expect(alert).toContainText('You stopped this run.');
     await expect(alert).toBeInViewport({ ratio: 0.95 });
     await expect(alert.getByRole('button', { name: 'Dismiss error' })).toBeInViewport();
     await expect(composer).toHaveValue('Keep this draft.');
@@ -2795,7 +2788,7 @@ test('Stop keeps recovery offscreen until the reader returns to latest', async (
   await expect(composer).toHaveValue('Check the ridge.');
   await expect.poll(top).toBeCloseTo(before, 0);
   const alert = page.getByRole('alert');
-  await expect(alert).toContainText('cancelled');
+  await expect(alert).toContainText('You stopped this run.');
   await expect(composer).toBeFocused();
   await expect(alert).not.toBeInViewport();
   expect(await log.evaluate((node) => node.scrollTop)).toBe(100);

@@ -98,8 +98,7 @@
     opacity: 0;
   }
 
-  .familiar-portrait:is(:hover, :focus-within) .familiar-portrait-panel,
-  .chat-context-familiar:is(:focus-visible, [data-keyboard-active]) .familiar-portrait-panel {
+  .familiar-portrait:is(:hover, :focus-within) .familiar-portrait-panel {
     --familiar-portrait-offset: 0px;
 
     opacity: 1;

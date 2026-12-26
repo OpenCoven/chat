@@ -87,6 +87,8 @@ export type ComposerProps = Readonly<{
   /** Runs before the composer's own key handling; call `preventDefault` to claim a key. */
   onKeyDown?: (event: ReactKeyboardEvent<HTMLTextAreaElement>) => void;
   onAttach?: () => void;
+  /** Files can't be added right now. The control keeps its place, greyed out. */
+  attachDisabled?: boolean;
   attachmentIcon?: 'paperclip' | 'plus';
   /** Opens the host's inline command menu (the same list the caret offers). */
   onOpenCommands?: () => void;
@@ -136,6 +138,7 @@ export function Composer({
   textareaProps,
   onKeyDown,
   onAttach,
+  attachDisabled = false,
   attachmentIcon = 'paperclip',
   onOpenCommands,
   commands,
@@ -241,7 +244,7 @@ export function Composer({
               size="icon"
               aria-label="Attach file"
               title="Attach"
-              disabled={disabled}
+              disabled={disabled || attachDisabled}
               onClick={onAttach}
             >
               <Icon name={attachmentIcon} size={15} />

@@ -1,6 +1,7 @@
 import { type RefObject, useId, useLayoutEffect, useRef, useState } from 'react';
 import { SearchField } from '../design/controls';
 import { FamButton, FamIconButton, RowButton } from '../design/familiars-ui';
+import { Icon } from '../design/minimal-icons';
 import {
   type ContextFamiliar,
   type ContextReference,
@@ -8,7 +9,7 @@ import {
   insertContextReference,
   matchContextReferences,
 } from './context-references';
-import { FamiliarPortrait } from './familiar-portrait';
+import { FamiliarAvatar } from './familiar-avatar';
 import './context-picker.css';
 
 const supportsPopover =
@@ -192,7 +193,7 @@ export function ContextPicker({
                     {kind === 'familiar' ? 'Familiars' : 'Projects'}
                   </div>
                 ) : null}
-                <div className={kind === 'familiar' ? 'chat-context-familiar-grid' : undefined}>
+                <div>
                   {matches.map((reference, index) => {
                     if (reference.kind !== kind) return null;
                     const optionId = `${id}-option-${index}`;
@@ -201,8 +202,6 @@ export function ContextPicker({
                       ? [
                           { field: 'role', text: familiar.role?.trim() },
                           { field: 'purpose', text: familiar.description?.trim() },
-                          { field: 'identity', text: familiar.id },
-                          { field: 'workspace', text: familiar.workspace },
                         ].filter(({ text }) => text)
                       : [];
                     return (
@@ -214,39 +213,40 @@ export function ContextPicker({
                         aria-selected={index === activeIndex}
                         aria-label={`${reference.label} ${reference.detail}`}
                         aria-describedby={
-                          details
-                            .filter(({ field }) => field !== 'identity')
-                            .map(({ field }) => `${optionId}-${field}`)
-                            .join(' ') || undefined
+                          details.map(({ field }) => `${optionId}-${field}`).join(' ') || undefined
                         }
                         data-keyboard-active={
                           (keyboardActive && index === activeIndex) || undefined
                         }
-                        className={familiar ? 'chat-context-familiar' : 'chat-context-option'}
+                        className="chat-context-option"
                         onClick={() => select(reference)}
                       >
-                        {familiar ? (
-                          <FamiliarPortrait name={reference.label} avatarUrl={familiar.avatarUrl}>
-                            <span className="familiar-portrait-panel">
-                              {details.map(({ field, text }) => (
-                                <span
-                                  key={field}
-                                  id={`${optionId}-${field}`}
-                                  data-detail={field}
-                                  title={text}
-                                >
-                                  <bdi dir={field === 'workspace' ? 'ltr' : undefined}>{text}</bdi>
-                                </span>
-                              ))}
-                            </span>
-                          </FamiliarPortrait>
-                        ) : (
-                          <>
-                            <span>{reference.label}</span>
+                        <span className="chat-context-marker" aria-hidden="true">
+                          {familiar ? (
+                            <FamiliarAvatar
+                              name={reference.label}
+                              avatarUrl={familiar.avatarUrl}
+                              size={32}
+                            />
+                          ) : (
+                            <Icon name="folder-open" size={16} />
+                          )}
+                        </span>
+                        <span className="chat-context-copy">
+                          <span className="chat-context-name">
+                            <strong>{reference.label}</strong>
+                            <small>{familiar ? reference.detail : reference.source}</small>
+                          </span>
+                          {familiar ? (
+                            details.map(({ field, text }) => (
+                              <small key={field} id={`${optionId}-${field}`} data-detail={field}>
+                                {text}
+                              </small>
+                            ))
+                          ) : (
                             <small>{reference.detail}</small>
-                            <small>{reference.source}</small>
-                          </>
-                        )}
+                          )}
+                        </span>
                       </RowButton>
                     );
                   })}

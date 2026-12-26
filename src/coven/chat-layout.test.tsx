@@ -854,6 +854,21 @@ describe('production Familiars layout', () => {
     );
   });
 
+  it('keeps the attach control in place, greyed out, while files can’t be added', () => {
+    const props = { ...layoutProps(), familiarId: 'f', ready: true, onAttach: vi.fn() };
+    const { rerender } = render(<ChatLayout {...props} />);
+    const attach = screen.getByRole('button', { name: 'Attach file' });
+    expect(attach).toBeEnabled();
+    rerender(<ChatLayout {...props} busy runFamiliarId="f" />);
+    expect(screen.getByRole('button', { name: 'Attach file' })).toBe(attach);
+    expect(attach).toBeDisabled();
+    rerender(<ChatLayout {...props} attaching />);
+    expect(attach).toBeInTheDocument();
+    expect(attach).toBeDisabled();
+    rerender(<ChatLayout {...props} />);
+    expect(attach).toBeEnabled();
+  });
+
   it('collapses rails and forwards sends without attachment or command affordances', () => {
     const props = { ...layoutProps(), ready: true, draft: 'hello' };
     render(<ChatLayout {...props} />);

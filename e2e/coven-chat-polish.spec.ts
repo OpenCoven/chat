@@ -54,7 +54,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(stop).toBeVisible();
       await stop.click();
       await expect(composer).toHaveValue('Keep this message if I stop the run.');
-      await expect(page.getByRole('alert')).toContainText('cancelled');
+      await expect(page.getByRole('alert')).toContainText('You stopped this run.');
       await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
       expect(await page.evaluate(() => window.__covenFixture.calls)).toContain(
         'coven_runtime_cancel',

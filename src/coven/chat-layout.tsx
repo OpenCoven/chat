@@ -2672,9 +2672,8 @@ export function ChatLayout(props: ChatLayoutProps) {
                       />
                     );
                   }}
-                  {...(onAttach && !props.busy && !props.attaching
-                    ? { onAttach: () => fileInput.current?.click() }
-                    : {})}
+                  {...(onAttach ? { onAttach: () => fileInput.current?.click() } : {})}
+                  attachDisabled={props.busy || Boolean(props.attaching)}
                   {...(!props.busy && props.onRemoveAttachment
                     ? { onRemoveAttachment: props.onRemoveAttachment }
                     : {})}
@@ -2886,7 +2885,7 @@ export function ChatLayout(props: ChatLayoutProps) {
               {tab === 'overview' ? (
                 <div className="fr-stack">
                   {familiar ? (
-                    <FamiliarPortrait name={name} avatarUrl={familiar.avatarUrl} overview>
+                    <FamiliarPortrait name={name} avatarUrl={familiar.avatarUrl}>
                       <section
                         className="familiar-portrait-panel"
                         aria-label="Purpose"

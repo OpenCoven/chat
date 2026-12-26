@@ -57,11 +57,6 @@
   width: min(1200px, calc(100vw - 32px));
 }
 
-/* Drawn before Close, as on the other sheets, though Tab reaches it after. */
-.coven-table-dialog-copy {
-  order: -1;
-}
-
 /* The snapshot scrolls both ways inside the sheet; the window behind it never moves. */
 .fr-dialog-body.coven-table-dialog-body {
   display: block;
