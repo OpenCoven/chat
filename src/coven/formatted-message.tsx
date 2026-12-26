@@ -1,5 +1,5 @@
-import { Fragment, memo, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import Markdown, { type Components, defaultUrlTransform } from 'react-markdown';
+import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type Components, defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Disclosure, FamButton } from '../design/familiars-ui';
 import { CopyButton } from './copy-button';
@@ -7,6 +7,7 @@ import { LinkReviewScope, ReviewLink, useLinkReviewHost } from './external-link-
 import './formatted-message.css';
 import { MarkdownTable, ProseSourceContext } from './markdown-table';
 import { usePreferences } from './preferences';
+import { createStreamedMarkdown } from './streamed-markdown';
 import { segmentToolCalls, toolGroupSummary, toolLabel } from './tool-activity';
 
 /**
@@ -104,120 +105,18 @@ function markdownUrlTransform(url: string, key: string): string | undefined {
   return key === 'href' && /^(https?:\/\/|#)/i.test(url) ? defaultUrlTransform(url) : undefined;
 }
 
-// A definition, even inside a quote or a list, applies to the whole reply.
-const REFERENCE_OR_FOOTNOTE_DEF = /^[\s>*+\-\d.)]*\[[^\]]+\]:/m;
-// Raw HTML can run on past blank lines, and a fence inside it isn't one.
-const RAW_HTML = /^[\s>*+\-\d.)]*<[a-z/!?]/im;
-const INDENTED_CODE = /^(?: {4}|\t)/;
-const FENCE_OPEN = /^\s{0,3}(`{3,}|~{3,})/;
-const LIST_ITEM = /^\s{0,3}(?:[-*+]|\d+[.)])(?:\s|$)/;
-
-/**
- * Splits a reply where a blank line ends a top-level block, so while it streams
- * only its last block is read again. The parts must render exactly as the whole
- * would: where that isn't certain, the text stays in one piece.
- */
-export function splitMarkdownBlocks(text: string): readonly string[] {
-  if (!text.includes('\n\n') || REFERENCE_OR_FOOTNOTE_DEF.test(text) || RAW_HTML.test(text)) {
-    return [text];
-  }
-  const lines = text.split('\n');
-  const blocks: string[] = [];
-  let blockStart = 0;
-  let fenceChar: '`' | '~' | null = null;
-  let fenceLen = 0;
-  let inList = false;
-  let inBlockquote = false;
-  let lastLine = '';
-
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i] ?? '';
-    if (fenceChar) {
-      const trimmed = line.trim();
-      if (
-        !INDENTED_CODE.test(line) &&
-        trimmed.length >= fenceLen &&
-        trimmed.startsWith(fenceChar.repeat(fenceLen)) &&
-        trimmed.replaceAll(fenceChar, '') === ''
-      ) {
-        fenceChar = null;
-        fenceLen = 0;
-      }
-      continue;
-    }
-    const openFence = FENCE_OPEN.exec(line);
-    if (openFence?.[1]) {
-      const marker = openFence[1];
-      const char = marker[0] as '`' | '~';
-      // Backtick info strings cannot contain backticks in CommonMark.
-      if (char === '~' || !line.slice(openFence.index + openFence[0].length).includes('`')) {
-        fenceChar = char;
-        fenceLen = marker.length;
-        continue;
-      }
-    }
-    if (line.trim() === '') {
-      // Find the next non-blank line to decide if a top-level split is safe.
-      let nextIdx = i + 1;
-      while (nextIdx < lines.length && (lines[nextIdx] ?? '').trim() === '') nextIdx += 1;
-      if (nextIdx >= lines.length) break;
-      const nextLine = lines[nextIdx] ?? '';
-      const indented = nextLine.startsWith('  ') || nextLine.startsWith('\t');
-      const listContinuation = inList && LIST_ITEM.test(nextLine);
-      const quoteContinuation = inBlockquote && nextLine.trimStart().startsWith('>');
-      // Indented code changes how the parser reads the line after it.
-      const afterCode = INDENTED_CODE.test(lastLine);
-      if (!indented && !listContinuation && !quoteContinuation && !afterCode) {
-        const chunk = lines.slice(blockStart, i).join('\n');
-        if (chunk.trim()) blocks.push(chunk);
-        blockStart = nextIdx;
-        inList = false;
-        inBlockquote = false;
-        i = nextIdx - 1;
-      }
-      continue;
-    }
-    // A line with no indent can still belong to the item above it.
-    if (LIST_ITEM.test(line)) inList = true;
-    inBlockquote = line.trimStart().startsWith('>');
-    lastLine = line;
-  }
-
-  const tail = lines.slice(blockStart).join('\n');
-  if (tail.trim() || !blocks.length) blocks.push(tail);
-  return blocks;
-}
-
-const MemoProseBlock = memo(function MemoProseBlock({ text }: { text: string }) {
-  return (
-    // Tables resolve their source positions against exactly this block's text.
-    <ProseSourceContext.Provider value={text}>
-      <Markdown
-        remarkPlugins={plugins}
-        components={components}
-        skipHtml
-        urlTransform={markdownUrlTransform}
-      >
-        {text}
-      </Markdown>
-    </ProseSourceContext.Provider>
-  );
-});
-
 const Prose = memo(function Prose({ text }: { text: string }) {
-  const blocks = useMemo(() => splitMarkdownBlocks(text), [text]);
-  return (
-    <>
-      {blocks.map((block, index) => (
-        // The line break Markdown leaves between blocks: a copied or quoted selection includes it.
-        // biome-ignore lint/suspicious/noArrayIndexKey: finished blocks never move or change.
-        <Fragment key={index}>
-          {index ? '\n' : null}
-          <MemoProseBlock text={block} />
-        </Fragment>
-      ))}
-    </>
+  const [renderMarkdown] = useState(() =>
+    createStreamedMarkdown({
+      remarkPlugins: plugins,
+      components,
+      skipHtml: true,
+      urlTransform: markdownUrlTransform,
+    }),
   );
+  const blocks = useMemo(() => renderMarkdown(text), [renderMarkdown, text]);
+  // Tables resolve their source positions against exactly this text.
+  return <ProseSourceContext.Provider value={text}>{blocks}</ProseSourceContext.Provider>;
 });
 
 /**
