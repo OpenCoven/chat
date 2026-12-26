@@ -1410,8 +1410,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   const workspace = session?.projectRoot || familiar?.workspace;
   const workspaceLabel = session?.projectRoot ? 'Chat project' : 'Familiar workspace';
   const reviewFiles = props.attachments?.some((file) => file.needsReview);
-  const composerDisabled =
-    !props.ready || props.loading || props.cancelling || props.attaching || props.readOnly;
+  // Stopping doesn't turn the field off: the next words may already be on their way.
+  const composerDisabled = !props.ready || props.loading || props.attaching || props.readOnly;
   const approval = props.approvals?.find((item) => item.familiarId === props.familiarId);
   // Allow starts a run, so it waits for the same things a message would.
   const allowUnavailable = props.cliArchived
@@ -1486,8 +1486,8 @@ export function ChatLayout(props: ChatLayoutProps) {
     field?.focus();
     field?.scrollIntoView?.({ block: 'nearest' });
   }, []);
-  // The field turns off while a run stops and while the chat is read again after a
-  // run, and that drops focus. If the field had it, give it back when the field comes
+  // The field turns off while a different saved chat is read, such as after a run,
+  // and that drops focus. If the field had it, give it back when the field comes
   // on again, unless focus has already gone somewhere else. Chromium takes focus off
   // a field the moment it's disabled, so this reads focus before that commit.
   const giveFocusBack = useRef(false);
@@ -1811,6 +1811,47 @@ export function ChatLayout(props: ChatLayoutProps) {
   useLayoutEffect(() => {
     rowActions.current = { chooseFamiliar, moveRowFocus };
   });
+  // A turn's error follows that turn. One about loading history belongs at the top,
+  // by the control that asked for it.
+  const historyError = Boolean(props.onReloadChat);
+  const errorCard = props.error ? (
+    <div
+      className="coven-error"
+      role="alert"
+      ref={errorRef}
+      tabIndex={unavailableReason ? -1 : undefined}
+      aria-labelledby={nameAlertForOrca ? errorTextId : undefined}
+    >
+      {/* A paragraph, not a span: WebKitGTK gave AT-SPI a span laid out
+                    as a flex item without its text, so on Linux the alert held
+                    only its Copy error button (native run 43006448055). */}
+      <p className="coven-error-text" id={errorTextId}>
+        {props.error}
+      </p>
+      {props.onReloadChat && !props.loading ? (
+        <FamButton size="sm" className="coven-error-retry" onClick={props.onReloadChat}>
+          Reload chat
+        </FamButton>
+      ) : null}
+      <CopyButton className="coven-error-copy" text={props.error} label="Copy error" />
+      {props.onRetry && !composerDisabled && (props.draft.trim() || props.attachments?.length) ? (
+        <FamButton size="sm" className="coven-error-retry" onClick={() => props.onRetry?.(run)}>
+          Try again
+        </FamButton>
+      ) : null}
+      {props.onDismissError ? (
+        <button
+          type="button"
+          className="coven-error-dismiss"
+          aria-label="Dismiss error"
+          title="Dismiss"
+          onClick={props.onDismissError}
+        >
+          <Icon name="x" size={12} />
+        </button>
+      ) : null}
+    </div>
+  ) : null;
   return (
     <ShellProviders shell={shellRef} preferences={preferences}>
       <div
@@ -2349,6 +2390,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                 </div>
               ) : null}
               {props.loading ? <ThinkingIndicator label="Loading conversation" /> : null}
+              {historyError ? errorCard : null}
               <ReadingPosition
                 transcript={transcriptRef}
                 reading={showLatest && !reviewing}
@@ -2379,50 +2421,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                   onOpenFamiliar={onOpenFamiliar}
                 />
               </LinkReviewContext.Provider>
-              {props.error ? (
-                <div
-                  className="coven-error"
-                  role="alert"
-                  ref={errorRef}
-                  tabIndex={unavailableReason ? -1 : undefined}
-                  aria-labelledby={nameAlertForOrca ? errorTextId : undefined}
-                >
-                  {/* A paragraph, not a span: WebKitGTK gave AT-SPI a span laid out
-                    as a flex item without its text, so on Linux the alert held
-                    only its Copy error button (native run 43006448055). */}
-                  <p className="coven-error-text" id={errorTextId}>
-                    {props.error}
-                  </p>
-                  {props.onReloadChat && !props.loading ? (
-                    <FamButton size="sm" className="coven-error-retry" onClick={props.onReloadChat}>
-                      Reload chat
-                    </FamButton>
-                  ) : null}
-                  <CopyButton className="coven-error-copy" text={props.error} label="Copy error" />
-                  {props.onRetry &&
-                  !composerDisabled &&
-                  (props.draft.trim() || props.attachments?.length) ? (
-                    <FamButton
-                      size="sm"
-                      className="coven-error-retry"
-                      onClick={() => props.onRetry?.(run)}
-                    >
-                      Try again
-                    </FamButton>
-                  ) : null}
-                  {props.onDismissError ? (
-                    <button
-                      type="button"
-                      className="coven-error-dismiss"
-                      aria-label="Dismiss error"
-                      title="Dismiss"
-                      onClick={props.onDismissError}
-                    >
-                      <Icon name="x" size={12} />
-                    </button>
-                  ) : null}
-                </div>
-              ) : null}
+              {historyError ? null : errorCard}
               {props.budget?.unfinished ? (
                 <div className="coven-notice coven-history-notice" aria-live="polite">
                   <p>
@@ -2593,7 +2592,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                   minRows={1}
                   attachmentIcon="plus"
                   sendIcon
-                  stopOnEscape={runHere && !checking}
+                  stopOnEscape={runHere && !checking && !props.cancelling}
                   value={props.draft}
                   onValueChange={props.onDraft}
                   label={composer.label}
@@ -2614,15 +2613,16 @@ export function ChatLayout(props: ChatLayoutProps) {
                       }
                     : {})}
                   running={props.busy && !checking && !composerDisabled}
+                  stopping={props.cancelling}
                   sendBlocked={checking ? 'checking' : reviewFiles ? 'files' : undefined}
                   onStop={() => {
-                    // The Stop control goes away with the run, so its focus comes here too.
+                    // The Stop control goes away with the run, so its focus comes here at once.
                     if (
                       composerRef.current
                         ?.closest('[data-slot="composer"]')
                         ?.contains(document.activeElement)
                     )
-                      giveFocusBack.current = true;
+                      composerRef.current.focus();
                     props.onCancel();
                   }}
                   allowAttachmentOnly

@@ -4876,19 +4876,66 @@ describe('composer stop key, running copy and details row', () => {
     expect(props.onCancel).not.toHaveBeenCalled();
   });
 
-  it('puts focus back in the field after Escape stops the run from there', () => {
+  it('keeps the field ready for the next words while the run stops', () => {
+    const props = running({ draft: 'next words' });
+    const { rerender } = render(<ChatLayout {...props} />);
+    const field = screen.getByRole('textbox', { name: 'Message Astra' });
+    // The control goes away with the run, so its focus moves to the field at once.
+    const stop = screen.getByRole('button', { name: 'Stop run' });
+    act(() => stop.focus());
+    fireEvent.click(stop);
+    expect(props.onCancel).toHaveBeenCalledOnce();
+    expect(field).toHaveFocus();
+    rerender(<ChatLayout {...props} cancelling />);
+    expect(field).toBeEnabled();
+    fireEvent.change(field, { target: { value: 'next words, more' } });
+    expect(props.onDraft).toHaveBeenCalledWith('next words, more');
+    // One Stop is enough, and nothing sends until the reply has settled.
+    expect(screen.getByRole('button', { name: 'Stop run' })).toBeDisabled();
+    fireEvent.keyDown(field, { key: 'Escape' });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(props.onCancel).toHaveBeenCalledOnce();
+    expect(props.onSend).not.toHaveBeenCalled();
+    rerender(<ChatLayout {...props} cancelling reconciling />);
+    expect(field).toBeEnabled();
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(props.onSend).not.toHaveBeenCalled();
+    rerender(<ChatLayout {...props} busy={false} />);
+    expect(field).toHaveFocus();
+  });
+
+  it('puts a history problem above the conversation and a turn’s problem below it', () => {
+    const props = running({
+      busy: false,
+      error: 'Something went wrong',
+      messages: [{ id: 'm', role: 'assistant' as const, text: 'The reply so far' }],
+    });
+    const { rerender } = render(<ChatLayout {...props} />);
+    const follows = () =>
+      Boolean(
+        screen.getByText('The reply so far').compareDocumentPosition(screen.getByRole('alert')) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+    expect(follows()).toBe(true);
+    rerender(<ChatLayout {...props} onReloadChat={vi.fn()} />);
+    expect(follows()).toBe(false);
+  });
+
+  it('puts focus back in the field after the stopped chat is read again', () => {
     const props = running();
     const { rerender } = render(<ChatLayout {...props} />);
     const field = screen.getByRole('textbox', { name: 'Message Astra' });
     act(() => field.focus());
     fireEvent.keyDown(field, { key: 'Escape' });
     expect(props.onCancel).toHaveBeenCalledOnce();
-    // A browser drops focus from a field that's turned off; jsdom doesn't, and it
-    // ignores blur() on a disabled field, so focus leaves before the field turns off.
-    act(() => field.blur());
-    expect(document.body).toHaveFocus();
-    rerender(<ChatLayout {...props} cancelling />);
+    rerender(<ChatLayout {...props} cancelling reconciling loading />);
     expect(field).toBeDisabled();
+    // A browser drops focus from a field that turns off. jsdom doesn't, and it
+    // ignores blur() there, so a control that goes away takes the focus with it.
+    const passing = document.body.appendChild(document.createElement('button'));
+    passing.focus();
+    passing.remove();
+    expect(document.body).toHaveFocus();
     rerender(<ChatLayout {...props} busy={false} cancelling={false} />);
     expect(field).toBeEnabled();
     expect(field).toHaveFocus();

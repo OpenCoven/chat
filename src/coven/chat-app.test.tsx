@@ -96,7 +96,7 @@ function MockLayout(props: ChatLayoutProps) {
       <textarea
         aria-label="Draft"
         value={props.draft}
-        disabled={!props.ready || props.loading || props.cancelling}
+        disabled={!props.ready || props.loading}
         onChange={(event) => props.onDraft(event.target.value)}
       />
       <button type="button" onClick={() => props.onHandOff?.('g', 'Take this on.', choice.value)}>
@@ -755,11 +755,12 @@ describe('canonical familiar controller', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Provider failed');
   });
 
-  it.each([true, false])(
-    'keeps stopped history only for the observed successor (match %s)',
-    async (match) => {
+  it.each(['match', 'another chat', 'another parent'])(
+    'keeps stopped history only for the observed successor (%s)',
+    async (saved) => {
+      const match = saved === 'match';
       const api = runtime();
-      const next = { ...first, id: match ? 'observed' : 'unrelated' };
+      const next = { ...first, id: saved === 'another chat' ? 'unrelated' : 'observed' };
       const pending = deferred<CovenRunResult>();
       const read = deferred<{ session: CovenSession; events: CovenRunEvent[] }>();
       const prefix: CovenRunEvent[] = [
@@ -773,7 +774,7 @@ describe('canonical familiar controller', () => {
         type: 'user',
         source: 'chat-input',
         session_id: 'observed',
-        parent_session_id: first.id,
+        parent_session_id: match ? first.id : 'another-parent',
       };
       vi.mocked(api.listSessions)
         .mockResolvedValueOnce([first, second])
@@ -792,7 +793,7 @@ describe('canonical familiar controller', () => {
       click('Stop');
       await act(async () => pending.reject(new Error('Stopped this turn')));
       await waitFor(() => expect(api.readSession).toHaveBeenCalledTimes(2));
-      if (match) {
+      if (saved !== 'another chat') {
         // The old chat stays on screen until its successor is read.
         expect(screen.getByTestId('head')).toHaveTextContent(first.id);
         expect(screen.getByText('Older passage')).toBeInTheDocument();
@@ -802,13 +803,25 @@ describe('canonical familiar controller', () => {
         expect(screen.queryByText('Older passage')).not.toBeInTheDocument();
         expect(screen.queryByText('Private partial')).not.toBeInTheDocument();
       }
+      const rereading = deferred<CovenSessionRead>();
+      if (saved === 'another parent') vi.mocked(api.readSession).mockReturnValue(rereading.promise);
       await act(async () =>
-        read.resolve({ session: next, events: match ? [...prefix, input, ...events] : [] }),
+        read.resolve({
+          session: next,
+          events: saved === 'another chat' ? [] : [...prefix, input, ...events],
+        }),
       );
       expect(screen.getByTestId('head')).toHaveTextContent(next.id);
       expect(screen.getByRole('textbox')).toHaveValue('keep my work');
-      if (match) expect(screen.getAllByText('Private partial')).toHaveLength(1);
-      else {
+      if (match) {
+        expect(screen.getAllByText('Private partial')).toHaveLength(1);
+        expect(screen.getByTestId('head')).toHaveAttribute('data-parent', first.id);
+      } else if (saved === 'another parent') {
+        // It names a different parent, so it opens like any other chat.
+        expect(screen.queryByText('Older passage')).not.toBeInTheDocument();
+        expect(screen.getByTestId('head')).not.toHaveAttribute('data-parent');
+        await act(async () => rereading.resolve({ session: next, events: [] }));
+      } else {
         expect(screen.queryByText('Private partial')).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
         expect(screen.queryByText('Stopped this turn')).not.toBeInTheDocument();
@@ -1556,7 +1569,7 @@ describe('canonical familiar controller', () => {
     },
   );
 
-  it('keeps the field disabled after Stop through listing and a changed head read', async () => {
+  it('keeps the draft editable after Stop until a different saved chat has to load', async () => {
     const api = runtime();
     const pending = deferred<CovenRunResult>();
     const listing = deferred<CovenSession[]>();
@@ -1569,9 +1582,12 @@ describe('canonical familiar controller', () => {
     draft('restore on stop');
     click('Send');
     click('Stop');
+    expect(screen.getByRole('textbox')).toBeEnabled();
+    draft('typed while stopping');
     await act(async () => pending.reject(new Error('Cancelled')));
     expect(screen.getByTestId('checking')).toHaveTextContent('true');
-    expect(screen.getByRole('textbox')).toBeDisabled();
+    expect(screen.getByRole('textbox')).toBeEnabled();
+    draft('typed while checking');
     const file = new File(['abc'], 'blocked.txt');
     fireEvent.change(screen.getByLabelText('Attach'), { target: { files: [file] } });
     expect(screen.getByRole('alert')).toHaveTextContent('Wait for Chat to finish checking');
@@ -1579,8 +1595,61 @@ describe('canonical familiar controller', () => {
     expect(screen.getByRole('textbox')).toBeDisabled();
     await act(async () => reading.resolve({ session: next, events: [] }));
     expect(screen.getByRole('textbox')).toBeEnabled();
-    expect(screen.getByRole('textbox')).toHaveValue('restore on stop');
+    expect(screen.getByRole('textbox')).toHaveValue('typed while checking');
     expect(api.send).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])(
+    'unlocks after a stopped turn settles ahead of an older read (chat saved %s)',
+    async (saves) => {
+      const api = runtime();
+      const run = deferred<CovenRunResult>();
+      const older = deferred<CovenSessionRead>();
+      const next = saves ? { ...first, id: 'saved-stop', status: 'failed' } : first;
+      await ready(api);
+      vi.mocked(api.send).mockImplementationOnce((_input, onEvent) => {
+        if (saves) onEvent?.({ type: 'system', subtype: 'init', session_id: next.id });
+        return run.promise;
+      });
+      draft('work');
+      click('Send');
+      click('Other familiar');
+      await waitFor(() => expect(api.readSession).toHaveBeenCalledWith(second.id));
+      vi.mocked(api.readSession).mockReturnValueOnce(older.promise);
+      click('First familiar');
+      vi.mocked(api.listSessions).mockResolvedValue([next, second]);
+      vi.mocked(api.readSession).mockResolvedValueOnce({
+        session: next,
+        events: [
+          {
+            type: 'user',
+            source: 'chat-input',
+            session_id: next.id,
+            parent_session_id: first.id,
+          },
+        ],
+      });
+      await act(async () => run.reject(new Error('Stopped')));
+      if (!saves) await act(async () => older.resolve({ session: first, events: [] }));
+      await waitFor(() => expect(screen.getByTestId('run-familiar')).toHaveTextContent('idle'));
+      expect(screen.getByTestId('head')).toHaveTextContent(next.id);
+      expect(screen.getByRole('textbox')).toBeEnabled();
+      expect(counters.observe.mock.calls.at(-1)).toEqual([next.id, false]);
+    },
+  );
+
+  it('leaves the window usable after the chats could not be reloaded', async () => {
+    const api = runtime();
+    await ready(api);
+    vi.mocked(api.send).mockRejectedValueOnce(new Error('Engine failed'));
+    vi.mocked(api.listSessions).mockRejectedValueOnce(new Error('listing locked'));
+    draft('work');
+    click('Send');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not reload chats');
+    click('Other familiar');
+    expect(screen.getByTestId('familiar')).toHaveTextContent('g');
+    // Refresh waits for loading, so a read that can't start must not claim one.
+    expect(counters.observe.mock.calls.at(-1)).toEqual([second.id, false]);
   });
 
   it('explains blocked attachment attempts during a reply without reading the file', async () => {
@@ -1895,6 +1964,58 @@ describe('handing off to another familiar', () => {
     click('First familiar');
     expect(screen.getByRole('textbox')).toHaveValue('keep my words');
   });
+
+  it.each([true, false])(
+    'keeps files approved when Allow once saves the next chat here (same parent %s)',
+    async (verified) => {
+      const api = runtime();
+      const next = { ...first, id: 'allowed-next' };
+      vi.mocked(api.pendingApprovals).mockResolvedValue([
+        {
+          id: 'request',
+          familiarId: 'f',
+          summary: 'write notes',
+          reason: '',
+          requestedAt: 1,
+          expiresAt: 2,
+        },
+      ]);
+      await ready(api);
+      await attachNote();
+      draft('send this with the file');
+      vi.mocked(api.allow).mockImplementationOnce(async () => ({
+        runId: 'allowed',
+        sessionId: next.id,
+        events: [
+          { type: 'system', subtype: 'init', session_id: next.id },
+          { type: 'result', session_id: next.id, is_error: false },
+        ],
+      }));
+      vi.mocked(api.listSessions).mockResolvedValue([
+        verified ? next : { ...first, id: 'replaced' },
+        second,
+      ]);
+      vi.mocked(api.readSession).mockImplementation(async (id, _depth, parent) => {
+        if (parent !== undefined && !verified) throw new Error('not its successor');
+        const input: CovenRunEvent = {
+          type: 'user',
+          source: 'chat-input',
+          session_id: id,
+          parent_session_id: verified ? first.id : 'another-parent',
+        };
+        return { session: { ...next, id }, events: [input] };
+      });
+      fireEvent.click(await screen.findByRole('button', { name: 'Allow write notes' }));
+      await waitFor(() =>
+        expect(screen.getByTestId('head')).toHaveTextContent(verified ? next.id : 'replaced'),
+      );
+      await waitFor(() => expect(screen.getByTestId('run-familiar')).toHaveTextContent('idle'));
+      expect(screen.getByRole('button', { name: 'note.txt' })).toBeInTheDocument();
+      expect(screen.queryAllByRole('button', { name: 'Use files' })).toHaveLength(verified ? 0 : 1);
+      click('Send');
+      expect(api.send).toHaveBeenCalledTimes(verified ? 1 : 0);
+    },
+  );
 
   it('rejects a handoff to a CLI-archived receiver', async () => {
     const api = runtime();

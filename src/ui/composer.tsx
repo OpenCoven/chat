@@ -74,6 +74,8 @@ export type ComposerProps = Readonly<{
   /** Let the reader edit while submission is temporarily unavailable. */
   sendBlocked?: 'checking' | 'files' | undefined;
   onStop?: () => void;
+  /** Stop was asked for. The control waits; the draft stays editable. */
+  stopping?: boolean;
   density?: Density;
   className?: string;
   /** Who the draft is addressed to; shown as the field's label. */
@@ -124,6 +126,7 @@ export function Composer({
   running = false,
   sendBlocked,
   onStop,
+  stopping = false,
   density = 'default',
   className,
   label = 'Message',
@@ -279,7 +282,7 @@ export function Composer({
           <SendControl
             running={running}
             density={density}
-            disabled={disabled || (!running && !ready)}
+            disabled={disabled || (running ? stopping : !ready)}
             onSend={onSend}
             onStop={onStop}
             options={commands}
