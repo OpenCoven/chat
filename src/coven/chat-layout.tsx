@@ -155,6 +155,7 @@ export type ChatLayoutProps = Readonly<{
   connected: boolean;
   /** The install step Coven reported as missing, shown while it is not connected. */
   setup?: CovenSetupStep | undefined;
+  cliArchived?: boolean;
   readOnly?: boolean;
   selectedArchived?: boolean;
   archivedFilter?: boolean;
@@ -1413,13 +1414,15 @@ export function ChatLayout(props: ChatLayoutProps) {
     !props.ready || props.loading || props.cancelling || props.attaching || props.readOnly;
   const approval = props.approvals?.find((item) => item.familiarId === props.familiarId);
   // Allow starts a run, so it waits for the same things a message would.
-  const allowUnavailable = props.readOnly
-    ? 'Restore this archived chat to allow this.'
-    : props.busy
-      ? 'Allow once is available when the current run ends.'
-      : !props.ready || props.loading
-        ? 'Allow once is available when this chat has loaded.'
-        : '';
+  const allowUnavailable = props.cliArchived
+    ? 'This session is archived in Coven.'
+    : props.readOnly
+      ? 'Restore this archived chat to allow this.'
+      : props.busy
+        ? 'Allow once is available when the current run ends.'
+        : !props.ready || props.loading
+          ? 'Allow once is available when this chat has loaded.'
+          : '';
   // The same gate as the header's refresh control.
   const refreshBlocked = Boolean(props.busy || props.loading || props.lifecycleBusy);
   const transcriptRef = useRef<HTMLDivElement>(null);
@@ -2171,6 +2174,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                 id={session.id}
                 title={session.title}
                 archived={Boolean(props.selectedArchived)}
+                cliArchived={Boolean(props.cliArchived)}
                 disabled={
                   props.busy ||
                   props.loading ||
@@ -2537,7 +2541,9 @@ export function ChatLayout(props: ChatLayoutProps) {
               )}
               {props.readOnly && (
                 <p className="coven-composer-note">
-                  This familiar chat is archived. Restore it to continue the conversation.
+                  {props.cliArchived
+                    ? 'Coven archived this session. You can read it here or choose another familiar.'
+                    : 'This familiar chat is archived. Restore it to continue the conversation.'}
                 </p>
               )}
               {props.busy && !checking && composerDisabled && (
@@ -2899,9 +2905,11 @@ export function ChatLayout(props: ChatLayoutProps) {
                         <span className="fr-row-label">Chat</span>
                         <span className="fr-row-value">
                           {session
-                            ? session.archived
-                              ? 'Archived'
-                              : 'Active'
+                            ? props.cliArchived
+                              ? 'Archived in Coven'
+                              : session.archived
+                                ? 'Archived'
+                                : 'Active'
                             : runHere && checking
                               ? 'Checking saved chat'
                               : runHere
