@@ -236,7 +236,7 @@ A run belongs to the familiar it was sent to. If you switch to another familiar 
   or is stopped;
 - the thread you're viewing doesn't claim the run.
 
-When the reply ends, the familiar's row reads **Checking…** while Chat checks the saved conversation. Send waits for that check. You can keep typing in an enabled draft. After Stop, Chat waits for the saved chat to reload before returning focus to the editor if you have not moved on.
+When the reply ends, the familiar's row reads **Checking…** while Chat checks the saved conversation. Send waits for that check. You can keep typing in an enabled draft. The same goes after **Stop**: keep typing while the reply stops. If a different saved chat has to load, the editor turns off until it is read, then takes focus back unless you have moved on.
 
 When that run ends, their row reads **New reply** (or **Run failed**) until you open them again. A
 run you stop yourself leaves no marker. While the familiar list is folded, you still see them.

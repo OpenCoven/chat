@@ -170,6 +170,9 @@ export function ChatApp({
   >({});
   const [status, setStatus] = useState('Checking local Coven...');
   const [available, setAvailable] = useState(false);
+  // For callbacks that outlive the render that made them, such as the phone's.
+  const availableRef = useRef(available);
+  availableRef.current = available;
   const [setup, setSetup] = useState<CovenSetupStep | undefined>();
   const [loading, setLoading] = useState(true);
   // A reader can leave and return while a reply streams. Replacing the history
@@ -227,8 +230,28 @@ export function ChatApp({
   // Publish the lock with the selection. Waiting for the read effect exposes
   // an editable composer for one commit before the new history is available.
   function navigateForRead(next: Navigation) {
-    if (next.sessionId && next.sessionId !== navigationRef.current.sessionId) setLoading(true);
+    // While Coven is out of reach nothing is read, so nothing would clear the lock.
+    if (
+      availableRef.current &&
+      next.sessionId &&
+      next.sessionId !== navigationRef.current.sessionId
+    )
+      setLoading(true);
     navigate(next);
+  }
+
+  // Files stay approved while the conversation they were added to moves on to its
+  // next saved chat. Any other change of chat asks again.
+  function carryApproval(key: string, from: string, to: string) {
+    const files = attachmentRef.current[key];
+    if (from === to || !files?.some((file) => file.approvedSession === from)) return;
+    attachmentRef.current = {
+      ...attachmentRef.current,
+      [key]: files.map((file) =>
+        file.approvedSession === from ? { ...file, approvedSession: to } : file,
+      ),
+    };
+    setAttachments(attachmentRef.current);
   }
 
   function navigate(next: Navigation, verifiedDepth?: number) {
@@ -973,6 +996,7 @@ export function ChatApp({
         setLoading(false);
         navigate({ ...latest, sessionId: successor }, requestedDepth);
       }
+      carryApproval(key, current.sessionId, successor);
       setSessions((previous) =>
         current.sessionId
           ? previous.map((head) => (head.id === current.sessionId ? saved.session : head))
@@ -1138,6 +1162,9 @@ export function ChatApp({
               setEvents(read.events);
               setPartial(Boolean(read.hasMore));
               setError(clearHistoryError);
+              // An older read of the parent can still hold the lock; this one replaces it.
+              setLoading(false);
+              if (turn.keepsDraft) carryApproval(key, current.sessionId, read.session.id);
               // The saved chat now holds the partial reply. Keep only what went wrong.
               setRunOutputs((previous) => {
                 const output = previous[key];
