@@ -26,6 +26,8 @@ const profile = process.env.CHAT_DESKTOP_STAGES === '1';
 const root = resolve(process.env.CARGO_TARGET_DIR || 'src-tauri/target');
 const target = profile ? join(root, 'synthetic-stages') : root;
 const binary = join(target, 'release/opencoven-chat');
+// Held from the start, so an interrupted build still reaches the cleanup below.
+const interrupted = watchProfile(() => undefined);
 const out = mkdtempSync('/tmp/chat-perf-');
 const driver = join(out, 'driver');
 const results = [];
@@ -257,6 +259,7 @@ try {
     const stages = fixtureStages();
     const fixture = await startModelFixture({ onMessage: stages.request });
     try {
+      interrupted.signal.throwIfAborted();
       const home = mkdtempSync(join(out, 'home-'));
       await measure(home, fixture.port, executable, rows, save, stages);
     } finally {
@@ -317,4 +320,5 @@ try {
 } finally {
   if (!mode) console.log(JSON.stringify(results));
   rmSync(out, { recursive: true, force: true });
+  interrupted.close();
 }

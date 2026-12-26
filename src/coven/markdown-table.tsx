@@ -1,13 +1,4 @@
-import {
-  createContext,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Dialog, DialogHeader } from '../design/dialog';
 import { FamIconButton } from '../design/familiars-ui';
 import { CopyButton } from './copy-button';
@@ -35,6 +26,8 @@ export type TableNode = Readonly<{
         end: Readonly<{ offset?: number | undefined }>;
       }>
     | undefined;
+  /** Holds `source`, the text the positions count from. */
+  data?: object | undefined;
   children?: readonly TableNode[] | undefined;
 }>;
 
@@ -139,9 +132,6 @@ export function tableNote(source: Exclude<TableSource, { kind: 'ready' }>): stri
   }
 }
 
-/** The exact prose segment the surrounding Markdown was parsed from, so positions resolve against it. */
-export const ProseSourceContext = createContext<string>('');
-
 /** Which table holds the one expanded snapshot, across every message on screen. */
 let expandedOwner: symbol | null = null;
 
@@ -166,7 +156,7 @@ export function MarkdownTable({
   node?: TableNode | undefined;
   children?: ReactNode;
 }>) {
-  const text = useContext(ProseSourceContext);
+  const text = (node?.data as { source?: string } | undefined)?.source ?? '';
   const context = useContext(LinkReviewContext);
   const owner = useRef<symbol>(Symbol('table'));
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
