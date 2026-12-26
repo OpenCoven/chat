@@ -2,9 +2,11 @@
 // These are native accessibility observations, never reads from the page DOM.
 import { walk } from './driver.mjs';
 
+/** The heading of the Settings group that holds the row. */
+export const WIDTH_GROUP = 'Layout';
 export const WIDTH_LABEL = 'Inspector width';
 export const WIDTH_HINT =
-  'Drag the edge between the inspector and the conversation, or focus its Resize inspector handle and use the arrow keys, Home and End. The conversation keeps at least 440px.';
+  'Drag the edge between the details panel and the conversation, or focus its Resize inspector handle and use the arrow keys, Home and End. The conversation keeps at least 440px.';
 
 const clean = (value) =>
   String(value ?? '')
@@ -15,10 +17,13 @@ const ownText = (node) => [node.name, node.value, node.raw?.text].map(clean);
 export function settingsWidthEvidence(settings, width) {
   if (!settings?.children?.length) throw new Error('Settings has no accessible tree');
   const all = [...walk(settings)];
-  const headings = all.filter((node) => node.role === 'heading' && /^inspector$/i.test(node.name));
+  const headings = all.filter(
+    (node) =>
+      node.role === 'heading' && clean(node.name).toLowerCase() === WIDTH_GROUP.toLowerCase(),
+  );
   const heading = headings.length === 1 ? headings[0] : null;
   // WebKitGTK flattens the visual card groups into the General landmark.
-  // Select the native siblings from Inspector up to the next peer heading;
+  // Select the native siblings from the group's heading up to the next peer heading;
   // otherwise unrelated values in General could satisfy the assertions.
   const siblings = heading?.parent?.children ?? [];
   const start = siblings.indexOf(heading);
@@ -50,7 +55,7 @@ export function settingsWidthEvidence(settings, width) {
     relationship,
     describedBy,
     subtree: {
-      selection: 'Inspector heading through the next peer heading (excluded)',
+      selection: `${WIDTH_GROUP} heading through the next peer heading (excluded)`,
       nativeParentRole: heading?.parent?.raw?.role,
       nodes: selected.map((node) => node.raw),
     },
