@@ -985,6 +985,43 @@ export function ChatApp({
       });
       return true;
     }
+    // The listing says which chat is current. Its own saved message must also name
+    // the chat on screen as its parent before it can inherit the reader's place.
+    async function readInterrupted(head: CovenSessionHead | undefined) {
+      const onScreen = () =>
+        navigationRef.current.familiarId === current.familiarId &&
+        navigationRef.current.sessionId === current.sessionId;
+      if (
+        !head ||
+        head.unavailable ||
+        head.archived ||
+        head.cliArchived ||
+        head.id !== streamedSession ||
+        head.id === current.sessionId ||
+        phoneRunRef.current ||
+        !onScreen()
+      )
+        return null;
+      const request = readId.current;
+      const requestedDepth = depthRef.current;
+      const read = await runtime.readSession(head.id, requestedDepth).catch(() => null);
+      if (
+        !read ||
+        read.session.cliArchived ||
+        request !== readId.current ||
+        lifetime.current !== life ||
+        phoneRunRef.current ||
+        !onScreen() ||
+        !read.events.some(
+          (event) =>
+            event.source === 'chat-input' &&
+            event.session_id === head.id &&
+            (event.parent_session_id ?? '') === current.sessionId,
+        )
+      )
+        return null;
+      return { read, depth: requestedDepth };
+    }
     publish([]);
     try {
       const result = await turn.start(run.id, (event) => {
@@ -1080,10 +1117,39 @@ export function ChatApp({
               });
               setRetryKey('');
             } else ownHead = head?.id ?? '';
-            publishListing(nextSessions);
-            const latest = navigationRef.current;
-            const selected = selectCanonical(latest, familiars, nextSessions, archivedRef.current);
-            navigateForRead(selected);
+            // Read a stopped or failed turn's saved chat before showing it, so the
+            // reader keeps the passage and place they had.
+            const saved = await readInterrupted(head);
+            if (lifetime.current === life) publishListing(nextSessions);
+            if (lifetime.current !== life) {
+              // A refresh took over while the saved chat was being read.
+            } else if (!saved) {
+              navigateForRead(
+                selectCanonical(
+                  navigationRef.current,
+                  familiars,
+                  nextSessions,
+                  archivedRef.current,
+                ),
+              );
+            } else {
+              const { read, depth: savedDepth } = saved;
+              settledSession.current = { id: read.session.id, depth: savedDepth };
+              setEvents(read.events);
+              setPartial(Boolean(read.hasMore));
+              setError(clearHistoryError);
+              // The saved chat now holds the partial reply. Keep only what went wrong.
+              setRunOutputs((previous) => {
+                const output = previous[key];
+                return output
+                  ? {
+                      ...previous,
+                      [key]: { sessionId: output.sessionId, error: output.error, events: [] },
+                    }
+                  : previous;
+              });
+              navigate({ ...navigationRef.current, sessionId: read.session.id }, savedDepth);
+            }
           }
         } catch (failure) {
           if (lifetime.current === life) {

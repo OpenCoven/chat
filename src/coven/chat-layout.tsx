@@ -1623,6 +1623,7 @@ export function ChatLayout(props: ChatLayoutProps) {
     props.verifiedParent,
     props.busy,
     props.loading,
+    props.error,
     reviewing,
   ]);
   useEffect(() => {
@@ -2347,6 +2348,37 @@ export function ChatLayout(props: ChatLayoutProps) {
                   )}
                 </div>
               ) : null}
+              {props.loading ? <ThinkingIndicator label="Loading conversation" /> : null}
+              <ReadingPosition
+                transcript={transcriptRef}
+                reading={showLatest && !reviewing}
+                familiarId={props.familiarId}
+                sessionId={props.sessionId}
+                verifiedParent={props.verifiedParent}
+                messages={props.messages}
+              />
+              <LinkReviewContext.Provider value={linkReview}>
+                <TranscriptBlocks
+                  onReadAttachment={props.onReadAttachment}
+                  blocks={blocks}
+                  name={name}
+                  avatarUrl={familiar?.avatarUrl}
+                  withCard={Boolean(familiar)}
+                  cardOpen={inspector && tab === 'overview'}
+                  onShowCard={onShowCard}
+                  onDraftNextStep={composerDisabled ? undefined : draftNextStep}
+                  onResumeResearch={
+                    hasResearchActions &&
+                    props.ready &&
+                    !props.busy &&
+                    !props.loading &&
+                    onResumeResearch
+                      ? resumeResearch
+                      : undefined
+                  }
+                  onOpenFamiliar={onOpenFamiliar}
+                />
+              </LinkReviewContext.Provider>
               {props.error ? (
                 <div
                   className="coven-error"
@@ -2391,37 +2423,6 @@ export function ChatLayout(props: ChatLayoutProps) {
                   ) : null}
                 </div>
               ) : null}
-              {props.loading ? <ThinkingIndicator label="Loading conversation" /> : null}
-              <ReadingPosition
-                transcript={transcriptRef}
-                reading={showLatest && !reviewing}
-                familiarId={props.familiarId}
-                sessionId={props.sessionId}
-                verifiedParent={props.verifiedParent}
-                messages={props.messages}
-              />
-              <LinkReviewContext.Provider value={linkReview}>
-                <TranscriptBlocks
-                  onReadAttachment={props.onReadAttachment}
-                  blocks={blocks}
-                  name={name}
-                  avatarUrl={familiar?.avatarUrl}
-                  withCard={Boolean(familiar)}
-                  cardOpen={inspector && tab === 'overview'}
-                  onShowCard={onShowCard}
-                  onDraftNextStep={composerDisabled ? undefined : draftNextStep}
-                  onResumeResearch={
-                    hasResearchActions &&
-                    props.ready &&
-                    !props.busy &&
-                    !props.loading &&
-                    onResumeResearch
-                      ? resumeResearch
-                      : undefined
-                  }
-                  onOpenFamiliar={onOpenFamiliar}
-                />
-              </LinkReviewContext.Provider>
               {props.budget?.unfinished ? (
                 <div className="coven-notice coven-history-notice" aria-live="polite">
                   <p>
