@@ -931,7 +931,12 @@ export function ChatApp({
     const current = navigationRef.current;
     const key = draftKey(current);
     const { prompt, selectedFiles } = turn;
-    const run = { id: crypto.randomUUID(), key, cancelRequested: false, settled: false };
+    const run: NonNullable<typeof activeRun.current> = {
+      id: crypto.randomUUID(),
+      key,
+      cancelRequested: false,
+      settled: false,
+    };
     activeRun.current = run;
     setRetryKey('');
     const draftVersion = draftVersions.current[key] ?? 0;
