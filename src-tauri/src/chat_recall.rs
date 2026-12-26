@@ -113,11 +113,33 @@ fn path(data: &Path, familiar: &str) -> PathBuf {
     ))
 }
 
-static CACHED_DB: Mutex<Option<(PathBuf, Connection)>> = Mutex::new(None);
+/// Which file a path names now. Its size and times change with Chat's own writes.
+#[cfg(unix)]
+fn file_identity(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = fs::symlink_metadata(path).ok()?;
+    meta.is_file().then(|| (meta.dev(), meta.ino()))
+}
+
+/// Windows doesn't let a file be replaced while a connection to it is open.
+#[cfg(not(unix))]
+fn file_identity(path: &Path) -> Option<(u64, u64)> {
+    fs::symlink_metadata(path)
+        .is_ok_and(|meta| meta.is_file())
+        .then_some((0, 0))
+}
+
+struct OpenLibrary {
+    path: PathBuf,
+    identity: (u64, u64),
+    conn: Connection,
+}
+
+static CACHED_DB: Mutex<Option<OpenLibrary>> = Mutex::new(None);
 
 fn evict_cached_db(target: &Path) {
     if let Ok(mut guard) = CACHED_DB.lock() {
-        if guard.as_ref().is_some_and(|(p, _)| p == target) {
+        if guard.as_ref().is_some_and(|open| open.path == target) {
             *guard = None;
         }
     }
@@ -126,36 +148,36 @@ fn evict_cached_db(target: &Path) {
 #[cfg(test)]
 fn evict_cached_under(root: &Path) {
     if let Ok(mut guard) = CACHED_DB.lock() {
-        if guard.as_ref().is_some_and(|(p, _)| p.starts_with(root)) {
+        if guard
+            .as_ref()
+            .is_some_and(|open| open.path.starts_with(root))
+        {
             *guard = None;
         }
     }
 }
 
-struct CachedConnection {
-    path: PathBuf,
-    conn: Option<Connection>,
-}
+struct CachedConnection(Option<OpenLibrary>);
 
 impl Deref for CachedConnection {
     type Target = Connection;
     fn deref(&self) -> &Connection {
-        self.conn.as_ref().expect("Recall connection active")
+        &self.0.as_ref().expect("Recall connection active").conn
     }
 }
 
 impl DerefMut for CachedConnection {
     fn deref_mut(&mut self) -> &mut Connection {
-        self.conn.as_mut().expect("Recall connection active")
+        &mut self.0.as_mut().expect("Recall connection active").conn
     }
 }
 
 impl Drop for CachedConnection {
     fn drop(&mut self) {
-        if let Some(conn) = self.conn.take() {
-            if fs::symlink_metadata(&self.path).is_ok_and(|m| m.is_file()) {
+        if let Some(open) = self.0.take() {
+            if file_identity(&open.path) == Some(open.identity) {
                 if let Ok(mut guard) = CACHED_DB.lock() {
-                    *guard = Some((self.path.clone(), conn));
+                    *guard = Some(open);
                 }
             }
         }
@@ -177,24 +199,24 @@ pub(crate) fn forget(data: &Path, familiar: &str) -> Result<()> {
 }
 
 fn open_cached(data: &Path, familiar: &str) -> Result<CachedConnection> {
-    let file = path(data, familiar);
-    if fs::symlink_metadata(&file).is_ok_and(|m| m.is_file()) {
+    let path = path(data, familiar);
+    if let Some(identity) = file_identity(&path) {
         if let Ok(mut guard) = CACHED_DB.lock() {
-            if guard.as_ref().is_some_and(|(p, _)| p == &file) {
-                if let Some((path, conn)) = guard.take() {
-                    return Ok(CachedConnection {
-                        path,
-                        conn: Some(conn),
-                    });
+            if let Some(open) = guard.take_if(|open| open.path == path) {
+                // A backup or a sync tool can put another file in this one's place.
+                if open.identity == identity {
+                    return Ok(CachedConnection(Some(open)));
                 }
             }
         }
     }
     let conn = open(data, familiar)?;
-    Ok(CachedConnection {
-        path: file,
-        conn: Some(conn),
-    })
+    let identity = file_identity(&path).ok_or(STORE)?;
+    Ok(CachedConnection(Some(OpenLibrary {
+        path,
+        identity,
+        conn,
+    })))
 }
 
 fn open(data: &Path, familiar: &str) -> Result<Connection> {
@@ -1584,5 +1606,34 @@ mod tests {
             .query_row("SELECT count(*) FROM passage", [], |row| row.get(0))
             .unwrap();
         assert_eq!(passages, 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_library_replaced_on_disk_is_opened_again() {
+        let f = Fixture::new(3);
+        f.sync();
+        let count = |table: &str| {
+            open_cached(&f.root, "fox")
+                .unwrap()
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .unwrap()
+        };
+        assert!(count("passage") > 0);
+
+        // A backup or a sync tool puts another library in this one's place.
+        let other = f.root.join("other");
+        fs::create_dir_all(&other).unwrap();
+        drop(open(&other, "fox").unwrap());
+        fs::rename(path(&other, "fox"), path(&f.root, "fox")).unwrap();
+
+        assert_eq!(count("passage"), 0);
+        open_cached(&f.root, "fox")
+            .unwrap()
+            .execute("INSERT INTO refinement VALUES('topic','a','b')", [])
+            .unwrap();
+        assert_eq!(count("refinement"), 1);
     }
 }

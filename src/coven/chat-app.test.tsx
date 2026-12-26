@@ -607,6 +607,39 @@ describe('canonical familiar controller', () => {
     expect(api.listSessions).toHaveBeenCalledTimes(parent === first.id ? 1 : 2);
   });
 
+  it('reads the whole chat when a request was open as the message was sent', async () => {
+    const api = runtime();
+    const next = { ...first, id: 'one-next' };
+    // Declined on the phone, and this window has not heard about it yet.
+    let declined = false;
+    vi.mocked(api.pendingApprovals).mockResolvedValue([
+      { id: 'request', familiarId: first.familiarId, sessionId: first.id } as never,
+    ]);
+    vi.mocked(api.readSession).mockImplementation(async (id, _depth, _parent, options) => {
+      const saved = [{ type: 'output', text: 'Earlier reply', session_id: first.id }];
+      if (declined)
+        saved.push({ type: 'output', text: 'You declined this request', session_id: first.id });
+      const turn = { type: 'output', text: 'New reply', session_id: next.id };
+      if (options?.tailOnly)
+        return { session: next, events: [turn], hasMore: false, appendedTo: first.id };
+      return id === next.id
+        ? { session: next, events: [...saved, turn] }
+        : { session: first, events: saved };
+    });
+    await ready(api);
+    declined = true;
+    vi.mocked(api.listSessions).mockResolvedValue([next, second]);
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: next.id,
+      events: [{ type: 'system', subtype: 'init', session_id: next.id }],
+    }));
+    draft('next turn');
+    click('Send');
+    await waitFor(() => expect(screen.getByRole('log')).toHaveTextContent('New reply'));
+    expect(screen.getByRole('log')).toHaveTextContent('You declined this request');
+  });
+
   it('reconciles the ledger when a candidate successor belongs to another familiar', async () => {
     const api = runtime();
     await ready(api);

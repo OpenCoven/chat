@@ -915,6 +915,10 @@ export function ChatApp({
     start: (runId: string, onEvent: (event: CovenRunEvent) => void) => Promise<CovenRunResult>;
   }) {
     const current = navigationRef.current;
+    // The phone may have answered it since: that adds a line to the chat this window has not read.
+    const hadRequest = shownApprovals.current.some(
+      (item) => item.familiarId === current.familiarId,
+    );
     const key = draftKey(current);
     const { prompt, selectedFiles } = turn;
     const run = { id: crypto.randomUUID(), key, cancelRequested: false, settled: false };
@@ -975,6 +979,7 @@ export function ChatApp({
       const requestedDepth =
         navigationRef.current.familiarId === current.familiarId ? depthRef.current : 1;
       const canTailAppend =
+        !hadRequest &&
         Boolean(current.sessionId) &&
         requestedDepth === 1 &&
         !partialRef.current &&
