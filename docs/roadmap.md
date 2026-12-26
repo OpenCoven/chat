@@ -1,6 +1,6 @@
 # Roadmap
 
-> **Status (2026-12-20).** Each issue’s latest owner update takes precedence over this roadmap. Refresh the release section when the candidate or its publication status changes.
+> **Status (2026-12-26).** Each issue’s latest owner update takes precedence over this roadmap. Refresh the release section when the candidate or its publication status changes.
 
 Use this plan to distinguish published features, work on main and remaining acceptance checks. See the [September conformance log](archive/2026-09-conformance-log.md) for the earlier consolidation work.
 
@@ -17,6 +17,8 @@ Published Chat v0.1.12 [passed every check](https://github.com/OpenCoven/chat/is
 Don't publish another Chat release until Coven 0.5.4 is out. The check names the newest published Chat, so a new one would mean checking again. After that, Chat moves to Coven 0.5.4 and Val decides on the v0.1.13 tag. [Release preparation](https://github.com/OpenCoven/chat/issues/1048) tracks what's left.
 
 On `main` since v0.1.12: finding Tailscale Macs and subscriber cloud desktops in **Screen** (#1006, #1016, #1018), **Install Update and Restart** in the Mac app menu (#1008), recovery for damaged handoff lists (#1007), wrapped long code and simpler Recall dates (#1010), encrypted chat snapshots for the iPhone companion (#1009), fewer repeated checks when you send a message (#994) or open setup (#1000), and from [#1020](https://github.com/OpenCoven/chat/issues/1020): keeping your place when a reply is saved (#1045, #1067), a **Checking…** state after each reply and a safer late Stop (#1028, #1030), and fewer checks when Chat opens (#1063, #1064, #1065). Open desktop work is tracked in #1020.
+
+The waiting desktop PRs are now one line of drafts, prepared in [#1111](https://github.com/OpenCoven/chat/issues/1111) and merged in this order: conversation safety ([#1112](https://github.com/OpenCoven/chat/pull/1112)), the new look ([#1113](https://github.com/OpenCoven/chat/pull/1113)), host speed ([#1114](https://github.com/OpenCoven/chat/pull/1114)), interface speed ([#1115](https://github.com/OpenCoven/chat/pull/1115)), measuring tools ([#1116](https://github.com/OpenCoven/chat/pull/1116)), send timings ([#1117](https://github.com/OpenCoven/chat/pull/1117), which needs a conformance repin after it) and a fix for [going back to a replying familiar](https://github.com/OpenCoven/chat/issues/1118) ([#1119](https://github.com/OpenCoven/chat/pull/1119)). Each holds its original PRs unchanged, so merging it closes them. v0.1.13 takes whatever has merged when the Coven pin moves, except the speed work from #1114 on, which waits for the release after. #1111 has the exact heads and what was checked.
 
 ## Settled decisions
 
@@ -51,6 +53,7 @@ The [desktop sweep](https://github.com/OpenCoven/chat/issues/793) also delivered
 | Work | Decision |
 | --- | --- |
 | [v0.1.13 on Coven 0.5.3](https://github.com/OpenCoven/chat/issues/1048) | If Coven 0.5.4 takes too long, decide whether v0.1.13 ships on 0.5.3. Coven 0.5.4 would then need checking again, beside v0.1.13. |
+| [Landing train](https://github.com/OpenCoven/chat/issues/1111) | Try the build, then merge #1112 and #1113. Settle the CI time limit in [#1071](https://github.com/OpenCoven/chat/issues/1071) first. #1078 and #1086 stay held. |
 | [iPhone fixes](https://github.com/OpenCoven/chat/issues/692) | #896, #865 and #907 [pass together](https://github.com/OpenCoven/chat/actions/runs/50711722360) on a private branch. Merging #865 or #907 uploads a TestFlight build, so decide whether to go ahead. |
 | [Installers](https://github.com/OpenCoven/chat/issues/520) and [links](https://github.com/OpenCoven/chat/issues/515) | Move both from v0.1.3 to v0.1.13, or keep v0.1.3. The new checklist assumes v0.1.13. |
 | [Permission asking](https://github.com/OpenCoven/chat/issues/573) and [draft #575](https://github.com/OpenCoven/chat/pull/575) | Keep asking off until Val authorizes qualification. |
