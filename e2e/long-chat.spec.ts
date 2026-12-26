@@ -20,11 +20,28 @@ const settle = (page: Page) =>
   page.evaluate(
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
   );
-const top = async (page: Page, row: number) => {
-  const box = await message(page, row).boundingBox();
-  if (!box) throw new Error(`Message ${row} is not laid out.`);
-  return box.y;
-};
+/**
+ * How far the list has scrolled and where the message is, read at one instant.
+ * WebKit on Linux is still scrolling when `settle` returns, so two reads would
+ * see the wheel move the list between them. `top` is NaN when it isn't drawn.
+ */
+const placeOf = (page: Page, row: number) =>
+  log(page).evaluate((list, wanted) => {
+    const node = Array.from(list.querySelectorAll('[data-block-id] p')).find(
+      (item) => item.textContent === wanted,
+    );
+    return { scrolled: list.scrollTop, top: node?.getBoundingClientRect().top ?? Number.NaN };
+  }, `Message number ${row}.`);
+/** Where the message is once the list has stopped scrolling: three frames without a move. */
+async function restingPlace(page: Page, row: number) {
+  await log(page).evaluate(async (list) => {
+    for (let still = 0, last = list.scrollTop; still < 3; last = list.scrollTop) {
+      await new Promise((done) => requestAnimationFrame(done));
+      still = list.scrollTop === last ? still + 1 : 0;
+    }
+  });
+  return (await placeOf(page, row)).top;
+}
 
 /** The message is on screen, straight after the one before it and straight before the next. */
 async function expectInPlace(page: Page, row: number) {
@@ -42,9 +59,8 @@ async function expectInPlace(page: Page, row: number) {
 async function wheelTo(page: Page, row: number) {
   await log(page).hover();
   for (let turn = 0; turn < 400; turn += 1) {
-    if ((await message(page, row).count()) && (await top(page, row)) > 200) break;
-    await page.mouse.wheel(0, -250);
-    await settle(page);
+    if ((await restingPlace(page, row)) > 200) break;
+    await page.mouse.wheel(0, -350);
   }
   await expect(message(page, row)).toBeInViewport();
 }
@@ -188,22 +204,22 @@ test('scrolling back and a finished reply never move what is being read', async 
   await wheelTo(page, 301);
   // Nothing under the reader shifts between one wheel step and the next.
   for (let step = 0; step < 12; step += 1) {
-    const before = await log(page).evaluate((list) => list.scrollTop);
-    const place = await top(page, 301);
+    const before = await placeOf(page, 301);
     await page.mouse.wheel(0, step % 2 ? 90 : -90);
     await settle(page);
-    const moved = before - (await log(page).evaluate((list) => list.scrollTop));
-    expect(Math.abs((await top(page, 301)) - place - moved)).toBeLessThanOrEqual(1);
+    const after = await placeOf(page, 301);
+    const moved = before.scrolled - after.scrolled;
+    expect(Math.abs(after.top - before.top - moved)).toBeLessThanOrEqual(1);
   }
-  const reading = await top(page, 301);
+  const reading = await restingPlace(page, 301);
   await page.evaluate(() => window.__covenFixture.appendDelta?.('\n\nAnd more.\n\nAnd more.'));
   await settle(page);
-  expect(Math.abs((await top(page, 301)) - reading)).toBeLessThanOrEqual(1);
+  expect(Math.abs((await restingPlace(page, 301)) - reading)).toBeLessThanOrEqual(1);
   await page.evaluate(() => window.__covenFixture.finish?.('head-saved'));
   await expect(page.getByRole('button', { name: 'Stop run', exact: true })).toHaveCount(0);
   await expect(page.getByText('Checking…')).toHaveCount(0);
   await settle(page);
-  expect(Math.abs((await top(page, 301)) - reading)).toBeLessThanOrEqual(1);
+  expect(Math.abs((await restingPlace(page, 301)) - reading)).toBeLessThanOrEqual(1);
 });
 
 test('a screen reader meets every message once, in order', async ({ page }) => {
