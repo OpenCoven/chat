@@ -2151,6 +2151,9 @@ test('expands a table into a snapshot sheet and copies its exact source', async 
   await expand.click();
   const sheet = page.getByRole('dialog', { name: 'Expanded table' });
   await expect(sheet).toBeVisible();
+  // Tab follows the order they are drawn in: Copy, then Close.
+  await expect(sheet.getByRole('button', { name: 'Copy table Markdown' })).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(sheet.getByRole('button', { name: 'Close' })).toBeFocused();
   await expect(sheet.getByRole('columnheader', { name: 'Field' })).toBeVisible();
   await expect(sheet.getByRole('cell', { name: 'a | b' })).toBeVisible();
