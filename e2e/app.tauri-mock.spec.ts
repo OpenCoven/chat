@@ -2118,6 +2118,30 @@ test('scrolls a wide table across inside its sheet, in a narrow window with larg
   expect(across).toEqual({ scrolls: true, page: 480 });
 });
 
+test('a long cell wraps in the expanded table, so the last column stays in reach', async ({
+  page,
+}) => {
+  const long = 'a sentence that goes on '.repeat(14).trim();
+  await installRuntimeFixture(
+    page,
+    true,
+    `Here it is.\n\n| Note | Link |\n| --- | --- |\n| ${long} | [Guide](https://docs.example.test/guide) |`,
+  );
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
+  await expect(composer).toBeEnabled();
+  await composer.fill('Show me the table.');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.getByRole('button', { name: 'Expand table' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Expanded table' });
+  await expect(sheet.getByRole('link', { name: 'Guide' })).toBeInViewport();
+  const body = await sheet.locator('.coven-table-dialog-body').evaluate((node) => ({
+    across: node.scrollWidth - node.clientWidth,
+  }));
+  expect(body.across).toBeLessThanOrEqual(1);
+});
+
 // Chromium only: this proves the table controls in a browser, not what a desktop webview does.
 test('expands a table into a snapshot sheet and copies its exact source', async ({
   page,
