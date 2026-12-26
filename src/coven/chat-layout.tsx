@@ -1,13 +1,11 @@
 import {
   type CSSProperties,
-  lazy,
   memo,
   PureComponent,
   type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type RefObject,
-  Suspense,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -66,6 +64,7 @@ import { FormattedMessage, REVEAL_EVENT, ToolActivity, type ToolRow } from './fo
 import { HandoffDialog } from './handoff-dialog';
 import { InspectorResizer } from './inspector-resizer';
 import { inspectorRoom, settleInspectorWidth } from './inspector-width';
+import { latePanel } from './late-panel';
 import { useMentionCompletion } from './mention-completion';
 import {
   canAttach,
@@ -108,21 +107,19 @@ import {
 import { type LoadRfb, ScreenViewer } from './screen-viewer';
 import { isApplePlatform, SettingsDialog, type SettingsSection } from './settings-dialog';
 import { SetupStep } from './setup-step';
-import { UpdatesPanel, useUpdateState } from './updates-panel';
+import { UpdatesPanel, useUpdateOffered } from './updates-panel';
 import { useNow } from './use-now';
 import { useViewportTier } from './viewport';
 import '../design/familiars-shell.css';
 import './chat-app.css';
 import './attachments.css';
 
-// Loaded when the reader first opens them, so the chat itself starts sooner.
-const LazyRecall = lazy(() => import('./recall').then((m) => ({ default: m.Recall })));
-const LazyMissionPanel = lazy(() =>
-  import('./mission-panel').then((m) => ({ default: m.MissionPanel })),
-);
-const LazyHandoffPanel = lazy(() =>
-  import('./handoff-panel').then((m) => ({ default: m.HandoffPanel })),
-);
+// Loaded just after the chat starts, so the chat itself starts sooner.
+const LateRecall = latePanel(() => import('./recall').then((m) => m.Recall));
+const LateMissionPanel = latePanel(() => import('./mission-panel').then((m) => m.MissionPanel));
+const LateHandoffPanel = latePanel(() => import('./handoff-panel').then((m) => m.HandoffPanel));
+const LATE_PANELS = [LateRecall, LateMissionPanel, LateHandoffPanel];
+const LATE_PANELS_DELAY_MS = 1_000;
 
 export type ChatLayoutProps = Readonly<{
   familiars: readonly {
@@ -1218,6 +1215,13 @@ export function ChatLayout(props: ChatLayoutProps) {
   const readingResult = useRef<string | undefined>(undefined);
   readingResult.current = reviewing ? visit?.result : undefined;
   const [tab, setTab] = useState<InspectorTab>('overview');
+  useEffect(() => {
+    // Opening a panel tries again, and reports it, if this load fails.
+    const timer = setTimeout(() => {
+      for (const panel of LATE_PANELS) panel.preload().catch(() => undefined);
+    }, LATE_PANELS_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, []);
   // The familiar whose Screen tab has been opened. Its viewer stays mounted,
   // hidden, while another tab shows, so the connection survives the switch.
   // Another familiar never inherits it: the viewer's teardown closes the host
@@ -1231,7 +1235,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   // The open Settings section, or null while Settings is closed.
   const [settings, setSettings] = useState<SettingsSection | null>(null);
   const settingsOpener = useRef<HTMLElement | null>(null);
-  const update = useUpdateState();
+  const updateOffered = useUpdateOffered();
   const installFromMenu = useEffectEvent(() => {
     if (defaultUpdateStore.state().kind !== 'available') return;
     if (!settings) settingsOpener.current = activeControl();
@@ -2111,20 +2115,17 @@ export function ChatLayout(props: ChatLayoutProps) {
               <FamIconButton
                 icon="sliders-horizontal"
                 size="sm"
-                label={update.kind === 'available' ? 'Settings, update available' : 'Settings'}
+                label={updateOffered ? 'Settings, update available' : 'Settings'}
                 title={SETTINGS_HINT}
                 aria-keyshortcuts={SETTINGS_SHORTCUT}
                 aria-haspopup="dialog"
                 className={
-                  update.kind === 'available'
+                  updateOffered
                     ? 'coven-sidebar-settings coven-sidebar-settings--update'
                     : 'coven-sidebar-settings'
                 }
                 onClick={(event) =>
-                  openSettings(
-                    update.kind === 'available' ? 'about' : 'general',
-                    event.currentTarget,
-                  )
+                  openSettings(updateOffered ? 'about' : 'general', event.currentTarget)
                 }
               />
             </div>
@@ -2943,23 +2944,21 @@ export function ChatLayout(props: ChatLayoutProps) {
             <section className="fr-inspector-panel" aria-label={titleCase(tab)}>
               {tab === 'recall' &&
                 (session && familiar && !session.unavailable ? (
-                  <Suspense fallback={null}>
-                    <LazyRecall
-                      key={`${familiar.id}:${session.id}`}
-                      familiar={familiar.id}
-                      head={session.id}
-                      draft={props.draft}
-                      archived={!!session.archived}
-                      onOpen={(location) => {
-                        setVisits((v) => [...v.slice(-4), location]);
-                        if (inspectorOverlay) closeDrawers();
-                      }}
-                      onDraft={(draft) => {
-                        props.onDraft(draft);
-                        if (inspectorOverlay) closeDrawers();
-                      }}
-                    />
-                  </Suspense>
+                  <LateRecall
+                    key={`${familiar.id}:${session.id}`}
+                    familiar={familiar.id}
+                    head={session.id}
+                    draft={props.draft}
+                    archived={!!session.archived}
+                    onOpen={(location) => {
+                      setVisits((v) => [...v.slice(-4), location]);
+                      if (inspectorOverlay) closeDrawers();
+                    }}
+                    onDraft={(draft) => {
+                      props.onDraft(draft);
+                      if (inspectorOverlay) closeDrawers();
+                    }}
+                  />
                 ) : (
                   <InspectorEmpty icon="magnifying-glass" title="Recall">
                     Send {name} a message first. Recall searches your chats together.
@@ -3196,28 +3195,26 @@ export function ChatLayout(props: ChatLayoutProps) {
               ) : null}
               {tab === 'handoffs' ? (
                 familiar && props.listHandoffs ? (
-                  <Suspense fallback={null}>
-                    <LazyHandoffPanel
-                      key={familiar.id}
-                      familiarId={familiar.id}
-                      familiars={props.familiars}
-                      listHandoffs={props.listHandoffs}
-                      refreshKey={`${props.busy}:${props.handoffsStarted ?? 0}`}
-                      onOpenChat={onOpenFamiliar}
-                      onAddResult={(result) => {
-                        const quoted = appendQuote(props.draft, result, PROMPT_LIMIT_BYTES);
-                        if (quoted.kind === 'ready') {
-                          props.onDraft(quoted.draft);
-                          return undefined;
-                        }
-                        if (quoted.kind === 'too-long')
-                          return 'The reply is too long to quote. Copy the part you need from the reply above.';
-                        if (quoted.kind === 'draft-too-long')
-                          return 'Your message would be too long with the reply added. Shorten it first.';
-                        return 'There was no reply text to add.';
-                      }}
-                    />
-                  </Suspense>
+                  <LateHandoffPanel
+                    key={familiar.id}
+                    familiarId={familiar.id}
+                    familiars={props.familiars}
+                    listHandoffs={props.listHandoffs}
+                    refreshKey={`${props.busy}:${props.handoffsStarted ?? 0}`}
+                    onOpenChat={onOpenFamiliar}
+                    onAddResult={(result) => {
+                      const quoted = appendQuote(props.draft, result, PROMPT_LIMIT_BYTES);
+                      if (quoted.kind === 'ready') {
+                        props.onDraft(quoted.draft);
+                        return undefined;
+                      }
+                      if (quoted.kind === 'too-long')
+                        return 'The reply is too long to quote. Copy the part you need from the reply above.';
+                      if (quoted.kind === 'draft-too-long')
+                        return 'Your message would be too long with the reply added. Shorten it first.';
+                      return 'There was no reply text to add.';
+                    }}
+                  />
                 ) : (
                   <InspectorEmpty icon="arrow-up" title="Handoffs">
                     Select a familiar to see its handoffs.
@@ -3226,9 +3223,7 @@ export function ChatLayout(props: ChatLayoutProps) {
               ) : null}
               {tab === 'missions' ? (
                 familiar ? (
-                  <Suspense fallback={null}>
-                    <LazyMissionPanel key={familiar.id} familiar={familiar} name={name} />
-                  </Suspense>
+                  <LateMissionPanel key={familiar.id} familiar={familiar} name={name} />
                 ) : (
                   <InspectorEmpty
                     icon="chats-circle"

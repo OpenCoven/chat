@@ -7,6 +7,12 @@ export function useUpdateState(store: UpdateStore = defaultUpdateStore): UpdateS
   return useSyncExternalStore(store.subscribe, store.state, store.state);
 }
 
+/** Whether there is a version to offer. A check that finds none redraws nothing. */
+export function useUpdateOffered(store: UpdateStore = defaultUpdateStore): boolean {
+  const offered = () => store.state().kind === 'available';
+  return useSyncExternalStore(store.subscribe, offered, offered);
+}
+
 type Copy = Readonly<{ label: string; hint: string }>;
 
 function copyFor(state: UpdateState, runActive: boolean): Copy {
