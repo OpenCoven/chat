@@ -4876,13 +4876,18 @@ describe('composer stop key, running copy and details row', () => {
     expect(props.onCancel).not.toHaveBeenCalled();
   });
 
-  it('keeps the field ready for the next words while the run stops', () => {
+  it.each([
+    // A click in the macOS window leaves focus on nothing; elsewhere the button takes it.
+    'nothing',
+    'the button',
+  ])('keeps the field ready while the run stops, after a click that focuses %s', (focused) => {
     const props = running({ draft: 'next words' });
     const { rerender } = render(<ChatLayout {...props} />);
     const field = screen.getByRole('textbox', { name: 'Message Astra' });
     // The control goes away with the run, so its focus moves to the field at once.
     const stop = screen.getByRole('button', { name: 'Stop run' });
     act(() => stop.focus());
+    if (focused === 'nothing') act(() => stop.blur());
     fireEvent.click(stop);
     expect(props.onCancel).toHaveBeenCalledOnce();
     expect(field).toHaveFocus();
