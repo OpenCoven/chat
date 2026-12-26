@@ -1545,13 +1545,23 @@ describe('canonical familiar controller', () => {
     expect(screen.getByRole('textbox')).toBeDisabled();
   });
 
-  it.each(['failed reply', 'familiar switch'])(
+  it.each(['failed reply', 'familiar switch', 'phone run'])(
     'locks the changed head on its first commit after a %s',
     async (reason) => {
       const api = runtime();
       const reading = deferred<CovenSessionRead>();
-      await ready(api);
-      const next = reason === 'failed reply' ? { ...first, id: 'failed' } : second;
+      let phone!: (value: import('../lib/companion-runs').CompanionRunEvent) => void;
+      render(
+        <ChatApp
+          runtime={api}
+          observePhoneRuns={async (callback) => {
+            phone = callback;
+            return () => {};
+          }}
+        />,
+      );
+      await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+      const next = reason === 'familiar switch' ? second : { ...first, id: 'changed' };
       vi.mocked(api.readSession).mockReturnValueOnce(reading.promise);
       counters.observe.mockClear();
       if (reason === 'failed reply') {
@@ -1559,6 +1569,9 @@ describe('canonical familiar controller', () => {
         vi.mocked(api.listSessions).mockResolvedValueOnce([next, second]);
         draft('restore after error');
         click('Send');
+      } else if (reason === 'phone run') {
+        vi.mocked(api.listSessions).mockResolvedValueOnce([next, second]);
+        await act(async () => phone({ runId: 'remote', familiarId: 'f', status: 'completed' }));
       } else {
         click('Other familiar');
       }

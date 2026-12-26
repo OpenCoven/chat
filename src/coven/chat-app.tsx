@@ -170,6 +170,9 @@ export function ChatApp({
   >({});
   const [status, setStatus] = useState('Checking local Coven...');
   const [available, setAvailable] = useState(false);
+  // For callbacks that outlive the render that made them, such as the phone's.
+  const availableRef = useRef(available);
+  availableRef.current = available;
   const [setup, setSetup] = useState<CovenSetupStep | undefined>();
   const [loading, setLoading] = useState(true);
   // A reader can leave and return while a reply streams. Replacing the history
@@ -228,7 +231,11 @@ export function ChatApp({
   // an editable composer for one commit before the new history is available.
   function navigateForRead(next: Navigation) {
     // While Coven is out of reach nothing is read, so nothing would clear the lock.
-    if (available && next.sessionId && next.sessionId !== navigationRef.current.sessionId)
+    if (
+      availableRef.current &&
+      next.sessionId &&
+      next.sessionId !== navigationRef.current.sessionId
+    )
       setLoading(true);
     navigate(next);
   }
