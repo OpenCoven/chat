@@ -597,6 +597,8 @@ pub(crate) struct Missions {
     /// Missions last seen `reconciling`, which Coven may hold for good.
     held: Mutex<HashSet<String>>,
     store: Mutex<Store>,
+    /// The last save failed, so the next answer saves again even if it changes nothing.
+    unsaved: AtomicBool,
 }
 
 #[derive(Default, Clone)]
@@ -703,6 +705,7 @@ impl Missions {
     /// Saves what an answer proved. The answer is shown whatever happens to
     /// the file: a record that stays behind is settled again after a restart.
     fn settle(&self, result: Result<(), String>) {
+        self.unsaved.store(result.is_err(), Ordering::SeqCst);
         if let Err(error) = result {
             eprintln!("Coven Chat: a mission record could not be saved ({error}).");
         }
@@ -765,7 +768,7 @@ impl Missions {
                 && record.payload.is_none()
                 && record.phase == next_phase;
             record.observed_revision = Some(view.revision);
-            if persisted_unchanged {
+            if persisted_unchanged && !self.unsaved.load(Ordering::SeqCst) {
                 return Ok(true);
             }
             record.principal_id = Some(view.principal_id.clone());
@@ -1297,7 +1300,7 @@ enum Claude {
 }
 
 /// The Claude Code version on the path Chat starts Coven with.
-fn installed_claude() -> Claude {
+fn installed_claude(cancel: &AtomicBool) -> Claude {
     let (Ok(search), Ok(home)) = (tool_search_path(), home()) else {
         return Claude::Unknown;
     };
@@ -1308,7 +1311,7 @@ fn installed_claude() -> Claude {
         .env("DISABLE_AUTOUPDATER", "1")
         .env("PATH", &search)
         .current_dir(home);
-    match execute(command, None, &AtomicBool::new(false), CLAUDE_TIMEOUT) {
+    match execute(command, None, cancel, CLAUDE_TIMEOUT) {
         Ok(output) if output.code == Some(0) => {
             claude_version(&output.stdout).map_or(Claude::Unknown, Claude::Found)
         }
@@ -1328,7 +1331,6 @@ fn claude_install(installed: bool) -> String {
     }
 }
 
-#[cfg(test)]
 fn prepare(
     run: Run,
     runs_here: bool,
@@ -1990,168 +1992,62 @@ fn opened(app: &AppHandle, state: &State<'_, MissionState>) -> Result<Arc<Missio
 
 #[tauri::command]
 pub(crate) async fn mission_prepare(familiar_id: String) -> Result<MissionPreparation, String> {
-    queued(move || prepare_live(&familiar_id)).await
+    queued(move || prepare_overlapped(&coven, RUNS_MISSIONS_HERE, &installed_claude, &familiar_id))
+        .await
 }
 
-/// Runs the live mission preparation probes concurrently where they are
-/// independent (`api-key status`, `familiar-ledger history`, and `claude --version`)
-/// while preserving `prepare`'s exact validation order and error precedence.
-fn prepare_live(familiar_id: &str) -> Result<MissionPreparation, String> {
-    validate_id(familiar_id)?;
-    let unavailable = |reason: &'static str, detail: String| {
-        Ok(MissionPreparation::Unavailable { reason, detail })
-    };
-    let claude_probe = thread::Builder::new()
-        .name("coven-mission-claude".into())
-        .spawn(installed_claude)
-        .ok();
-    match live(&["--version"], None) {
-        Err(RunFailure::NotStarted(detail)) => return unavailable("coven-not-ready", detail),
-        Ok(output)
-            if output.code == Some(0)
-                && release(&output.stdout)
-                    .is_some_and(|release| release <= LAST_RELEASE_WITHOUT_MISSIONS) =>
-        {
-            return unavailable(
-                "update-coven",
-                String::from_utf8_lossy(&output.stdout).trim().to_owned(),
-            );
-        }
-        _ => {}
-    }
-    let output = match live(&["missions", "envelopes", "--json"], None) {
-        Ok(output) => output,
-        Err(RunFailure::NotStarted(detail) | RunFailure::Interrupted(detail)) => {
-            return unavailable("coven-not-ready", detail)
-        }
-    };
-    let envelope_digest = match output.code {
-        Some(0) => printed_object(&output.stdout)
-            .and_then(|printed| {
-                printed["envelopes"]
-                    .as_array()?
-                    .iter()
-                    .find(|envelope| envelope["id"] == ENVELOPE_ID)
-                    .cloned()
-            })
-            .filter(|envelope| {
-                envelope["descriptorDigest"]["algorithm"] == "sha256"
-                    && envelope["descriptorDigest"]["canonicalization"] == "jcs-rfc8785"
-            })
-            .and_then(|envelope| {
-                envelope["descriptorDigest"]["value"]
-                    .as_str()
-                    .filter(|value| lower_hex(value, 64))
-                    .map(str::to_owned)
-            }),
-        Some(2) => return unavailable("update-coven", output.stderr),
-        Some(1) if printed_nothing(&output.stdout) => {
-            let knows_it = live(&["missions", "envelopes", "--help"], None)
-                .is_ok_and(|help| help.code == Some(0));
-            return if knows_it {
-                unavailable("coven-not-ready", output.stderr)
-            } else {
-                unavailable("update-coven", output.stderr)
-            };
-        }
-        _ => return unavailable("coven-not-ready", output.stderr),
-    };
-    let Some(envelope_digest) = envelope_digest else {
-        return unavailable("no-read-envelope", String::new());
-    };
-    if !RUNS_MISSIONS_HERE {
-        return unavailable("unsupported-computer", String::new());
-    }
-    let (key_result, history_result) = thread::scope(|scope| {
-        let history_job = thread::Builder::new()
-            .spawn_scoped(scope, || {
-                live(&["familiar-ledger", "history", familiar_id, "--json"], None)
-            })
-            .ok();
-        let key = live(&["automations", "api-key", "status", "--json"], None);
-        let history = match history_job {
-            Some(job) => job.join().unwrap_or_else(|_| {
-                Err(RunFailure::Interrupted(
-                    "Mission history probe failed.".into(),
-                ))
-            }),
-            None => live(&["familiar-ledger", "history", familiar_id, "--json"], None),
-        };
-        (key, history)
-    });
-    match key_result {
-        Ok(output) if output.code == Some(0) => {
-            match printed_object(&output.stdout).and_then(|status| status["saved"].as_bool()) {
-                Some(true) => {}
-                Some(false) => return unavailable("missing-key", String::new()),
-                None => {
-                    return unavailable(
-                        "key-unreadable",
-                        "Coven returned an invalid key status.".into(),
-                    )
+type SharedRun<'a> =
+    &'a (dyn Fn(&[&str], Option<&[u8]>, &AtomicBool) -> Result<CliOutput, RunFailure> + Sync);
+
+/// `prepare`, with its last three checks running at the same time: the key, the
+/// familiar's history and Claude Code don't depend on each other. An answer that
+/// ends the check early stops the ones still running.
+fn prepare_overlapped(
+    run: SharedRun,
+    runs_here: bool,
+    claude: &(dyn Fn(&AtomicBool) -> Claude + Sync),
+    familiar_id: &str,
+) -> Result<MissionPreparation, String> {
+    let done = AtomicBool::new(false);
+    thread::scope(|scope| {
+        let history = std::cell::RefCell::new(None);
+        let found = std::cell::RefCell::new(None);
+        let answer = prepare(
+            &|args, input| {
+                match args.first() {
+                    Some(&"automations") => {
+                        *history.borrow_mut() = thread::Builder::new()
+                            .spawn_scoped(scope, || {
+                                let args = ["familiar-ledger", "history", familiar_id, "--json"];
+                                run(&args, None, &done)
+                            })
+                            .ok();
+                        *found.borrow_mut() = thread::Builder::new()
+                            .spawn_scoped(scope, || claude(&done))
+                            .ok();
+                    }
+                    Some(&"familiar-ledger") => {
+                        if let Some(started) = history.borrow_mut().take() {
+                            return started.join().unwrap_or_else(|_| {
+                                Err(RunFailure::Interrupted(
+                                    "Chat could not read the familiar's history.".into(),
+                                ))
+                            });
+                        }
+                    }
+                    _ => {}
                 }
-            }
-        }
-        Ok(output) => return unavailable("key-unreadable", output.stderr),
-        Err(RunFailure::NotStarted(detail) | RunFailure::Interrupted(detail)) => {
-            return unavailable("key-unreadable", detail)
-        }
-    }
-    let output = match history_result {
-        Ok(output) if output.code == Some(0) => output,
-        Ok(output) => return unavailable("ledger-unreadable", output.stderr),
-        Err(RunFailure::NotStarted(detail) | RunFailure::Interrupted(detail)) => {
-            return unavailable("ledger-unreadable", detail)
-        }
-    };
-    let Some(history) = printed_object(&output.stdout) else {
-        return unavailable(
-            "ledger-unreadable",
-            "Coven returned an invalid familiar history.".into(),
+                run(args, input, &done)
+            },
+            runs_here,
+            &|| match found.borrow_mut().take() {
+                Some(started) => started.join().unwrap_or(Claude::Unknown),
+                None => claude(&done),
+            },
+            familiar_id,
         );
-    };
-    let Some(root) = history["roots"].as_array().and_then(|roots| {
-        roots
-            .iter()
-            .find(|root| root["familiarId"] == familiar_id && root["retiredAt"].is_null())
-    }) else {
-        return unavailable("familiar-unregistered", String::new());
-    };
-    let head = root["revisions"]
-        .as_array()
-        .and_then(|revisions| revisions.last());
-    let (Some(root), Some(revision)) = (
-        root["rootId"].as_str().filter(|root| root_id(root)),
-        head.and_then(|head| head["revisionId"].as_str())
-            .filter(|revision| revision_id(revision)),
-    ) else {
-        return unavailable(
-            "ledger-unreadable",
-            "Coven returned an invalid familiar history.".into(),
-        );
-    };
-    if head.and_then(|head| head["status"].as_str()) != Some("active") {
-        return unavailable("familiar-inactive", String::new());
-    }
-    let claude = match claude_probe {
-        Some(job) => job.join().unwrap_or(Claude::Unknown),
-        None => installed_claude(),
-    };
-    let claude_unknown = claude == Claude::Unknown;
-    let claude_found = match claude {
-        Claude::Found(version) => Some(version),
-        Claude::Missing | Claude::Unknown => None,
-    };
-    Ok(MissionPreparation::Ready {
-        familiar_id: familiar_id.to_owned(),
-        root_id: root.to_owned(),
-        revision_id: revision.to_owned(),
-        envelope_id: ENVELOPE_ID,
-        envelope_digest,
-        claude_needed: CLAUDE_VERSION,
-        claude_install: claude_install(claude_found.is_some()),
-        claude_found,
-        claude_unknown,
+        done.store(true, Ordering::SeqCst);
+        answer
     })
 }
 

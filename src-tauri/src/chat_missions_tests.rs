@@ -2144,7 +2144,7 @@ fn installed_coven_missions_round_trip() {
         revision_id,
         envelope_digest,
         ..
-    } = prepare(&live, true, &installed_claude, &familiar).unwrap()
+    } = prepare_overlapped(&coven, true, &installed_claude, &familiar).unwrap()
     else {
         panic!("the scratch familiar cannot take a mission");
     };
@@ -2312,8 +2312,88 @@ fn observed_skips_rewriting_missions_store_when_persisted_fields_are_unchanged()
     assert!(missions.observed(&make_view(2, "running", false)).unwrap());
     assert_eq!(fs::metadata(&store_path).unwrap().ino(), first_ino);
     // Transitioning to Terminal changes persisted `phase` and writes a new atomic file.
+    // A save that failed is tried again, even when the next view changes nothing.
+    fs::remove_file(&store_path).unwrap();
+    fs::create_dir(&store_path).unwrap();
     assert!(missions.observed(&make_view(3, "completed", true)).unwrap());
-    assert_ne!(fs::metadata(&store_path).unwrap().ino(), first_ino);
+    fs::remove_dir(&store_path).unwrap();
+    assert!(missions.observed(&make_view(3, "completed", true)).unwrap());
+    let saved = fs::read_to_string(&store_path).unwrap();
+    assert!(saved.contains("terminal"), "{saved}");
+    let saved_ino = fs::metadata(&store_path).unwrap().ino();
+    assert!(missions.observed(&make_view(3, "completed", true)).unwrap());
+    assert_eq!(fs::metadata(&store_path).unwrap().ino(), saved_ino);
+}
+
+#[test]
+fn the_last_checks_overlap_and_an_early_answer_stops_them() {
+    // Each of the three waits until all three have started, so a check that
+    // waited its turn would run into the deadline.
+    let started = std::sync::Barrier::new(3);
+    let answer = prepare_overlapped(
+        &|args, _, _| match args[0] {
+            "--version" => printed(0, &json!("coven 0.5.3")),
+            "missions" => printed(0, &envelopes()),
+            "automations" => {
+                started.wait();
+                printed(0, &json!({ "saved": true }))
+            }
+            _ => {
+                started.wait();
+                printed(0, &history(json!([live_root("active")])))
+            }
+        },
+        true,
+        &|_| {
+            started.wait();
+            Claude::Found("2.1.348".into())
+        },
+        "sage",
+    )
+    .unwrap();
+    let MissionPreparation::Ready { claude_found, .. } = answer else {
+        panic!("expected a ready mission");
+    };
+    assert_eq!(claude_found.as_deref(), Some("2.1.348"));
+
+    // No key: the answer is final, so the other two end instead of running on.
+    let running = std::sync::Barrier::new(3);
+    let until_stopped = |cancel: &AtomicBool| {
+        running.wait();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !cancel.load(Ordering::SeqCst) {
+            assert!(Instant::now() < deadline, "the check was never stopped");
+            thread::sleep(Duration::from_millis(1));
+        }
+    };
+    let answer = prepare_overlapped(
+        &|args, _, cancel| match args[0] {
+            "--version" => printed(0, &json!("coven 0.5.3")),
+            "missions" => printed(0, &envelopes()),
+            "automations" => {
+                running.wait();
+                printed(0, &json!({ "saved": false }))
+            }
+            _ => {
+                until_stopped(cancel);
+                Err(RunFailure::Interrupted("stopped".into()))
+            }
+        },
+        true,
+        &|cancel| {
+            until_stopped(cancel);
+            Claude::Unknown
+        },
+        "sage",
+    )
+    .unwrap();
+    assert!(matches!(
+        answer,
+        MissionPreparation::Unavailable {
+            reason: "missing-key",
+            ..
+        }
+    ));
 }
 
 #[test]
