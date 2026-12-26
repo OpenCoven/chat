@@ -1,3 +1,4 @@
+import { render as mount } from '@testing-library/react';
 import { isValidElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import Markdown from 'react-markdown';
@@ -161,9 +162,44 @@ describe('createStreamedMarkdown', () => {
     expect(after.keys).toEqual(before.keys);
   });
 
-  test('starts again when the text is replaced', () => {
+  test.each([
+    ['1. one\n\nNext\nline', '1. one\n\n2. two\n'],
+    ['1. one\n\nNext\nline', '1. one\n\n   More of one.\n'],
+    ['- a\n\nb\n', '- a\n\n'],
+    ['One.\n\nTwo\nmore.\n\nThree\nmore.', 'Other.\n\nWords.'],
+  ])('reads %j again when it becomes %j', (before, after) => {
     const render = createStreamedMarkdown(options);
-    render('One.\n\nTwo\nmore.\n\nThree\nmore.');
-    expect(drawn(render('Other.\n\nWords.'))).toEqual(whole('Other.\n\nWords.'));
+    render(before);
+    expect(drawn(render(after))).toEqual(whole(after));
+  });
+
+  test('keeps a byte-order mark in the middle of a reply', () => {
+    const render = createStreamedMarkdown(options);
+    for (const text of ['P\n\n\uFEFFq\nr', 'P\n\n\uFEFFq\nr\n\ns\n\nt\nu'])
+      expect(drawn(render(text))).toEqual(whole(text));
+  });
+
+  test('draws a finished table once, with its exact source, however long the reply grows', () => {
+    const drawnTables: string[] = [];
+    const rows = '| a | b |\n| - | - |\n| 1 | 2 |';
+    const render = createStreamedMarkdown({
+      ...options,
+      components: {
+        table({ node }) {
+          const { position, data } = node as unknown as {
+            position: { start: { offset: number }; end: { offset: number } };
+            data: { source: string };
+          };
+          drawnTables.push(data.source.slice(position.start.offset, position.end.offset));
+          return null;
+        },
+      },
+    });
+    const Reply = ({ text }: { text: string }) => render(text);
+    const start = `One.\n\n${rows}\n\nTwo.\n\n${rows}\n\nThree\nlines`;
+    const view = mount(<Reply text={start} />);
+    for (const more of [' more', ' more words', ' more words.\n\nFour\nfive'])
+      view.rerender(<Reply text={start + more} />);
+    expect(drawnTables).toEqual([rows, rows]);
   });
 });

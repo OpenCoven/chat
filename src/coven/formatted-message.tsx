@@ -5,7 +5,7 @@ import { Disclosure, FamButton } from '../design/familiars-ui';
 import { CopyButton } from './copy-button';
 import { LinkReviewScope, ReviewLink, useLinkReviewHost } from './external-link-review';
 import './formatted-message.css';
-import { MarkdownTable, ProseSourceContext } from './markdown-table';
+import { MarkdownTable } from './markdown-table';
 import { usePreferences } from './preferences';
 import { createStreamedMarkdown } from './streamed-markdown';
 import { segmentToolCalls, toolGroupSummary, toolLabel } from './tool-activity';
@@ -114,9 +114,7 @@ const Prose = memo(function Prose({ text }: { text: string }) {
       urlTransform: markdownUrlTransform,
     }),
   );
-  const blocks = useMemo(() => renderMarkdown(text), [renderMarkdown, text]);
-  // Tables resolve their source positions against exactly this text.
-  return <ProseSourceContext.Provider value={text}>{blocks}</ProseSourceContext.Provider>;
+  return useMemo(() => renderMarkdown(text), [renderMarkdown, text]);
 });
 
 /**
