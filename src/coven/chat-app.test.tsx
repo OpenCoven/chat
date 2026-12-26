@@ -567,6 +567,46 @@ describe('canonical familiar controller', () => {
     expect(vi.mocked(api.send).mock.calls[1]?.[0].sessionId).toBe(next.id);
   });
 
+  it.each([
+    ['its own parent', 'one'],
+    ['another chat', 'someone-else'],
+  ])('adds a finished turn under the chat on screen only when it names %s', async (_, parent) => {
+    const api = runtime();
+    const next = { ...first, id: 'one-next' };
+    vi.mocked(api.readSession).mockImplementation(async (id, _depth, _parent, options) => {
+      if (options?.tailOnly)
+        return {
+          session: next,
+          events: [{ type: 'output', text: 'New reply', session_id: next.id }],
+          hasMore: false,
+          appendedTo: parent,
+        };
+      return {
+        session: id === next.id ? next : first,
+        events: [
+          { type: 'output', text: 'Earlier reply', session_id: first.id },
+          ...(id === next.id ? [{ type: 'output', text: 'New reply', session_id: next.id }] : []),
+        ],
+      };
+    });
+    await ready(api);
+    vi.mocked(api.listSessions).mockResolvedValue([next, second]);
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: next.id,
+      events: [{ type: 'system', subtype: 'init', session_id: next.id }],
+    }));
+    draft('next turn');
+    click('Send');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
+    expect(api.readSession).toHaveBeenCalledWith(next.id, 1, first.id, { tailOnly: true });
+    // Either way the whole conversation is there, once.
+    await waitFor(() => expect(screen.getByRole('log')).toHaveTextContent('New reply'));
+    expect(screen.getByRole('log').textContent?.match(/Earlier reply/g)).toHaveLength(1);
+    expect(screen.getByRole('log').textContent?.match(/New reply/g)).toHaveLength(1);
+    expect(api.listSessions).toHaveBeenCalledTimes(parent === first.id ? 1 : 2);
+  });
+
   it('reconciles the ledger when a candidate successor belongs to another familiar', async () => {
     const api = runtime();
     await ready(api);

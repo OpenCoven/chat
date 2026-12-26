@@ -2,8 +2,9 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     fs::{self, File, OpenOptions},
     io::{Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
     sync::Mutex,
+    time::SystemTime,
 };
 
 use serde::{Deserialize, Serialize};
@@ -20,6 +21,38 @@ pub(crate) enum Lifecycle {
     Deleted,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct FileStamp {
+    len: u64,
+    modified: Option<SystemTime>,
+    #[cfg(unix)]
+    unix: (u64, u64, i64, i64),
+}
+
+fn file_stamp(metadata: &fs::Metadata) -> FileStamp {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    FileStamp {
+        len: metadata.len(),
+        modified: metadata.modified().ok(),
+        #[cfg(unix)]
+        unix: (
+            metadata.dev(),
+            metadata.ino(),
+            metadata.ctime(),
+            metadata.ctime_nsec(),
+        ),
+    }
+}
+
+struct CachedLifecycle {
+    path: PathBuf,
+    stamp: FileStamp,
+    entries: BTreeMap<String, Lifecycle>,
+}
+
+static LIFECYCLE_CACHE: Mutex<Option<CachedLifecycle>> = Mutex::new(None);
+
 pub(crate) fn load(data: &Path) -> Result<BTreeMap<String, Lifecycle>, String> {
     let path = data.join("chat-lifecycle-v1.json");
     let metadata = match fs::symlink_metadata(&path) {
@@ -30,8 +63,16 @@ pub(crate) fn load(data: &Path) -> Result<BTreeMap<String, Lifecycle>, String> {
     if !metadata.is_file() || metadata.len() > LIMIT as u64 {
         return Err("Chat's archive and delete records are unreadable or larger than 2 MiB; they were left unchanged.".into());
     }
+    let stamp = file_stamp(&metadata);
+    if let Ok(guard) = LIFECYCLE_CACHE.lock() {
+        if let Some(cached) = guard.as_ref() {
+            if cached.path == path && cached.stamp == stamp {
+                return Ok(cached.entries.clone());
+            }
+        }
+    }
     let mut bytes = Vec::new();
-    File::open(path)
+    File::open(&path)
         .map_err(|_| "Chat's archive and delete records could not be opened.")?
         .take((LIMIT + 1) as u64)
         .read_to_end(&mut bytes)
@@ -46,6 +87,17 @@ pub(crate) fn load(data: &Path) -> Result<BTreeMap<String, Lifecycle>, String> {
     }
     for id in entries.keys() {
         crate::coven_runtime::validate_id(id)?;
+    }
+    if let Ok(after) = fs::symlink_metadata(&path) {
+        if after.is_file() && file_stamp(&after) == stamp {
+            if let Ok(mut guard) = LIFECYCLE_CACHE.lock() {
+                *guard = Some(CachedLifecycle {
+                    path,
+                    stamp,
+                    entries: entries.clone(),
+                });
+            }
+        }
     }
     Ok(entries)
 }
@@ -195,6 +247,10 @@ pub(crate) fn sweep_deleted_leftovers(
             Err(_) => return Err(FAILED.into()),
         }
     }
+    // Skip scanning every transcript when no staged attachment folders exist.
+    if !crate::coven_runtime::attachments::has_entries(data).map_err(|_| FAILED)? {
+        return Ok(());
+    }
     let mut named = HashSet::new();
     match fs::read_dir(&directory) {
         Ok(entries) => {
@@ -297,6 +353,11 @@ pub(crate) fn persist(data: &Path, name: &str, bytes: &[u8]) -> Result<(), Strin
     if write.is_err() && temporary.exists() {
         if let Err(error) = fs::remove_file(&temporary) {
             eprintln!("Cannot clean incomplete Chat lifecycle: {error}");
+        }
+    }
+    if write.is_ok() && name == "chat-lifecycle-v1.json" {
+        if let Ok(mut guard) = LIFECYCLE_CACHE.lock() {
+            *guard = None;
         }
     }
     write

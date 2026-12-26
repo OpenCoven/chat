@@ -153,8 +153,12 @@ export function ChatApp({
   const cliArchived = Boolean(selectedSession?.cliArchived);
   const chatUnavailable = selectedSession?.unavailable === true;
   const [events, setEvents] = useState<CovenRunEvent[]>([]);
+  const eventsRef = useRef(events);
+  eventsRef.current = events;
   // The host holds only the newest part of this chat's history; nothing failed.
   const [partial, setPartial] = useState(false);
+  const partialRef = useRef(partial);
+  partialRef.current = partial;
   // How far back the open chat has been read. Tied to the chat, so opening
   // another one starts from the usual budget again.
   const [history, setHistory] = useState<{ session: string; depth: number; parent?: string }>({
@@ -970,9 +974,18 @@ export function ChatApp({
       // The depth on screen now. The run may have started before the reader left and returned.
       const requestedDepth =
         navigationRef.current.familiarId === current.familiarId ? depthRef.current : 1;
-      const saved = await runtime
-        .readSession(successor, requestedDepth, current.sessionId)
-        .catch(() => null);
+      const canTailAppend =
+        Boolean(current.sessionId) &&
+        requestedDepth === 1 &&
+        !partialRef.current &&
+        navigationRef.current.familiarId === current.familiarId &&
+        navigationRef.current.sessionId === current.sessionId &&
+        eventsRef.current.length > 0 &&
+        eventsRef.current.length < 2000;
+      const saved = await (canTailAppend
+        ? runtime.readSession(successor, requestedDepth, current.sessionId, { tailOnly: true })
+        : runtime.readSession(successor, requestedDepth, current.sessionId)
+      ).catch(() => null);
       if (
         !saved ||
         saved.session.id !== successor ||
@@ -980,6 +993,9 @@ export function ChatApp({
         saved.session.archived ||
         saved.session.cliArchived ||
         saved.session.status !== 'completed' ||
+        // One turn on its own belongs only under the chat it continued.
+        (saved.appendedTo !== undefined &&
+          !(canTailAppend && saved.appendedTo === current.sessionId)) ||
         request !== readId.current ||
         lifetime.current !== life ||
         run.cancelRequested ||
@@ -989,8 +1005,11 @@ export function ChatApp({
       const latest = navigationRef.current;
       if (latest.familiarId === current.familiarId) {
         if (latest.sessionId !== current.sessionId) return false;
+        const nextEvents = saved.appendedTo
+          ? [...eventsRef.current, ...saved.events]
+          : saved.events;
         settledSession.current = { id: successor, depth: requestedDepth };
-        setEvents(saved.events);
+        setEvents(nextEvents);
         setPartial(Boolean(saved.hasMore));
         setError(clearHistoryError);
         setLoading(false);

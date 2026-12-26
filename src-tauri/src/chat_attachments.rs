@@ -1,10 +1,11 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs::{self, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
+    sync::Mutex,
 };
 
 /// A message with files and no words still has to ask for something.
@@ -12,6 +13,32 @@ pub(crate) const ATTACHMENTS_ONLY_PROMPT: &str = "Read the attached text files."
 const MAX_FILE: usize = 64 * 1024;
 const MAX_FILES: usize = 4;
 const STORAGE_LIMIT: u64 = 64 * 1024 * 1024;
+const QUOTA_RECOUNT_THRESHOLD: u64 = (STORAGE_LIMIT * 9) / 10;
+
+static QUOTA_CACHE: Mutex<Option<HashMap<PathBuf, u64>>> = Mutex::new(None);
+
+fn invalidate_quota(root: &Path) {
+    if let Ok(mut guard) = QUOTA_CACHE.lock() {
+        if let Some(map) = guard.as_mut() {
+            map.remove(root);
+        }
+    }
+}
+
+/// Returns `true` when `coven-attachments/` exists as a real directory and has
+/// at least one entry, allowing startup sweep to skip scanning every transcript
+/// when there are no staged attachment folders.
+pub(crate) fn has_entries(data: &Path) -> Result<bool, String> {
+    let root = data.join("coven-attachments");
+    match fs::symlink_metadata(&root) {
+        Ok(metadata) if metadata.file_type().is_dir() => {}
+        Ok(_) => return Ok(false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(_) => return Err("Cannot inspect attachment storage.".into()),
+    }
+    let mut entries = fs::read_dir(&root).map_err(|_| "Cannot inspect attachment storage.")?;
+    Ok(entries.next().is_some())
+}
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -182,10 +209,25 @@ pub(crate) fn stage(
         return Err("Attachment storage must not be a symbolic link.".into());
     }
     fs::create_dir_all(&root).map_err(|_| "Cannot create attachment storage.")?;
-    let used = stored_bytes(&root)?;
     // Include the escaped JSONL copy in the bounded retained storage budget.
     let reserve =
         (files.iter().map(|f| f.bytes.len()).sum::<usize>() * 7 + prompt.len() * 6 + 8192) as u64;
+    let cached_used = QUOTA_CACHE
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().and_then(|map| map.get(&root).copied()));
+    let used = match cached_used {
+        Some(used) if used.saturating_add(reserve) <= QUOTA_RECOUNT_THRESHOLD => used,
+        _ => {
+            let measured = stored_bytes(&root)?;
+            if let Ok(mut guard) = QUOTA_CACHE.lock() {
+                guard
+                    .get_or_insert_with(HashMap::new)
+                    .insert(root.clone(), measured);
+            }
+            measured
+        }
+    };
     if used + reserve > STORAGE_LIMIT {
         return Err("Attachment storage is full (64 MiB). Remove old attachment folders from app-local storage before retrying.".into());
     }
@@ -219,6 +261,12 @@ pub(crate) fn stage(
     frame.push(b'\n');
     let stdin = directory.join("input.jsonl");
     write_private(&stdin, &frame)?;
+    let written = files.iter().map(|f| f.bytes.len() as u64).sum::<u64>() + frame.len() as u64;
+    if let Ok(mut guard) = QUOTA_CACHE.lock() {
+        guard
+            .get_or_insert_with(HashMap::new)
+            .insert(root, used.saturating_add(written));
+    }
     Ok((directory, stdin, echo))
 }
 
@@ -236,6 +284,7 @@ pub(crate) fn remove(data: &Path, run_id: &str) -> Result<(), String> {
             Err(_) => return Err("Cannot inspect attachment storage.".into()),
         }
     }
+    invalidate_quota(&root);
     fs::remove_dir_all(root.join(run_id)).map_err(|_| "Cannot remove staged attachments.".into())
 }
 
@@ -267,6 +316,7 @@ pub(crate) fn sweep(data: &Path, named: &HashSet<String>) -> Result<(), String> 
             .map_err(|_| "Cannot inspect attachment storage.")?;
         if kind.is_dir() {
             fs::remove_dir_all(entry.path()).map_err(|_| "Cannot remove staged attachments.")?;
+            invalidate_quota(&root);
         }
     }
     Ok(())

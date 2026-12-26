@@ -1551,6 +1551,42 @@ fn hydrate_familiars_value(value: &Value) -> Result<Value, String> {
             None
         }
     };
+    if familiars.len() >= 4 {
+        let workers = thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4)
+            // Each avatar can be a 40 MiB file, so only a few decode at once.
+            .min(4);
+        let chunk_size = familiars.len().div_ceil(workers);
+        let chunks: Result<Vec<Vec<Value>>, String> = thread::scope(|scope| {
+            let handles: Vec<_> = familiars
+                .chunks(chunk_size)
+                .map(|chunk| {
+                    let projects = projects.as_ref();
+                    scope.spawn(move || {
+                        chunk
+                            .iter()
+                            .map(|f| {
+                                let mut familiar =
+                                    normalize_familiar(f, crate::familiar_avatar::read_avatar)?;
+                                attach_project_access(&mut familiar, projects, string(f, "id")?);
+                                Ok(familiar)
+                            })
+                            .collect::<Result<Vec<_>, String>>()
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| {
+                    handle
+                        .join()
+                        .map_err(|_| "Cannot read familiars.".to_owned())?
+                })
+                .collect()
+        });
+        return chunks.map(|parts| Value::Array(parts.into_iter().flatten().collect()));
+    }
     familiars
         .iter()
         .map(|f| {
@@ -1619,13 +1655,17 @@ fn list_sessions(
         }
         (value, visible)
     };
-    sweep_once(
-        &data,
-        &state.runs,
-        &state.shutting_down,
-        &state.swept,
-        &value,
-    );
+    // Run the once-per-launch leftover sweep off the critical startup path
+    // while preserving the exact runs.try_lock() -> STORAGE_LOCK lock order.
+    if !state.swept.load(Ordering::SeqCst) {
+        let runs = state.runs.clone();
+        let shutting_down = state.shutting_down.clone();
+        let swept = state.swept.clone();
+        // Without a thread, the next listing tries again.
+        let _ = thread::Builder::new()
+            .name("chat-leftover-sweep".into())
+            .spawn(move || sweep_once(&data, &runs, &shutting_down, &swept, &value));
+    }
     Ok(visible)
 }
 
@@ -1661,11 +1701,34 @@ fn chat_session_listing(data: &Path) -> Result<Value, String> {
     listing_with_program(data, None)
 }
 
+/// Snapshots existing `<id>.jsonl` stems inside `coven-transcripts` in one
+/// `read_dir` pass (after validating the directory is not a symlink) so large
+/// ledger scans skip `lstat` syscalls for unrelated Cave/CLI sessions.
+fn existing_transcript_ids(data: &Path) -> Result<HashSet<String>, String> {
+    let directory = transcripts_dir(data, false)?;
+    let mut ids = HashSet::new();
+    match fs::read_dir(&directory) {
+        Ok(entries) => {
+            for entry in entries {
+                let Ok(entry) = entry else { continue };
+                let name = entry.file_name();
+                if let Some(stem) = name.to_str().and_then(|s| s.strip_suffix(".jsonl")) {
+                    ids.insert(stem.to_owned());
+                }
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return Err("Cannot inspect local transcript storage.".into()),
+    }
+    Ok(ids)
+}
+
 fn listing_with_program(
     data: &Path,
     program: Option<&cli_selection::WorkspaceCli>,
 ) -> Result<Value, String> {
     let lifecycle = crate::chat_lifecycle::load(data)?;
+    let existing = existing_transcript_ids(data)?;
     // Recheck after waiting on storage, immediately before the ledger read.
     let path = if let Some(cli) = program {
         cli_selection::daemon_preflight()?;
@@ -1677,10 +1740,13 @@ fn listing_with_program(
         let id = string(session, "id")?;
         // The canonical projection needs Chat-owned rows and tombstones.
         // Cleanup also only removes files belonging to Chat-owned rows.
-        Ok(
-            lifecycle.get(id) == Some(&crate::chat_lifecycle::Lifecycle::Deleted)
-                || crate::chat_origin::has_chat_origin(data, id)?,
-        )
+        if lifecycle.get(id) == Some(&crate::chat_lifecycle::Lifecycle::Deleted) {
+            return Ok(true);
+        }
+        if !existing.contains(id) {
+            return Ok(false);
+        }
+        crate::chat_origin::has_chat_origin(data, id)
     })
 }
 
@@ -1694,21 +1760,26 @@ fn visible_sessions_with_lookup(
     mut lookup: impl FnMut(&str) -> Result<Value, String>,
 ) -> Result<Value, String> {
     let lifecycle = crate::chat_lifecycle::load(data)?;
+    let existing = existing_transcript_ids(data)?;
     let mut sessions = Vec::new();
     for session in value
         .get("sessions")
         .and_then(Value::as_array)
         .ok_or("Coven returned invalid sessions.")?
     {
-        if lifecycle.get(string(session, "id")?) == Some(&crate::chat_lifecycle::Lifecycle::Deleted)
-            || crate::chat_origin::has_chat_origin(data, string(session, "id")?)?
+        let id = string(session, "id")?;
+        if lifecycle.get(id) == Some(&crate::chat_lifecycle::Lifecycle::Deleted)
+            || (existing.contains(id) && crate::chat_origin::has_chat_origin(data, id)?)
         {
             sessions.push(normalize_session(session)?);
         }
     }
     let deadline = Instant::now() + READ_TIMEOUT;
     crate::chat_canonical::project(data, &sessions, |id| {
-        if Instant::now() >= deadline || !crate::chat_origin::has_chat_origin(data, id).ok()? {
+        if Instant::now() >= deadline
+            || !existing.contains(id)
+            || !crate::chat_origin::has_chat_origin(data, id).ok()?
+        {
             return None;
         }
         normalize_session(&lookup(id).ok()?).ok()
@@ -1785,9 +1856,11 @@ pub(crate) async fn coven_runtime_read(
     id: String,
     depth: Option<u32>,
     parent: Option<String>,
+    tail_only: Option<bool>,
 ) -> Result<Value, String> {
     let catalog = state.recall.clone();
-    let budget = Budget::at_depth(depth.unwrap_or(1))?;
+    let requested_depth = depth.unwrap_or(1);
+    let budget = Budget::at_depth(requested_depth)?;
     let data = app
         .path()
         .app_local_data_dir()
@@ -1797,6 +1870,22 @@ pub(crate) async fn coven_runtime_read(
             .lock()
             .map_err(|_| "Chat's archive and delete records are unavailable.")?;
         let selected = current_session(&data, &id)?;
+        // Incremental post-turn settlement: when verifying a completed direct
+        // successor on depth 1, verify canonical head + Recall catalog under
+        // STORAGE_LOCK and return only the newly persisted turn when it fits
+        // cleanly without eviction.
+        if let Some(parent) = parent
+            .as_deref()
+            .filter(|_| tail_only == Some(true) && requested_depth == 1)
+        {
+            if let Some(tail) = settled_tail(&data, &selected, parent, budget)? {
+                catalog
+                    .lock()
+                    .map_err(|_| "Refresh local data to reopen this chat.")?
+                    .append_successor(&data, &selected, parent)?;
+                return Ok(tail);
+            }
+        }
         let history = contents_with_lookup(&data, &selected, budget, |id| {
             match catalog.lock().ok().and_then(|c| c.metadata(id)) {
                 Some(value) => Ok(value),
@@ -1812,6 +1901,43 @@ pub(crate) async fn coven_runtime_read(
         Ok(history)
     })
     .await
+}
+
+/// The turn that just finished, on its own, when its saved message names `parent`
+/// as the chat it continued. `None` asks for the whole history instead.
+fn settled_tail(
+    data: &Path,
+    selected: &Value,
+    parent: &str,
+    budget: Budget,
+) -> Result<Option<Value>, String> {
+    if parent.is_empty() || selected["status"] != "completed" {
+        return Ok(None);
+    }
+    let id = string(selected, "id")?;
+    let mut remaining = TRANSCRIPT_LIMIT;
+    let Ok(Some((sized, true))) = read_local_events_with_sizes(data, id, &mut remaining, true)
+    else {
+        return Ok(None);
+    };
+    let follows = sized
+        .iter()
+        .find(|(event, _)| is_captured_input(event))
+        .is_some_and(|(input, _)| {
+            input["session_id"].as_str() == Some(id)
+                && input["parent_session_id"].as_str() == Some(parent)
+        });
+    if !follows || sized.iter().map(|(_, size)| size).sum::<usize>() > budget.bytes {
+        return Ok(None);
+    }
+    let mut events: Vec<Value> = sized.into_iter().map(|(event, _)| event).collect();
+    crate::chat_recovery::present_offers(&mut events, || require_recovery_mode(selected));
+    Ok(Some(json!({
+        "session": normalize_session(selected)?,
+        "events": events,
+        "hasMore": false,
+        "appendedTo": parent,
+    })))
 }
 
 fn read_session(data: &Path, id: &str, budget: Budget) -> Result<Value, String> {
@@ -1902,9 +2028,11 @@ fn read_saved_history(
     } else {
         vec![selected.clone()]
     };
+    let lifecycle = crate::chat_lifecycle::load(data)?;
     let (events, has_more) = assemble_history(&siblings, budget, |sibling| {
         let id = string(sibling, "id")?;
-        if crate::chat_lifecycle::state(data, id)? == crate::chat_lifecycle::Lifecycle::Deleted {
+        validate_id(id)?;
+        if lifecycle.get(id) == Some(&crate::chat_lifecycle::Lifecycle::Deleted) {
             return Ok(None);
         }
         if Instant::now() >= deadline {
@@ -1952,15 +2080,24 @@ fn assemble_history(
             Err(error) => return Err(error),
         };
         has_more |= partial;
-        let mut turn_bytes = turn.iter().map(event_bytes).sum::<Result<usize, _>>()?;
+        let sizes: Vec<usize> = turn
+            .iter()
+            .map(event_bytes)
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut turn_bytes: usize = sizes.iter().sum();
         if bytes + turn_bytes > budget.bytes {
             has_more = true;
             if !turns.is_empty() {
                 break;
             }
-            // A single turn larger than the budget keeps its newest events.
-            while turn_bytes > budget.bytes && !turn.is_empty() {
-                turn_bytes -= event_bytes(&turn.remove(0))?;
+            // A single turn larger than the budget keeps its newest events in O(N).
+            let mut drop_count = 0usize;
+            while turn_bytes > budget.bytes && drop_count < sizes.len() {
+                turn_bytes -= sizes[drop_count];
+                drop_count += 1;
+            }
+            if drop_count > 0 {
+                turn.drain(..drop_count);
             }
         }
         bytes += turn_bytes;
@@ -2033,16 +2170,20 @@ fn read_captured_history(
     mut resolve: impl FnMut(&str) -> Result<Value, String>,
 ) -> Result<Option<(Vec<Value>, bool)>, String> {
     let selected_id = string(selected, "id")?;
-    let Some(mut events) = read_local_events(data, selected_id)? else {
+    let mut initial_remaining = TRANSCRIPT_LIMIT;
+    let Some((mut events, _)) =
+        read_local_events_with_sizes(data, selected_id, &mut initial_remaining, false)?
+    else {
         return Ok(None);
     };
-    if !events.iter().any(is_captured_input) {
+    if !events.iter().any(|(event, _)| is_captured_input(event)) {
         return Ok(None);
     }
+    let lifecycle = crate::chat_lifecycle::load(data)?;
     let mut group = legacy_history::group(selected)?.to_owned();
     let mut current = selected.clone();
     let mut seen = HashSet::new();
-    let mut turns = Vec::new();
+    let mut turns: Vec<Vec<(Value, usize)>> = Vec::new();
     let mut buffered_bytes = 0;
     let mut partial = false;
     let deadline = Instant::now() + Duration::from_secs(60);
@@ -2051,9 +2192,9 @@ fn read_captured_history(
         if !seen.insert(id.to_owned()) {
             return Err("Saved Coven history contains a session lineage cycle.".into());
         }
-        let input = events.iter().find(|event| is_captured_input(event));
+        let input = events.iter().find(|(event, _)| is_captured_input(event));
         let parent = match input {
-            Some(input) => {
+            Some((input, _)) => {
                 if input.get("session_id").and_then(Value::as_str) != Some(id) {
                     return Err("Saved Coven input has an inconsistent session identity.".into());
                 }
@@ -2073,13 +2214,9 @@ fn read_captured_history(
             }
         };
         let migrated_from = input
-            .and_then(|record| record["legacy_parent_group"].as_str())
+            .and_then(|(record, _)| record["legacy_parent_group"].as_str())
             .map(str::to_owned);
-        let turn_bytes = events.iter().try_fold(0usize, |bytes, event| {
-            serde_json::to_vec(event)
-                .map(|encoded| bytes + encoded.len() + 1)
-                .map_err(|_| "Cannot measure saved history.".to_string())
-        })?;
+        let turn_bytes: usize = events.iter().map(|(_, size)| *size).sum();
         if buffered_bytes + turn_bytes > budget.bytes && !turns.is_empty() {
             partial = true;
             break;
@@ -2096,11 +2233,20 @@ fn read_captured_history(
             break;
         }
         validate_id(&parent)?;
-        if crate::chat_lifecycle::state(data, &parent)? == crate::chat_lifecycle::Lifecycle::Deleted
-        {
+        if lifecycle.get(&parent) == Some(&crate::chat_lifecycle::Lifecycle::Deleted) {
             break;
         }
-        if !crate::chat_origin::has_chat_origin(data, &parent)? {
+        // Single-pass read of the parent transcript: checks chat-input origin in
+        // memory from the first two lines (within ORIGIN_PROBE_LIMIT) and records
+        // raw line sizes without re-opening or re-serializing events.
+        let mut parent_remaining = TRANSCRIPT_LIMIT;
+        let Some((parent_events, has_origin)) =
+            read_local_events_with_sizes(data, &parent, &mut parent_remaining, true)?
+        else {
+            partial = true;
+            break;
+        };
+        if !has_origin {
             partial = true;
             break;
         }
@@ -2130,16 +2276,14 @@ fn read_captured_history(
                 "Saved Coven lineage does not match the actual conversation workspace.".into(),
             );
         }
-        let (parent_events, truncated) = read_single_session(data, &parent, budget)?;
         events = parent_events;
-        partial |= truncated;
     }
     // Newest first, so a cut drops the oldest events, never the newest.
     let mut result = Vec::new();
     let mut bytes = 0;
     'newest: for turn in turns {
-        for event in turn.into_iter().rev() {
-            bytes += event_bytes(&event)?;
+        for (event, size) in turn.into_iter().rev() {
+            bytes += size;
             if bytes > budget.bytes {
                 partial = true;
                 break 'newest;
@@ -2210,6 +2354,86 @@ pub(crate) fn read_local_events(data: &Path, id: &str) -> Result<Option<Vec<Valu
 
 const TOO_LARGE: &str = "Saved Coven transcript is invalid or too large.";
 
+type LocalTranscriptRead = (Vec<(Value, usize)>, bool);
+
+/// Reads a local JSONL transcript in a single pass, returning `(event, byte_len)`
+/// pairs and whether the first two non-empty lines within the 256 KiB origin
+/// probe prefix proved `chat-input` provenance for `id`.
+fn read_local_events_with_sizes(
+    data: &Path,
+    id: &str,
+    remaining: &mut usize,
+    stop_without_origin: bool,
+) -> Result<Option<LocalTranscriptRead>, String> {
+    const ORIGIN_PROBE_LIMIT: usize = 256 * 1024;
+    validate_id(id)?;
+    let transcript = transcripts_dir(data, false)?.join(format!("{id}.jsonl"));
+    let metadata = match fs::symlink_metadata(&transcript) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err("Cannot inspect saved Coven transcript.".into()),
+    };
+    if metadata.len() > *remaining as u64 && metadata.is_file() {
+        // Whose file it is comes first: one Chat didn't make is left out, whatever its size.
+        if stop_without_origin && !crate::chat_origin::has_chat_origin(data, id)? {
+            return Ok(Some((Vec::new(), false)));
+        }
+        return Err(TOO_LARGE.into());
+    }
+    if !metadata.is_file() {
+        return Err("Saved Coven transcript is invalid.".into());
+    }
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    let read = File::open(transcript)
+        .map_err(|_| "Cannot read saved Coven transcript.")?
+        .take((*remaining + 1) as u64)
+        .read_to_end(&mut bytes);
+    let available = *remaining;
+    *remaining = available.saturating_sub(bytes.len());
+    read.map_err(|_| "Cannot read saved Coven transcript.")?;
+    if bytes.len() > available {
+        return Err("Saved Coven transcript exceeds the safety limit.".into());
+    }
+    const INVALID: &str = "Saved Coven transcript contains invalid events.";
+    let mut events = Vec::new();
+    let mut lines = 0usize;
+    let mut end = 0usize;
+    let mut has_origin = false;
+    let mut invalid = false;
+    for raw in bytes.split(|b| *b == b'\n') {
+        let size = raw.len() + 1;
+        end += size;
+        if raw.is_empty() {
+            continue;
+        }
+        let parsed = serde_json::from_slice::<Value>(raw);
+        lines += 1;
+        if lines <= 2 && end <= ORIGIN_PROBE_LIMIT {
+            has_origin |= parsed.as_ref().is_ok_and(|event| {
+                event["type"] == "user"
+                    && event["source"] == "chat-input"
+                    && event["session_id"].as_str() == Some(id)
+            });
+        }
+        match parsed {
+            Ok(event) => events.push((event, size)),
+            Err(_) => invalid = true,
+        }
+        // Damage matters only in a file Chat made, so its origin is settled first.
+        let undecided = stop_without_origin && !has_origin;
+        if undecided && lines >= 2 {
+            return Ok(Some((Vec::new(), false)));
+        }
+        if invalid && !undecided {
+            return Err(INVALID.into());
+        }
+    }
+    if invalid {
+        return Ok(Some((Vec::new(), false)));
+    }
+    Ok(Some((events, has_origin)))
+}
+
 /// Charge bytes before parsing, including malformed JSON. Oversized files
 /// cost only a stat, so later small turns can still fit.
 fn read_budgeted_events(
@@ -2217,40 +2441,8 @@ fn read_budgeted_events(
     id: &str,
     remaining: &mut usize,
 ) -> Result<Option<Vec<Value>>, String> {
-    validate_id(id)?;
-    let transcript = transcripts_dir(data, false)?.join(format!("{id}.jsonl"));
-    if transcript
-        .try_exists()
-        .map_err(|_| "Cannot inspect saved Coven transcript.")?
-    {
-        let metadata = fs::symlink_metadata(&transcript)
-            .map_err(|_| "Cannot inspect saved Coven transcript.")?;
-        if metadata.len() > *remaining as u64 && metadata.is_file() {
-            return Err(TOO_LARGE.into());
-        }
-        if !metadata.is_file() {
-            return Err("Saved Coven transcript is invalid.".into());
-        }
-        let mut bytes = Vec::new();
-        let read = File::open(transcript)
-            .map_err(|_| "Cannot read saved Coven transcript.")?
-            .take((*remaining + 1) as u64)
-            .read_to_end(&mut bytes);
-        let available = *remaining;
-        *remaining = available.saturating_sub(bytes.len());
-        read.map_err(|_| "Cannot read saved Coven transcript.")?;
-        if bytes.len() > available {
-            return Err("Saved Coven transcript exceeds the safety limit.".into());
-        }
-        let events = bytes
-            .split(|b| *b == b'\n')
-            .filter(|line| !line.is_empty())
-            .map(serde_json::from_slice::<Value>)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|_| "Saved Coven transcript contains invalid events.")?;
-        return Ok(Some(events));
-    }
-    Ok(None)
+    read_local_events_with_sizes(data, id, remaining, false)
+        .map(|opt| opt.map(|(events, _)| events.into_iter().map(|(e, _)| e).collect()))
 }
 
 fn read_cli_history(
@@ -4274,6 +4466,91 @@ mod tests {
         fs::remove_file(data.join("chat-lifecycle-v1.json")).unwrap();
         fs::remove_dir(transcripts).unwrap();
         fs::remove_dir(data).unwrap();
+    }
+
+    #[test]
+    fn a_settled_turn_returns_alone_only_for_the_parent_it_names() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path();
+        let transcripts = data.join("coven-transcripts");
+        fs::create_dir_all(&transcripts).unwrap();
+        let session = json!({"id":"second","conversation_id":"first","project_root":"/work",
+            "harness":"coven-code","status":"completed","updated_at":"now","title":"Chat",
+            "familiar_id":"fox"});
+        let input = json!({"type":"user","source":"chat-input","session_id":"second","parent_session_id":"first"});
+        let reply = json!({"type":"text_delta","session_id":"second","text":"reply"});
+        fs::write(
+            transcripts.join("second.jsonl"),
+            format!("{input}\n{reply}\n"),
+        )
+        .unwrap();
+        let tail = settled_tail(data, &session, "first", Budget::BASE)
+            .unwrap()
+            .unwrap();
+        assert_eq!(tail["events"], json!([input, reply]));
+        assert_eq!(tail["appendedTo"], "first");
+        // Anything else reads the whole history.
+        for parent in ["", "other"] {
+            assert!(settled_tail(data, &session, parent, Budget::BASE)
+                .unwrap()
+                .is_none());
+        }
+        let mut running = session.clone();
+        running["status"] = json!("running");
+        assert!(settled_tail(data, &running, "first", Budget::BASE)
+            .unwrap()
+            .is_none());
+        let tight = Budget {
+            bytes: 10,
+            ..Budget::BASE
+        };
+        assert!(settled_tail(data, &session, "first", tight)
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
+    fn a_damaged_or_oversized_parent_chat_did_not_make_only_shortens_history() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path();
+        let transcripts = data.join("coven-transcripts");
+        fs::create_dir_all(&transcripts).unwrap();
+        let second = json!({"id":"second","conversation_id":"first","project_root":"/work","harness":"coven-code"});
+        fs::write(
+            transcripts.join("second.jsonl"),
+            json!({"type":"user","source":"chat-input","session_id":"second","parent_session_id":"first"})
+                .to_string(),
+        )
+        .unwrap();
+        let parent = transcripts.join("first.jsonl");
+        let input = json!({"type":"user","source":"chat-input","session_id":"first","parent_session_id":null});
+        let read = || {
+            read_captured_history(data, &second, Budget::BASE, |_| {
+                Ok(
+                    json!({"id":"first","conversation_id":null,"project_root":"/work","harness":"coven-code"}),
+                )
+            })
+        };
+        let oversized = " ".repeat(TRANSCRIPT_LIMIT + 1);
+        for body in [
+            "not json".to_owned(),
+            "not json\nnor this\n{}".into(),
+            oversized.clone(),
+        ] {
+            fs::write(&parent, body).unwrap();
+            let (events, partial) = read().unwrap().unwrap();
+            assert!(partial);
+            assert_eq!(events.len(), 1);
+        }
+        // Damage in a chat Chat made is still reported, wherever it is.
+        for body in [
+            format!("{input}\nnot json"),
+            format!("not json\n{input}"),
+            format!("{input}\n{oversized}"),
+        ] {
+            fs::write(&parent, body).unwrap();
+            assert!(read().is_err());
+        }
     }
 
     fn turn(id: &str, count: usize) -> Vec<Value> {

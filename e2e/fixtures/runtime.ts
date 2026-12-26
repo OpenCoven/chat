@@ -596,6 +596,22 @@ export async function installRuntimeFixture(
                   (head) => head.session.id === args.id,
                 );
                 if (!selected) throw new Error('Unexpected session read.');
+                // After a reply the host can return the new turn alone, once its own
+                // message names the chat on screen as the one it continued.
+                const turn = (selected.events ?? []).filter(
+                  (event) => event.session_id === selected.session.id,
+                );
+                if (
+                  args.tailOnly === true &&
+                  (args.depth ?? 1) === 1 &&
+                  turn.some(
+                    (event) =>
+                      event.source === 'chat-input' &&
+                      Boolean(args.parent) &&
+                      event.parent_session_id === args.parent,
+                  )
+                )
+                  return { ...selected, events: turn, hasMore: false, appendedTo: args.parent };
                 // A real read goes through the CLI and takes a moment; the composer
                 // is turned off until it's done.
                 if (window.__fixtureReadDelayMs) {
