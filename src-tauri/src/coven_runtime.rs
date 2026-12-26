@@ -1484,7 +1484,9 @@ pub(crate) struct FamiliarsReading {
     started: Instant,
 }
 
-static SETUP_FAMILIARS_HANDOFF: Mutex<Option<(FamiliarsReading, Value)>> = Mutex::new(None);
+type FamiliarsHandoff = Mutex<Option<(FamiliarsReading, Value)>>;
+
+static SETUP_FAMILIARS_HANDOFF: FamiliarsHandoff = Mutex::new(None);
 
 pub(crate) fn begin_setup_familiars(program: &Path) -> Option<FamiliarsReading> {
     Some(FamiliarsReading {
@@ -1511,23 +1513,27 @@ fn familiars_handoff_key(program: &Path) -> Option<FamiliarsHandoffKey> {
 /// `coven familiars --json` process. Used once, within `HANDOFF_AGE` of being
 /// read; every later refresh asks Coven again.
 pub(crate) fn stash_setup_familiars(reading: Option<FamiliarsReading>, value: Value) {
+    stash_familiars(&SETUP_FAMILIARS_HANDOFF, reading, value);
+}
+
+fn stash_familiars(handoff: &FamiliarsHandoff, reading: Option<FamiliarsReading>, value: Value) {
     let Some(reading) = reading.filter(|_| value.is_array()) else {
         return;
     };
-    if let Ok(mut guard) = SETUP_FAMILIARS_HANDOFF.lock() {
+    if let Ok(mut guard) = handoff.lock() {
         *guard = Some((reading, value));
     }
 }
 
-fn take_setup_familiars(program: &Path) -> Option<Value> {
+fn take_familiars(handoff: &FamiliarsHandoff, program: &Path) -> Option<Value> {
     let key = familiars_handoff_key(program)?;
-    let mut guard = SETUP_FAMILIARS_HANDOFF.lock().ok()?;
+    let mut guard = handoff.lock().ok()?;
     let (reading, value) = guard.take()?;
     (reading.key == key && reading.started.elapsed() <= HANDOFF_AGE).then_some(value)
 }
 
 fn selected_familiars(program: &Path) -> Result<Value, String> {
-    let value = match take_setup_familiars(program) {
+    let value = match take_familiars(&SETUP_FAMILIARS_HANDOFF, program) {
         Some(stashed) => stashed,
         None => selected_json(program, &["familiars", "--json"], &AtomicBool::new(false))?,
     };
@@ -7572,26 +7578,28 @@ esac
 
     #[test]
     fn setup_familiars_handoff_is_one_shot_recent_and_invalidates_on_cli_change() {
+        // Its own slot: the setup tests use the shared one at the same time.
+        let slot = FamiliarsHandoff::new(None);
         let temp = tempfile::tempdir().unwrap();
         let cli = temp.path().join("coven");
         fs::write(&cli, b"cli-v1").unwrap();
         let payload = json!([{"id": "finch", "name": "finch", "display_name": "Finch"}]);
 
-        stash_setup_familiars(begin_setup_familiars(&cli), payload.clone());
-        assert_eq!(take_setup_familiars(&cli), Some(payload.clone()));
+        stash_familiars(&slot, begin_setup_familiars(&cli), payload.clone());
+        assert_eq!(take_familiars(&slot, &cli), Some(payload.clone()));
         // Consumed once; a subsequent refresh must re-probe fresh.
-        assert_eq!(take_setup_familiars(&cli), None);
+        assert_eq!(take_familiars(&slot, &cli), None);
 
         // Modifying the CLI binary before take invalidates the stashed handoff.
-        stash_setup_familiars(begin_setup_familiars(&cli), payload.clone());
+        stash_familiars(&slot, begin_setup_familiars(&cli), payload.clone());
         fs::write(&cli, b"cli-v2-changed").unwrap();
-        assert_eq!(take_setup_familiars(&cli), None);
+        assert_eq!(take_familiars(&slot, &cli), None);
 
         // So does a change made while setup was still reading.
         let reading = begin_setup_familiars(&cli);
         fs::write(&cli, b"cli-v3-changed-again").unwrap();
-        stash_setup_familiars(reading, payload.clone());
-        assert_eq!(take_setup_familiars(&cli), None);
+        stash_familiars(&slot, reading, payload.clone());
+        assert_eq!(take_familiars(&slot, &cli), None);
 
         // A refresh long after setup asks Coven, and doesn't leave the old answer behind.
         let Some(earlier) = Instant::now().checked_sub(HANDOFF_AGE * 2) else {
@@ -7601,7 +7609,7 @@ esac
             started: earlier,
             ..reading
         });
-        stash_setup_familiars(reading, payload);
-        assert_eq!(take_setup_familiars(&cli), None);
+        stash_familiars(&slot, reading, payload);
+        assert_eq!(take_familiars(&slot, &cli), None);
     }
 }
