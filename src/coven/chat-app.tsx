@@ -229,6 +229,8 @@ export function ChatApp({
     key: string;
     cancelRequested: boolean;
     settled: boolean;
+    /** What its chat showed when the reader left it, to show again on return. */
+    left?: { id: string; depth: number; events: CovenRunEvent[]; partial: boolean };
   } | null>(null);
 
   // Publish the lock with the selection. Waiting for the read effect exposes
@@ -264,11 +266,27 @@ export function ChatApp({
       if (verifiedDepth !== undefined && previous.familiarId === next.familiarId) {
         setHistory({ session: next.sessionId, depth: verifiedDepth, parent: previous.sessionId });
       } else {
+        // Coven moves a familiar to its reply's chat as the run starts, and won't
+        // read the earlier one again. So the run holds what that chat showed.
+        const run = activeRun.current;
+        if (run?.key === draftKey(previous) && eventsRef.current.length)
+          run.left = {
+            id: previous.sessionId,
+            depth: depthRef.current,
+            events: eventsRef.current,
+            partial: partialRef.current,
+          };
+        const left =
+          run?.key === draftKey(next) && run.left?.id === next.sessionId ? run.left : undefined;
+        if (left) {
+          settledSession.current = { id: left.id, depth: left.depth };
+          setLoading(false);
+        }
         // Commit the selection and withdrawal of the old transcript together.
         // A delayed or failed read must never expose another familiar's reply.
-        setHistory({ session: next.sessionId, depth: 1 });
-        setEvents([]);
-        setPartial(false);
+        setHistory({ session: next.sessionId, depth: left?.depth ?? 1 });
+        setEvents(left?.events ?? []);
+        setPartial(left?.partial ?? false);
         setError(clearHistoryError);
       }
     }

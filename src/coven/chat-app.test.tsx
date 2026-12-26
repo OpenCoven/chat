@@ -1183,36 +1183,49 @@ describe('canonical familiar controller', () => {
     expect(screen.queryByText('Private second reply')).toBeNull();
   });
 
-  it('reads the saved turn at the depth on screen after leaving and returning', async () => {
-    const api = runtime();
-    const next = { ...first, id: 'saved' };
-    const sending = deferred<void>();
-    vi.mocked(api.readSession).mockImplementation(async (id, depth) => ({
-      session: id === next.id ? next : id === second.id ? second : first,
-      events: depth === 2 ? [{ type: 'output', text: 'Earlier turn', session_id: first.id }] : [],
-      hasMore: true,
-    }));
-    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => {
-      await sending.promise;
-      return {
-        runId,
-        sessionId: next.id,
-        events: [{ type: 'system', subtype: 'init', session_id: next.id }],
-      };
-    });
-    await ready(api);
-    click('Load earlier turns');
-    await screen.findByText('Earlier turn');
-    draft('keep reading');
-    click('Send');
-    click('Other familiar');
-    click('First familiar');
-    await waitFor(() => expect(screen.queryByText('Earlier turn')).toBeNull());
-    await act(async () => sending.resolve());
-    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
-    expect(api.readSession).toHaveBeenCalledWith(next.id, 1, first.id);
-    expect(screen.queryByText('Earlier turn')).toBeNull();
-  });
+  it.each([
+    ['the earlier turns it kept', true, 2],
+    ['the usual depth when it had nothing to keep', false, 1],
+  ])(
+    'returns to a replying chat at %s, and reads the saved turn that far back',
+    async (_name, kept, onReturn) => {
+      const api = runtime();
+      const next = { ...first, id: 'saved' };
+      const sending = deferred<void>();
+      vi.mocked(api.readSession).mockImplementation(async (id, depth) => ({
+        session: id === next.id ? next : id === second.id ? second : first,
+        events:
+          kept && depth === 2
+            ? [{ type: 'output', text: 'Earlier turn', session_id: first.id }]
+            : [],
+        hasMore: true,
+      }));
+      vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => {
+        await sending.promise;
+        return {
+          runId,
+          sessionId: next.id,
+          events: [{ type: 'system', subtype: 'init', session_id: next.id }],
+        };
+      });
+      await ready(api);
+      click('Load earlier turns');
+      await waitFor(() => expect(api.readSession).toHaveBeenCalledWith(first.id, 2));
+      await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+      const shown = () => screen.queryAllByText('Earlier turn').length;
+      expect(shown()).toBe(kept ? 1 : 0);
+      draft('keep reading');
+      click('Send');
+      click('Other familiar');
+      expect(shown()).toBe(0);
+      click('First familiar');
+      expect(shown()).toBe(kept ? 1 : 0);
+      await act(async () => sending.resolve());
+      await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
+      expect(api.readSession).toHaveBeenCalledWith(next.id, onReturn, first.id);
+      expect(shown()).toBe(kept ? 1 : 0);
+    },
+  );
 
   it('keeps the requested depth on the single parent-verified successor read', async () => {
     const api = runtime();
@@ -1723,6 +1736,43 @@ describe('canonical familiar controller', () => {
       expect(counters.observe.mock.calls.at(-1)).toEqual([next.id, false]);
     },
   );
+
+  // Coven moves the familiar to the reply's new chat as soon as the run starts,
+  // and from then on refuses to read the one this window is still showing.
+  it('shows the conversation again on return to a familiar that is still replying', async () => {
+    const api = runtime();
+    const run = deferred<CovenRunResult>();
+    let moved = false;
+    vi.mocked(api.readSession).mockImplementation(async (id) => {
+      if (id === second.id)
+        return { session: second, events: [{ type: 'text_delta', text: 'Other history' }] };
+      if (moved) throw new Error("This conversation is no longer this familiar's current chat.");
+      return { session: first, events: [{ type: 'text_delta', text: 'Earlier history' }] };
+    });
+    vi.mocked(api.send).mockImplementationOnce((_input, onEvent) => {
+      moved = true;
+      onEvent?.({ type: 'system', subtype: 'init', session_id: 'reply-chat' });
+      onEvent?.({ type: 'text_delta', session_id: 'reply-chat', text: 'Live reply' });
+      return run.promise;
+    });
+    await ready(api);
+    await screen.findByText(/Earlier history/);
+    draft('work');
+    click('Send');
+    await screen.findByText(/Live reply/);
+    for (let visit = 0; visit < 2; visit++) {
+      click('Other familiar');
+      expect(screen.queryByText(/Earlier history/)).not.toBeInTheDocument();
+      if (visit) await screen.findByText(/Other history/);
+      click('First familiar');
+      expect(screen.getByText(/Earlier history/)).toBeInTheDocument();
+      expect(screen.getByText(/Live reply/)).toBeInTheDocument();
+      expect(screen.queryByText(/Other history/)).not.toBeInTheDocument();
+      await act(async () => undefined);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByRole('textbox')).toBeEnabled();
+    }
+  });
 
   it('leaves the window usable after the chats could not be reloaded', async () => {
     const api = runtime();
