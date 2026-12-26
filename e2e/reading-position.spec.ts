@@ -112,14 +112,15 @@ test('keeps the passage in place when the saved chat drops its oldest turn', asy
   const before = await offset(page, reading);
   const scrolled = await log(page).evaluate((list) => list.scrollTop);
 
-  // The host returns a bounded history, so a long chat loses its first rows.
+  // After a reply Chat asks for the new turn alone. When the host answers with the
+  // whole history instead, it is bounded, so a long chat loses its first rows.
   await page.evaluate(() => {
     type Host = { invoke(command: string, args?: unknown): Promise<unknown> };
     const host = (window as unknown as { __TAURI_INTERNALS__: Host }).__TAURI_INTERNALS__;
     const invoke = host.invoke.bind(host);
     host.invoke = async (command, args) => {
-      const answer = await invoke(command, args);
-      if (command !== 'coven_runtime_read') return answer;
+      if (command !== 'coven_runtime_read') return invoke(command, args);
+      const answer = await invoke(command, { ...(args as object), tailOnly: false });
       const read = answer as { events: Record<string, unknown>[] };
       const second = read.events.findIndex((event) =>
         JSON.stringify(event).includes('"text":"Question 2"'),
