@@ -1430,8 +1430,111 @@ pub(crate) async fn coven_runtime_familiars() -> Result<Value, String> {
     blocking(|| selected_familiars(&resolve_cli()?)).await
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct HandoffFileStamp {
+    canonical: PathBuf,
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+    #[cfg(unix)]
+    unix_identity: (u64, u64, i64, i64),
+}
+
+fn handoff_file_stamp(path: &Path) -> Option<HandoffFileStamp> {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    let canonical = fs::canonicalize(path).ok()?;
+    let meta = fs::metadata(&canonical).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    Some(HandoffFileStamp {
+        canonical,
+        len: meta.len(),
+        modified: meta.modified().ok(),
+        #[cfg(unix)]
+        unix_identity: (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec()),
+    })
+}
+
+fn coven_profile_dir_for_handoff() -> Option<PathBuf> {
+    if let Some(explicit) = std::env::var_os("COVEN_HOME") {
+        if !explicit.is_empty() {
+            return Some(PathBuf::from(explicit));
+        }
+    }
+    home().ok().map(|dir| dir.join(".coven"))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct FamiliarsHandoffKey {
+    cli: HandoffFileStamp,
+    coven_home_env: Option<std::ffi::OsString>,
+    home_dir: Option<PathBuf>,
+    familiars_toml: Option<HandoffFileStamp>,
+}
+
+/// Long enough for the window to go from setup to the chat, and too short for a
+/// refresh later on to be answered with what setup read.
+const HANDOFF_AGE: Duration = Duration::from_secs(5);
+
+/// What the CLI and the roster file looked like just before setup read them, so
+/// a change made during the read is noticed too.
+pub(crate) struct FamiliarsReading {
+    key: FamiliarsHandoffKey,
+    started: Instant,
+}
+
+static SETUP_FAMILIARS_HANDOFF: Mutex<Option<(FamiliarsReading, Value)>> = Mutex::new(None);
+
+pub(crate) fn begin_setup_familiars(program: &Path) -> Option<FamiliarsReading> {
+    Some(FamiliarsReading {
+        key: familiars_handoff_key(program)?,
+        started: Instant::now(),
+    })
+}
+
+fn familiars_handoff_key(program: &Path) -> Option<FamiliarsHandoffKey> {
+    let cli = handoff_file_stamp(program)?;
+    let familiars_toml = coven_profile_dir_for_handoff()
+        .and_then(|dir| handoff_file_stamp(&dir.join("familiars.toml")));
+    Some(FamiliarsHandoffKey {
+        cli,
+        coven_home_env: std::env::var_os("COVEN_HOME"),
+        home_dir: home().ok(),
+        familiars_toml,
+    })
+}
+
+/// Stashes the raw `coven familiars --json` response just read during
+/// `setup_check` so the immediately following initial `ChatApp` mount can
+/// hydrate within the same startup without spawning a duplicate
+/// `coven familiars --json` process. Used once, within `HANDOFF_AGE` of being
+/// read; every later refresh asks Coven again.
+pub(crate) fn stash_setup_familiars(reading: Option<FamiliarsReading>, value: Value) {
+    let Some(reading) = reading.filter(|_| value.is_array()) else {
+        return;
+    };
+    if let Ok(mut guard) = SETUP_FAMILIARS_HANDOFF.lock() {
+        *guard = Some((reading, value));
+    }
+}
+
+fn take_setup_familiars(program: &Path) -> Option<Value> {
+    let key = familiars_handoff_key(program)?;
+    let mut guard = SETUP_FAMILIARS_HANDOFF.lock().ok()?;
+    let (reading, value) = guard.take()?;
+    (reading.key == key && reading.started.elapsed() <= HANDOFF_AGE).then_some(value)
+}
+
 fn selected_familiars(program: &Path) -> Result<Value, String> {
-    let value = selected_json(program, &["familiars", "--json"], &AtomicBool::new(false))?;
+    let value = match take_setup_familiars(program) {
+        Some(stashed) => stashed,
+        None => selected_json(program, &["familiars", "--json"], &AtomicBool::new(false))?,
+    };
+    hydrate_familiars_value(&value)
+}
+
+fn hydrate_familiars_value(value: &Value) -> Result<Value, String> {
     let familiars = value
         .as_array()
         .ok_or("Coven returned invalid familiars.")?;
@@ -7188,5 +7291,40 @@ esac
                 (false, "trailing".to_owned()),
             ]
         );
+    }
+
+    #[test]
+    fn setup_familiars_handoff_is_one_shot_recent_and_invalidates_on_cli_change() {
+        let temp = tempfile::tempdir().unwrap();
+        let cli = temp.path().join("coven");
+        fs::write(&cli, b"cli-v1").unwrap();
+        let payload = json!([{"id": "finch", "name": "finch", "display_name": "Finch"}]);
+
+        stash_setup_familiars(begin_setup_familiars(&cli), payload.clone());
+        assert_eq!(take_setup_familiars(&cli), Some(payload.clone()));
+        // Consumed once; a subsequent refresh must re-probe fresh.
+        assert_eq!(take_setup_familiars(&cli), None);
+
+        // Modifying the CLI binary before take invalidates the stashed handoff.
+        stash_setup_familiars(begin_setup_familiars(&cli), payload.clone());
+        fs::write(&cli, b"cli-v2-changed").unwrap();
+        assert_eq!(take_setup_familiars(&cli), None);
+
+        // So does a change made while setup was still reading.
+        let reading = begin_setup_familiars(&cli);
+        fs::write(&cli, b"cli-v3-changed-again").unwrap();
+        stash_setup_familiars(reading, payload.clone());
+        assert_eq!(take_setup_familiars(&cli), None);
+
+        // A refresh long after setup asks Coven, and doesn't leave the old answer behind.
+        let Some(earlier) = Instant::now().checked_sub(HANDOFF_AGE * 2) else {
+            return;
+        };
+        let reading = begin_setup_familiars(&cli).map(|reading| FamiliarsReading {
+            started: earlier,
+            ..reading
+        });
+        stash_setup_familiars(reading, payload);
+        assert_eq!(take_setup_familiars(&cli), None);
     }
 }
