@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, vi } from 'vitest';
 
 vi.mock('../scripts/native-acceptance/driver.mjs', async (original) => ({
@@ -45,7 +46,7 @@ function tree(width = 400) {
   const root = raw('dialog', 'Settings', [
     raw('text', 'Unrelated settings text '.repeat(100)),
     raw('group', '', [
-      raw('heading', 'INSPECTOR'),
+      raw('heading', settings.WIDTH_GROUP.toUpperCase()),
       raw('text', settings.WIDTH_LABEL),
       raw('text', settings.WIDTH_HINT),
       value,
@@ -67,6 +68,13 @@ function tree(width = 400) {
   };
   return { root: normalize(root), raw: root, value, reset };
 }
+
+test('the native check looks for the words Settings shows', () => {
+  const dialog = readFileSync('src/coven/settings-dialog.tsx', 'utf8');
+  expect(dialog).toContain(`<Group title="${settings.WIDTH_GROUP}">`);
+  expect(dialog).toContain(`label="${settings.WIDTH_LABEL}"`);
+  expect(dialog).toContain(`hint="${settings.WIDTH_HINT}"`);
+});
 
 for (const width of [400, 600, 360]) {
   test(`native Settings checks the complete row at ${width}px beyond the old truncated prefix`, () => {
@@ -200,17 +208,17 @@ test.each([true, false])(
   },
 );
 
-test('flattened native General peers outside the Inspector heading range cannot satisfy its checks', () => {
+test('flattened native General peers outside the Layout heading range cannot satisfy its checks', () => {
   const fixture = tree();
   const group = fixture.root.children[1];
   if (!group) throw new Error('Invalid fixture');
   group.children.splice(1, 3);
   group.children.push({
     role: 'heading',
-    name: 'TOOL ACTIVITY',
+    name: 'ANOTHER GROUP',
     enabled: true,
     parent: group,
-    raw: { role: 'heading', name: 'TOOL ACTIVITY', children: [] },
+    raw: { role: 'heading', name: 'ANOTHER GROUP', children: [] },
     value: undefined,
     children: [],
   });
@@ -262,7 +270,7 @@ test('Orca retains native multiline spatial speech and rejects truncated records
   const path = '../scripts/native-acceptance/speech.mjs';
   const { orcaEntries } = await import(path);
   const log = [
-    "10:39:13.339761 - SPEECH OUTPUT: 'Drag the edge between the inspector and the conversation, or focus its Resize inspector handle and use the  400px",
+    "10:39:13.339761 - SPEECH OUTPUT: 'Drag the edge between the details panel and the conversation, or focus its Resize inspector handle and use the  400px",
     '                   400px Reset inspector width ',
     "                  ' [{'established': False}]",
     "10:39:13.753221 - SPEECH OUTPUT: 'arrow keys, Home and End. The conversation keeps at least 440px.' [{'established': False}]",
@@ -272,7 +280,7 @@ test('Orca retains native multiline spatial speech and rejects truncated records
   ].join('\n');
   const entries = orcaEntries(log);
   expect(entries).toHaveLength(3);
-  expect(entries[0].text).toContain('Drag the edge between the inspector and the conversation');
+  expect(entries[0].text).toContain('Drag the edge between the details panel and the conversation');
   expect(entries[0].text).toContain('400px Reset inspector width');
   expect(entries[2].text).toBe('Inspector width');
   const row = new rows.Row('504-6', 'Inspector speech');
