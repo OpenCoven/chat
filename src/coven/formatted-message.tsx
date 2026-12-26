@@ -1,4 +1,4 @@
-import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import Markdown, { type Components, defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Disclosure, FamButton } from '../design/familiars-ui';
@@ -209,8 +209,12 @@ const Prose = memo(function Prose({ text }: { text: string }) {
   return (
     <>
       {blocks.map((block, index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: prefix blocks are append-only during streaming and never reorder.
-        <MemoProseBlock key={index} text={block} />
+        // The line break Markdown leaves between blocks: a copied or quoted selection includes it.
+        // biome-ignore lint/suspicious/noArrayIndexKey: finished blocks never move or change.
+        <Fragment key={index}>
+          {index ? '\n' : null}
+          <MemoProseBlock text={block} />
+        </Fragment>
       ))}
     </>
   );
