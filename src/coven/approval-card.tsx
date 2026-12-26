@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { FamButton } from '../design/familiars-ui';
 import type { CovenApproval } from '../lib/coven-runtime';
 
 /**
@@ -45,23 +46,17 @@ export function ApprovalCard({
         </p>
       ) : null}
       <div className="coven-approval-actions">
-        <button
-          type="button"
-          className="fr-btn fr-btn--primary"
+        <FamButton
+          variant="primary"
           disabled={allowDisabled || answering}
           aria-describedby={allowHint ? hintId : undefined}
           onClick={onAllow}
         >
           Allow once
-        </button>
-        <button
-          type="button"
-          className="fr-btn fr-btn--secondary"
-          disabled={answering}
-          onClick={onDecline}
-        >
+        </FamButton>
+        <FamButton disabled={answering} onClick={onDecline}>
           Decline
-        </button>
+        </FamButton>
       </div>
     </section>
   );

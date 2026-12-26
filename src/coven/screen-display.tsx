@@ -1,4 +1,6 @@
 import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
+import { Checkbox } from '../design/controls';
+import { Dialog } from '../design/dialog';
 import { FamButton, Segmented } from '../design/familiars-ui';
 import type RFB from '../vendor/novnc/core/rfb.js';
 import { releaseCapture } from '../vendor/novnc/core/util/events.js';
@@ -157,10 +159,10 @@ export function ScreenDisplay({
     <>
       <div className="coven-screen-bar coven-screen-tools">
         {expanded ? <strong>{name}</strong> : null}
+        {/* biome-ignore lint/a11y/noLabelWithoutControl: Checkbox is the control. */}
         <label className="coven-screen-toggle">
-          <input
+          <Checkbox
             ref={toggle}
-            type="checkbox"
             checked={viewOnly}
             onChange={(event) => {
               const next = event.target.checked;
@@ -185,14 +187,9 @@ export function ScreenDisplay({
             Exit expanded view
           </FamButton>
         ) : (
-          <button
-            ref={expand}
-            type="button"
-            className="fr-btn fr-btn--secondary fr-btn--sm"
-            onClick={() => setExpanded(true)}
-          >
+          <FamButton ref={expand} size="sm" onClick={() => setExpanded(true)}>
             Expand
-          </button>
+          </FamButton>
         )}
         {!viewOnly ? (
           <>
@@ -227,7 +224,7 @@ export function ScreenDisplay({
   return (
     <>
       {!expanded ? content : null}
-      <dialog
+      <Dialog
         className="coven-screen-expanded"
         aria-label="Expanded screen"
         ref={dialog}
@@ -237,7 +234,7 @@ export function ScreenDisplay({
         }}
       >
         {expanded ? content : null}
-      </dialog>
+      </Dialog>
     </>
   );
 }

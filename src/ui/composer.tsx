@@ -1,5 +1,6 @@
 import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref, useId } from 'react';
 
+import { RowButton } from '../design/familiars-ui';
 import { Icon } from '../design/minimal-icons';
 import { AttachmentChip, type AttachmentState } from './attachment-chip';
 import { Button } from './button';
@@ -261,8 +262,7 @@ export function Composer({
         </div>
         <span className="oc-composer-spacer" />
         {warning ? (
-          <button
-            type="button"
+          <RowButton
             className="oc-composer-warning"
             title={warning.title}
             disabled={disabled}
@@ -270,7 +270,7 @@ export function Composer({
           >
             <span className="oc-composer-warning-dot" aria-hidden="true" />
             {warning.label}
-          </button>
+          </RowButton>
         ) : null}
         <div className="oc-composer-footer">
           <span className="oc-composer-hint">

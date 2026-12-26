@@ -1,7 +1,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useState } from 'react';
+import { FamButton } from '../design/familiars-ui';
 import { canUseTauriCommands } from '../lib/desktop-host';
 import { CopyButton } from './copy-button';
+import './runtime-details.css';
 
 type Details = {
   path: string | null;
@@ -19,7 +21,11 @@ type Details = {
   };
 };
 
-export function RuntimeDetails() {
+/**
+ * Which Coven Chat found, on request. With a label it's a row in Settings;
+ * without one it's just the button, for setup, which has said why already.
+ */
+export function RuntimeDetails({ label, hint }: Readonly<{ label?: string; hint?: string }>) {
   const [details, setDetails] = useState<Details | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -40,18 +46,23 @@ export function RuntimeDetails() {
   }
   const info = details?.support;
   return (
-    <div aria-live="polite">
-      <button
-        type="button"
-        className="fr-btn fr-btn--secondary coven-settings-button"
-        disabled={busy}
-        onClick={() => void check()}
-      >
+    <div className={label ? 'coven-settings-row' : 'coven-runtime'} aria-live="polite">
+      {label ? (
+        <div className="fr-row-copy">
+          <p className="coven-settings-row-label">{label}</p>
+          {hint ? <p className="coven-settings-row-hint">{hint}</p> : null}
+        </div>
+      ) : null}
+      <FamButton busy={busy} disabled={busy} onClick={() => void check()}>
         {busy ? 'Checking Coven…' : 'Check Coven version'}
-      </button>
-      {failed ? <p>Chat could not check Coven. Try again.</p> : null}
+      </FamButton>
+      {failed ? (
+        <div className="coven-runtime-found">
+          <p className="coven-runtime-failed">Chat could not check Coven. Try again.</p>
+        </div>
+      ) : null}
       {info ? (
-        <>
+        <div className="coven-runtime-found">
           <p>
             {info.state === 'qualified'
               ? `Chat selected ${info.cli} (${info.source}).`
@@ -60,7 +71,7 @@ export function RuntimeDetails() {
                 : `Chat could not verify ${info.cli ?? 'this installation'}. Recommended version: ${info.recommended}.`}
           </p>
           {details.path ? (
-            <p style={{ overflowWrap: 'anywhere' }}>
+            <p>
               <code>{details.path}</code>
             </p>
           ) : null}
@@ -72,11 +83,11 @@ export function RuntimeDetails() {
               Chat found a different copy on its launch PATH. Your terminal may use another version.
             </p>
           ) : null}
-          <p>
+          <p className="coven-runtime-copy">
             Copy version details without local paths.{' '}
             <CopyButton label="Copy Coven version details" text={JSON.stringify(info)} />
           </p>
-        </>
+        </div>
       ) : null}
     </div>
   );

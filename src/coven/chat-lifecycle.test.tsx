@@ -77,6 +77,56 @@ describe('ChatLifecycleControls and ChatLifecycleActions', () => {
     expect(screen.getByRole('button', { name: 'Delete chat' })).toBeInTheDocument();
   });
 
+  it('blames a failed deletion only for the error that deletion ends with', () => {
+    const onChange = vi.fn();
+    const props = {
+      id: 'one',
+      title: 'First head',
+      archived: false,
+      disabled: false,
+      onChange,
+    };
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.setAttribute('open', '');
+      },
+    });
+    Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.removeAttribute('open');
+      },
+    });
+    try {
+      const unrelated = 'Coven stopped before it replied.';
+      const view = render(<ChatLifecycleActions {...props} pending={false} error={unrelated} />);
+      const show = (pending: boolean, error: string) =>
+        view.rerender(<ChatLifecycleActions {...props} pending={pending} error={error} />);
+      const press = () =>
+        fireEvent.click(screen.getByRole('button', { name: /^Delete from Chat/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Delete chat' }));
+      expect(screen.queryByRole('alert')).toBeNull();
+      // Pressed, but Chat refused to start: the old error still isn't about this.
+      press();
+      expect(onChange).toHaveBeenCalledWith('deleted');
+      show(false, 'Another unrelated error.');
+      expect(screen.queryByRole('alert')).toBeNull();
+      show(true, '');
+      expect(screen.queryByRole('alert')).toBeNull();
+      show(false, 'The history folder is read-only.');
+      expect(screen.getByRole('alert')).toHaveTextContent('This chat wasn’t deleted');
+      expect(screen.getByRole('alert')).toHaveTextContent('The history folder is read-only.');
+      // Closing the question forgets the attempt.
+      fireEvent(screen.getByRole('dialog'), new Event('close'));
+      fireEvent.click(screen.getByRole('button', { name: 'Delete chat' }));
+      expect(screen.queryByRole('alert')).toBeNull();
+    } finally {
+      Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+      Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+    }
+  });
+
   it('returns focus to the Delete button when the delete dialog closes', () => {
     const showModal = vi.fn();
     const close = vi.fn();

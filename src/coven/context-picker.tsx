@@ -1,4 +1,6 @@
 import { type RefObject, useId, useLayoutEffect, useRef, useState } from 'react';
+import { SearchField } from '../design/controls';
+import { FamButton, FamIconButton, RowButton } from '../design/familiars-ui';
 import {
   type ContextFamiliar,
   type ContextReference,
@@ -82,8 +84,9 @@ export function ContextPicker({
 
   return (
     <div className="chat-context">
-      <button
-        type="button"
+      <FamButton
+        variant="ghost"
+        size="sm"
         className="chat-context-trigger"
         disabled={disabled}
         aria-expanded={open}
@@ -105,12 +108,12 @@ export function ContextPicker({
         }}
       >
         Add context
-      </button>
+      </FamButton>
       {open && !disabled ? (
         <section
           ref={panel}
           id={`${id}-panel`}
-          className="chat-context-panel"
+          className="fr-popover chat-context-panel"
           popover={supportsPopover ? 'auto' : undefined}
           aria-label="Add chat context"
           onToggle={(event) => {
@@ -125,19 +128,23 @@ export function ContextPicker({
           }}
         >
           <div className="chat-context-heading">
-            <strong>Which familiar or workspace?</strong>
-            <button type="button" onClick={close} aria-label="Close context picker">
-              Close
-            </button>
+            <strong>Which familiar or project?</strong>
+            <FamIconButton
+              icon="x"
+              size="sm"
+              label="Close context picker"
+              title="Close"
+              onClick={close}
+            />
           </div>
           <p id={`${id}-hint`}>
             Adds visible text only. Your recipient and file access stay the same.
           </p>
-          <input
+          <SearchField
             ref={input}
+            type="text"
             role="combobox"
             aria-label="Search familiars and workspaces"
-            autoComplete="off"
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
@@ -146,7 +153,7 @@ export function ContextPicker({
             aria-controls={`${id}-options`}
             aria-autocomplete="list"
             aria-activedescendant={matches.length ? `${id}-option-${activeIndex}` : undefined}
-            placeholder="Search name, ID or path; @ familiars, # workspaces"
+            placeholder="Search name, ID or path; @ familiars, # projects"
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -179,10 +186,10 @@ export function ContextPicker({
             className="chat-context-options"
           >
             {(['familiar', 'workspace'] as const).map((kind) => (
-              <fieldset key={kind} aria-label={kind === 'familiar' ? 'Familiars' : 'Workspaces'}>
+              <fieldset key={kind} aria-label={kind === 'familiar' ? 'Familiars' : 'Projects'}>
                 {matches.some((item) => item.kind === kind) ? (
                   <div className="chat-context-group">
-                    {kind === 'familiar' ? 'Familiars' : 'Workspaces'}
+                    {kind === 'familiar' ? 'Familiars' : 'Projects'}
                   </div>
                 ) : null}
                 <div className={kind === 'familiar' ? 'chat-context-familiar-grid' : undefined}>
@@ -199,8 +206,7 @@ export function ContextPicker({
                         ].filter(({ text }) => text)
                       : [];
                     return (
-                      <button
-                        type="button"
+                      <RowButton
                         role="option"
                         id={optionId}
                         key={reference.key}
@@ -241,14 +247,14 @@ export function ContextPicker({
                             <small>{reference.source}</small>
                           </>
                         )}
-                      </button>
+                      </RowButton>
                     );
                   })}
                 </div>
               </fieldset>
             ))}
             {!matches.length ? (
-              <output>No known context matches. Try a familiar name, ID or workspace path.</output>
+              <output>No known context matches. Try a familiar name, ID or project path.</output>
             ) : null}
           </div>
         </section>

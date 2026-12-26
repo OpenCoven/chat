@@ -69,6 +69,9 @@ describe('Hand off dialog', () => {
     );
     fireEvent.click(screen.getByRole('radio', { name: /Cody/ }));
     expect(screen.getByText(/The brief is 32,769 bytes/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Brief')).toHaveAccessibleDescription(
+      /^The brief is 32,769 bytes/,
+    );
     expect(screen.getByRole('button', { name: 'Review handoff' })).toBeDisabled();
   });
 

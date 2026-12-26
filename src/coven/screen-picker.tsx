@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Disclosure, FamButton, FamIconButton } from '../design/familiars-ui';
+import { SearchField } from '../design/controls';
+import { Disclosure, FamButton, FamIconButton, RowButton } from '../design/familiars-ui';
 import { Icon } from '../design/minimal-icons';
+import { Chip } from '../design/surfaces';
 import type { CloudMachine, ScreenDevice, ScreenDirectory } from '../lib/screen-directory';
 
 export type Destination =
@@ -256,11 +258,8 @@ function Devices({ devices, choose, saved, updateLogin, changing }: Picker) {
         <p>No other devices found. Connect your computers to the same tailnet, then refresh.</p>
       ) : (
         <>
-          <input
-            className="coven-screen-input"
-            type="search"
+          <SearchField
             aria-label="Search my devices"
-            autoComplete="off"
             spellCheck={false}
             placeholder="Search by name or system"
             value={query}
@@ -268,11 +267,10 @@ function Devices({ devices, choose, saved, updateLogin, changing }: Picker) {
           />
           <p>Online shows Tailscale status. Connect to check Screen Sharing.</p>
           {rows?.length ? (
-            <ul className="coven-screen-list">
+            <ul className="fr-card coven-screen-list">
               {rows.map((device) => (
                 <li key={device.id}>
-                  <button
-                    type="button"
+                  <RowButton
                     className="coven-screen-item"
                     data-ready={device.compatible && device.online}
                     disabled={!device.compatible}
@@ -288,7 +286,7 @@ function Devices({ devices, choose, saved, updateLogin, changing }: Picker) {
                       </span>
                     </span>
                     {device.compatible ? <Icon name="caret-right" size={14} /> : null}
-                  </button>
+                  </RowButton>
                 </li>
               ))}
             </ul>
@@ -375,17 +373,14 @@ function CloudMachines({
             <>
               <div className="coven-screen-account" aria-live="polite" aria-atomic="true">
                 <strong>{account.email}</strong>
-                <span data-subscribed={account.subscribed}>
-                  {account.subscribed ? 'Subscribed' : 'Subscription required'}
-                </span>
+                <Chip>{account.subscribed ? 'Subscribed' : 'Subscription required'}</Chip>
               </div>
               {account.subscribed ? (
                 machines?.length ? (
-                  <ul className="coven-screen-list">
+                  <ul className="fr-card coven-screen-list">
                     {machines.map((machine) => (
                       <li key={machine.id}>
-                        <button
-                          type="button"
+                        <RowButton
                           className="coven-screen-item"
                           data-ready={machine.status === 'ready'}
                           disabled={machine.status !== 'ready' || busy}
@@ -405,7 +400,7 @@ function CloudMachines({
                           {machine.status === 'ready' ? (
                             <Icon name="caret-right" size={14} />
                           ) : null}
-                        </button>
+                        </RowButton>
                       </li>
                     ))}
                   </ul>

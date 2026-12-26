@@ -23,13 +23,13 @@ const STEPS: Readonly<Record<CovenSetupStep, { title: string; text: string; comm
 export function SetupStep({ step }: { step: CovenSetupStep }) {
   const { title, text, command } = STEPS[step];
   return (
-    <section className="coven-setup-step" aria-label={title}>
-      <span className="coven-setup-step-title">{title}</span>
-      <span className="coven-setup-step-text">{text}</span>
-      <span className="coven-setup-step-command">
+    <section className="fr-card coven-setup-step" aria-label={title}>
+      <p className="coven-setup-step-title">{title}</p>
+      <p>{text}</p>
+      <div className="coven-setup-step-command">
         <code>{command}</code>
         <CopyButton text={command} label="Copy command" />
-      </span>
+      </div>
     </section>
   );
 }

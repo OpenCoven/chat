@@ -475,6 +475,18 @@ export async function quoteRow(s, familiar, requests) {
       const action = await s.one('button', 'Quote selection');
       row.expect('focus stays on the control before the action', await s.isActive(previous), true);
       await s.press(Key.Tab);
+      // Bringing the reply into view scrolls the conversation. WebKitGTK can report
+      // that scroll as late as this key press, and "Jump to latest" then joins the tab
+      // order between the two. It belongs there, so a reader presses Tab once more.
+      const between = await s.execute(
+        `const node = document.activeElement;
+        return node !== arguments[0] && node?.matches('.coven-jump-latest') ? node.textContent.trim() : null;`,
+        action,
+      );
+      if (between) {
+        row.note('a control that joined the tab order before the action', between);
+        await s.press(Key.Tab);
+      }
       row.expect(
         'Tab reaches the action with the passage still captured',
         await s.isActive(action),

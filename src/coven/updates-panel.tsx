@@ -1,8 +1,7 @@
 import { useSyncExternalStore } from 'react';
-import { Disclosure } from '../design/familiars-ui';
+import { Disclosure, FamButton } from '../design/familiars-ui';
 import { defaultUpdateStore, type UpdateState, type UpdateStore } from '../lib/updater';
 import { CopyButton } from './copy-button';
-import { RuntimeDetails } from './runtime-details';
 
 export function useUpdateState(store: UpdateStore = defaultUpdateStore): UpdateState {
   return useSyncExternalStore(store.subscribe, store.state, store.state);
@@ -13,7 +12,10 @@ type Copy = Readonly<{ label: string; hint: string }>;
 function copyFor(state: UpdateState, runActive: boolean): Copy {
   switch (state.kind) {
     case 'idle':
-      return { label: 'Updates', hint: 'Chat checks for a new version when it opens.' };
+      return {
+        label: 'Look for a new version',
+        hint: 'Chat checks for a new version when it opens.',
+      };
     case 'checking':
       return { label: 'Checking for updates…', hint: 'Asking for the newest release.' };
     case 'current':
@@ -50,49 +52,34 @@ export function UpdatesPanel({
   const copy = copyFor(state, runActive);
   const busy = state.kind === 'checking' || state.kind === 'installing';
   return (
-    <div className="coven-settings-row coven-updates" aria-live="polite">
-      <div className="coven-settings-row-copy">
+    <div className="coven-settings-row" aria-live="polite">
+      <div className="fr-row-copy">
         <p className="coven-settings-row-label">{copy.label}</p>
         <p className="coven-settings-row-hint">{copy.hint}</p>
-        <RuntimeDetails />
-        {state.kind === 'available' && state.notes ? (
-          <Disclosure className="coven-updates-notes" label="What's new">
-            <p>{state.notes}</p>
-          </Disclosure>
-        ) : null}
       </div>
-      <div className="coven-settings-row-control coven-updates-actions">
+      <div className="coven-updates-actions">
         {state.kind === 'failed' ? (
-          <CopyButton
-            className="coven-updates-copy"
-            text={state.detail}
-            label="Copy update details"
-          />
+          <CopyButton text={state.detail} label="Copy update details" />
         ) : null}
         {state.kind === 'available' ? (
-          <button
-            type="button"
-            className="fr-btn fr-btn--primary coven-settings-button"
-            disabled={runActive}
-            onClick={() => void store.install()}
-          >
+          <FamButton variant="primary" disabled={runActive} onClick={() => void store.install()}>
             Restart to update
-          </button>
+          </FamButton>
         ) : (
-          <button
-            type="button"
-            className="fr-btn fr-btn--secondary coven-settings-button"
-            disabled={busy}
-            onClick={() => void store.check()}
-          >
+          <FamButton busy={busy} disabled={busy} onClick={() => void store.check()}>
             {state.kind === 'failed'
               ? 'Try again'
               : state.kind === 'current'
                 ? 'Check again'
                 : 'Check for updates'}
-          </button>
+          </FamButton>
         )}
       </div>
+      {state.kind === 'available' && state.notes ? (
+        <Disclosure className="coven-updates-notes" label="What's new">
+          <p>{state.notes}</p>
+        </Disclosure>
+      ) : null}
     </div>
   );
 }
