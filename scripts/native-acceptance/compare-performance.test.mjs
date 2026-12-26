@@ -125,3 +125,44 @@ test(
     assert.deepEqual(signals.eventNames(), []);
   },
 );
+
+test(
+  'interrupting a build removes its folder',
+  { skip: process.platform !== 'darwin' },
+  async (t) => {
+    const { spawn } = await import('node:child_process');
+    const { once } = await import('node:events');
+    const { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } =
+      await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { dirname, join } = await import('node:path');
+    const bin = mkdtempSync(join(tmpdir(), 'chat-interrupt-'));
+    t.after(() => rmSync(bin, { recursive: true, force: true }));
+    // Stands in for the first build step, and says where it was told to write.
+    writeFileSync(join(bin, 'swiftc'), `#!/bin/sh\necho "$3" > "${bin}/target"\nexec sleep 30\n`);
+    chmodSync(join(bin, 'swiftc'), 0o700);
+    const run = spawn(
+      process.execPath,
+      [join(import.meta.dirname, 'desktop-performance.mjs'), 'coven', 'engine', '2'],
+      // Its own group, so the signal reaches it and the build as Ctrl-C does.
+      {
+        detached: true,
+        stdio: 'ignore',
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+      },
+    );
+    const exit = once(run, 'exit');
+    t.after(() => run.exitCode ?? run.signalCode ?? process.kill(-run.pid, 'SIGKILL'));
+    const written = () =>
+      existsSync(join(bin, 'target')) && readFileSync(join(bin, 'target'), 'utf8');
+    while (!written()) await new Promise((done) => setTimeout(done, 20));
+    const folder = dirname(written().trim());
+    assert.match(folder, /chat-perf-/);
+    assert(existsSync(folder));
+    process.kill(-run.pid, 'SIGINT');
+    await exit;
+    const left = existsSync(folder);
+    rmSync(folder, { recursive: true, force: true });
+    assert.equal(left, false);
+  },
+);
