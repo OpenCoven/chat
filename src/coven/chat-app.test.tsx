@@ -1665,6 +1665,44 @@ describe('canonical familiar controller', () => {
     expect(counters.observe.mock.calls.at(-1)).toEqual([second.id, false]);
   });
 
+  it('lets another chat be used when the reload fails while its history is still being read', async () => {
+    const api = runtime();
+    const run = deferred<CovenRunResult>();
+    vi.mocked(api.send).mockReturnValueOnce(run.promise);
+    await ready(api);
+    draft('work');
+    click('Send');
+    vi.mocked(api.readSession).mockReturnValueOnce(new Promise(() => undefined));
+    click('Other familiar');
+    await waitFor(() => expect(counters.observe.mock.calls.at(-1)).toEqual([second.id, true]));
+    vi.mocked(api.listSessions).mockRejectedValueOnce(new Error('listing locked'));
+    await act(async () => run.reject(new Error('Engine failed')));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not reload chats');
+    // The read was dropped with the connection. Refresh waits for loading to end.
+    expect(counters.observe.mock.calls.at(-1)).toEqual([second.id, false]);
+  });
+
+  it('says why a first message failed when Coven never saved its chat', async () => {
+    const api = runtime();
+    vi.mocked(api.listSessions).mockResolvedValue([second]);
+    await ready(api);
+    await attachNote();
+    vi.mocked(api.send).mockImplementationOnce(async (_input, onEvent) => {
+      onEvent?.({ type: 'system', subtype: 'init', session_id: 'never-saved' });
+      throw new Error('Engine failed');
+    });
+    draft('first words');
+    click('Send');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Engine failed');
+    await waitFor(() => expect(screen.getByTestId('run-familiar')).toHaveTextContent('idle'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Engine failed');
+    expect(screen.getByRole('textbox')).toHaveValue('first words');
+    // Still the same empty conversation, so the same files can go again.
+    expect(screen.queryByRole('button', { name: 'Use files' })).toBeNull();
+    click('Try again');
+    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+  });
+
   it('explains blocked attachment attempts during a reply without reading the file', async () => {
     const api = runtime();
     const pending = deferred<Awaited<ReturnType<CovenRuntime['send']>>>();
