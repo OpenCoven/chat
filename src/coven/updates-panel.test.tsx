@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { createUpdateStore, type Updater } from '../lib/updater';
-import { UpdatesPanel } from './updates-panel';
+import { UpdatesPanel, useUpdateOffered } from './updates-panel';
 
 function store(overrides: Partial<Updater> = {}) {
   const updater: Updater = {
@@ -18,6 +18,23 @@ const available = {
   version: '0.0.6',
   notes: 'Faster replies.',
 };
+
+describe('useUpdateOffered', () => {
+  it('redraws only when there is a version to offer', async () => {
+    const check = vi.fn().mockResolvedValueOnce({ available: false, currentVersion: '0.0.5' });
+    const { store: s } = store({ check: check.mockResolvedValue(available) });
+    const drawn: boolean[] = [];
+    function Settings() {
+      drawn.push(useUpdateOffered(s));
+      return null;
+    }
+    render(<Settings />);
+    await act(() => s.check({ quiet: true }));
+    expect(drawn).toEqual([false]);
+    await act(() => s.check({ quiet: true }));
+    expect(drawn).toEqual([false, true]);
+  });
+});
 
 describe('UpdatesPanel', () => {
   it('checks on demand and says when Chat is current', async () => {
