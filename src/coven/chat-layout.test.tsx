@@ -4661,6 +4661,16 @@ describe('composer stop key, running copy and details row', () => {
     expect(stop).toHaveTextContent('esc · stop');
   });
 
+  it('moves focus to the field when Escape stops the run from the Stop button', () => {
+    const props = running();
+    render(<ChatLayout {...props} />);
+    const stop = screen.getByRole('button', { name: 'Stop run' });
+    act(() => stop.focus());
+    fireEvent.keyDown(stop, { key: 'Escape' });
+    expect(props.onCancel).toHaveBeenCalledOnce();
+    expect(screen.getByRole('textbox', { name: 'Message Astra' })).toHaveFocus();
+  });
+
   it('stops the run on Escape while nothing editable has focus', () => {
     const props = running();
     render(<ChatLayout {...props} />);

@@ -1710,7 +1710,20 @@ export function ChatLayout(props: ChatLayoutProps) {
   // then the find bar, wherever focus is. Only then does it stop a run, and only
   // this chat's: a run in another chat stays with its own Stop control.
   useWindowEscape(findOpen && !scrim, closeFind);
-  useWindowEscape(runHere && !checking && !props.cancelling && !scrim && !findOpen, props.onCancel);
+  function stopRun() {
+    // The Stop control goes away with the run, so its focus goes to the field at once.
+    // WebKit never focuses a clicked button: there, focus is on nothing.
+    const active = document.activeElement;
+    const field = composerRef.current;
+    if (
+      !active ||
+      active === document.body ||
+      field?.closest('[data-slot="composer"]')?.contains(active)
+    )
+      field?.focus();
+    props.onCancel();
+  }
+  useWindowEscape(runHere && !checking && !props.cancelling && !scrim && !findOpen, stopRun);
   function stepFind(direction: 1 | -1) {
     if (!matches.length) return;
     setFindAt(
@@ -2615,19 +2628,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                   running={props.busy && !checking && !composerDisabled}
                   stopping={props.cancelling}
                   sendBlocked={checking ? 'checking' : reviewFiles ? 'files' : undefined}
-                  onStop={() => {
-                    // The Stop control goes away with the run, so its focus comes here at once.
-                    // WebKit never focuses a clicked button: there, focus is on nothing.
-                    const active = document.activeElement;
-                    const field = composerRef.current;
-                    if (
-                      !active ||
-                      active === document.body ||
-                      field?.closest('[data-slot="composer"]')?.contains(active)
-                    )
-                      field?.focus();
-                    props.onCancel();
-                  }}
+                  onStop={stopRun}
                   allowAttachmentOnly
                   attachments={(props.attachments ?? []).map((file) => ({
                     id: file.id,
