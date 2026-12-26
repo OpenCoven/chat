@@ -83,9 +83,12 @@
   overflow: visible;
 }
 
-/* Unlike the message around it, a cell never narrows by breaking inside a word. */
+/*
+ * Unlike the message around it, a cell never narrows by breaking inside a word.
+ * Longer text wraps at a readable width, so it can't push the other columns away.
+ */
 .coven-table-dialog-body :is(th, td) {
-  max-width: none;
+  max-width: 40ch;
   overflow-wrap: break-word;
 }
 
