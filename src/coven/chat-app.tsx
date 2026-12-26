@@ -612,6 +612,7 @@ export function ChatApp({
     const key = draftKey(current);
     const prompt = current.drafts[key] ?? '';
     const selectedFiles = attachmentRef.current[key] ?? [];
+    if (selectedFiles.some((file) => file.needsReview)) return;
     if (
       activeRun.current ||
       phoneRunRef.current ||
@@ -863,6 +864,7 @@ export function ChatApp({
     let acceptingEvents = true;
     let streamedSession = '';
     let successor = '';
+    let targetLost = false;
     let flush: ReturnType<typeof setTimeout> | null = null;
     let completed = false;
     let providerInterrupted = false;
@@ -1015,6 +1017,20 @@ export function ChatApp({
           const nextSessions =
             settled || lifetime.current !== life ? null : await runtime.listSessions();
           if (nextSessions && lifetime.current === life) {
+            const head = nextSessions.find((item) => item.familiarId === current.familiarId);
+            // Drafts belong to the familiar. An interrupted reply and permission
+            // to send the same files belong only to the original conversation.
+            targetLost = head
+              ? head.id !== current.sessionId && head.id !== streamedSession
+              : Boolean(current.sessionId || streamedSession);
+            if (targetLost) {
+              setRunOutputs((previous) => {
+                const remaining = { ...previous };
+                delete remaining[key];
+                return remaining;
+              });
+              setRetryKey('');
+            }
             setSessions(nextSessions);
             const latest = navigationRef.current;
             const selected = selectCanonical(latest, familiars, nextSessions, archivedRef.current);
@@ -1022,6 +1038,8 @@ export function ChatApp({
           }
         } catch (failure) {
           if (lifetime.current === life) {
+            targetLost = true;
+            setRetryKey('');
             setError(
               `Could not reload chats. Refresh local data in the details panel before sending again. ${errorText(failure)}`,
             );
@@ -1031,6 +1049,19 @@ export function ChatApp({
       }
       if (activeRun.current === run) activeRun.current = null;
       if (lifetime.current === life) {
+        // Recheck after the reload. The reader can edit the replacement
+        // draft even while a failed turn is waiting for its session list.
+        if (
+          selectedFiles.length &&
+          attachmentRef.current[key] === selectedFiles &&
+          (targetLost || (draftVersions.current[key] ?? 0) !== draftVersion)
+        ) {
+          attachmentRef.current = {
+            ...attachmentRef.current,
+            [key]: selectedFiles.map((file) => ({ ...file, needsReview: true })),
+          };
+          setAttachments(attachmentRef.current);
+        }
         setBusy(false);
         setReconciling(false);
         setRunFamiliarId('');
@@ -1288,6 +1319,23 @@ export function ChatApp({
       lifecycleLocked={!available || chatUnavailable}
       onLifecycle={(next) => void changeLifecycle(next)}
       attachments={attachments[draftKey(navigation)] ?? []}
+      onConfirmFiles={() => {
+        const key = draftKey(navigation);
+        if (
+          key !== draftKey(navigationRef.current) ||
+          activeRun.current ||
+          selecting.current ||
+          lifecyclePending.current
+        )
+          return;
+        const files = attachmentRef.current[key];
+        if (!files || files !== attachments[key]) return;
+        attachmentRef.current = {
+          ...attachmentRef.current,
+          [key]: files.map((file) => ({ ...file, needsReview: false })),
+        };
+        setAttachments(attachmentRef.current);
+      }}
       attaching={attaching}
       onAttach={(files) => void attach(files)}
       onRemoveAttachment={(id) => {

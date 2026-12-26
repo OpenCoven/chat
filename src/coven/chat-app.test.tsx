@@ -158,6 +158,11 @@ function MockLayout(props: ChatLayoutProps) {
         aria-label="Attach"
         onChange={(event) => props.onAttach?.(Array.from(event.target.files ?? []))}
       />
+      {props.attachments?.some((file) => file.needsReview) && (
+        <button type="button" onClick={props.onConfirmFiles}>
+          Use files
+        </button>
+      )}
       {props.attachments?.map((file) => (
         <button type="button" key={file.id} onClick={() => props.onRemoveAttachment?.(file.id)}>
           {file.name}
@@ -1327,6 +1332,41 @@ describe('canonical familiar controller', () => {
     expect(screen.queryByText('Stale response')).not.toBeInTheDocument();
   });
 
+  it.each(['deleted', 'replaced'])(
+    'keeps failed files pending review when the original head was %s',
+    async (ending) => {
+      const api = runtime();
+      const run = deferred<CovenRunResult>();
+      const next = ending === 'deleted' ? [] : [{ ...first, id: 'another-writer' }];
+      vi.mocked(api.listSessions)
+        .mockResolvedValueOnce([first, second])
+        .mockResolvedValue([...next, second]);
+      vi.mocked(api.send).mockImplementationOnce((_input, onEvent) => {
+        onEvent?.({ type: 'system', subtype: 'init', session_id: 'interrupted' });
+        onEvent?.({ type: 'text_delta', session_id: 'interrupted', text: 'Old incomplete output' });
+        return run.promise;
+      });
+      await ready(api);
+      await attachNote();
+      draft('keep my note');
+      click('Send');
+      click('Stop');
+      await act(async () => run.reject(new Error('Stopped')));
+      await waitFor(() => expect(screen.getByTestId('run-familiar')).toHaveTextContent('idle'));
+      expect(screen.getByRole('textbox')).toHaveValue('keep my note');
+      expect(screen.getByRole('button', { name: 'note.txt' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Use files' })).toBeInTheDocument();
+      expect(screen.queryByText('Try again')).toBeNull();
+      expect(screen.queryByText('Old incomplete output')).toBeNull();
+      click('Send');
+      expect(api.send).toHaveBeenCalledOnce();
+      click('note.txt');
+      click('Send');
+      await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+      expect(vi.mocked(api.send).mock.calls[1]?.[0].attachments).toBeUndefined();
+    },
+  );
+
   it.each(['failed reply', 'familiar switch'])(
     'locks the changed head on its first commit after a %s',
     async (reason) => {
@@ -1397,6 +1437,52 @@ describe('canonical familiar controller', () => {
     expect(screen.queryByRole('button', { name: 'blocked.txt' })).not.toBeInTheDocument();
     await act(async () => pending.resolve({ runId: 'run', events: [] }));
   });
+
+  it.each(['failure', 'stop', 'slow reload'])(
+    'holds old files apart from the next draft after %s',
+    async (ending) => {
+      const api = runtime();
+      const run = deferred<CovenRunResult>();
+      vi.mocked(api.send).mockReturnValueOnce(run.promise);
+      await ready(api);
+      await attachNote();
+      draft('original request');
+      click('Send');
+      const listing = deferred<CovenSession[]>();
+      if (ending === 'slow reload')
+        vi.mocked(api.listSessions).mockReturnValueOnce(listing.promise);
+      else draft('different request');
+      if (ending === 'stop') click('Stop');
+      await act(async () => run.reject(new Error(ending === 'stop' ? 'Cancelled' : 'Failed')));
+      if (ending === 'slow reload') {
+        expect(screen.getByRole('textbox')).toHaveValue('original request');
+        draft('different request');
+        await act(async () => listing.resolve([first, second]));
+      }
+      await waitFor(() => expect(screen.getByTestId('run-familiar')).toHaveTextContent('idle'));
+      expect(screen.getByRole('textbox')).toHaveValue('different request');
+      click('Send');
+      expect(api.send).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('Try again')).toBeNull();
+      click('Other familiar');
+      await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent('two'));
+      expect(screen.queryByText('note.txt')).toBeNull();
+      expect(screen.queryByText('Use files')).toBeNull();
+      click('First familiar');
+      await screen.findByRole('button', { name: 'Use files' });
+      await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+      click(ending === 'stop' ? 'note.txt' : 'Use files');
+      expect(screen.queryByText('Use files')).toBeNull();
+      expect(api.send).toHaveBeenCalledTimes(1);
+      click('Send');
+      await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+      const followup = vi.mocked(api.send).mock.calls[1]?.[0];
+      expect(followup?.prompt).toBe('different request');
+      expect(followup?.attachments).toEqual(
+        ending === 'stop' ? undefined : [{ name: 'note.txt', bytes: [97, 98, 99] }],
+      );
+    },
+  );
 
   it('retains file bytes after a failed send and clears them only after success', async () => {
     const api = runtime();

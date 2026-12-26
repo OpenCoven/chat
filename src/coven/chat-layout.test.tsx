@@ -620,6 +620,27 @@ describe('production Familiars layout', () => {
     expect(props.onFamiliar).toHaveBeenCalledWith('g');
   });
 
+  it('requires a file choice before Enter and restores focus after confirmation', () => {
+    const props = layoutProps();
+    const confirm = vi.fn();
+    render(
+      <ChatLayout
+        {...props}
+        ready
+        draft="replacement"
+        onConfirmFiles={confirm}
+        attachments={[{ id: 'file', name: 'notes.md', bytes: [65], needsReview: true }]}
+      />,
+    );
+    const input = screen.getByRole('textbox');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(props.onSend).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Use files' }));
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(input).toHaveFocus();
+  });
+
   it('uses file cards and a compact plus attachment affordance', () => {
     const onAttach = vi.fn();
     const { container } = render(

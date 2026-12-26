@@ -72,7 +72,7 @@ export type ComposerProps = Readonly<{
   allowAttachmentOnly?: boolean;
   running?: boolean;
   /** Let the reader edit while submission is temporarily unavailable. */
-  sendBlocked?: boolean | undefined;
+  sendBlocked?: 'checking' | 'files' | undefined;
   onStop?: () => void;
   density?: Density;
   className?: string;
@@ -122,7 +122,7 @@ export function Composer({
   onSend,
   allowAttachmentOnly = false,
   running = false,
-  sendBlocked = false,
+  sendBlocked,
   onStop,
   density = 'default',
   className,
@@ -285,7 +285,9 @@ export function Composer({
             options={commands}
             onSelectOption={onSelectCommand}
             iconOnly={sendIcon}
-            sendLabel={sendBlocked ? 'Send unavailable while checking saved chat' : undefined}
+            sendLabel={
+              sendBlocked === 'checking' ? 'Send unavailable while checking saved chat' : undefined
+            }
             stopShortcut={stopOnEscape && onStop ? ESCAPE_SHORTCUT : undefined}
           />
         </div>
