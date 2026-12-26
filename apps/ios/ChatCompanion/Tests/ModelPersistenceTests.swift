@@ -15,6 +15,7 @@ import XCTest
 @MainActor final class FaultingPersistence: CompanionPersistence {
   let backing: ProtectedCompanionStore
   var failSave = false
+  var failNextSave = false
   var failLoad = false
   var failErase = false
   init(_ backing: ProtectedCompanionStore) { self.backing = backing }
@@ -23,7 +24,10 @@ import XCTest
     return try backing.load(for: namespace)
   }
   func save(_ state: CompanionSavedState) throws {
-    if failSave { throw CocoaError(.fileWriteOutOfSpace) }
+    if failSave || failNextSave {
+      failNextSave = false
+      throw CocoaError(.fileWriteOutOfSpace)
+    }
     try backing.save(state)
   }
   func erase(for namespace: CacheNamespace) throws {
@@ -106,6 +110,36 @@ import XCTest
     XCTAssertEqual(reader.receiptRequests, [id])
     XCTAssertTrue(reader.sent.isEmpty)
     XCTAssertNil(restored.pendingRunId)
+  }
+  func testReceiptRetainsPendingIdentityIfDraftRemovalCannotBeSaved() async throws {
+    let sender = api()
+    sender.failSend = true
+    let first = model(sender)
+    await first.refresh()
+    first.draft = "send exactly once"
+    await first.send()
+    let id = try XCTUnwrap(first.pendingRunId)
+
+    let disk = FaultingPersistence(storage())
+    let reader = api()
+    let restored = model(reader, persistence: disk)
+    disk.failNextSave = true
+    await restored.refresh()
+    XCTAssertEqual(reader.receiptRequests, [id])
+    XCTAssertFalse(disk.failNextSave)
+    XCTAssertEqual(restored.pendingRunId, id)
+    XCTAssertFalse(restored.canSend)
+    XCTAssertEqual(restored.draft, "send exactly once")
+
+    let next = model(reader)
+    XCTAssertEqual(next.pendingRunId, id)
+    await next.refresh()
+    XCTAssertEqual(reader.receiptRequests, [id, id])
+    XCTAssertNil(next.pendingRunId)
+    XCTAssertEqual(next.draft, "")
+    XCTAssertEqual(model(api()).draft, "")
+    XCTAssertEqual(sender.sent.count, 1)
+    XCTAssertTrue(reader.sent.isEmpty)
   }
   func testPersistenceFailurePreventsNetworkDispatch() async {
     let client = api()
