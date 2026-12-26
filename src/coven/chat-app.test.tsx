@@ -1875,6 +1875,27 @@ describe('handing off to another familiar', () => {
     expect(api.send).not.toHaveBeenCalled();
   });
 
+  it('keeps the draft and offers no retry when Coven archived the chat during a failed turn', async () => {
+    const api = runtime();
+    await ready(api);
+    const archived = { ...first, cliArchived: true };
+    vi.mocked(api.listSessions).mockResolvedValue([archived, second]);
+    vi.mocked(api.send).mockRejectedValueOnce(new Error('Coven archived this session.'));
+    draft('keep my words');
+    click('Send');
+    await waitFor(() => expect(screen.getByTestId('run-familiar')).toHaveTextContent('idle'));
+    expect(screen.getByRole('textbox')).toHaveValue('keep my words');
+    expect(screen.getByRole('textbox')).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Coven archived this session.');
+    expect(screen.queryByText('Try again')).toBeNull();
+    click('Send');
+    expect(api.send).toHaveBeenCalledOnce();
+    // The words are still there after a look at another familiar.
+    click('Other familiar');
+    click('First familiar');
+    expect(screen.getByRole('textbox')).toHaveValue('keep my words');
+  });
+
   it('rejects a handoff to a CLI-archived receiver', async () => {
     const api = runtime();
     vi.mocked(api.listSessions).mockResolvedValue([first, { ...second, cliArchived: true }]);

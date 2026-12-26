@@ -2803,3 +2803,38 @@ test('Stop preserves a resumed reader’s passage through a delayed sibling read
   await expect(composer).toHaveValue('Trace the second section.');
   await expect(composer).toBeFocused();
 });
+
+test('a draft survives Stop and the cursor returns once the saved chat is read', async ({
+  page,
+}) => {
+  await installRuntimeFixture(page, {
+    population: 2,
+    stream: [{ type: 'text_delta', text: 'The lower path is dry.' }],
+  });
+  await page.goto('/');
+  const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
+  await composer.fill('Check the lower path.');
+  await composer.press('Enter');
+  await expect(page.getByText('The lower path is dry.')).toBeVisible();
+  await page.keyboard.type('Pack the rope');
+  await page.evaluate(() => {
+    window.__fixtureReadDelayMs = 800;
+  });
+  await page.keyboard.press('Escape');
+  const checking = page.getByRole('button', { name: 'Send unavailable while checking saved chat' });
+  await expect(checking).toBeVisible();
+  // The field is off until Chat has read what was saved.
+  await expect(composer).toBeDisabled();
+  await expect(composer).toHaveValue('Pack the rope');
+  await expect(checking).toHaveCount(0);
+  await expect(composer).toBeFocused();
+  await page.keyboard.type(' too.');
+  await expect(composer).toHaveValue('Pack the rope too.');
+  expect(await page.evaluate(() => window.__covenFixture.inputs?.length)).toBe(1);
+  // The words belong to this familiar only.
+  const faces = page.locator('.coven-agent-row .coven-agent-face');
+  await faces.nth(1).click();
+  await expect(page.getByRole('textbox', { name: 'Message Familiar 1' })).toHaveValue('');
+  await faces.nth(0).click();
+  await expect(composer).toHaveValue('Pack the rope too.');
+});

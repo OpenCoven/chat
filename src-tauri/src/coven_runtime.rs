@@ -4677,7 +4677,10 @@ case "$*" in
   'sessions show wrong --json')
     while [ ! -s "$0.adapters" ] || [ ! -s "$0.engine" ]; do sleep 0.02; done
     echo '{"id":"wrong","harness":"coven-code","familiar_id":"other"}' ;;
-  *) exit 1 ;;
+  'sessions show shelved --json')
+    while [ ! -s "$0.adapters" ] || [ ! -s "$0.engine" ]; do sleep 0.02; done
+    echo '{"id":"shelved","harness":"coven-code","familiar_id":"finch","archived_at":"2026-12-21T13:45:00Z","project_root":"'"${0%/*}"'"}' ;;
+  *) echo "$*" >> "$0.unexpected"; exit 1 ;;
 esac
 "#,
         )
@@ -4703,6 +4706,12 @@ esac
         };
         reaped("adapters");
         reaped("engine");
+        // Coven's own archive refuses the turn here, before anything is dispatched (#1068).
+        let error = resume_preflight(&cli, "shelved", &input, &cancel).unwrap_err();
+        assert!(error.contains("Coven archived this session"));
+        reaped("adapters");
+        reaped("engine");
+        assert!(!cli.with_extension("unexpected").exists());
         thread::scope(|scope| {
             let pending = scope.spawn(|| resume_preflight(&cli, "held", &input, &cancel));
             let start = Instant::now();

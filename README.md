@@ -483,6 +483,8 @@ archived chats** in **Settings › Chats** to list archived ones instead. Restor
 list turns the archived view off and keeps the restored familiar selected, ready for a message.
 Archived history is preserved, and archive state survives refreshes and app restarts.
 
+Coven can also archive a session itself, outside Chat. Chat then shows that chat as read-only: you can still read its history and your unsent draft stays, but nothing can be sent to it. If the chat was archived in Chat too, **Restore chat** returns it to the list and it stays read-only.
+
 **Delete chat** asks for confirmation and is strictly app-local. It removes every saved transcript
 the chat is made of (Chat saves one per message you send), the attachments sent in the chat, and
 that chat's local draft. Once per launch, Chat also removes what chats deleted in v0.0.5 or
