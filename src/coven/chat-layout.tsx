@@ -108,7 +108,7 @@ import {
 import { type LoadRfb, ScreenViewer } from './screen-viewer';
 import { isApplePlatform, SettingsDialog, type SettingsSection } from './settings-dialog';
 import { SetupStep } from './setup-step';
-import { UpdatesPanel, useUpdateState } from './updates-panel';
+import { UpdatesPanel, useUpdateOffered } from './updates-panel';
 import { useNow } from './use-now';
 import { useViewportTier } from './viewport';
 import '../design/familiars-shell.css';
@@ -1168,7 +1168,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   // The open Settings section, or null while Settings is closed.
   const [settings, setSettings] = useState<SettingsSection | null>(null);
   const settingsOpener = useRef<HTMLElement | null>(null);
-  const update = useUpdateState();
+  const updateOffered = useUpdateOffered();
   const installFromMenu = useEffectEvent(() => {
     if (defaultUpdateStore.state().kind !== 'available') return;
     if (!settings) settingsOpener.current = activeControl();
@@ -2040,20 +2040,17 @@ export function ChatLayout(props: ChatLayoutProps) {
               <FamIconButton
                 icon="sliders-horizontal"
                 size="sm"
-                label={update.kind === 'available' ? 'Settings, update available' : 'Settings'}
+                label={updateOffered ? 'Settings, update available' : 'Settings'}
                 title={SETTINGS_HINT}
                 aria-keyshortcuts={SETTINGS_SHORTCUT}
                 aria-haspopup="dialog"
                 className={
-                  update.kind === 'available'
+                  updateOffered
                     ? 'coven-sidebar-settings coven-sidebar-settings--update'
                     : 'coven-sidebar-settings'
                 }
                 onClick={(event) =>
-                  openSettings(
-                    update.kind === 'available' ? 'about' : 'general',
-                    event.currentTarget,
-                  )
+                  openSettings(updateOffered ? 'about' : 'general', event.currentTarget)
                 }
               />
             </div>
