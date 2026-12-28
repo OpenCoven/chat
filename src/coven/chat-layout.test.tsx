@@ -851,6 +851,8 @@ describe('production Familiars layout', () => {
       scrollHeight: { configurable: true, value: 1000 },
       clientHeight: { configurable: true, value: 300 },
     });
+    transcript.scrollTop = 700;
+    fireEvent.scroll(transcript);
     transcript.scrollTop = 100;
     fireEvent.scroll(transcript);
     view.rerender(
@@ -1374,6 +1376,8 @@ describe('jump to latest', () => {
       scrollHeight: { configurable: true, value: 1000 },
       clientHeight: { configurable: true, value: 300 },
     });
+    transcript.scrollTop = 700;
+    fireEvent.scroll(transcript);
     transcript.scrollTop = 100;
     fireEvent.scroll(transcript);
     return { props, view, transcript };
@@ -1462,6 +1466,8 @@ describe('jump to latest', () => {
       scrollHeight: { configurable: true, value: 1000 },
       clientHeight: { configurable: true, value: 300 },
     });
+    transcript.scrollTop = 700;
+    fireEvent.scroll(transcript);
     transcript.scrollTop = 100;
     fireEvent.scroll(transcript);
     expect(screen.getByRole('button', { name: /Jump to latest/ })).toHaveTextContent(
@@ -1518,6 +1524,89 @@ describe('jump to latest', () => {
     height = 3000;
     view.rerender(chat('One', 'Two', 'Three', 'Four'));
     expect(transcript.scrollTop).toBe(3000);
+  });
+
+  describe('following a reply', () => {
+    /** A chat at its end, in a list whose size the test sets. */
+    function atTheEnd() {
+      const props = layoutProps();
+      const size = { content: 1000, list: 300 };
+      const texts = ['One'];
+      const chat = () => (
+        <ChatLayout
+          {...props}
+          messages={texts.map((text) => ({ id: text, role: 'assistant', text }))}
+        />
+      );
+      const view = render(chat());
+      const transcript = screen.getByRole('log');
+      let top = 0;
+      Object.defineProperties(transcript, {
+        scrollHeight: { configurable: true, get: () => size.content },
+        clientHeight: { configurable: true, get: () => size.list },
+        scrollTop: {
+          configurable: true,
+          get: () => top,
+          set: (to: number) => {
+            top = Math.max(0, Math.min(to, size.content - size.list));
+          },
+        },
+      });
+      const arrive = (text: string, height: number) => {
+        texts.push(text);
+        size.content += height;
+        view.rerender(chat());
+      };
+      arrive('Two', 100);
+      expect(transcript.scrollTop).toBe(800);
+      const overscroll = (to: number) => {
+        top = to;
+      };
+      return { transcript, size, arrive, overscroll };
+    }
+    const jump = () => screen.queryByRole('button', { name: /Jump to latest/ });
+
+    it('lets go when the reader moves up, before the browser has reported it', () => {
+      const { transcript, arrive } = atTheEnd();
+      transcript.scrollTop -= 25;
+      arrive('Three', 20);
+      expect(transcript.scrollTop).toBe(775);
+      expect(jump()).toBeNull();
+      arrive('Four', 200);
+      expect(transcript.scrollTop).toBe(775);
+      expect(jump()).toHaveTextContent('1 new message');
+    });
+
+    it('follows again once the reader comes back near the end', () => {
+      const { transcript, arrive } = atTheEnd();
+      transcript.scrollTop = 500;
+      fireEvent.scroll(transcript);
+      expect(jump()).not.toBeNull();
+      transcript.scrollTop = 750;
+      fireEvent.scroll(transcript);
+      expect(jump()).toBeNull();
+      arrive('Three', 200);
+      expect(transcript.scrollTop).toBe(1000);
+    });
+
+    it('keeps following when something above the composer makes the list shorter', () => {
+      const { transcript, size, arrive } = atTheEnd();
+      size.list = 150;
+      fireEvent.scroll(transcript);
+      expect(jump()).toBeNull();
+      arrive('Three', 200);
+      expect(transcript.scrollTop).toBe(1150);
+    });
+
+    it('keeps following through the bounce at the end of the list', () => {
+      const { transcript, arrive, overscroll } = atTheEnd();
+      overscroll(840);
+      fireEvent.scroll(transcript);
+      overscroll(810);
+      arrive('Three', 200);
+      expect(transcript.scrollTop).toBe(1000);
+      expect(jump()).toBeNull();
+    });
   });
 });
 
