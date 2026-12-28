@@ -105,6 +105,13 @@ export async function settled(s, timeout = 60_000) {
   );
 }
 
+/** Waits for the run to finish. It can still end in an error after its last words. */
+async function finished(s) {
+  await settled(s);
+  const errors = await s.css('.coven-error-text');
+  if (errors.length) throw new Stop(`The run failed: ${await errors[0].text()}`);
+}
+
 /** Sends through the real composer and waits for the reply's marker to render. */
 export async function send(s, familiar, text, role, name) {
   const composer = await composerOf(s, familiar);
@@ -134,7 +141,7 @@ export async function send(s, familiar, text, role, name) {
   );
   // The reply is on screen; wait for the run to settle so the next send is not a
   // follow-up, and so the next step doesn't act on messages about to be replaced.
-  await settled(s);
+  await finished(s);
 }
 
 async function reviewParts(s) {
@@ -1218,7 +1225,7 @@ export async function approvalRow(s, familiar) {
       120_000,
       250,
     );
-    await settled(s);
+    await finished(s);
     row.check('the allowed turn wrote the file', existsSync(allowedProof));
     row.expect('the dialog is gone', (await s.all('button', 'Allow once')).length, 0);
     row.check(
