@@ -1597,10 +1597,8 @@ export function ChatLayout(props: ChatLayoutProps) {
     id: props.sessionId,
     count: props.messages.length,
   });
-  // A layout effect, so the scroll lands with the new content. In between, a late report
-  // of an earlier scroll would find the end far away and take it for the reader leaving.
   // biome-ignore lint/correctness/useExhaustiveDependencies: live content changes height; letting go of a quotation is no reason to scroll.
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (reviewing) return;
     const previous = previousSession.current;
     if (previous.familiar !== props.familiarId || previous.id !== props.sessionId) {
