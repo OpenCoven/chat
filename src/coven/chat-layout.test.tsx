@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ScreenChannel, ScreenRelay } from '../lib/screen-relay';
 import {
@@ -1546,6 +1547,40 @@ describe('jump to latest', () => {
     expect(screen.queryByRole('button', { name: /Jump to latest/ })).not.toBeInTheDocument();
     expect(transcript.scrollTop).toBe(1000);
     expect(transcript).toHaveFocus();
+  });
+
+  it('keeps following when an earlier scroll is reported just as a message is drawn', () => {
+    /** Reports a scroll as soon as each update is on the page, as a browser can. */
+    function LateScroll() {
+      useLayoutEffect(() => {
+        fireEvent.scroll(screen.getByRole('log'));
+      });
+      return null;
+    }
+    const props = layoutProps();
+    const chat = (...texts: string[]) => (
+      <>
+        <ChatLayout
+          {...props}
+          messages={texts.map((text) => ({ id: text, role: 'assistant', text }))}
+        />
+        <LateScroll />
+      </>
+    );
+    const view = render(chat('One'));
+    const transcript = screen.getByRole('log');
+    let height = 1000;
+    Object.defineProperties(transcript, {
+      scrollHeight: { configurable: true, get: () => height },
+      clientHeight: { configurable: true, value: 300 },
+    });
+    view.rerender(chat('One', 'Two'));
+    height = 2000;
+    view.rerender(chat('One', 'Two', 'Three'));
+    expect(screen.queryByRole('button', { name: /Jump to latest/ })).not.toBeInTheDocument();
+    height = 3000;
+    view.rerender(chat('One', 'Two', 'Three', 'Four'));
+    expect(transcript.scrollTop).toBe(3000);
   });
 });
 
