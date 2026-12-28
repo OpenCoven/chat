@@ -620,6 +620,27 @@ describe('production Familiars layout', () => {
     expect(props.onFamiliar).toHaveBeenCalledWith('g');
   });
 
+  it('requires a file choice before Enter and restores focus after confirmation', () => {
+    const props = layoutProps();
+    const confirm = vi.fn();
+    render(
+      <ChatLayout
+        {...props}
+        ready
+        draft="replacement"
+        onConfirmFiles={confirm}
+        attachments={[{ id: 'file', name: 'notes.md', bytes: [65], needsReview: true }]}
+      />,
+    );
+    const input = screen.getByRole('textbox');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(props.onSend).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Use files' }));
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(input).toHaveFocus();
+  });
+
   it('uses file cards and a compact plus attachment affordance', () => {
     const onAttach = vi.fn();
     const { container } = render(
@@ -689,6 +710,32 @@ describe('production Familiars layout', () => {
     fireEvent.click(first);
     expect(await screen.findByText(/attach the original file again/)).toBeInTheDocument();
     expect(screen.queryByText('first contents')).toBeNull();
+  });
+
+  it('distinguishes a CLI archive from a local chat that can be restored', () => {
+    render(<ChatLayout {...layoutProps()} readOnly cliArchived ready={false} />);
+    expect(screen.getByText(/Coven archived this session/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Restore chat' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: /Message/ })).toBeDisabled();
+  });
+
+  it('explains the scope of local Restore when the CLI session is also archived', () => {
+    render(
+      <ChatLayout
+        {...layoutProps()}
+        readOnly
+        cliArchived
+        selectedArchived
+        onLifecycle={vi.fn()}
+        familiarId="f"
+        sessionId="s"
+        familiars={[{ id: 'f', name: 'Finch' }]}
+        sessions={[{ id: 's', familiarId: 'f', title: 'Notes', archived: true }]}
+      />,
+    );
+    expect(screen.getByText('Restore to sidebar · stays read-only')).toBeVisible();
+    expect(screen.queryByText(/restore to send/i)).toBeNull();
+    expect(screen.getByText('Archived in Coven')).toBeVisible();
   });
 
   it('keeps cancellation available while viewing an archived chat during a run', () => {
@@ -4614,6 +4661,16 @@ describe('composer stop key, running copy and details row', () => {
     expect(stop).toHaveTextContent('esc · stop');
   });
 
+  it('moves focus to the field when Escape stops the run from the Stop button', () => {
+    const props = running();
+    render(<ChatLayout {...props} />);
+    const stop = screen.getByRole('button', { name: 'Stop run' });
+    act(() => stop.focus());
+    fireEvent.keyDown(stop, { key: 'Escape' });
+    expect(props.onCancel).toHaveBeenCalledOnce();
+    expect(screen.getByRole('textbox', { name: 'Message Astra' })).toHaveFocus();
+  });
+
   it('stops the run on Escape while nothing editable has focus', () => {
     const props = running();
     render(<ChatLayout {...props} />);
@@ -4829,19 +4886,71 @@ describe('composer stop key, running copy and details row', () => {
     expect(props.onCancel).not.toHaveBeenCalled();
   });
 
-  it('puts focus back in the field after Escape stops the run from there', () => {
+  it.each([
+    // A click in the macOS window leaves focus on nothing; elsewhere the button takes it.
+    'nothing',
+    'the button',
+  ])('keeps the field ready while the run stops, after a click that focuses %s', (focused) => {
+    const props = running({ draft: 'next words' });
+    const { rerender } = render(<ChatLayout {...props} />);
+    const field = screen.getByRole('textbox', { name: 'Message Astra' });
+    // The control goes away with the run, so its focus moves to the field at once.
+    const stop = screen.getByRole('button', { name: 'Stop run' });
+    act(() => stop.focus());
+    if (focused === 'nothing') act(() => stop.blur());
+    fireEvent.click(stop);
+    expect(props.onCancel).toHaveBeenCalledOnce();
+    expect(field).toHaveFocus();
+    rerender(<ChatLayout {...props} cancelling />);
+    expect(field).toBeEnabled();
+    fireEvent.change(field, { target: { value: 'next words, more' } });
+    expect(props.onDraft).toHaveBeenCalledWith('next words, more');
+    // One Stop is enough, and nothing sends until the reply has settled.
+    expect(screen.getByRole('button', { name: 'Stop run' })).toBeDisabled();
+    fireEvent.keyDown(field, { key: 'Escape' });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(props.onCancel).toHaveBeenCalledOnce();
+    expect(props.onSend).not.toHaveBeenCalled();
+    rerender(<ChatLayout {...props} cancelling reconciling />);
+    expect(field).toBeEnabled();
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(props.onSend).not.toHaveBeenCalled();
+    rerender(<ChatLayout {...props} busy={false} />);
+    expect(field).toHaveFocus();
+  });
+
+  it('puts a history problem above the conversation and a turn’s problem below it', () => {
+    const props = running({
+      busy: false,
+      error: 'Something went wrong',
+      messages: [{ id: 'm', role: 'assistant' as const, text: 'The reply so far' }],
+    });
+    const { rerender } = render(<ChatLayout {...props} />);
+    const follows = () =>
+      Boolean(
+        screen.getByText('The reply so far').compareDocumentPosition(screen.getByRole('alert')) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+    expect(follows()).toBe(true);
+    rerender(<ChatLayout {...props} onReloadChat={vi.fn()} />);
+    expect(follows()).toBe(false);
+  });
+
+  it('puts focus back in the field after the stopped chat is read again', () => {
     const props = running();
     const { rerender } = render(<ChatLayout {...props} />);
     const field = screen.getByRole('textbox', { name: 'Message Astra' });
     act(() => field.focus());
     fireEvent.keyDown(field, { key: 'Escape' });
     expect(props.onCancel).toHaveBeenCalledOnce();
-    // A browser drops focus from a field that's turned off; jsdom doesn't, and it
-    // ignores blur() on a disabled field, so focus leaves before the field turns off.
-    act(() => field.blur());
-    expect(document.body).toHaveFocus();
-    rerender(<ChatLayout {...props} cancelling />);
+    rerender(<ChatLayout {...props} cancelling reconciling loading />);
     expect(field).toBeDisabled();
+    // A browser drops focus from a field that turns off. jsdom doesn't, and it
+    // ignores blur() there, so a control that goes away takes the focus with it.
+    const passing = document.body.appendChild(document.createElement('button'));
+    passing.focus();
+    passing.remove();
+    expect(document.body).toHaveFocus();
     rerender(<ChatLayout {...props} busy={false} cancelling={false} />);
     expect(field).toBeEnabled();
     expect(field).toHaveFocus();

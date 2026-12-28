@@ -72,8 +72,10 @@ export type ComposerProps = Readonly<{
   allowAttachmentOnly?: boolean;
   running?: boolean;
   /** Let the reader edit while submission is temporarily unavailable. */
-  sendBlocked?: boolean | undefined;
+  sendBlocked?: 'checking' | 'files' | undefined;
   onStop?: () => void;
+  /** Stop was asked for. The control waits; the draft stays editable. */
+  stopping?: boolean;
   density?: Density;
   className?: string;
   /** Who the draft is addressed to; shown as the field's label. */
@@ -122,8 +124,9 @@ export function Composer({
   onSend,
   allowAttachmentOnly = false,
   running = false,
-  sendBlocked = false,
+  sendBlocked,
   onStop,
+  stopping = false,
   density = 'default',
   className,
   label = 'Message',
@@ -168,7 +171,8 @@ export function Composer({
       if (running) {
         return;
       }
-      if (ready) {
+      // A held key that started on another control isn't a request to send.
+      if (ready && !event.repeat) {
         onSend?.();
       }
     }
@@ -279,13 +283,15 @@ export function Composer({
           <SendControl
             running={running}
             density={density}
-            disabled={disabled || (!running && !ready)}
+            disabled={disabled || (running ? stopping : !ready)}
             onSend={onSend}
             onStop={onStop}
             options={commands}
             onSelectOption={onSelectCommand}
             iconOnly={sendIcon}
-            sendLabel={sendBlocked ? 'Send unavailable while checking saved chat' : undefined}
+            sendLabel={
+              sendBlocked === 'checking' ? 'Send unavailable while checking saved chat' : undefined
+            }
             stopShortcut={stopOnEscape && onStop ? ESCAPE_SHORTCUT : undefined}
           />
         </div>

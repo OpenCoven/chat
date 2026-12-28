@@ -138,6 +138,7 @@ export type ChatLayoutProps = Readonly<{
   messages: readonly ChatMessage[];
   onReadAttachment?: ((source: AttachmentSource) => Promise<string>) | undefined;
   attachments?: readonly ChatAttachment[];
+  onConfirmFiles?: () => void;
   attaching?: boolean;
   onAttach?: (files: File[]) => void;
   onRemoveAttachment?: (id: string) => void;
@@ -154,6 +155,7 @@ export type ChatLayoutProps = Readonly<{
   connected: boolean;
   /** The install step Coven reported as missing, shown while it is not connected. */
   setup?: CovenSetupStep | undefined;
+  cliArchived?: boolean;
   readOnly?: boolean;
   selectedArchived?: boolean;
   archivedFilter?: boolean;
@@ -1407,17 +1409,20 @@ export function ChatLayout(props: ChatLayoutProps) {
   const elapsed = props.busy && props.runStartedAt ? formatElapsed(now - props.runStartedAt) : '';
   const workspace = session?.projectRoot || familiar?.workspace;
   const workspaceLabel = session?.projectRoot ? 'Chat project' : 'Familiar workspace';
-  const composerDisabled =
-    !props.ready || props.loading || props.cancelling || props.attaching || props.readOnly;
+  const reviewFiles = props.attachments?.some((file) => file.needsReview);
+  // Stopping doesn't turn the field off: the next words may already be on their way.
+  const composerDisabled = !props.ready || props.loading || props.attaching || props.readOnly;
   const approval = props.approvals?.find((item) => item.familiarId === props.familiarId);
   // Allow starts a run, so it waits for the same things a message would.
-  const allowUnavailable = props.readOnly
-    ? 'Restore this archived chat to allow this.'
-    : props.busy
-      ? 'Allow once is available when the current run ends.'
-      : !props.ready || props.loading
-        ? 'Allow once is available when this chat has loaded.'
-        : '';
+  const allowUnavailable = props.cliArchived
+    ? 'This session is archived in Coven.'
+    : props.readOnly
+      ? 'Restore this archived chat to allow this.'
+      : props.busy
+        ? 'Allow once is available when the current run ends.'
+        : !props.ready || props.loading
+          ? 'Allow once is available when this chat has loaded.'
+          : '';
   // The same gate as the header's refresh control.
   const refreshBlocked = Boolean(props.busy || props.loading || props.lifecycleBusy);
   const transcriptRef = useRef<HTMLDivElement>(null);
@@ -1481,8 +1486,8 @@ export function ChatLayout(props: ChatLayoutProps) {
     field?.focus();
     field?.scrollIntoView?.({ block: 'nearest' });
   }, []);
-  // The field turns off while a run stops and while the chat is read again after a
-  // run, and that drops focus. If the field had it, give it back when the field comes
+  // The field turns off while a different saved chat is read, such as after a run,
+  // and that drops focus. If the field had it, give it back when the field comes
   // on again, unless focus has already gone somewhere else. Chromium takes focus off
   // a field the moment it's disabled, so this reads focus before that commit.
   const giveFocusBack = useRef(false);
@@ -1618,6 +1623,7 @@ export function ChatLayout(props: ChatLayoutProps) {
     props.verifiedParent,
     props.busy,
     props.loading,
+    props.error,
     reviewing,
   ]);
   useEffect(() => {
@@ -1704,7 +1710,20 @@ export function ChatLayout(props: ChatLayoutProps) {
   // then the find bar, wherever focus is. Only then does it stop a run, and only
   // this chat's: a run in another chat stays with its own Stop control.
   useWindowEscape(findOpen && !scrim, closeFind);
-  useWindowEscape(runHere && !checking && !props.cancelling && !scrim && !findOpen, props.onCancel);
+  function stopRun() {
+    // The Stop control goes away with the run, so its focus goes to the field at once.
+    // WebKit never focuses a clicked button: there, focus is on nothing.
+    const active = document.activeElement;
+    const field = composerRef.current;
+    if (
+      !active ||
+      active === document.body ||
+      field?.closest('[data-slot="composer"]')?.contains(active)
+    )
+      field?.focus();
+    props.onCancel();
+  }
+  useWindowEscape(runHere && !checking && !props.cancelling && !scrim && !findOpen, stopRun);
   function stepFind(direction: 1 | -1) {
     if (!matches.length) return;
     setFindAt(
@@ -1805,6 +1824,47 @@ export function ChatLayout(props: ChatLayoutProps) {
   useLayoutEffect(() => {
     rowActions.current = { chooseFamiliar, moveRowFocus };
   });
+  // A turn's error follows that turn. One about loading history belongs at the top,
+  // by the control that asked for it.
+  const historyError = Boolean(props.onReloadChat);
+  const errorCard = props.error ? (
+    <div
+      className="coven-error"
+      role="alert"
+      ref={errorRef}
+      tabIndex={unavailableReason ? -1 : undefined}
+      aria-labelledby={nameAlertForOrca ? errorTextId : undefined}
+    >
+      {/* A paragraph, not a span: WebKitGTK gave AT-SPI a span laid out
+                    as a flex item without its text, so on Linux the alert held
+                    only its Copy error button (native run 43006448055). */}
+      <p className="coven-error-text" id={errorTextId}>
+        {props.error}
+      </p>
+      {props.onReloadChat && !props.loading ? (
+        <FamButton size="sm" className="coven-error-retry" onClick={props.onReloadChat}>
+          Reload chat
+        </FamButton>
+      ) : null}
+      <CopyButton className="coven-error-copy" text={props.error} label="Copy error" />
+      {props.onRetry && !composerDisabled && (props.draft.trim() || props.attachments?.length) ? (
+        <FamButton size="sm" className="coven-error-retry" onClick={() => props.onRetry?.(run)}>
+          Try again
+        </FamButton>
+      ) : null}
+      {props.onDismissError ? (
+        <button
+          type="button"
+          className="coven-error-dismiss"
+          aria-label="Dismiss error"
+          title="Dismiss"
+          onClick={props.onDismissError}
+        >
+          <Icon name="x" size={12} />
+        </button>
+      ) : null}
+    </div>
+  ) : null;
   return (
     <ShellProviders shell={shellRef} preferences={preferences}>
       <div
@@ -2169,6 +2229,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                 id={session.id}
                 title={session.title}
                 archived={Boolean(props.selectedArchived)}
+                cliArchived={Boolean(props.cliArchived)}
                 disabled={
                   props.busy ||
                   props.loading ||
@@ -2341,51 +2402,8 @@ export function ChatLayout(props: ChatLayoutProps) {
                   )}
                 </div>
               ) : null}
-              {props.error ? (
-                <div
-                  className="coven-error"
-                  role="alert"
-                  ref={errorRef}
-                  tabIndex={unavailableReason ? -1 : undefined}
-                  aria-labelledby={nameAlertForOrca ? errorTextId : undefined}
-                >
-                  {/* A paragraph, not a span: WebKitGTK gave AT-SPI a span laid out
-                    as a flex item without its text, so on Linux the alert held
-                    only its Copy error button (native run 43006448055). */}
-                  <p className="coven-error-text" id={errorTextId}>
-                    {props.error}
-                  </p>
-                  {props.onReloadChat && !props.loading ? (
-                    <FamButton size="sm" className="coven-error-retry" onClick={props.onReloadChat}>
-                      Reload chat
-                    </FamButton>
-                  ) : null}
-                  <CopyButton className="coven-error-copy" text={props.error} label="Copy error" />
-                  {props.onRetry &&
-                  !composerDisabled &&
-                  (props.draft.trim() || props.attachments?.length) ? (
-                    <FamButton
-                      size="sm"
-                      className="coven-error-retry"
-                      onClick={() => props.onRetry?.(run)}
-                    >
-                      Try again
-                    </FamButton>
-                  ) : null}
-                  {props.onDismissError ? (
-                    <button
-                      type="button"
-                      className="coven-error-dismiss"
-                      aria-label="Dismiss error"
-                      title="Dismiss"
-                      onClick={props.onDismissError}
-                    >
-                      <Icon name="x" size={12} />
-                    </button>
-                  ) : null}
-                </div>
-              ) : null}
               {props.loading ? <ThinkingIndicator label="Loading conversation" /> : null}
+              {historyError ? errorCard : null}
               <ReadingPosition
                 transcript={transcriptRef}
                 reading={showLatest && !reviewing}
@@ -2416,6 +2434,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                   onOpenFamiliar={onOpenFamiliar}
                 />
               </LinkReviewContext.Provider>
+              {historyError ? null : errorCard}
               {props.budget?.unfinished ? (
                 <div className="coven-notice coven-history-notice" aria-live="polite">
                   <p>
@@ -2535,13 +2554,30 @@ export function ChatLayout(props: ChatLayoutProps) {
               )}
               {props.readOnly && (
                 <p className="coven-composer-note">
-                  This familiar chat is archived. Restore it to continue the conversation.
+                  {props.cliArchived
+                    ? 'Coven archived this session. You can read it here or choose another familiar.'
+                    : 'This familiar chat is archived. Restore it to continue the conversation.'}
                 </p>
               )}
               {props.busy && !checking && composerDisabled && (
                 <div className="coven-run-actions">
                   <FamButton size="sm" onClick={props.onCancel} disabled={props.cancelling}>
                     Stop run
+                  </FamButton>
+                </div>
+              )}
+              {reviewFiles && !props.busy && (
+                <div className="coven-file-review">
+                  <output>Use the previous files with this draft?</output>
+                  <FamButton
+                    size="sm"
+                    disabled={composerDisabled}
+                    onClick={() => {
+                      props.onConfirmFiles?.();
+                      composerRef.current?.focus();
+                    }}
+                  >
+                    Use files
                   </FamButton>
                 </div>
               )}
@@ -2569,7 +2605,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                   minRows={1}
                   attachmentIcon="plus"
                   sendIcon
-                  stopOnEscape={runHere && !checking}
+                  stopOnEscape={runHere && !checking && !props.cancelling}
                   value={props.draft}
                   onValueChange={props.onDraft}
                   label={composer.label}
@@ -2590,17 +2626,9 @@ export function ChatLayout(props: ChatLayoutProps) {
                       }
                     : {})}
                   running={props.busy && !checking && !composerDisabled}
-                  sendBlocked={checking}
-                  onStop={() => {
-                    // The Stop control goes away with the run, so its focus comes here too.
-                    if (
-                      composerRef.current
-                        ?.closest('[data-slot="composer"]')
-                        ?.contains(document.activeElement)
-                    )
-                      giveFocusBack.current = true;
-                    props.onCancel();
-                  }}
+                  stopping={props.cancelling}
+                  sendBlocked={checking ? 'checking' : reviewFiles ? 'files' : undefined}
+                  onStop={stopRun}
                   allowAttachmentOnly
                   attachments={(props.attachments ?? []).map((file) => ({
                     id: file.id,
@@ -2732,7 +2760,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                       line was permanent noise under the composer. */}
                     {props.attaching ? (
                       <p className="coven-attachment-note">Reading files…</p>
-                    ) : props.attachments?.length ? (
+                    ) : props.attachments?.length && !reviewFiles ? (
                       <p className="coven-attachment-note">Text/code · 4 files max · 64 KiB each</p>
                     ) : null}
                   </>
@@ -2882,9 +2910,11 @@ export function ChatLayout(props: ChatLayoutProps) {
                         <span className="fr-row-label">Chat</span>
                         <span className="fr-row-value">
                           {session
-                            ? session.archived
-                              ? 'Archived'
-                              : 'Active'
+                            ? props.cliArchived
+                              ? 'Archived in Coven'
+                              : session.archived
+                                ? 'Archived'
+                                : 'Active'
                             : runHere && checking
                               ? 'Checking saved chat'
                               : runHere

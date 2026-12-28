@@ -677,9 +677,9 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
         tabIndex={-1}
       >
         <p>
-          Ask {name} to look into something in a project. {name} reads only the files and folders
-          you choose, and gets no tools to change files or run commands. What {name} reads goes to
-          Anthropic, which bills your API key.
+          Ask {name} to look into something in a project. Choose which files and folders the model
+          can request through Coven. It gets no editing or command tools. Anthropic receives the
+          content read and bills your API key.
         </p>
         {/* Before the first mission: how one goes, in three steps. No sample missions. */}
         {ready && !listing && none && !reviewing ? (
@@ -687,7 +687,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
             <li>
               Say what {name} should look into, and choose what {name} may read.
             </li>
-            <li>Review exactly what will be sent. Nothing is sent before Send mission.</li>
+            <li>Review the request and allowed paths. Nothing is sent before Send mission.</li>
             <li>Follow the mission below, where Coven says how it ended.</li>
           </ol>
         ) : null}
@@ -764,6 +764,13 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
                   </li>
                 ))}
               </ul>
+            </div>
+            <div className="coven-mission-boundary">
+              <strong>Scoped read</strong>
+              <span>
+                Claude Code runs under your Mac account. This mission has no OS sandbox for files,
+                processes or network access.
+              </span>
             </div>
             <div className="fr-row">
               <span className="fr-row-label">Goes to</span>

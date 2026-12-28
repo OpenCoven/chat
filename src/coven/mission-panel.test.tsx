@@ -216,6 +216,8 @@ describe('Missions tab', () => {
     const review = screen.getByRole('region', { name: 'Review mission' });
     expect(review).toHaveTextContent('Read the last CI log.');
     expect(review).toHaveTextContent('Sage, version 4');
+    expect(within(review).getByText('Scoped read')).toBeVisible();
+    expect(within(review).getByText(/runs under your Mac account/)).toBeVisible();
     expect(review).toHaveTextContent(REVISION);
     expect(review).toHaveTextContent('/work/chat');
     expect(review).toHaveTextContent('README.md');
