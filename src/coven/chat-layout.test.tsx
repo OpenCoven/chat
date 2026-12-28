@@ -4816,6 +4816,25 @@ describe('composer stop key, running copy and details row', () => {
     expect(details.getByTitle('/a/b/c/d/e')).toHaveTextContent('Familiar workspace');
   });
 
+  it('does not claim full access for an Antigravity chat', () => {
+    const chat = (harness: string) => (
+      <ChatLayout
+        {...running({ busy: false })}
+        sessionId="existing"
+        sessions={[{ id: 'existing', title: 'Astra', harness, familiarId: 'f' }]}
+      />
+    );
+    const { rerender } = render(chat('agy'));
+    const details = screen.getByRole('group', { name: 'Chat details' });
+    expect(details).toHaveTextContent("Astra · Can't run commands");
+    expect(details).not.toHaveTextContent('Full access');
+    expect(
+      within(details).getByTitle(/can change files .* Antigravity doesn't let it run commands/),
+    ).toBeInTheDocument();
+    rerender(chat('claude'));
+    expect(details).toHaveTextContent('Astra · Full access');
+  });
+
   it('shows the real familiar, access, harness, model and workspace under the composer', () => {
     const { rerender } = render(<ChatLayout {...running({ busy: false })} />);
     let details = within(screen.getByRole('group', { name: 'Chat details' }));

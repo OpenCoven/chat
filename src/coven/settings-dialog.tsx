@@ -433,7 +433,7 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
         <Row
           stacked
           label="Runs on"
-          hint={`A familiar's chat starts on this and keeps it from then on. Only Coven Code takes attached files.${preferences.harness === 'agy' || chatHarness === 'agy' ? " On Antigravity, a familiar doesn't remember earlier messages and can't run commands." : ''}`}
+          hint={`A familiar's chat starts on this and keeps it from then on. Only Coven Code takes attached files.${onAntigravity({ preferences, chatHarness }) ? " On Antigravity, a familiar doesn't remember earlier messages and can't run commands." : ''}`}
           control={
             <Segmented
               label="Runs on"
@@ -696,6 +696,14 @@ function PermissionLog({ onPermissionLog, familiarName }: SettingsDialogProps) {
   );
 }
 
+/** Whether the open chat, or the next one to start, runs on Antigravity. */
+function onAntigravity({
+  preferences,
+  chatHarness,
+}: Pick<SettingsDialogProps, 'preferences' | 'chatHarness'>): boolean {
+  return preferences.harness === 'agy' || chatHarness === 'agy';
+}
+
 function AccessSection(props: SettingsDialogProps) {
   return (
     <>
@@ -710,6 +718,8 @@ function FamiliarAccess({
   onRefresh,
   onRefreshProjectAccess,
   refreshDisabled,
+  preferences,
+  chatHarness,
 }: SettingsDialogProps) {
   const [query, setQuery] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -836,6 +846,9 @@ function FamiliarAccess({
         To edit grants, open the familiar's Projects tab in Coven Cave, then refresh project access
         here. Familiar chats can change files and run commands beyond these projects without asking
         for permission.
+        {onAntigravity({ preferences, chatHarness })
+          ? " On Antigravity, they can change files but can't run commands."
+          : ''}
       </p>
     </>
   );
