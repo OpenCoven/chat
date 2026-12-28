@@ -1583,7 +1583,24 @@ export function ChatLayout(props: ChatLayoutProps) {
     textareaRef: composerRef,
     disabled: Boolean(composerDisabled || props.busy),
   });
-  const nearBottom = useRef(true);
+  const following = useRef(true);
+  // Where the list was last seen. If it's anywhere else now, the reader moved it.
+  const lastTop = useRef(0);
+  /**
+   * Notes where the reader is, and returns the distance left to the end. Only moving up
+   * stops following: the end also moves away when the list grows or gets shorter, and a
+   * browser can report a scroll after that has happened.
+   */
+  const noteReader = (transcript: HTMLElement) => {
+    const top = transcript.scrollTop;
+    const end = transcript.scrollHeight - transcript.clientHeight;
+    const left = end - top;
+    if (top < lastTop.current - 1) following.current = false;
+    if (left <= 1 || (left <= 80 && top > lastTop.current + 1)) following.current = true;
+    // A list can bounce past its end. Coming back from there isn't moving up.
+    lastTop.current = Math.min(top, end);
+    return left;
+  };
   // Distance from the bottom to hold while older turns load above the reader.
   const keepFromBottom = useRef<{ distance: number; count: number } | null>(null);
   // Freeze the baseline only when leaving the bottom. Prepending older
@@ -1598,13 +1615,15 @@ export function ChatLayout(props: ChatLayoutProps) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: live content changes height; letting go of a quotation is no reason to scroll.
   useEffect(() => {
     if (reviewing) return;
+    const transcript = transcriptRef.current;
+    const left = transcript ? noteReader(transcript) : 0;
     const previous = previousSession.current;
     if (previous.familiar !== props.familiarId || previous.id !== props.sessionId) {
       keepFromBottom.current = null;
       if (previous.familiar !== props.familiarId || previous.id !== props.verifiedParent) {
-        nearBottom.current = true;
+        following.current = true;
         setSeenCount(null);
-      } else if (!nearBottom.current && props.messages.length < previous.count) {
+      } else if (!following.current && props.messages.length < previous.count) {
         // A bounded saved history can drop its oldest rows. Shift the
         // baseline by the same amount, without losing unread arrivals.
         const removed = previous.count - props.messages.length;
@@ -1616,18 +1635,22 @@ export function ChatLayout(props: ChatLayoutProps) {
       id: props.sessionId,
       count: props.messages.length,
     };
-    const transcript = transcriptRef.current;
+    if (!following.current && left > 80)
+      setSeenCount((count) => count ?? Math.min(previous.count, props.messages.length));
     const held = keepFromBottom.current;
     if (transcript && held && !props.loading) {
       transcript.scrollTop = transcript.scrollHeight - held.distance;
+      lastTop.current = transcript.scrollTop;
       keepFromBottom.current = null;
       const added = Math.max(0, props.messages.length - held.count);
       if (added) setSeenCount((count) => (count === null ? null : count + added));
       return;
     }
-    if (transcript && nearBottom.current && !quote.holding)
+    if (transcript && following.current && !quote.holding) {
       // With no messages there is no end to follow; what's wrong comes first.
       transcript.scrollTop = props.messages.length ? transcript.scrollHeight : 0;
+      lastTop.current = transcript.scrollTop;
+    }
   }, [
     props.messages,
     props.sessionId,
@@ -2312,10 +2335,9 @@ export function ChatLayout(props: ChatLayoutProps) {
             tabIndex={0}
             onScroll={(event) => {
               const transcript = event.currentTarget;
-              nearBottom.current =
-                transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop <= 80;
-              if (nearBottom.current) setSeenCount(null);
-              else setSeenCount((count) => count ?? props.messages.length);
+              const left = noteReader(transcript);
+              if (following.current) setSeenCount(null);
+              else if (left > 80) setSeenCount((count) => count ?? props.messages.length);
             }}
           >
             <div className="fr-column">
@@ -2340,7 +2362,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                   <FamButton
                     size="sm"
                     onClick={() => {
-                      nearBottom.current = true;
+                      following.current = true;
                       setVisits([]);
                       setSeenCount(null);
                       transcriptRef.current?.focus();
@@ -2525,7 +2547,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                       transcript.scrollTop = transcript.scrollHeight;
                       transcript.focus({ preventScroll: true });
                     }
-                    nearBottom.current = true;
+                    following.current = true;
                     setSeenCount(null);
                   }}
                 >
