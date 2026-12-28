@@ -231,6 +231,10 @@ export function ChatApp({
     settled: boolean;
     /** What its chat showed when the reader left it, to show again on return. */
     left?: { id: string; depth: number; events: CovenRunEvent[]; partial: boolean };
+    /** The chat its reply is going into, once Coven has said so. */
+    session?: string;
+    /** The chat it started from was asked for after that, and refused. */
+    unread?: boolean;
   } | null>(null);
 
   // Publish the lock with the selection. Waiting for the read effect exposes
@@ -583,6 +587,14 @@ export function ChatApp({
       })
       .catch((failure: unknown) => {
         if (readId.current !== request) return;
+        // Coven won't read the chat a running reply has moved on from. The reply is
+        // on screen, and its end reads the chat that holds both.
+        const run = activeRun.current;
+        const here = navigationRef.current;
+        if (run?.key === draftKey(here) && run.session && run.session !== here.sessionId) {
+          run.unread = true;
+          return;
+        }
         const text = errorText(failure);
         setError({ history: text });
       })
@@ -895,8 +907,11 @@ export function ChatApp({
     answeredHere.current.add(approval.id);
     try {
       await runtime.decline(approval.id);
-      // The chat now carries a line saying so.
-      setReads((value) => value + 1);
+      // The chat now carries a line saying so. One opened since then doesn't, and
+      // opening this one again reads it. A run started since then reads it at its end.
+      const here = navigationRef.current;
+      if (here.familiarId === approval.familiarId && activeRun.current?.key !== draftKey(here))
+        setReads((value) => value + 1);
     } catch (failure) {
       setError(errorText(failure));
     } finally {
@@ -1105,7 +1120,7 @@ export function ChatApp({
           ((event.type === 'system' && event.subtype === 'init') || event.type === 'result') &&
           typeof event.session_id === 'string'
         )
-          streamedSession = event.session_id;
+          run.session = streamedSession = event.session_id;
         flush ??= setTimeout(() => {
           flush = null;
           publish([], '', nextFrame());
@@ -1207,6 +1222,14 @@ export function ChatApp({
                   archivedRef.current,
                 ),
               );
+              // Refused during the run, yet still the current chat: ask again.
+              const { familiarId, sessionId } = navigationRef.current;
+              if (
+                run.unread &&
+                familiarId === current.familiarId &&
+                sessionId === current.sessionId
+              )
+                setReads((value) => value + 1);
             } else {
               const { read, depth: savedDepth } = saved;
               settledSession.current = { id: read.session.id, depth: savedDepth };
