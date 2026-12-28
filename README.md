@@ -172,7 +172,7 @@ permissions. Without a configured registry and grants, Chat assumes no project a
 
 The composer is one framed box: the message field, then a toolbar with attach (**+**, in Coven
 Code chats) and **Add context** on the left and **Send** on the right, then a details row. The details row shows what
-Chat knows about where the message goes: the familiar and its access (**Full access**), the
+Chat knows about where the message goes: the familiar and its access (**Full access**, or **Can't run commands** on Antigravity), the
 harness the chat runs on, or that a new chat will start on, the model from
 **Settings › Model** (**Engine default** when none is set), and the reported chat project, or the
 familiar workspace when no chat project has been reported. This is observed context, not a
@@ -679,7 +679,7 @@ Open **Screen** in a familiar’s inspector. The desktop app lists **My devices*
 
 Every connection and reconnection starts in **View only**. Clear it to send keyboard and pointer input. Choose **Fit**, **Actual size** or **Expand** to adjust the display. Moving between inspector tabs or hiding the inspector preserves the same familiar’s session. Choosing another familiar, **Close screen** or closing the window ends it. Use **Disconnect** to stay on Screen and **Reconnect** to try again. A familiar cannot see or drive your screen. Engine work is tracked in [OpenCoven/coven-code#647](https://github.com/OpenCoven/coven-code/issues/647) and [OpenCoven/coven#1970](https://github.com/OpenCoven/coven/issues/1970).
 
-Only a selected Tailscale Mac offers **Save sign-in on this computer**. After a successful connection, approve the system prompt to store it in the operating system’s password store. Chat asks again before using it on a verified connection. Use **Forget sign-in** even if the Mac is offline or has left the tailnet. Editing an address clears the sign-in fields. Chat does not write screen addresses, passwords, grants or tokens to browser storage. See the [security boundaries](SECURITY.md).
+Only a selected Tailscale Mac offers **Save sign-in on this computer**. After a successful connection, approve the system prompt to store it in the operating system’s password store. Chat asks again before using it on a verified connection. **Forget sign-in** works even if the Mac is offline. If the Mac is no longer listed, open **Saved sign-ins** and choose **Forget**. Editing an address clears the sign-in fields. Chat does not write screen addresses, passwords, grants or tokens to browser storage. See the [security boundaries](SECURITY.md).
 
 The native relay permits two screens at once, limits sends to 64 KiB and incoming WebSocket messages to 16 MiB, and refuses redirects. Direct Mac access requires an active tunnel, matching local and peer addresses, current Tailscale peer identity and Apple Remote Desktop authentication over RFB 3.7 or later 3.x. The tunnel protects VNC traffic. Socket setup and the initial direct protocol negotiation share a 15-second deadline. The viewer bounds the rest of the handshake to 30 seconds, pausing for user input or consent. Screen needs the desktop app.
 
