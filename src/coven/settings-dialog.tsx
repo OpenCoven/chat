@@ -433,7 +433,7 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
         <Row
           stacked
           label="Runs on"
-          hint="A familiar's chat starts on this and keeps it from then on. Only Coven Code takes attached files."
+          hint={`A familiar's chat starts on this and keeps it from then on. Only Coven Code takes attached files.${preferences.harness === 'agy' || chatHarness === 'agy' ? " On Antigravity, a familiar doesn't remember earlier messages and can't run commands." : ''}`}
           control={
             <Segmented
               label="Runs on"
