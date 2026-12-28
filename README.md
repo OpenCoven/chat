@@ -30,7 +30,7 @@ On Fedora, use the new AppImage directly if the old window could not open. On Ub
 
 This is early `0.x` software. Chat checks for updates and installs one only when you ask it to restart and update (see [Updates](#updates)). Versions through v0.1.2 can't update themselves, so install a newer one from the Releases page by hand. Check the release notes and verify your installer against that release's `SHA256SUMS`. The README describes current source; a published installer may not include changes merged after its tag.
 
-**Access matters:** familiar chats run with full access under your desktop user account. An ordinary message can change files and run commands beyond the familiar's workspace without an approval prompt. Declared project access does not limit the run. Read **Settings → Access** before sending work, including from a paired phone.
+**Access matters:** familiar chats run with full access under your desktop user account. An ordinary message can change files and run commands beyond the familiar's workspace without an approval prompt. The exception is Antigravity, which can change files but can't run commands. Declared project access does not limit the run. Read **Settings → Access** before sending work, including from a paired phone.
 
 ### Your first conversation
 
@@ -423,7 +423,7 @@ assistant replies. When a capability is unavailable, Chat says so instead of sim
 Installing Coven doesn't configure a model provider, so complete any provider setup your CLI needs
 before you start a run.
 
-New chats run on Coven's bundled `coven-code` engine unless **Settings › Model** says Codex, Claude Code, or Antigravity. Familiar chats run with full access under the desktop user's account, including sends from a paired iPhone. Familiars can change files and run commands without per-turn approval. The native runtime supports macOS, Linux, and Windows. Every run's process tree is contained (as a process group on macOS and Linux, and as a kill-on-close job on Windows), so **Stop** ends the Coven CLI together with everything it started.
+New chats run on Coven's bundled `coven-code` engine unless **Settings › Model** says Codex, Claude Code, or Antigravity. Familiar chats run with full access under the desktop user's account, including sends from a paired iPhone. Familiars can change files and run commands without per-turn approval, except on Antigravity, where they can change files but can't run commands. The native runtime supports macOS, Linux, and Windows. Every run's process tree is contained (as a process group on macOS and Linux, and as a kill-on-close job on Windows), so **Stop** ends the Coven CLI together with everything it started.
 
 The frozen SDK artifacts stay pinned. Chat doesn't expand their existing health and conformance
 contracts into undocumented chat methods, and the standalone runtime doesn't fall back to Cave.

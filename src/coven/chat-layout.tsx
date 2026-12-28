@@ -1345,6 +1345,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   );
   // Only Coven Code takes attached files; the host refuses them for the others.
   const onAttach = canAttach(run, chatHarness) ? props.onAttach : undefined;
+  // Coven 0.5.3 starts Antigravity without permission to run commands (#1127).
+  const editsOnly = (chatHarness ?? run.harness) === 'agy';
   const name = familiar?.name ?? 'Coven';
   // A run belongs to the familiar it was sent to, not to whichever is shown.
   const runFamiliarId = props.busy ? props.runFamiliarId || props.familiarId : '';
@@ -2707,14 +2709,21 @@ export function ChatLayout(props: ChatLayoutProps) {
                       {familiar ? (
                         <span
                           className="coven-composer-meta-item coven-composer-meta-familiar"
-                          title={`Messages run with full access: ${name} can change files and run commands under your user account without asking for permission.`}
+                          title={
+                            editsOnly
+                              ? `${name} can change files under your user account without asking for permission, but Antigravity doesn't let it run commands.`
+                              : `Messages run with full access: ${name} can change files and run commands under your user account without asking for permission.`
+                          }
                         >
                           <span className="coven-composer-meta-avatar" aria-hidden="true">
                             <FamiliarAvatar name={name} avatarUrl={familiar.avatarUrl} size={18} />
                           </span>
                           <span className="coven-composer-meta-text">{name}</span>
-                          <span className="coven-composer-meta-access" data-access="full">
-                            {' · Full access'}
+                          <span
+                            className="coven-composer-meta-access"
+                            data-access={editsOnly ? 'edits' : 'full'}
+                          >
+                            {editsOnly ? " · Can't run commands" : ' · Full access'}
                           </span>
                         </span>
                       ) : null}
