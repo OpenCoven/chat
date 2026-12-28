@@ -170,6 +170,24 @@ test('send waits out the saved-chat check, so the next step holds the final mess
   }
 });
 
+test('send reports a run that fails after its reply is on screen', async () => {
+  const { running, checking } = phases;
+  const failed = `${composerBox}${reply}<p class="coven-error-text">Engine stopped</p>`;
+  const { session, done } = windowShowing(running, running, checking, failed);
+  const css = session.css;
+  session.css = async (selector: string) =>
+    (await css(selector)).map((node) =>
+      Object.assign(node, { text: async () => node.textContent ?? '' }),
+    );
+  try {
+    await expect(
+      send(session, 'Astra', 'Where are the docs?', 'link', 'Handoff check'),
+    ).rejects.toThrow('The run failed: Engine stopped');
+  } finally {
+    done();
+  }
+});
+
 test('the quoted cell is not selected while its chat is still being checked', async () => {
   const container = document.createElement('div');
   document.body.append(container);
