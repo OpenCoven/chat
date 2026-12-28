@@ -153,8 +153,12 @@ export function ChatApp({
   const cliArchived = Boolean(selectedSession?.cliArchived);
   const chatUnavailable = selectedSession?.unavailable === true;
   const [events, setEvents] = useState<CovenRunEvent[]>([]);
+  const eventsRef = useRef(events);
+  eventsRef.current = events;
   // The host holds only the newest part of this chat's history; nothing failed.
   const [partial, setPartial] = useState(false);
+  const partialRef = useRef(partial);
+  partialRef.current = partial;
   // How far back the open chat has been read. Tied to the chat, so opening
   // another one starts from the usual budget again.
   const [history, setHistory] = useState<{ session: string; depth: number; parent?: string }>({
