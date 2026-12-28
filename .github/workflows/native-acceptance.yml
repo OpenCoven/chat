@@ -40,7 +40,7 @@ on:
         type: boolean
         default: false
       attachment_upgrade_run:
-        description: Optional CI run ID for this ref’s linux-bundle. Runs upgrade drills from v0.1.3, v0.1.9, v0.1.10 and v0.1.11. Set release too to test published bytes.
+        description: Optional CI run ID for this ref’s linux-bundle. Runs upgrade drills from v0.1.3, v0.1.9, v0.1.10, v0.1.11 and v0.1.12. Set release too to test published bytes.
         required: false
         type: string
       asking:
@@ -272,7 +272,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        baseline: ['0.1.3', '0.1.9', '0.1.10', '0.1.11']
+        baseline: ['0.1.3', '0.1.9', '0.1.10', '0.1.11', '0.1.12']
     env:
       ATTACHMENT_BASELINE: ${{ matrix.baseline }}
     if: inputs.attachment_upgrade_run != ''

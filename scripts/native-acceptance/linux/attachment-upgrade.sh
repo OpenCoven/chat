@@ -32,6 +32,11 @@ case "$ATTACHMENT_BASELINE" in
     deb_sha=b3717d957d379c0c0a1d5d10c26b1cc1248b93896df0757d4e65f52eb6182862
     cli_sha=cb2b7ee1abb4cd66c2af9bea9898f8e5d4a707e52122c045106f0177f080e88e
     ;;
+  0.1.12)
+    cli=0.5.3
+    deb_sha=5d11fc76c939a83469f54d58f841e2525b5a05ab0b1de6de364fa4345156f1ae
+    cli_sha=cb2b7ee1abb4cd66c2af9bea9898f8e5d4a707e52122c045106f0177f080e88e
+    ;;
   *) exit 2 ;;
 esac
 curl -fsSL --retry 3 -o published.deb "https://github.com/OpenCoven/chat/releases/download/v$ATTACHMENT_BASELINE/Coven.Chat_${ATTACHMENT_BASELINE}_amd64.deb"
