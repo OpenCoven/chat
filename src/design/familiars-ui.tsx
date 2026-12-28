@@ -1,30 +1,15 @@
-import {
-  type ButtonHTMLAttributes,
-  type CSSProperties,
-  type ReactNode,
-  useId,
-  useState,
-} from 'react';
+import { type ButtonHTMLAttributes, forwardRef, type ReactNode, useId, useState } from 'react';
 
 import { Icon, type IconName } from './minimal-icons';
 
 /**
- * The handful of primitives the Familiars Redesign v2 surface builds on.
- *
- * The design imports these from the Coven Cave design-system bundle
- * (`CovenCave.Button`, `IconButton`, `Segmented`, `ThinkingIndicator`). This
- * repository has no such bundle, so each is redrawn here with the same props
- * and the design's own overrides folded in, under `fr-*` class names.
+ * The shared controls: buttons, segmented choices, the thinking indicator and
+ * the disclosure. Fields are in controls.tsx, sheets in dialog.tsx, notices and
+ * empty states in inspector.tsx, small surfaces in surfaces.tsx. Every style is
+ * in familiars-shell.css; docs/design-authority.md says when to use which.
  */
 
 export type InspectorTab = 'overview' | 'recall' | 'activity' | 'handoffs' | 'missions' | 'screen';
-/**
- * Presence is declared here rather than derived from a fixture: the design
- * system is what the app renders, so its vocabulary must not depend on mock
- * data or on any caller.
- */
-export type Presence = 'available' | 'working' | 'offline';
-
 export const INSPECTOR_TABS: readonly InspectorTab[] = [
   'overview',
   'recall',
@@ -43,78 +28,37 @@ export function titleCase(value: string): string {
   return `${value.slice(0, 1).toUpperCase()}${value.slice(1)}`;
 }
 
-type AvatarProps = Readonly<{
-  initial: string;
-  size: 22 | 24 | 28 | 36;
-  /** Draw the presence dot in this state. */
-  presence?: Presence;
-  /** Pulse the dot when the familiar is available. */
-  live?: boolean;
-  /** The accent ring that marks the active familiar. */
-  ring?: boolean;
-  /** Sit on `--bg-hover` rather than `--bg-elevated`, for menus and popovers. */
-  elevated?: boolean;
-  /** Presence dot diameter in pixels. */
-  dot?: number;
-  /** The dot's border matches the surface it sits on. */
-  surface?: 'panel' | 'elevated';
-}>;
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'link';
 
-export function Avatar({
-  initial,
-  size,
-  presence,
-  live,
-  ring,
-  elevated,
-  dot = 10,
-  surface = 'panel',
-}: AvatarProps) {
-  const font = size >= 36 ? 14 : size >= 28 ? 12 : size >= 24 ? 11 : 10;
-  const style = { '--size': `${size}px`, '--font': `${font}px` } as CSSProperties;
-
-  return (
-    <span
-      className={cx('fr-avatar', ring && 'fr-avatar--ring', elevated && 'fr-avatar--elevated')}
-      style={style}
-      aria-hidden="true"
-    >
-      {initial}
-      {presence ? (
-        <span
-          className={cx(
-            'fr-presence',
-            live && presence === 'available' && 'fr-live',
-            surface === 'elevated' && 'fr-presence--elevated',
-          )}
-          data-presence={presence}
-          style={{ '--dot': `${dot}px` } as CSSProperties}
-        />
-      ) : null}
-    </span>
-  );
-}
-
-type FamButtonProps = ButtonHTMLAttributes<HTMLButtonElement> &
+export type FamButtonProps = ButtonHTMLAttributes<HTMLButtonElement> &
   Readonly<{
-    variant?: 'primary' | 'secondary' | 'ghost';
-    size?: 'xs' | 'sm' | 'md';
+    /** `primary` is the one action a view leads to; `danger` removes or stops something. */
+    variant?: ButtonVariant;
+    size?: 'sm' | 'md';
     leadingIcon?: IconName;
     fullWidth?: boolean;
+    /** The action is under way: the icon turns and the label stays readable. */
+    busy?: boolean;
   }>;
 
-export function FamButton({
-  variant = 'secondary',
-  size = 'md',
-  leadingIcon,
-  fullWidth,
-  className,
-  children,
-  type = 'button',
-  ...rest
-}: FamButtonProps) {
+export const FamButton = forwardRef<HTMLButtonElement, FamButtonProps>(function FamButton(
+  {
+    variant = 'secondary',
+    size = 'md',
+    leadingIcon,
+    fullWidth,
+    busy,
+    className,
+    children,
+    type = 'button',
+    ...rest
+  },
+  ref,
+) {
+  const icon = busy ? 'arrow-clockwise' : leadingIcon;
   return (
     <button
+      ref={ref}
       type={type}
       className={cx(
         'fr-btn',
@@ -123,50 +67,64 @@ export function FamButton({
         fullWidth && 'fr-btn--full',
         className,
       )}
+      data-busy={busy || undefined}
       {...rest}
     >
-      {leadingIcon ? (
+      {icon ? (
         <span className="fr-btn-icon" aria-hidden="true">
-          <Icon name={leadingIcon} size={size === 'xs' ? 11 : 13} />
+          <Icon name={icon} size={14} />
         </span>
       ) : null}
       {children}
     </button>
   );
-}
+});
 
-type FamIconButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> &
+type FamIconButtonProps = ButtonHTMLAttributes<HTMLButtonElement> &
   Readonly<{
     icon: IconName;
     /** The accessible name; also the tooltip unless `title` says otherwise. */
     label: string;
-    size?: 'sm' | 'md';
+    size?: 'xs' | 'sm' | 'md';
     /** Mirror the glyph, as the design does for the inspector's sidebar icon. */
     flip?: boolean;
+    /** Only text for assistive technology, such as a live region. */
+    children?: ReactNode;
   }>;
 
-export function FamIconButton({
-  icon,
-  label,
-  size = 'md',
-  flip,
-  className,
-  title,
-  type = 'button',
-  ...rest
-}: FamIconButtonProps) {
-  return (
-    <button
-      type={type}
-      className={cx('fr-icon-btn', `fr-icon-btn--${size}`, flip && 'fr-flip', className)}
-      aria-label={label}
-      title={title ?? label}
-      {...rest}
-    >
-      <Icon name={icon} size={size === 'sm' ? 15 : 16} />
-    </button>
-  );
-}
+const ICON_SIZE = { xs: 14, sm: 15, md: 16 } as const;
+
+export const FamIconButton = forwardRef<HTMLButtonElement, FamIconButtonProps>(
+  function FamIconButton(
+    { icon, label, size = 'md', flip, className, title, type = 'button', children, ...rest },
+    ref,
+  ) {
+    return (
+      <button
+        ref={ref}
+        type={type}
+        className={cx('fr-icon-btn', `fr-icon-btn--${size}`, flip && 'fr-flip', className)}
+        aria-label={label}
+        title={title ?? label}
+        {...rest}
+      >
+        <Icon name={icon} size={ICON_SIZE[size]} />
+        {children}
+      </button>
+    );
+  },
+);
+
+/**
+ * A whole row, card or title that can be pressed. It brings the pointer, focus
+ * ring and disabled state; what is inside, and how it is laid out, is the
+ * caller's own class.
+ */
+export const RowButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement>>(
+  function RowButton({ className, type = 'button', ...rest }, ref) {
+    return <button ref={ref} type={type} className={cx('fr-row-btn', className)} {...rest} />;
+  },
+);
 
 type SegmentedProps<T extends string> = Readonly<{
   options: readonly T[];
@@ -174,6 +132,8 @@ type SegmentedProps<T extends string> = Readonly<{
   onChange: (value: T) => void;
   getLabel: (value: T) => string;
   label: string;
+  /** `tabs` draws a line under the current one, for switching a panel's contents. */
+  variant?: 'segmented' | 'tabs';
 }>;
 
 /**
@@ -189,9 +149,10 @@ export function Segmented<T extends string>({
   onChange,
   getLabel,
   label,
+  variant = 'segmented',
 }: SegmentedProps<T>) {
   return (
-    <fieldset aria-label={label} className="fr-segmented">
+    <fieldset aria-label={label} className={cx('fr-segmented', `fr-segmented--${variant}`)}>
       {options.map((option) => (
         <button
           key={option}

@@ -58,7 +58,7 @@ pub(crate) const TRANSCRIPT_LIMIT: usize = OUTPUT_LIMIT + 256 * 1024;
 const ERROR_LIMIT: usize = 8192;
 pub(crate) const RUN_ACTIVE: &str =
     "A Coven run is already active. Cancel it or wait for completion.";
-pub(crate) const RUN_CANCELLED: &str = "Coven run cancelled.";
+pub(crate) const RUN_CANCELLED: &str = "You stopped this run.";
 const TIMED_OUT: &str = "Coven operation timed out.";
 pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(20);
 /// How long one message may run. Chat runs one message at a time across every

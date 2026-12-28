@@ -1,0 +1,30 @@
+.coven-runtime {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+/* What Chat found, under the button that looked. */
+.coven-runtime-found {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 4px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--type-small);
+  overflow-wrap: anywhere;
+}
+
+.coven-runtime-found p {
+  margin: 0;
+}
+
+.coven-runtime-found .coven-runtime-failed {
+  color: var(--color-danger);
+}
+
+.coven-runtime-copy {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}

@@ -1,5 +1,6 @@
 import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref, useId } from 'react';
 
+import { RowButton } from '../design/familiars-ui';
 import { Icon } from '../design/minimal-icons';
 import { AttachmentChip, type AttachmentState } from './attachment-chip';
 import { Button } from './button';
@@ -86,6 +87,8 @@ export type ComposerProps = Readonly<{
   /** Runs before the composer's own key handling; call `preventDefault` to claim a key. */
   onKeyDown?: (event: ReactKeyboardEvent<HTMLTextAreaElement>) => void;
   onAttach?: () => void;
+  /** Files can't be added right now. The control keeps its place, greyed out. */
+  attachDisabled?: boolean;
   attachmentIcon?: 'paperclip' | 'plus';
   /** Opens the host's inline command menu (the same list the caret offers). */
   onOpenCommands?: () => void;
@@ -135,6 +138,7 @@ export function Composer({
   textareaProps,
   onKeyDown,
   onAttach,
+  attachDisabled = false,
   attachmentIcon = 'paperclip',
   onOpenCommands,
   commands,
@@ -241,7 +245,7 @@ export function Composer({
               size="icon"
               aria-label="Attach file"
               title="Attach"
-              disabled={disabled}
+              disabled={disabled || attachDisabled}
               onClick={onAttach}
             >
               <Icon name={attachmentIcon} size={15} />
@@ -265,8 +269,7 @@ export function Composer({
         </div>
         <span className="oc-composer-spacer" />
         {warning ? (
-          <button
-            type="button"
+          <RowButton
             className="oc-composer-warning"
             title={warning.title}
             disabled={disabled}
@@ -274,7 +277,7 @@ export function Composer({
           >
             <span className="oc-composer-warning-dot" aria-hidden="true" />
             {warning.label}
-          </button>
+          </RowButton>
         ) : null}
         <div className="oc-composer-footer">
           <span className="oc-composer-hint">

@@ -30,7 +30,7 @@ test('first run: set up Coven, create a familiar, and keep its first reply', asy
     await expect(
       page
         .getByRole('region', { name: 'Model sign-in' })
-        .getByText('curl -fsSL https://claude.ai/install.sh | bash'),
+        .getByText('Sign in with Claude or ChatGPT once the engine is ready.'),
     ).toBeVisible();
     await expect(
       page
@@ -48,6 +48,12 @@ test('first run: set up Coven, create a familiar, and keep its first reply', asy
     );
     await expect(page.getByRole('region', { name: 'Coven engine' })).toContainText('Installed.');
     expect((await hostCalls(page)).filter((call) => call === 'setup_run')).toHaveLength(2);
+    // Signing in is next, so the way to use a Claude subscription is spelled out now.
+    await expect(
+      page
+        .getByRole('region', { name: 'Model sign-in' })
+        .getByText('curl -fsSL https://claude.ai/install.sh | bash'),
+    ).toBeVisible();
     // Only sign-in and a familiar are missing, which never block a working setup.
     await expect(page.getByRole('button', { name: 'Continue to Chat' })).toBeVisible();
   });

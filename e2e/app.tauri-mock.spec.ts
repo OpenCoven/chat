@@ -592,7 +592,7 @@ test('sends actual attachment bytes and retains them after cancellation', async 
     attachments: [{ name: 'context.md', bytes: Array.from(Buffer.from('Actual context bytes.')) }],
   });
   await page.getByRole('button', { name: 'Stop run', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('cancelled');
+  await expect(page.getByRole('alert')).toContainText('You stopped this run.');
   await expect(page.getByRole('region', { name: 'Message composer' })).toContainText('context.md');
   await expect(page.getByRole('region', { name: 'Message composer' })).toContainText('21 bytes');
   await page.getByRole('button', { name: 'Remove context.md' }).click();
@@ -771,7 +771,7 @@ test('cancellation retains the submitted draft instead of pretending success', a
   await composer.fill('Keep this draft after cancellation');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await page.getByRole('button', { name: 'Stop run', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('cancelled');
+  await expect(page.getByRole('alert')).toContainText('You stopped this run.');
   await expect(composer).toHaveValue('Keep this draft after cancellation');
   expect(await page.evaluate(() => window.__covenFixture.calls)).toContain('coven_runtime_cancel');
 });
@@ -1078,7 +1078,7 @@ test('keeps cancellation available after switching to another familiar', async (
     .locator('.coven-agent-face')
     .click();
   await expect(composer).toHaveValue('Keep the running familiar draft');
-  await expect(page.getByRole('alert')).toContainText('cancelled');
+  await expect(page.getByRole('alert')).toContainText('You stopped this run.');
   expect(await page.evaluate(() => window.__covenFixture.calls)).toContain('coven_runtime_cancel');
   expect(
     await page.evaluate(() => ({
@@ -1102,7 +1102,7 @@ test.describe('empty transcript states', () => {
     ).toBeVisible();
     // Top bar, transcript and inspector must agree. Each of these used to read
     // "Coven" -- a portrait and a name for a familiar that does not exist.
-    await expect(page.locator('.fr-thread-empty-title')).toHaveText('No familiar selected');
+    await expect(page.locator('.fr-thread-empty-title')).toHaveText('Coven isn’t connected');
     await expect(page.getByRole('button', { name: 'No familiar selected' })).toBeDisabled();
     await expect(page.locator('.fr-inspector-kind')).toHaveText('No familiar selected');
     await expect(page.locator('.fr-inspector-name')).toHaveText('Coven CLI');
@@ -1114,6 +1114,17 @@ test.describe('empty transcript states', () => {
     );
   });
 
+  test('keeps Check again whole above the composer in the smallest window', async ({ page }) => {
+    await page.setViewportSize({ width: 480, height: 520 });
+    await installRuntimeFixture(page, false, undefined, 1, undefined, false, true);
+    await page.goto('/');
+    const again = page.getByRole('main').getByRole('button', { name: 'Check again' });
+    await expect(again).toBeVisible();
+    const button = await again.boundingBox();
+    const composer = await page.locator('.fr-composer-wrap').boundingBox();
+    expect(button && composer && button.y + button.height <= composer.y).toBe(true);
+  });
+
   test('asks for a selection when the runtime is healthy and nothing is chosen', async ({
     page,
   }) => {
@@ -1122,7 +1133,9 @@ test.describe('empty transcript states', () => {
     // With no familiars at all there is nothing to select, so the copy says
     // to configure one rather than pointing at an empty list.
     await expect(
-      page.getByText('No familiars are configured in Coven yet. Configure one, then refresh.'),
+      page.getByText(
+        'No familiars are configured in Coven yet. Reopen Chat to create one in setup, or create one in Coven and choose Check for familiars.',
+      ),
     ).toBeVisible();
     await expect(page.getByText(/Select a familiar from the sidebar/)).toHaveCount(0);
     // The regression this guards: `ready` is false here because nothing is
@@ -1188,12 +1201,12 @@ test('a new install opens on first-run setup, which names each missing step', as
   await expect(
     page.getByRole('region', { name: 'Coven engine' }).getByText('Install Coven first.'),
   ).toBeVisible();
-  // Claude Code is not installed in this fixture, so setup names its installer.
+  // Not its turn yet. Claude Code's installer waits, since ChatGPT may need no terminal.
+  const signIn = page.getByRole('region', { name: 'Model sign-in' });
   await expect(
-    page
-      .getByRole('region', { name: 'Model sign-in' })
-      .getByText('curl -fsSL https://claude.ai/install.sh | bash'),
+    signIn.getByText('Sign in with Claude or ChatGPT once the engine is ready.'),
   ).toBeVisible();
+  await expect(signIn.getByText(/install\.sh/)).toHaveCount(0);
   // Without Coven there is nothing to continue to, and the chat is not mounted.
   await expect(page.getByRole('button', { name: 'Continue to Chat' })).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveCount(0);
@@ -1340,7 +1353,7 @@ test('renders native PNG avatars in the familiar list, conversation, and inspect
   }
 });
 
-test('reveals familiar card details on hover and keyboard focus without moving their names', async ({
+test('lists familiars as steady rows, and reveals the portrait’s details without moving its name', async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -1350,31 +1363,22 @@ test('reveals familiar card details on hover and keyboard focus without moving t
   await page.getByRole('button', { name: 'Add context', exact: true }).click();
   const search = page.getByRole('combobox', { name: 'Search familiars and workspaces' });
   const first = page.getByRole('option', { name: 'Local familiar fixture-familiar', exact: true });
-  const details = first.locator('.familiar-portrait-panel');
-  const caption = first.locator('.familiar-portrait-name');
-  await expect(caption).toHaveText('Local familiar');
   await expect(first.locator('img')).toBeVisible();
-  await expect(details).toHaveCSS('opacity', '0');
-  const rest = await caption.boundingBox();
-  await first.hover();
-  await expect(details).toHaveCSS('opacity', '1');
-  await expect(details).toContainText('Design steward');
-  expect(await caption.boundingBox()).toEqual(rest);
+  await expect(first).toContainText('Design steward');
   await page.screenshot({
     path: testInfo.outputPath('familiar-roster.png'),
     animations: 'disabled',
   });
 
-  await search.hover();
   await search.press('ArrowDown');
   const second = page.getByRole('option', { name: 'Familiar 1 fixture-familiar-1', exact: true });
-  const secondDetails = second.locator('.familiar-portrait-panel');
   await expect(second).toHaveAttribute('aria-selected', 'true');
-  await expect(details).toHaveCSS('opacity', '0');
-  await expect(secondDetails).toHaveCSS('opacity', '1');
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(secondDetails).toHaveCSS('transition-property', 'none');
-  await expect(secondDetails).toHaveCSS('transform', 'none');
+  // Rows, one under the other, that never grow or move when chosen.
+  const rows = [await first.boundingBox(), await second.boundingBox()];
+  expect(rows[1]?.x).toBe(rows[0]?.x);
+  expect(rows[1]?.y).toBeGreaterThanOrEqual((rows[0]?.y ?? 0) + (rows[0]?.height ?? 0));
+  await second.hover();
+  expect([await first.boundingBox(), await second.boundingBox()]).toEqual(rows);
   await search.press('Enter');
   await expect(composer).toHaveValue('@{Familiar 1} (id: "fixture-familiar-1") ');
   await expect(composer).toBeFocused();
@@ -1393,6 +1397,8 @@ test('reveals familiar card details on hover and keyboard focus without moving t
   await expect(portrait.locator('img')).toBeVisible();
   await expect(portrait.locator('.familiar-portrait-name')).toHaveText('Local familiar');
   await expect(purpose).toHaveCSS('opacity', '0');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(purpose).toHaveCSS('transition-property', 'none');
   const before = await portrait.boundingBox();
   await purpose.focus();
   await expect(purpose).toHaveCSS('opacity', '1');
@@ -1409,21 +1415,21 @@ test('reveals familiar card details on hover and keyboard focus without moving t
   });
 });
 
-test.describe('familiar cards on touch', () => {
+test.describe('familiar rows on touch', () => {
   test.use({ hasTouch: true, viewport: { width: 420, height: 720 } });
 
-  test('keeps details visible and inserts a reference with one tap', async ({ page }, testInfo) => {
+  test('shows details and inserts a reference with one tap', async ({ page }, testInfo) => {
     await installRuntimeFixture(page, true, undefined, 2);
     await page.goto('/');
     await page.getByRole('button', { name: 'Add context', exact: true }).tap();
-    const card = page.getByRole('option', { name: 'Familiar 1 fixture-familiar-1', exact: true });
-    await expect(card.locator('.familiar-portrait-panel')).toHaveCSS('opacity', '1');
-    await expect(card.locator('.familiar-portrait-name')).toBeInViewport();
+    const row = page.getByRole('option', { name: 'Familiar 1 fixture-familiar-1', exact: true });
+    await expect(row).toContainText('A detailed familiar purpose.');
+    await expect(row).toBeInViewport();
     await page.screenshot({
       path: testInfo.outputPath('familiar-roster-touch.png'),
       animations: 'disabled',
     });
-    await card.tap();
+    await row.tap();
     await expect(page.getByRole('textbox', { name: 'Message Local familiar' })).toHaveValue(
       '@{Familiar 1} (id: "fixture-familiar-1") ',
     );
@@ -2083,6 +2089,59 @@ test('reviews an external link before anything opens, then opens only that addre
   expect(outside).toEqual([]);
 });
 
+test('scrolls a wide table across inside its sheet, in a narrow window with larger text', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 480, height: 520 });
+  await page.addInitScript(() => {
+    localStorage.setItem('opencoven.chat.preferences.v1', JSON.stringify({ textSize: 'larger' }));
+  });
+  const table = [
+    '| Release lane | Who owns it | Where it stands | What happens next |',
+    '| --- | --- | --- | --- |',
+    '| Signed updater | Release steward | Waiting on a key | Set the public key |',
+  ].join('\n');
+  await installRuntimeFixture(page, true, `Here it is.\n\n${table}\n\nDone.`);
+  await page.goto('/');
+  const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
+  await expect(composer).toBeEnabled();
+  await composer.fill('Show me the table.');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.getByRole('button', { name: 'Expand table' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Expanded table' });
+  await expect(sheet).toBeVisible();
+  // Each column keeps its natural width, so the sheet moves and the page doesn't.
+  const across = await sheet.locator('.coven-table-dialog-body').evaluate((node) => ({
+    scrolls: node.scrollWidth > node.clientWidth + 1,
+    page: document.documentElement.scrollWidth,
+  }));
+  expect(across).toEqual({ scrolls: true, page: 480 });
+});
+
+test('a long cell wraps in the expanded table, so the last column stays in reach', async ({
+  page,
+}) => {
+  const long = 'a sentence that goes on '.repeat(14).trim();
+  await installRuntimeFixture(
+    page,
+    true,
+    `Here it is.\n\n| Note | Link |\n| --- | --- |\n| ${long} | [Guide](https://docs.example.test/guide) |`,
+  );
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
+  await expect(composer).toBeEnabled();
+  await composer.fill('Show me the table.');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.getByRole('button', { name: 'Expand table' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Expanded table' });
+  await expect(sheet.getByRole('link', { name: 'Guide' })).toBeInViewport();
+  const body = await sheet.locator('.coven-table-dialog-body').evaluate((node) => ({
+    across: node.scrollWidth - node.clientWidth,
+  }));
+  expect(body.across).toBeLessThanOrEqual(1);
+});
+
 // Chromium only: this proves the table controls in a browser, not what a desktop webview does.
 test('expands a table into a snapshot sheet and copies its exact source', async ({
   page,
@@ -2116,6 +2175,9 @@ test('expands a table into a snapshot sheet and copies its exact source', async 
   await expand.click();
   const sheet = page.getByRole('dialog', { name: 'Expanded table' });
   await expect(sheet).toBeVisible();
+  // Tab follows the order they are drawn in: Copy, then Close.
+  await expect(sheet.getByRole('button', { name: 'Copy table Markdown' })).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(sheet.getByRole('button', { name: 'Close' })).toBeFocused();
   await expect(sheet.getByRole('columnheader', { name: 'Field' })).toBeVisible();
   await expect(sheet.getByRole('cell', { name: 'a | b' })).toBeVisible();
@@ -2706,7 +2768,7 @@ for (const width of [480, 1160]) {
     await composer.fill('Keep this draft.');
     await page.getByRole('button', { name: 'Stop run' }).click();
     const alert = page.getByRole('alert');
-    await expect(alert).toContainText('cancelled');
+    await expect(alert).toContainText('You stopped this run.');
     await expect(alert).toBeInViewport({ ratio: 0.95 });
     await expect(alert.getByRole('button', { name: 'Dismiss error' })).toBeInViewport();
     await expect(composer).toHaveValue('Keep this draft.');
@@ -2753,7 +2815,7 @@ test('Stop keeps recovery offscreen until the reader returns to latest', async (
   await expect(composer).toHaveValue('Check the ridge.');
   await expect.poll(top).toBeCloseTo(before, 0);
   const alert = page.getByRole('alert');
-  await expect(alert).toContainText('cancelled');
+  await expect(alert).toContainText('You stopped this run.');
   await expect(composer).toBeFocused();
   await expect(alert).not.toBeInViewport();
   expect(await log.evaluate((node) => node.scrollTop)).toBe(100);
