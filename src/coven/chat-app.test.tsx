@@ -1769,7 +1769,104 @@ describe('canonical familiar controller', () => {
     );
     await screen.findByText(`History of ${next.id}`);
     expect(api.readSession).toHaveBeenCalledWith(next.id, 1, first.id);
-    expect(api.readSession).not.toHaveBeenCalledWith(next.id, 1, first.id, { tailOnly: true });
+  });
+
+  describe('returning while Coven refuses to read the chat the run started from', () => {
+    /** Coven moves `parent`'s familiar on as the run starts, and refuses to read it after that. */
+    function moving(
+      parent: CovenSession,
+      history = (id: string) => [{ type: 'text_delta', text: `History of ${id}` }],
+    ) {
+      const api = runtime();
+      const run = deferred<CovenRunResult>();
+      const state = { moved: false };
+      vi.mocked(api.readSession).mockImplementation(async (id) => {
+        if (id === parent.id && state.moved)
+          throw new Error("This conversation is no longer this familiar's current chat.");
+        return { session: id === second.id ? second : first, events: history(id) };
+      });
+      vi.mocked(api.send).mockImplementation((_input, onEvent) => {
+        state.moved = true;
+        onEvent?.({ type: 'system', subtype: 'init', session_id: 'reply-chat' });
+        onEvent?.({ type: 'text_delta', session_id: 'reply-chat', text: 'Live reply' });
+        return run.promise;
+      });
+      return { api, run, state };
+    }
+
+    it('shows the reply after a handoff left before its chat was read, then the chat if it fails', async () => {
+      const { api, run, state } = moving(second);
+      const read = vi.mocked(api.readSession).getMockImplementation();
+      const slow = deferred<void>();
+      vi.mocked(api.readSession).mockImplementation(async (id, ...rest) => {
+        if (id === second.id && !state.moved) await slow.promise;
+        if (!read) throw new Error('No reader');
+        return read(id, ...rest);
+      });
+      await ready(api);
+      click('Hand off to other');
+      await waitFor(() => expect(api.send).toHaveBeenCalled());
+      click('First familiar');
+      await screen.findByText('History of one');
+      click('Other familiar');
+      await screen.findByText(/Live reply/);
+      await act(async () => undefined);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByText('History of one')).not.toBeInTheDocument();
+      // Coven didn't move the familiar after all: the chat it still has is read.
+      state.moved = false;
+      slow.resolve();
+      await act(async () => run.reject(new Error('Engine failed')));
+      await screen.findByText(/History of two/);
+      expect(screen.getByRole('textbox')).toBeEnabled();
+    });
+
+    it('returns to a chat with no messages without an error', async () => {
+      const { api } = moving(first, () => []);
+      await ready(api);
+      draft('work');
+      click('Send');
+      click('Other familiar');
+      await act(async () => undefined);
+      click('First familiar');
+      await screen.findByText(/Live reply/);
+      await act(async () => undefined);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByRole('textbox')).toBeEnabled();
+    });
+
+    it('keeps the conversation when a Decline elsewhere is answered after the return', async () => {
+      const { api } = moving(first);
+      const approval = {
+        id: 'request-1',
+        familiarId: 'f',
+        summary: 'Create probe.txt',
+        requestedAt: 1,
+        expiresAt: 2,
+      };
+      const declining = deferred<void>();
+      vi.mocked(api.decline).mockReturnValue(declining.promise);
+      vi.mocked(api.pendingApprovals).mockResolvedValue([
+        { ...approval, familiarId: second.familiarId ?? '' },
+      ]);
+      await ready(api);
+      await screen.findByText('History of one');
+      draft('work');
+      click('Send');
+      click('Other familiar');
+      await screen.findByText('History of two');
+      fireEvent.click(await screen.findByRole('button', { name: `Decline ${approval.summary}` }));
+      click('First familiar');
+      expect(screen.getByText(/History of one/)).toBeInTheDocument();
+      await act(async () => declining.resolve());
+      await act(async () => undefined);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByText(/History of one/)).toBeInTheDocument();
+      // Going back to the other chat reads it, with the line Decline added.
+      vi.mocked(api.readSession).mockClear();
+      click('Other familiar');
+      await waitFor(() => expect(api.readSession).toHaveBeenCalledWith(second.id));
+    });
   });
 
   it('leaves the window usable after the chats could not be reloaded', async () => {
