@@ -384,7 +384,7 @@ fn in_use(windows: bool, error: &std::io::Error) -> bool {
 /// the system's own reason.
 fn move_problem(windows: bool, what: &str, error: &std::io::Error) -> String {
     let advice = if in_use(windows, error) {
-        "Another program, such as a virus scanner, may be using its files. Wait a moment, then choose Try again."
+        "Another program, such as a virus scanner or a running Coven session, may be using its files. Wait a moment, then choose Try again."
     } else {
         "Choose Try again."
     };
