@@ -24,7 +24,7 @@ The waiting desktop PRs are combined into a few drafts, prepared in [#1111](http
 
 - **For v0.1.13:** conversation safety ([#1112](https://github.com/OpenCoven/chat/pull/1112)), the new look ([#1113](https://github.com/OpenCoven/chat/pull/1113)), a fix for [going back to a replying familiar](https://github.com/OpenCoven/chat/issues/1118) ([#1125](https://github.com/OpenCoven/chat/pull/1125)), what [Antigravity can't do yet](https://github.com/OpenCoven/chat/issues/1127) ([#1129](https://github.com/OpenCoven/chat/pull/1129)), steadier [Windows setup](https://github.com/OpenCoven/chat/issues/1121) ([#1124](https://github.com/OpenCoven/chat/pull/1124)) and [Windows package checks](https://github.com/OpenCoven/chat/pull/1123).
 - **For the release after:** host speed ([#1114](https://github.com/OpenCoven/chat/pull/1114)), interface speed ([#1115](https://github.com/OpenCoven/chat/pull/1115)), measuring tools ([#1116](https://github.com/OpenCoven/chat/pull/1116)) and send timings ([#1117](https://github.com/OpenCoven/chat/pull/1117), which needs a conformance repin after it), then [#1119](https://github.com/OpenCoven/chat/pull/1119).
-- **Held:** #1078, #1086 and #1084's virtualized list.
+- **Held:** #1078, #1086, #1084's virtualized list, and [#1132](https://github.com/OpenCoven/chat/pull/1132), a fix for [Chat not always following a reply](https://github.com/OpenCoven/chat/issues/1131) that broke other scrolling. v0.1.13 would ship with that bug.
 
 ## Settled decisions
 
