@@ -234,7 +234,8 @@ A run belongs to the familiar it was sent to. If you switch to another familiar 
 - that familiar's row in the familiar list reads **Responding…**;
 - the status beside the composer names them and says the composer is free once their run finishes
   or is stopped;
-- the thread you're viewing doesn't claim the run.
+- the thread you're viewing doesn't claim the run;
+- when you go back to them, their conversation is still there, with the reply still arriving.
 
 When the reply ends, the familiar's row reads **Checking…** while Chat checks the saved conversation. Send waits for that check. You can keep typing in an enabled draft. The same goes after **Stop**: keep typing while the reply stops. If a different saved chat has to load, the editor turns off until it is read, then takes focus back unless you have moved on.
 
@@ -462,7 +463,7 @@ took. It also counts the messages you sent, the replies, and the tool calls (wit
 breakdown by tool) in the loaded transcript. This CLI integration doesn't report tokens, cost, or
 timing.
 
-When Chat holds only the most recent part of a chat's history, a quiet line at the top of the thread says so. Nothing has failed, so it isn't an error notice. **Load earlier turns** reads the chat again with two, three, and then four times the usual budget of sessions and bytes, and keeps the transcript on screen, with your place in it, while it loads. Past that, the line points you to the Coven CLI for the rest. Opening another chat starts again from the usual budget.
+When Chat holds only the most recent part of a chat's history, a quiet line at the top of the thread says so. Nothing has failed, so it isn't an error notice. **Load earlier turns** reads the chat again with two, three, and then four times the usual budget of sessions and bytes, and keeps the transcript on screen, with your place in it, while it loads. Past that, the line points you to the Coven CLI for the rest. Opening another chat starts again from the usual budget, unless you're going back to a familiar that is still replying.
 
 After a successful send from the composer, Chat keeps the history depth you are reading if it can verify the new saved turn directly. If you scrolled up, Chat keeps your place when the visible text passage is still present and unique. **Jump to latest** returns keyboard focus to the conversation. Its new-message count excludes earlier turns you loaded.
 

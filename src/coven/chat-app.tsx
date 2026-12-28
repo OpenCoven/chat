@@ -153,8 +153,12 @@ export function ChatApp({
   const cliArchived = Boolean(selectedSession?.cliArchived);
   const chatUnavailable = selectedSession?.unavailable === true;
   const [events, setEvents] = useState<CovenRunEvent[]>([]);
+  const eventsRef = useRef(events);
+  eventsRef.current = events;
   // The host holds only the newest part of this chat's history; nothing failed.
   const [partial, setPartial] = useState(false);
+  const partialRef = useRef(partial);
+  partialRef.current = partial;
   // How far back the open chat has been read. Tied to the chat, so opening
   // another one starts from the usual budget again.
   const [history, setHistory] = useState<{ session: string; depth: number; parent?: string }>({
@@ -225,6 +229,12 @@ export function ChatApp({
     key: string;
     cancelRequested: boolean;
     settled: boolean;
+    /** What its chat showed when the reader left it, to show again on return. */
+    left?: { id: string; depth: number; events: CovenRunEvent[]; partial: boolean };
+    /** The chat its reply is going into, once Coven has said so. */
+    session?: string;
+    /** The chat it started from was asked for after that, and refused. */
+    unread?: boolean;
   } | null>(null);
 
   // Publish the lock with the selection. Waiting for the read effect exposes
@@ -260,11 +270,27 @@ export function ChatApp({
       if (verifiedDepth !== undefined && previous.familiarId === next.familiarId) {
         setHistory({ session: next.sessionId, depth: verifiedDepth, parent: previous.sessionId });
       } else {
+        // Coven moves a familiar to its reply's chat as the run starts, and won't
+        // read the earlier one again. So the run holds what that chat showed.
+        const run = activeRun.current;
+        if (run?.key === draftKey(previous) && eventsRef.current.length)
+          run.left = {
+            id: previous.sessionId,
+            depth: depthRef.current,
+            events: eventsRef.current,
+            partial: partialRef.current,
+          };
+        const left =
+          run?.key === draftKey(next) && run.left?.id === next.sessionId ? run.left : undefined;
+        if (left) {
+          settledSession.current = { id: left.id, depth: left.depth };
+          setLoading(false);
+        }
         // Commit the selection and withdrawal of the old transcript together.
         // A delayed or failed read must never expose another familiar's reply.
-        setHistory({ session: next.sessionId, depth: 1 });
-        setEvents([]);
-        setPartial(false);
+        setHistory({ session: next.sessionId, depth: left?.depth ?? 1 });
+        setEvents(left?.events ?? []);
+        setPartial(left?.partial ?? false);
         setError(clearHistoryError);
       }
     }
@@ -561,6 +587,14 @@ export function ChatApp({
       })
       .catch((failure: unknown) => {
         if (readId.current !== request) return;
+        // Coven won't read the chat a running reply has moved on from. The reply is
+        // on screen, and its end reads the chat that holds both.
+        const run = activeRun.current;
+        const here = navigationRef.current;
+        if (run?.key === draftKey(here) && run.session && run.session !== here.sessionId) {
+          run.unread = true;
+          return;
+        }
         const text = errorText(failure);
         setError({ history: text });
       })
@@ -873,8 +907,9 @@ export function ChatApp({
     answeredHere.current.add(approval.id);
     try {
       await runtime.decline(approval.id);
-      // The chat now carries a line saying so.
-      setReads((value) => value + 1);
+      // The chat now carries a line saying so. One opened since then doesn't,
+      // and opening this one again reads it.
+      if (navigationRef.current.familiarId === approval.familiarId) setReads((value) => value + 1);
     } catch (failure) {
       setError(errorText(failure));
     } finally {
@@ -913,7 +948,12 @@ export function ChatApp({
     const current = navigationRef.current;
     const key = draftKey(current);
     const { prompt, selectedFiles } = turn;
-    const run = { id: crypto.randomUUID(), key, cancelRequested: false, settled: false };
+    const run: NonNullable<typeof activeRun.current> = {
+      id: crypto.randomUUID(),
+      key,
+      cancelRequested: false,
+      settled: false,
+    };
     activeRun.current = run;
     setRetryKey('');
     const draftVersion = draftVersions.current[key] ?? 0;
@@ -1056,7 +1096,7 @@ export function ChatApp({
           ((event.type === 'system' && event.subtype === 'init') || event.type === 'result') &&
           typeof event.session_id === 'string'
         )
-          streamedSession = event.session_id;
+          run.session = streamedSession = event.session_id;
         flush ??= setTimeout(() => {
           flush = null;
           publish([], '', nextFrame());
@@ -1158,6 +1198,14 @@ export function ChatApp({
                   archivedRef.current,
                 ),
               );
+              // Refused during the run, yet still the current chat: ask again.
+              const { familiarId, sessionId } = navigationRef.current;
+              if (
+                run.unread &&
+                familiarId === current.familiarId &&
+                sessionId === current.sessionId
+              )
+                setReads((value) => value + 1);
             } else {
               const { read, depth: savedDepth } = saved;
               settledSession.current = { id: read.session.id, depth: savedDepth };
