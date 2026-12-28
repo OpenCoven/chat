@@ -176,7 +176,7 @@ Chat knows about where the message goes: the familiar and its access (**Full acc
 harness the chat runs on, or that a new chat will start on, the model from
 **Settings › Model** (**Engine default** when none is set), and the reported chat project, or the
 familiar workspace when no chat project has been reported. This is observed context, not a
-workspace switch or a permission grant. The sliders button at the end of the row opens **Settings
+workspace switch or a permission grant. The arrow beside the model opens **Settings
 › Model**. In a narrow window the row wraps and the path is cut short; hover it for the whole path.
 On modern desktop webviews the reference picker opens above the app, so long paths don't push the
 composer out of view.
@@ -236,7 +236,7 @@ A run belongs to the familiar it was sent to. If you switch to another familiar 
   or is stopped;
 - the thread you're viewing doesn't claim the run.
 
-When the reply ends, the familiar's row reads **Checking…** while Chat checks the saved conversation. Send waits for that check. You can keep typing in an enabled draft. After Stop, Chat waits for the saved chat to reload before returning focus to the editor if you have not moved on.
+When the reply ends, the familiar's row reads **Checking…** while Chat checks the saved conversation. Send waits for that check. You can keep typing in an enabled draft. The same goes after **Stop**: keep typing while the reply stops. If a different saved chat has to load, the editor turns off until it is read, then takes focus back unless you have moved on.
 
 When that run ends, their row reads **New reply** (or **Run failed**) until you open them again. A
 run you stop yourself leaves no marker. While the familiar list is folded, you still see them.
@@ -483,6 +483,8 @@ archived chats** in **Settings › Chats** to list archived ones instead. Restor
 list turns the archived view off and keeps the restored familiar selected, ready for a message.
 Archived history is preserved, and archive state survives refreshes and app restarts.
 
+Coven can also archive a session itself, outside Chat. Chat then shows that chat as read-only: you can still read its history and your unsent draft stays, but nothing can be sent to it. If the chat was archived in Chat too, **Restore chat** returns it to the list and it stays read-only.
+
 **Delete chat** asks for confirmation and is strictly app-local. It removes every saved transcript
 the chat is made of (Chat saves one per message you send), the attachments sent in the chat, and
 that chat's local draft. Once per launch, Chat also removes what chats deleted in v0.0.5 or
@@ -515,9 +517,8 @@ engine doesn't accept image or PDF input through this transport, so Chat rejects
 
 Unsent attachments stay in the current window. Failed or cancelled sends keep them available to retry or remove. After you send, click the file’s card in history or focus it and press Enter or Space to read Chat’s saved copy. This also works in archived chats. If the saved copy is unavailable, the preview explains how to attach the original again. Native staging is private and bounded to 64 MiB of retained files, and your originals are never modified.
 
-Sending clears the submitted text and attachment cards immediately, so you can compose the next
-message while the familiar responds. A failed or cancelled send restores its attachments, and
-restores its text only if you haven't edited the new draft; later edits are never overwritten.
+Sending clears the submitted text and attachment cards immediately, so you can compose the next message while the familiar responds. A failed or cancelled send restores its attachments. If you edited the new draft during the run, Chat keeps your edits and asks you to choose **Use files** or remove the previous files before sending. It also asks if the familiar’s chat was replaced or deleted since you attached them. Otherwise Chat restores the original text too.
+
 While a failed run's error notice shows and the restored text or attachments are still in the
 composer, the notice offers **Try again**, which sends them once more. What Coven reported about
 the failure stays as the last line of the chat, with its own **Copy** control, so it's still there
@@ -601,7 +602,7 @@ provider reports calls as text only, so those rows carry the one-line summary al
 
 ## Missions
 
-The inspector's **Missions** tab asks a familiar to look into something in a project. The familiar reads only the files and folders you choose, and gets no tools to change files or run commands.
+The inspector's **Missions** tab asks a familiar to look into something in a project. Coven limits model read requests to your chosen paths and offers the model no editing or command tools. Claude Code runs under your Mac account. This mode relies on the approved Claude Code build and provides no OS sandbox for files, processes or network access. Use trusted projects and review the paths before sending.
 
 Missions need all of these:
 
@@ -637,7 +638,8 @@ Before your first mission, the tab lists these steps in short form above the for
 4. The mission then shows Coven's state for it, such as *Waiting to start*, *Running*,
    *Finished* or *Couldn't run*, with the reason in plain words. **Cancel mission** asks Coven to
    stop one that hasn't finished, after you confirm. If Coven doesn't confirm the stop, Chat
-   keeps asking and says so.
+   keeps asking and says so. Once a mission ends, its project, files and usage fold under
+   **Mission details**. Chat shows how it ended and how many reports Coven counts, not the reports.
 
 *Outcome unknown* means Coven can't confirm how a mission ended. With Coven 0.5.3 that follows a
 cancel, a time limit, a failed run or a Coven restart while the mission was running. Coven then
@@ -695,7 +697,7 @@ file. It recognizes PNG or JPEG content, including JPEG portraits saved with a `
 familiar without a portrait keeps its initial as a fallback, and the webview never receives general
 filesystem access.
 
-The **Add context** picker shows familiar portraits and names on its familiar results. Hover or move to a card with the keyboard to see the reported role and other details. On touch screens, the details are visible and a single tap inserts the reference.
+The **Add context** picker lists familiars as rows with their portrait, name, ID, role and purpose. A click, a tap or **Enter** inserts the reference.
 
 Click the familiar's avatar or name beside an assistant reply to open their portrait in the inspector without leaving the conversation. Hover over the portrait or move focus to its Purpose region to read the familiar's configured role and purpose.
 

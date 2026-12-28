@@ -32,15 +32,15 @@ function Harness({ onSend = vi.fn() }: { onSend?: () => void }) {
 }
 
 describe('ContextPicker', () => {
-  it('presents configured familiar portraits and details in the mention picker', () => {
+  it('lists familiars as rows with their portrait, name, ID and details', () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'Add context' }));
     const withPortrait = screen.getByRole('option', { name: 'Astra (work) one' });
     const withoutPortrait = screen.getByRole('option', { name: 'Astra (work) two' });
     expect(withPortrait.querySelector('img')).toHaveAttribute('src', 'data:image/png;base64,YWJj');
-    expect(withPortrait).toHaveAccessibleDescription(
-      'Code reviewer Reviews pull requests. /work/astra',
-    );
+    expect(withPortrait).toHaveAccessibleDescription('Code reviewer Reviews pull requests.');
+    // What tells two familiars of one name apart is on the row itself.
+    expect(withPortrait).toHaveTextContent('one');
     expect(withoutPortrait).toHaveTextContent('A');
     expect(withoutPortrait.querySelector('img')).toBeNull();
     expect(withoutPortrait).not.toHaveTextContent('Reviews pull requests.');

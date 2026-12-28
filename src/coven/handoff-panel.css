@@ -1,81 +1,28 @@
 /* The inspector's Handoffs tab (#782). */
 .coven-handoff-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  display: grid;
+  gap: 12px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .coven-handoff-item {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px;
+  display: grid;
+  min-width: 0;
+  padding: 12px 16px;
 }
 
-/* A disclosure insets its own label and text by 8px; line them up with the rest. */
-.coven-handoff-item-text {
-  margin-inline: -8px;
+.coven-handoff-item > p,
+.coven-handoff-item-text p {
+  margin: 0;
 }
 
 .coven-handoff-item-head {
   display: flex;
+  align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  font-size: 13px;
-}
-
-.coven-handoff-item-head time,
-.coven-handoff-item-hint,
-.coven-handoff-notice {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.coven-handoff-item-status {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.coven-handoff-item-status[data-status="failed"],
-.coven-handoff-item-status[data-status="interrupted"],
-.coven-handoff-item-status[data-status="gone"] {
-  color: var(--color-warning);
-}
-
-.coven-handoff-item-text p {
-  max-height: 220px;
-  margin: 6px 0 0;
-  overflow: auto;
-  font-size: 13px;
-  line-height: 1.5;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.coven-handoff-item-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-/* The receiving chat's label over a handed-off message. */
-.coven-handoff-from {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-bottom: 4px;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.coven-handoff-notice {
-  display: block;
 }
 
 .coven-handoff-item-title {
@@ -85,14 +32,75 @@
 
 .coven-handoff-item-head time {
   flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: var(--type-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.coven-handoff-item-status,
+.coven-handoff-item-hint {
+  color: var(--text-secondary);
+  font-size: var(--type-small);
+}
+
+.coven-handoff-item-status[data-status="failed"],
+.coven-handoff-item-status[data-status="interrupted"],
+.coven-handoff-item-status[data-status="gone"] {
+  color: var(--color-warning);
+}
+
+/* A disclosure insets its own label and text by 8px; line them up with the rest. */
+.coven-handoff-item-text {
+  margin: 4px -8px 0;
+}
+
+.coven-handoff-item-text p {
+  max-height: 220px;
+  padding-bottom: 4px;
+  overflow: auto;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.coven-handoff-item-hint {
+  padding-top: 8px;
+}
+
+.coven-handoff-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 0 4px;
 }
 
 .coven-handoff-item-actions .fr-btn {
   max-width: 100%;
+  height: auto;
+  min-height: 28px;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
+.coven-handoff-notice {
+  display: block;
+  padding-top: 4px;
+  color: var(--text-secondary);
+  font-size: var(--type-small);
+}
+
 .coven-handoff-notice:empty {
   position: absolute;
+}
+
+/* The receiving chat's label over a handed-off message. */
+.coven-handoff-from {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--type-small);
 }

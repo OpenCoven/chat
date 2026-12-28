@@ -58,7 +58,7 @@ pub(crate) const TRANSCRIPT_LIMIT: usize = OUTPUT_LIMIT + 256 * 1024;
 const ERROR_LIMIT: usize = 8192;
 pub(crate) const RUN_ACTIVE: &str =
     "A Coven run is already active. Cancel it or wait for completion.";
-pub(crate) const RUN_CANCELLED: &str = "Coven run cancelled.";
+pub(crate) const RUN_CANCELLED: &str = "You stopped this run.";
 const TIMED_OUT: &str = "Coven operation timed out.";
 pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(20);
 /// How long one message may run. Chat runs one message at a time across every
@@ -1046,9 +1046,16 @@ fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
         .ok_or_else(|| format!("Coven returned an invalid {key}."))
 }
 
+fn cli_archived(value: &Value) -> bool {
+    value
+        .get("archived_at")
+        .is_some_and(|marker| !marker.is_null())
+}
+
 fn normalize_session(value: &Value) -> Result<Value, String> {
     Ok(without_nulls(json!({
         "id": string(value, "id")?,
+        "cliArchived": cli_archived(value).then_some(true),
         "title": value.get("title").and_then(Value::as_str).unwrap_or("Untitled session"),
         "harness": string(value, "harness")?,
         "status": string(value, "status")?,
@@ -2506,6 +2513,13 @@ fn new_chat_harness(input: &SendInput) -> String {
 /// harness or familiar once it has started; a request that names another one
 /// is refused rather than moved (#839).
 fn resumed_target(session: &Value, input: &SendInput) -> Result<(String, Option<String>), String> {
+    // The CLI can archive a head independently of Chat's lifecycle file.
+    // History remains readable, but it cannot authorize another turn.
+    if cli_archived(session) {
+        return Err(
+            "Coven archived this session. Copy your draft before choosing another familiar.".into(),
+        );
+    }
     if let Some(requested) = &input.harness {
         if requested != string(session, "harness")? {
             return Err("A resumed session must use its original harness.".into());
@@ -4663,7 +4677,10 @@ case "$*" in
   'sessions show wrong --json')
     while [ ! -s "$0.adapters" ] || [ ! -s "$0.engine" ]; do sleep 0.02; done
     echo '{"id":"wrong","harness":"coven-code","familiar_id":"other"}' ;;
-  *) exit 1 ;;
+  'sessions show shelved --json')
+    while [ ! -s "$0.adapters" ] || [ ! -s "$0.engine" ]; do sleep 0.02; done
+    echo '{"id":"shelved","harness":"coven-code","familiar_id":"finch","archived_at":"2026-12-21T13:45:00Z","project_root":"'"${0%/*}"'"}' ;;
+  *) echo "$*" >> "$0.unexpected"; exit 1 ;;
 esac
 "#,
         )
@@ -4689,6 +4706,12 @@ esac
         };
         reaped("adapters");
         reaped("engine");
+        // Coven's own archive refuses the turn here, before anything is dispatched (#1068).
+        let error = resume_preflight(&cli, "shelved", &input, &cancel).unwrap_err();
+        assert!(error.contains("Coven archived this session"));
+        reaped("adapters");
+        reaped("engine");
+        assert!(!cli.with_extension("unexpected").exists());
         thread::scope(|scope| {
             let pending = scope.spawn(|| resume_preflight(&cli, "held", &input, &cancel));
             let start = Instant::now();
@@ -6078,6 +6101,22 @@ esac
     }
 
     #[test]
+    fn a_resumed_chat_rechecks_the_cli_archive_marker() {
+        let input = run_input(json!({ "familiarId": "sage" }));
+        let mut session = json!({ "id": "s-1", "harness": "coven-code", "familiar_id": "sage" });
+        assert!(resumed_target(&session, &input).is_ok());
+        session["archived_at"] = Value::Null;
+        assert!(resumed_target(&session, &input).is_ok());
+        for marker in [json!("2026-12-21T13:45:00Z"), json!(false), json!("")] {
+            session["archived_at"] = marker;
+            assert_eq!(
+                resumed_target(&session, &input).unwrap_err(),
+                "Coven archived this session. Copy your draft before choosing another familiar."
+            );
+        }
+    }
+
+    #[test]
     fn a_resumed_chat_keeps_its_harness_and_familiar() {
         let session = json!({ "id": "s-1", "harness": "coven-code", "familiar_id": "sage" });
         for options in [
@@ -6207,6 +6246,14 @@ esac
         }))
         .unwrap();
         assert!(session.get("familiarId").is_none());
+        assert!(session.get("cliArchived").is_none());
+        let archived = normalize_session(&json!({
+            "id": "session-1", "harness": "coven-code", "status": "completed",
+            "updated_at": "today", "project_root": "/workspace", "archived_at": "today"
+        }))
+        .unwrap();
+        assert_eq!(archived["cliArchived"], true);
+        assert!(archived.get("archived").is_none());
         assert_eq!(session["title"], "Untitled session");
     }
 

@@ -168,6 +168,8 @@ test('missions: update Coven, save a key, choose files, review, re-review after 
     const review = inspector.getByRole('region', { name: 'Review mission' });
     await expect(review).toContainText('Local familiar, version 4');
     await expect(review).toContainText(revision(4));
+    await expect(review.getByText('Scoped read')).toBeVisible();
+    await expect(review.getByText(/no OS sandbox/)).toBeVisible();
     await expect(review).toContainText('/fixture/familiars/0/workspace');
     await expect(
       review.getByRole('list', { name: 'Local familiar may read' }).getByRole('listitem'),

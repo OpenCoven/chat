@@ -38,7 +38,7 @@ test('steering a run: stop runs from every control', async ({ page }) => {
     await expect(page.getByRole('button', { name: 'Remove notes.md' })).toHaveCount(0);
     await expect(stop).toHaveText('esc · stop');
     await stop.click();
-    await expect(page.getByRole('alert')).toContainText('cancelled');
+    await expect(page.getByRole('alert')).toContainText('You stopped this run.');
     await expect(composer).toHaveValue(draftText);
     await expect(page.getByRole('button', { name: 'Remove notes.md' })).toBeVisible();
     expect(await cancels(page)).toBe(1);

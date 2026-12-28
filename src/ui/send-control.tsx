@@ -76,6 +76,7 @@ export function SendControl({
       >
         {stopShortcut ? (
           <>
+            <Icon name="stop-circle" size={14} />
             <span className="oc-send-stop-key" aria-hidden="true">
               {stopShortcut.label} ·
             </span>{' '}

@@ -1,6 +1,6 @@
 /**
- * Building blocks the inspector's tabs share, so Recall and Missions draw a
- * notice, an empty state, a state label and a limited field the same way.
+ * The window's one notice, empty state, state label and limited field. They
+ * began in the inspector (#944), so their first names say so.
  * Spec: docs/superpowers/specs/2026-12-14-missions-recall-polish.md (#944).
  *
  * Like the rest of src/design, nothing here imports from src/coven or src/ui:
@@ -73,22 +73,29 @@ export const InspectorNotice = forwardRef<HTMLElement, InspectorNoticeProps>(
   },
 );
 
-/** A quiet, centered state: what's missing here and, at most, one way on. */
+/**
+ * A quiet, centered state: what's missing here and, at most, one way on.
+ * `page` is the same thing at the size of the whole conversation.
+ */
 export function InspectorEmpty({
   title,
   children,
   action,
   icon,
+  size = 'panel',
   className,
 }: Readonly<{
   title: ReactNode;
   children?: ReactNode;
   action?: ReactNode;
   icon?: IconName;
+  size?: 'panel' | 'page';
   className?: string;
 }>) {
   return (
-    <div className={cx('fr-inspector-empty', className)}>
+    <div
+      className={cx('fr-inspector-empty', size === 'page' && 'fr-inspector-empty--page', className)}
+    >
       {icon ? (
         <span className="fr-inspector-empty-icon" aria-hidden="true">
           <Icon name={icon} size={20} />
@@ -195,7 +202,7 @@ export const CountedField = forwardRef<HTMLInputElement & HTMLTextAreaElement, C
       autoComplete,
       disabled,
       maxLength,
-      className: cx('fr-counted-input', inputClassName),
+      className: cx('fr-input', multiline && 'fr-textarea', 'fr-counted-input', inputClassName),
       'aria-invalid': over || undefined,
       'aria-describedby': shown ? counterId : undefined,
       onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
@@ -225,3 +232,5 @@ export const CountedField = forwardRef<HTMLInputElement & HTMLTextAreaElement, C
     );
   },
 );
+
+export { InspectorEmpty as EmptyState, InspectorNotice as Notice };

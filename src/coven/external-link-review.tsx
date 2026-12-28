@@ -12,6 +12,8 @@ import {
 import { canOpenReviewedLinks, openReviewedLink } from '../lib/link-opener';
 import { copyText } from './copy-text';
 import './external-link-review.css';
+import { Dialog, DialogBody, DialogFooter, DialogHeader } from '../design/dialog';
+import { FamButton } from '../design/familiars-ui';
 import { closeModal, openModal } from './modal';
 
 /** The longest address, in UTF-8 bytes, that Chat shows for review and will open or copy. */
@@ -211,7 +213,7 @@ function LinkReviewDialog({ pending, onDone }: Readonly<{ pending: Pending; onDo
     review.kind === 'ready' && label && label !== pending.destination && label !== review.address;
 
   return (
-    <dialog
+    <Dialog
       ref={dialog}
       className="coven-link-review"
       aria-labelledby={titleId}
@@ -249,13 +251,15 @@ function LinkReviewDialog({ pending, onDone }: Readonly<{ pending: Pending; onDo
         }
       }}
     >
-      <div className="coven-link-review-frame">
-        {review.kind === 'ready' ? (
-          <>
-            <h2 id={titleId}>Open this link?</h2>
-            <p id={descriptionId} className="coven-link-review-lede">
-              Check where it goes first.
-            </p>
+      {review.kind === 'ready' ? (
+        <>
+          <DialogHeader
+            title="Open this link?"
+            titleId={titleId}
+            description="Check where it goes first."
+            descriptionId={descriptionId}
+          />
+          <DialogBody>
             <dl className="coven-link-review-facts">
               <dt>Site</dt>
               <dd className="coven-link-review-host">{review.host}</dd>
@@ -304,87 +308,79 @@ function LinkReviewDialog({ pending, onDone }: Readonly<{ pending: Pending; onDo
                 </span>
               ) : null}
             </output>
-            <div className="coven-link-review-actions">
-              <button
-                ref={first}
-                type="button"
-                className="fr-btn fr-btn--secondary"
-                onClick={finish}
-              >
-                {pressed ? 'Close' : 'Cancel'}
-              </button>
-              <button
-                type="button"
-                className="fr-btn fr-btn--secondary"
-                onClick={() => {
-                  setCopy('idle');
-                  void copyText(review.address).then((ok) => {
-                    if (!finished.current) setCopy(ok ? 'copied' : 'failed');
-                  });
-                }}
-              >
-                Copy address
-              </button>
-              {desktop ? (
-                // The host checks the address again and refuses a sign-in name,
-                // so such a link is only offered to copy.
-                review.signIn ? null : (
-                  <button
-                    type="button"
-                    className="fr-btn fr-btn--primary coven-link-review-open"
-                    aria-disabled={sent !== 'idle' || undefined}
-                    onClick={send}
-                  >
-                    Open
-                  </button>
-                )
-              ) : (
-                // In a browser build, the same hand-off a Markdown link made
-                // before review: an anchor the browser opens outside the page.
-                <a
-                  className="fr-btn fr-btn--primary coven-link-review-open"
-                  href={review.address}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  referrerPolicy="no-referrer"
-                  aria-disabled={requested || undefined}
-                  onClick={open}
-                  onAuxClick={(event) => {
-                    if (event.button === 1) open(event);
-                  }}
+          </DialogBody>
+          <DialogFooter>
+            <FamButton ref={first} variant="ghost" onClick={finish}>
+              {pressed ? 'Close' : 'Cancel'}
+            </FamButton>
+            <FamButton
+              onClick={() => {
+                setCopy('idle');
+                void copyText(review.address).then((ok) => {
+                  if (!finished.current) setCopy(ok ? 'copied' : 'failed');
+                });
+              }}
+            >
+              Copy address
+            </FamButton>
+            {desktop ? (
+              // The host checks the address again and refuses a sign-in name,
+              // so such a link is only offered to copy.
+              review.signIn ? null : (
+                <FamButton
+                  variant="primary"
+                  aria-disabled={sent !== 'idle' || undefined}
+                  onClick={send}
                 >
                   Open
-                </a>
-              )}
-            </div>
-          </>
-        ) : (
-          <>
-            <h2 id={titleId}>
-              {review.kind === 'too-long'
+                </FamButton>
+              )
+            ) : (
+              // In a browser build, the same hand-off a Markdown link made
+              // before review: an anchor the browser opens outside the page.
+              <a
+                className="fr-btn fr-btn--primary coven-link-review-open"
+                href={review.address}
+                target="_blank"
+                rel="noopener noreferrer"
+                referrerPolicy="no-referrer"
+                aria-disabled={requested || undefined}
+                onClick={open}
+                onAuxClick={(event) => {
+                  if (event.button === 1) open(event);
+                }}
+              >
+                Open
+              </a>
+            )}
+          </DialogFooter>
+        </>
+      ) : (
+        <>
+          <DialogHeader
+            title={
+              review.kind === 'too-long'
                 ? 'This link is too long to review'
-                : "Chat can't read this link"}
-            </h2>
-            <p id={descriptionId}>
+                : "Chat can't read this link"
+            }
+            titleId={titleId}
+          />
+          <DialogBody>
+            <p id={descriptionId} className="coven-link-review-note">
               {review.kind === 'too-long'
                 ? `Its address is ${review.bytes.toLocaleString('en-US')} bytes. Chat reviews addresses up to ${REVIEW_ADDRESS_LIMIT.toLocaleString('en-US')} bytes, so it won't open or copy this one.`
                 : "Its address isn't a complete web address, so Chat won't open or copy it."}{' '}
               Copy on the reply copies its full text, link included.
             </p>
-            <div className="coven-link-review-actions">
-              <button
-                ref={first}
-                type="button"
-                className="fr-btn fr-btn--secondary"
-                onClick={finish}
-              >
-                Close
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-    </dialog>
+          </DialogBody>
+          <DialogFooter>
+            <FamButton ref={first} variant="ghost" onClick={finish}>
+              Close
+            </FamButton>
+          </DialogFooter>
+        </>
+      )}
+    </Dialog>
   );
 }
 

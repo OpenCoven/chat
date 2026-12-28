@@ -62,7 +62,7 @@ test('losing the runtime: Coven disappears mid-session, the window says so, then
     await expect(
       page.getByRole('complementary', { name: 'Familiars sidebar' }).getByText(/Select a familiar/),
     ).toHaveCount(0);
-    await expect(page.locator('.fr-thread-empty-title')).toHaveText('No familiar selected');
+    await expect(page.locator('.fr-thread-empty-title')).toHaveText('Coven isn’t connected');
     await expect(page.getByText('Note the deadline', { exact: true })).toHaveCount(0);
   });
 
