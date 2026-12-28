@@ -83,6 +83,28 @@ async function composerReady(s, composer) {
   });
 }
 
+/**
+ * Something that says Chat is still working on this conversation. The composer
+ * drops `data-running` when a reply ends, but Chat then checks the saved chat
+ * and swaps its messages in, which closes an open link review and replaces every
+ * element a step is holding. The status line stays until that is done.
+ */
+const UNSETTLED = '.coven-run-status, .oc-composer[data-running], .fr-transcript[aria-busy="true"]';
+
+/** Waits for the run, the saved-chat check and any reload after it to finish. */
+export async function settled(s, timeout = 60_000) {
+  let quiet = 0;
+  await until(
+    'the reply to finish and its saved chat to load',
+    async () => {
+      // Two looks in a row: a reload starts a render after the check ends.
+      quiet = (await s.css(UNSETTLED)).length === 0 ? quiet + 1 : 0;
+      return quiet >= 2;
+    },
+    timeout,
+  );
+}
+
 /** Sends through the real composer and waits for the reply's marker to render. */
 export async function send(s, familiar, text, role, name) {
   const composer = await composerOf(s, familiar);
@@ -110,12 +132,9 @@ export async function send(s, familiar, text, role, name) {
     120_000,
     250,
   );
-  // The reply is on screen; wait for the run to settle so the next send is not a follow-up.
-  await until(
-    'the run to finish',
-    async () => (await s.css('.oc-composer[data-running]')).length === 0,
-    60_000,
-  );
+  // The reply is on screen; wait for the run to settle so the next send is not a
+  // follow-up, and so the next step doesn't act on messages about to be replaced.
+  await settled(s);
 }
 
 async function reviewParts(s) {
@@ -358,7 +377,7 @@ export async function selectQuoteCell(s) {
       selectText(
         s,
         `
-      if (document.querySelector('.oc-composer[data-running]')) return null;
+      if (document.querySelector(${JSON.stringify(UNSETTLED)})) return null;
       const cell = [...document.querySelectorAll('.fr-bubble--familiar td')]
         .find((node) => node.textContent.trim() === 'a | b');
       if (!cell) return null;
@@ -551,6 +570,7 @@ export async function quoteRow(s, familiar, requests) {
     }
 
     await clearComposer(s, composer);
+    await settled(s);
     const cell = await selectQuoteCell(s);
     row.note('selection inside one table cell', cell);
     await (await s.one('button', 'Quote selection')).click();
@@ -1186,11 +1206,7 @@ export async function approvalRow(s, familiar) {
       120_000,
       250,
     );
-    await until(
-      'the allowed turn to finish',
-      async () => (await s.css('.oc-composer[data-running]')).length === 0,
-      60_000,
-    );
+    await settled(s);
     row.check('the allowed turn wrote the file', existsSync(allowedProof));
     row.expect('the dialog is gone', (await s.all('button', 'Allow once')).length, 0);
     row.check(
@@ -1385,13 +1401,12 @@ export async function runBudgetRow(s, familiar) {
         const errors = await s.css('.coven-error-text');
         if (errors.length) throw new Stop(`The continuation failed: ${await errors[0].text()}`);
         if (await bodyHas(LOOP_NOTHING_SAVED)) throw new Stop(LOOP_NOTHING_SAVED);
-        return (
-          (await bodyHas(LOOP_DONE)) && (await s.css('.oc-composer[data-running]')).length === 0
-        );
+        return bodyHas(LOOP_DONE);
       },
       120_000,
       250,
     );
+    await settled(s);
     row.expect(
       'Continue saved work is still offered',
       (await s.all('button', 'Continue saved work')).length,

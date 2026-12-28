@@ -2,7 +2,7 @@
 import { expect, test, vi } from 'vitest';
 
 const rows = '../scripts/packaged-acceptance/rows.mjs';
-const { quoteRow, selectQuoteCell } = await import(rows);
+const { quoteRow, selectQuoteCell, send, settled } = await import(rows);
 const passage = 'The plan has three steps.\n\nFirst, read the source.\n\nHandoff check';
 
 // Drive the real row up to the first action lookup. A missing action after
@@ -106,6 +106,86 @@ test('waits for the real table cell across a held-Enter send and transcript relo
     expect(document.getSelection()?.getRangeAt(0).startContainer).toBe(
       container.querySelector('td'),
     );
+  } finally {
+    document.getSelection()?.removeAllRanges();
+    container.remove();
+  }
+});
+
+// What the window shows once a reply ends (#1122): the composer stops saying it
+// is running while Chat checks the saved chat, and only then are the messages
+// replaced. A link pressed in between opens a review that closes at once.
+const reply = '<div class="fr-bubble--familiar"><span role="link">Handoff check</span></div>';
+const composerBox = '<div class="oc-composer"></div>';
+const phases = {
+  running: `<div class="oc-composer" data-running></div>${reply}<p class="coven-run-status">Responding</p>`,
+  checking: `${composerBox}${reply}<p class="coven-run-status">Checking Astra’s saved chat…</p>`,
+  loading: `${composerBox}<div class="fr-transcript" aria-busy="true"></div>`,
+  saved: `${composerBox}<div class="fr-transcript" aria-busy="false">${reply}</div>`,
+};
+
+function windowShowing(...frames: string[]) {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const session = {
+    shown: '',
+    css: async (selector: string) => {
+      session.shown = frames.length > 1 ? (frames.shift() ?? '') : (frames[0] ?? '');
+      container.innerHTML = session.shown;
+      return [...container.querySelectorAll(selector)];
+    },
+    all: async () => ['link'],
+    execute: async () => false,
+    one: async () => ({
+      click: async () => undefined,
+      type: async () => undefined,
+      property: async () => false,
+    }),
+  };
+  return { session, done: () => container.remove() };
+}
+
+test('a reply is settled only once its saved chat is on screen', async () => {
+  const { running, checking, loading, saved } = phases;
+  const { session, done } = windowShowing(running, checking, checking, saved, loading, saved);
+  try {
+    await settled(session);
+    expect(session.shown).toBe(saved);
+    // One quiet look between the check and a reload isn't enough.
+    expect(await session.css('[aria-busy="true"]')).toHaveLength(0);
+  } finally {
+    done();
+  }
+});
+
+test('send waits out the saved-chat check, so the next step holds the final messages', async () => {
+  const { running, checking, saved } = phases;
+  // The first look is send's own check for a failed run.
+  const { session, done } = windowShowing(running, running, checking, checking, saved);
+  try {
+    await send(session, 'Astra', 'Where are the docs?', 'link', 'Handoff check');
+    expect(session.shown).toBe(saved);
+  } finally {
+    done();
+  }
+});
+
+test('the quoted cell is not selected while its chat is still being checked', async () => {
+  const container = document.createElement('div');
+  document.body.append(container);
+  try {
+    const table =
+      '<table class="fr-bubble--familiar"><tbody><tr><td>a | b</td></tr></tbody></table>';
+    const frames = [
+      `${composerBox}<p class="coven-run-status">Checking Astra’s saved chat…</p>${table}`,
+      table,
+    ];
+    const execute = vi.fn((script: string) => {
+      container.innerHTML = frames.shift() ?? '';
+      return new Function(script)();
+    });
+    await expect(selectQuoteCell({ execute })).resolves.toBe('a | b');
+    expect(execute).toHaveBeenCalledTimes(2);
   } finally {
     document.getSelection()?.removeAllRanges();
     container.remove();
