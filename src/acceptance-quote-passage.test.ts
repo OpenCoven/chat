@@ -2,7 +2,7 @@
 import { expect, test, vi } from 'vitest';
 
 const rows = '../scripts/packaged-acceptance/rows.mjs';
-const { quoteRow, selectQuoteCell, send, settled } = await import(rows);
+const { quoteRow, runBudgetRow, selectQuoteCell, send, settled } = await import(rows);
 const passage = 'The plan has three steps.\n\nFirst, read the source.\n\nHandoff check';
 
 // Drive the real row up to the first action lookup. A missing action after
@@ -188,6 +188,58 @@ test('the quoted cell is not selected while its chat is still being checked', as
     expect(execute).toHaveBeenCalledTimes(2);
   } finally {
     document.getSelection()?.removeAllRanges();
+    container.remove();
+  }
+});
+
+test('a continuation that fails as it ends fails the run-budget row', async () => {
+  // The reply's last words are on screen before the run reports its error.
+  const screens = [
+    `${composerBox}<p class="coven-run-status">Responding</p>`,
+    `${composerBox}<p class="coven-error-text">Engine stopped</p>`,
+  ];
+  const container = document.createElement('div');
+  document.body.append(container);
+  let continued = false;
+  const control = {
+    click: async () => undefined,
+    type: async () => undefined,
+    property: async () => '1',
+    text: async () => 'Engine stopped',
+  };
+  const session = {
+    chooseFamiliar: async () => undefined,
+    press: async () => undefined,
+    gone: async () => undefined,
+    css: async (selector: string) => {
+      container.innerHTML = continued ? (screens[0] ?? '') : composerBox;
+      return [...container.querySelectorAll(selector)].map(() => control);
+    },
+    all: async (_role: string, name: string) =>
+      name === 'Continue saved work' && !continued ? [control] : [],
+    one: async (_role: string, name: string) =>
+      name === 'Continue saved work'
+        ? {
+            ...control,
+            click: async () => {
+              continued = true;
+            },
+          }
+        : { ...control, property: async (key: string) => (key === 'disabled' ? false : '1') },
+    execute: async (_script: string, text?: string) => {
+      if (!text) return false;
+      // Each look at the text after Continue saved work is one step nearer the end.
+      if (continued && screens.length > 1) screens.shift();
+      const words = continued
+        ? 'The saved work is finished.'
+        : 'Unfinished: model-round allowance exhausted (1/1)';
+      return words.includes(text);
+    },
+  };
+  try {
+    const row = await runBudgetRow(session, 'Astra');
+    expect(row.error).toBe('The continuation failed: Engine stopped');
+  } finally {
     container.remove();
   }
 });

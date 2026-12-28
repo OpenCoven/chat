@@ -97,7 +97,7 @@ export async function settled(s, timeout = 60_000) {
   await until(
     'the reply to finish and its saved chat to load',
     async () => {
-      // Two looks in a row: a reload starts a render after the check ends.
+      // Two looks in a row, in case a reload starts between the check and the next render.
       quiet = (await s.css(UNSETTLED)).length === 0 ? quiet + 1 : 0;
       return quiet >= 2;
     },
@@ -1398,15 +1398,16 @@ export async function runBudgetRow(s, familiar) {
     await until(
       'the continuation to finish from the saved result',
       async () => {
+        // The run can still end in an error after its last words, so look for one once it's over.
+        const over = (await s.css(UNSETTLED)).length === 0;
         const errors = await s.css('.coven-error-text');
         if (errors.length) throw new Stop(`The continuation failed: ${await errors[0].text()}`);
         if (await bodyHas(LOOP_NOTHING_SAVED)) throw new Stop(LOOP_NOTHING_SAVED);
-        return bodyHas(LOOP_DONE);
+        return over && bodyHas(LOOP_DONE);
       },
       120_000,
       250,
     );
-    await settled(s);
     row.expect(
       'Continue saved work is still offered',
       (await s.all('button', 'Continue saved work')).length,
