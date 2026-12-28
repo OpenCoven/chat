@@ -318,7 +318,7 @@ pub(crate) async fn install(
         if cancel.load(Ordering::SeqCst) {
             return Err(crate::coven_runtime::RUN_CANCELLED.into());
         }
-        activate(&ready, &destination, || {
+        activate(&ready, &destination, cancel, || {
             let installed = crate::coven_runtime::resolve_cli()?;
             if installed != destination.join(release.files[0])
                 || !crate::coven_runtime::cli_takes_run_budgets()
@@ -336,19 +336,89 @@ pub(crate) async fn install(
     Ok(json!({ "version": COVEN_VERSION, "installed": true }))
 }
 
+/// How long a move waits for another program to let go of a folder.
+const MOVE_PATIENCE: Duration = Duration::from_secs(3);
+const MOVE_PAUSE: Duration = Duration::from_millis(100);
+
+/// Moves a folder in one step. Windows refuses while any program has a file in
+/// it open, and a virus scanner often does just after Chat has written and run
+/// those files, so there the move is tried again for a few seconds (#1121).
+fn move_folder(from: &Path, to: &Path, stopped: impl Fn() -> bool) -> std::io::Result<()> {
+    move_when_free(
+        cfg!(windows),
+        || fs::rename(from, to),
+        std::thread::sleep,
+        stopped,
+    )
+}
+
+fn move_when_free(
+    windows: bool,
+    mut attempt: impl FnMut() -> std::io::Result<()>,
+    mut pause: impl FnMut(Duration),
+    stopped: impl Fn() -> bool,
+) -> std::io::Result<()> {
+    let mut waited = Duration::ZERO;
+    loop {
+        match attempt() {
+            Err(error) if in_use(windows, &error) && waited < MOVE_PATIENCE => {
+                if stopped() {
+                    return Err(std::io::ErrorKind::Interrupted.into());
+                }
+                pause(MOVE_PAUSE);
+                waited += MOVE_PAUSE;
+            }
+            result => return result,
+        }
+    }
+}
+
+/// Whether Windows refused because of ERROR_ACCESS_DENIED,
+/// ERROR_SHARING_VIOLATION or ERROR_LOCK_VIOLATION. Nothing else changes by
+/// waiting.
+fn in_use(windows: bool, error: &std::io::Error) -> bool {
+    windows && matches!(error.raw_os_error(), Some(5 | 32 | 33))
+}
+
+/// What a person reads when a move failed: what it was for, what to do, and
+/// the system's own reason.
+fn move_problem(windows: bool, what: &str, error: &std::io::Error) -> String {
+    let advice = if in_use(windows, error) {
+        "Another program, such as a virus scanner, may be using its files. Wait a moment, then choose Try again."
+    } else {
+        "Choose Try again."
+    };
+    format!("{what} {advice} The system said: {error}")
+}
+
 // Only the managed version directory is eligible for repair. Keep any
 // displaced directory outside temporary staging, even if recovery fails.
+// Cancelling stops the way forward, never the way back.
 fn activate(
     ready: &Path,
     destination: &Path,
+    cancel: &AtomicBool,
     verify: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
+    let cancelled = || cancel.load(Ordering::SeqCst);
+    let forward = |from: &Path, to: &Path, what: &str| {
+        move_folder(from, to, cancelled).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::Interrupted {
+                crate::coven_runtime::RUN_CANCELLED.to_string()
+            } else {
+                move_problem(cfg!(windows), what, &error)
+            }
+        })
+    };
+    let back = |from: &Path, to: &Path| move_folder(from, to, || false);
     let backup = destination.with_file_name(format!(".previous-{}", uuid::Uuid::new_v4()));
     let displaced = match fs::symlink_metadata(destination) {
         Ok(info) if info.is_dir() => {
-            fs::rename(destination, &backup).map_err(|_| {
-                "Cannot move the previous Chat runtime. Check for running sessions before retrying."
-            })?;
+            forward(
+                destination,
+                &backup,
+                "Chat couldn't replace its older copy of Coven, so nothing changed.",
+            )?;
             true
         }
         Ok(_) => {
@@ -359,26 +429,25 @@ fn activate(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
         Err(_) => return Err("Cannot inspect the Chat runtime folder.".into()),
     };
-    let activated = fs::rename(ready, destination).is_ok();
-    let result = if activated {
-        verify()
-    } else {
-        Err("Could not activate the staged Coven release.".into())
-    };
-    if result.is_err() {
-        if activated {
-            fs::rename(destination, ready).map_err(|_| {
-                "Could not deactivate the unverified runtime. Previous files were retained."
-                    .to_string()
-            })?;
-        }
-        if displaced {
-            fs::rename(&backup, destination).map_err(|_| {
-                "Could not restore the previous runtime. Its files were retained.".to_string()
-            })?;
-        }
+    let moved = forward(
+        ready,
+        destination,
+        "Chat downloaded Coven but couldn't move it into place.",
+    );
+    let activated = moved.is_ok();
+    let result = moved.and_then(|()| verify());
+    let Err(problem) = result else { return Ok(()) };
+    if activated {
+        back(destination, ready).map_err(|error| {
+            format!("{problem} Chat also couldn't move the new copy away. Your earlier files were kept. The system said: {error}")
+        })?;
     }
-    result
+    if displaced {
+        back(&backup, destination).map_err(|error| {
+            format!("{problem} Chat also couldn't put its older copy of Coven back. Its files were kept, and Try again installs a new copy. The system said: {error}")
+        })?;
+    }
+    Err(problem)
 }
 
 #[cfg(test)]
@@ -402,16 +471,137 @@ mod tests {
         }
         fs::write(destination.join("old"), "old").unwrap();
         fs::write(ready.join("new"), "new").unwrap();
-        assert!(activate(&ready, &destination, || Err("failed".into())).is_err());
+        let go = AtomicBool::new(false);
+        assert!(activate(&ready, &destination, &go, || Err("failed".into())).is_err());
         assert!(destination.join("old").is_file());
         assert!(ready.join("new").is_file());
-        activate(&ready, &destination, || Ok(())).unwrap();
+        activate(&ready, &destination, &go, || Ok(())).unwrap();
         assert!(destination.join("new").is_file());
         assert!(fs::read_dir(&root).unwrap().any(|entry| entry
             .unwrap()
             .path()
             .join("old")
             .is_file()));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_folder_in_use_is_moved_once_windows_lets_go() {
+        let refused = |code| Err(std::io::Error::from_raw_os_error(code));
+        // Let go after two refusals: moved on the third try.
+        for code in [5, 32, 33] {
+            let (mut tries, mut waited) = (0, Duration::ZERO);
+            let moved = move_when_free(
+                true,
+                || {
+                    tries += 1;
+                    if tries < 3 {
+                        refused(code)
+                    } else {
+                        Ok(())
+                    }
+                },
+                |pause| waited += pause,
+                || false,
+            );
+            assert!(moved.is_ok());
+            assert_eq!((tries, waited), (3, MOVE_PAUSE * 2));
+        }
+        // Never let go: gives up at the limit and keeps the system's reason.
+        let mut waited = Duration::ZERO;
+        let error =
+            move_when_free(true, || refused(32), |pause| waited += pause, || false).unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(32));
+        assert_eq!(waited, MOVE_PATIENCE);
+        // Cancel ends the wait at once.
+        let error = move_when_free(true, || refused(32), |_| panic!("waited"), || true);
+        assert_eq!(error.unwrap_err().kind(), std::io::ErrorKind::Interrupted);
+        // Waiting can't help with anything else, or on another system.
+        for (windows, code) in [(true, 2), (true, 112), (false, 5), (false, 32)] {
+            let mut tries = 0;
+            let moved = move_when_free(
+                windows,
+                || {
+                    tries += 1;
+                    refused(code)
+                },
+                |_| panic!("waited for {code}"),
+                || false,
+            );
+            assert_eq!((moved.is_err(), tries), (true, 1));
+        }
+    }
+
+    #[test]
+    fn a_failed_move_blames_another_program_only_when_one_may_be_there() {
+        for (windows, code, other_program) in [
+            (true, 5, true),
+            (true, 32, true),
+            (true, 112, false),
+            (false, 13, false),
+        ] {
+            let error = std::io::Error::from_raw_os_error(code);
+            let words = move_problem(windows, "It didn't move.", &error);
+            assert!(words.starts_with("It didn't move. "), "{words}");
+            assert!(words.contains("hoose Try again."), "{words}");
+            assert!(
+                words.ends_with(&format!("The system said: {error}")),
+                "{words}"
+            );
+            assert_eq!(words.contains("virus scanner"), other_program, "{words}");
+        }
+    }
+
+    // The case from #1121: another program has a file open as Chat moves the
+    // folder it is in. windows-project-metadata.yml runs this one.
+    #[cfg(windows)]
+    #[test]
+    fn windows_setup_waits_for_a_program_using_the_files() {
+        let root = temp("held-open");
+        let (ready, destination) = (root.join("ready"), root.join("managed"));
+        let write = |folder: &Path, words: &str| {
+            fs::create_dir_all(folder).unwrap();
+            fs::write(folder.join("coven.exe"), words).unwrap();
+        };
+        let installed = || fs::read_to_string(destination.join("coven.exe")).unwrap();
+        let go = AtomicBool::new(false);
+        write(&ready, "new");
+        write(&destination, "old");
+        let held = File::open(ready.join("coven.exe")).unwrap();
+        let blocked = fs::rename(&ready, root.join("elsewhere")).unwrap_err();
+        assert!(
+            in_use(true, &blocked),
+            "an open file no longer blocks the move: {blocked}"
+        );
+        let reader = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(700));
+            drop(held);
+        });
+        activate(&ready, &destination, &go, || Ok(())).unwrap();
+        reader.join().unwrap();
+        assert_eq!(installed(), "new");
+
+        // Held for longer than Chat waits, in the new copy and then in the old
+        // one: the previous copy stays in use, and the reason is passed on.
+        write(&ready, "newer");
+        for folder in [&ready, &destination] {
+            let held = File::open(folder.join("coven.exe")).unwrap();
+            let error = activate(&ready, &destination, &go, || Ok(())).unwrap_err();
+            drop(held);
+            assert!(error.contains("choose Try again"), "{error}");
+            assert!(error.contains("os error"), "{error}");
+            assert_eq!(installed(), "new");
+            assert!(ready.join("coven.exe").is_file());
+        }
+
+        // Cancelled during the wait: stops at once and puts the old copy back.
+        let held = File::open(ready.join("coven.exe")).unwrap();
+        let started = std::time::Instant::now();
+        let error = activate(&ready, &destination, &AtomicBool::new(true), || Ok(())).unwrap_err();
+        drop(held);
+        assert_eq!(error, crate::coven_runtime::RUN_CANCELLED);
+        assert!(started.elapsed() < MOVE_PATIENCE);
+        assert_eq!(installed(), "new");
         fs::remove_dir_all(root).unwrap();
     }
 
