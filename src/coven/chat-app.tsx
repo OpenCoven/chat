@@ -907,9 +907,11 @@ export function ChatApp({
     answeredHere.current.add(approval.id);
     try {
       await runtime.decline(approval.id);
-      // The chat now carries a line saying so. One opened since then doesn't,
-      // and opening this one again reads it.
-      if (navigationRef.current.familiarId === approval.familiarId) setReads((value) => value + 1);
+      // The chat now carries a line saying so. One opened since then doesn't, and
+      // opening this one again reads it. A run started since then reads it at its end.
+      const here = navigationRef.current;
+      if (here.familiarId === approval.familiarId && activeRun.current?.key !== draftKey(here))
+        setReads((value) => value + 1);
     } catch (failure) {
       setError(errorText(failure));
     } finally {

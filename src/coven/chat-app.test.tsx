@@ -1835,6 +1835,25 @@ describe('canonical familiar controller', () => {
       expect(screen.getByRole('textbox')).toBeEnabled();
     });
 
+    it('keeps the conversation when a Decline is answered after the next message was sent', async () => {
+      const { api } = moving(first);
+      const declining = deferred<void>();
+      vi.mocked(api.decline).mockReturnValue(declining.promise);
+      vi.mocked(api.pendingApprovals).mockResolvedValue([
+        { id: 'r', familiarId: 'f', summary: 'Create probe.txt', requestedAt: 1, expiresAt: 2 },
+      ]);
+      await ready(api);
+      await screen.findByText('History of one');
+      fireEvent.click(await screen.findByRole('button', { name: 'Decline Create probe.txt' }));
+      draft('work');
+      click('Send');
+      await screen.findByText(/Live reply/);
+      await act(async () => declining.resolve());
+      await act(async () => undefined);
+      expect(screen.getByText(/History of one/)).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
     it('keeps the conversation when a Decline elsewhere is answered after the return', async () => {
       const { api } = moving(first);
       const approval = {
