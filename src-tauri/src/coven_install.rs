@@ -336,6 +336,37 @@ pub(crate) async fn install(
     Ok(json!({ "version": COVEN_VERSION, "installed": true }))
 }
 
+/// How long a move waits for another program to let go of a folder.
+const MOVE_PATIENCE: Duration = Duration::from_secs(3);
+const MOVE_PAUSE: Duration = Duration::from_millis(100);
+
+/// Moves a folder in one step. Windows refuses while any program has a file in
+/// it open, and a virus scanner often does just after Chat has written and run
+/// those files, so there the move is tried again for a few seconds (#1121).
+fn move_folder(from: &Path, to: &Path) -> std::io::Result<()> {
+    move_when_free(cfg!(windows), || fs::rename(from, to), std::thread::sleep)
+}
+
+fn move_when_free(
+    windows: bool,
+    mut attempt: impl FnMut() -> std::io::Result<()>,
+    mut pause: impl FnMut(Duration),
+) -> std::io::Result<()> {
+    // ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION.
+    // Anything else won't change by waiting.
+    let in_use = |error: &std::io::Error| matches!(error.raw_os_error(), Some(5 | 32 | 33));
+    let mut waited = Duration::ZERO;
+    loop {
+        match attempt() {
+            Err(error) if windows && in_use(&error) && waited < MOVE_PATIENCE => {
+                pause(MOVE_PAUSE);
+                waited += MOVE_PAUSE;
+            }
+            result => return result,
+        }
+    }
+}
+
 // Only the managed version directory is eligible for repair. Keep any
 // displaced directory outside temporary staging, even if recovery fails.
 fn activate(
@@ -346,7 +377,7 @@ fn activate(
     let backup = destination.with_file_name(format!(".previous-{}", uuid::Uuid::new_v4()));
     let displaced = match fs::symlink_metadata(destination) {
         Ok(info) if info.is_dir() => {
-            fs::rename(destination, &backup).map_err(|_| {
+            move_folder(destination, &backup).map_err(|_| {
                 "Cannot move the previous Chat runtime. Check for running sessions before retrying."
             })?;
             true
@@ -359,21 +390,23 @@ fn activate(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
         Err(_) => return Err("Cannot inspect the Chat runtime folder.".into()),
     };
-    let activated = fs::rename(ready, destination).is_ok();
-    let result = if activated {
-        verify()
-    } else {
-        Err("Could not activate the staged Coven release.".into())
+    let moved = move_folder(ready, destination);
+    let activated = moved.is_ok();
+    let result = match moved {
+        Ok(()) => verify(),
+        Err(error) => Err(format!(
+            "Chat downloaded Coven but couldn't move it into place. Another program, such as a virus scanner, may be using its files. Wait a moment, then choose Try again. The system said: {error}"
+        )),
     };
     if result.is_err() {
         if activated {
-            fs::rename(destination, ready).map_err(|_| {
+            move_folder(destination, ready).map_err(|_| {
                 "Could not deactivate the unverified runtime. Previous files were retained."
                     .to_string()
             })?;
         }
         if displaced {
-            fs::rename(&backup, destination).map_err(|_| {
+            move_folder(&backup, destination).map_err(|_| {
                 "Could not restore the previous runtime. Its files were retained.".to_string()
             })?;
         }
@@ -412,6 +445,92 @@ mod tests {
             .path()
             .join("old")
             .is_file()));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_folder_in_use_is_moved_once_windows_lets_go() {
+        let refused = |code| Err(std::io::Error::from_raw_os_error(code));
+        // Let go after two refusals: moved on the third try.
+        for code in [5, 32, 33] {
+            let (mut tries, mut waited) = (0, Duration::ZERO);
+            let moved = move_when_free(
+                true,
+                || {
+                    tries += 1;
+                    if tries < 3 {
+                        refused(code)
+                    } else {
+                        Ok(())
+                    }
+                },
+                |pause| waited += pause,
+            );
+            assert!(moved.is_ok());
+            assert_eq!((tries, waited), (3, MOVE_PAUSE * 2));
+        }
+        // Never let go: gives up at the limit and keeps the system's reason.
+        let mut waited = Duration::ZERO;
+        let error = move_when_free(true, || refused(32), |pause| waited += pause).unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(32));
+        assert_eq!(waited, MOVE_PATIENCE);
+        // Waiting can't help with anything else, or on another system.
+        for (windows, code) in [(true, 2), (true, 112), (false, 5), (false, 32)] {
+            let mut tries = 0;
+            let moved = move_when_free(
+                windows,
+                || {
+                    tries += 1;
+                    refused(code)
+                },
+                |_| panic!("waited for {code}"),
+            );
+            assert_eq!((moved.is_err(), tries), (true, 1));
+        }
+    }
+
+    // The case from #1121: another program has a staged file open as Chat
+    // moves the folder into place.
+    #[cfg(windows)]
+    #[test]
+    fn windows_setup_waits_for_a_program_reading_the_staged_files() {
+        let root = temp("held-open");
+        let (ready, destination) = (root.join("ready"), root.join("managed"));
+        for path in [&ready, &destination] {
+            fs::create_dir_all(path).unwrap();
+        }
+        fs::write(ready.join("coven.exe"), "new").unwrap();
+        fs::write(destination.join("coven.exe"), "old").unwrap();
+        let held = File::open(ready.join("coven.exe")).unwrap();
+        let blocked = fs::rename(&ready, root.join("elsewhere")).unwrap_err();
+        assert!(
+            matches!(blocked.raw_os_error(), Some(5 | 32)),
+            "an open file no longer blocks the move: {blocked}"
+        );
+        let reader = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(700));
+            drop(held);
+        });
+        activate(&ready, &destination, || Ok(())).unwrap();
+        reader.join().unwrap();
+        assert_eq!(
+            fs::read_to_string(destination.join("coven.exe")).unwrap(),
+            "new"
+        );
+
+        // Held for longer than Chat waits: the previous copy comes back.
+        fs::create_dir_all(&ready).unwrap();
+        fs::write(ready.join("coven.exe"), "newer").unwrap();
+        let held = File::open(ready.join("coven.exe")).unwrap();
+        let error = activate(&ready, &destination, || Ok(())).unwrap_err();
+        drop(held);
+        assert!(error.contains("choose Try again"), "{error}");
+        assert!(error.contains("os error"), "{error}");
+        assert_eq!(
+            fs::read_to_string(destination.join("coven.exe")).unwrap(),
+            "new"
+        );
+        assert!(ready.join("coven.exe").is_file());
         fs::remove_dir_all(root).unwrap();
     }
 
