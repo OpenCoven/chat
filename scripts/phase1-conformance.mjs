@@ -53,16 +53,18 @@ import {
 import {
   CAVE_DISCOVERY_FAILURE_DIAGNOSTICS,
   CAVE_STARTUP_EXIT_DIAGNOSTICS,
-  caveFontFetchFailurePattern,
   caveLaunchRpcTimeoutForPlatform,
+  classifyCavePackageFailure,
   classifyCavePluginEvaluationFailure,
   NATIVE_LAUNCH_PUBLICATION_DIAGNOSTICS,
   pnpmInvocation,
+  retryCaveBuildOnceOnFontFetch,
   runSchemaV2Conformance,
   SCHEMA_V2_FINALIZATION_OPERATIONS,
   SCHEMA_V2_NATIVE_FAILURE_DIAGNOSTICS,
   schemaV2SupervisorEnvironment,
   supervisorArtifactOutputPath,
+  withoutCaveFontModuleErrors,
 } from './phase1-schema-v2-producer.mjs';
 import {
   createProcessOwnedArtifactRoot,
@@ -1165,9 +1167,11 @@ export function classifyPackagingCommandFailure(baseId, error) {
                               output,
                             )
                           ? 'next-build.compile.permission'
-                          : caveFontFetchFailurePattern.test(output)
+                          : classifyCavePackageFailure(error.result) === 'compile-font-fetch'
                             ? 'next-build.compile.font-fetch'
-                            : /module not found|can't resolve|cannot find module/iu.test(output)
+                            : /module not found|can't resolve|cannot find (?:module|package)/iu.test(
+                                  withoutCaveFontModuleErrors(output),
+                                )
                               ? 'next-build.compile.module-resolution'
                               : /failed to load external module|\bdlopen\(|mach-o.*(?:incompatible|not found)|image not found/iu.test(
                                     output,
@@ -1234,6 +1238,15 @@ export function classifyPackagingCommandFailure(baseId, error) {
     return `${baseId}.exit-nonzero`;
   }
   return `${baseId}.failed`;
+}
+
+export function runCaveBuild(build) {
+  return retryCaveBuildOnceOnFontFetch(
+    build,
+    (error) =>
+      classifyPackagingCommandFailure('phase1.packaging.cave-build', error) ===
+      'phase1.packaging.cave-build.phase.next-build.compile.font-fetch',
+  );
 }
 
 async function runPackagingCommand(baseId, action) {
@@ -1877,6 +1890,7 @@ async function bootstrapVerifiedRunner(options) {
               cwd: harnessRoot,
               env: createVerifiedRunnerEnvironment(options, harnessRoot),
               timeoutMs: cargoBuildTimeoutMs * 3,
+              forwardCancellation: true,
             },
           );
         } catch (error) {
@@ -1927,7 +1941,13 @@ function runCommand(
   label,
   command,
   args,
-  { cwd, env, timeoutMs = commandTimeoutMs, outputLimitBytes = commandOutputLimit } = {},
+  {
+    cwd,
+    env,
+    timeoutMs = commandTimeoutMs,
+    outputLimitBytes = commandOutputLimit,
+    forwardCancellation = false,
+  } = {},
 ) {
   const windowsSupervised = process.platform === 'win32';
   const supervisorPath = resolve(projectRoot, 'scripts', 'phase1-process-supervisor.mjs');
@@ -2004,6 +2024,18 @@ function runCommand(
         fail({ code: null, signal: null, stdout: '', stderr: '', reason: 'termination' });
       }
     };
+    // The Unix supervisor runs in a detached group. Forward cancellation
+    // across both boundaries (bootstrap -> runner -> active Cave build),
+    // including while the runner is waiting without a build child.
+    if (forwardCancellation && !windowsSupervised) {
+      const cancel = () => requestTermination('termination');
+      process.on('SIGINT', cancel);
+      process.on('SIGTERM', cancel);
+      child.once('close', () => {
+        process.off('SIGINT', cancel);
+        process.off('SIGTERM', cancel);
+      });
+    }
     child.stdout.on('data', (chunk) => {
       stdoutBytes += chunk.length;
       if (stdoutBytes > outputLimitBytes) {
@@ -2045,7 +2077,9 @@ function runCommand(
           stdout: Buffer.concat(stdout).toString('utf8'),
           stderr: Buffer.concat(stderr).toString('utf8'),
         };
-        if (_code === 0) {
+        if (terminationReason !== undefined) {
+          rejectRun(new CommandExecutionError(label, { ...result, reason: terminationReason }));
+        } else if (_code === 0) {
           resolveRun(result);
         } else {
           rejectRun(new CommandExecutionError(label, result));
@@ -2579,7 +2613,7 @@ async function packageLockedArtifacts(artifactRoot, roots, environment, lock) {
   await runPublicPhase1StageAsync('phase1.packaging.cave-install.failed', () =>
     installPnpm(artifactRoot, roots.caveRoot, environment, 'Cave'),
   );
-  await runPackagingCommand('phase1.packaging.cave-build', () =>
+  const buildCave = () =>
     runCommand(
       artifactRoot,
       'Cave authority server package',
@@ -2588,9 +2622,10 @@ async function packageLockedArtifacts(artifactRoot, roots, environment, lock) {
       {
         cwd: roots.caveRoot,
         env: caveBuildEnvironment(environment),
+        forwardCancellation: true,
       },
-    ),
-  );
+    );
+  await runPackagingCommand('phase1.packaging.cave-build', () => runCaveBuild(buildCave));
 
   const covenTarget = resolve(artifactRoot.rootPath, 'build', 'coven-target');
   mkdirSync(covenTarget, { recursive: true, mode: 0o700 });
