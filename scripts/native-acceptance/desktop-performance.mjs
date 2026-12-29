@@ -2,21 +2,29 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { App, Native, until, walk } from './driver.mjs';
 import { startModelFixture } from './fixture.mjs';
+import { instrument } from './launch-trace.mjs';
+import { fixtureStages } from './observer-stages.mjs';
+import { pairedProfiles } from './paired-profiles.mjs';
+import { watchProfile } from './profile-interrupt.mjs';
 import { Lane, runPending } from './rows.mjs';
+import { verifySuccessor } from './successor.mjs';
+import { idOf } from './unavailable-row.mjs';
 
-const [cli, engine, count = '4'] = process.argv.slice(2);
+const [cli, engine, count = '4', mode, baseline, candidate, output] = process.argv.slice(2);
 assert.equal(process.platform, 'darwin');
 assert(cli && engine, 'Pass paths to the Coven 0.5.3 and coven-code 0.9.4 binaries');
 assert(Number.isSafeInteger(+count) && +count > 0, 'Expected a positive sample count');
 
 const target = resolve(process.env.CARGO_TARGET_DIR || 'src-tauri/target');
 const binary = join(target, 'release/opencoven-chat');
+// Held from the start, so an interrupted build still reaches the cleanup below.
+const interrupted = watchProfile(() => undefined);
 const out = mkdtempSync('/tmp/chat-perf-');
 const driver = join(out, 'driver');
 const results = [];
@@ -26,21 +34,7 @@ const budgets = { startup: 19, reopen: 22, fresh: 14, resumed: 14 };
 const run = (command, args, options) =>
   execFileSync(command, args, { stdio: 'inherit', ...options });
 
-// Count only CLI and engine launches. Do not log prompts or full arguments.
-function instrument(source, destination, kind) {
-  mkdirSync(dirname(destination), { recursive: true });
-  copyFileSync(source, `${destination}.real`);
-  writeFileSync(
-    destination,
-    `#!/bin/sh
-printf '%s %s %s\\n' '${kind}' "$1" "$2" >> "$HOME/launches"
-exec "$0.real" "$@"
-`,
-    { mode: 0o700 },
-  );
-}
-
-async function measure(home, port) {
+async function measure(home, port, binary, results, save, stages) {
   const coven = join(home, '.local/bin/coven');
   const selected = join(home, '.coven/engine/0.9.4/coven-code');
   instrument(cli, coven, 'cli');
@@ -61,6 +55,9 @@ async function measure(home, port) {
   assert.match(call('--version'), /coven v0\.5\.3\b.*coven-code 0\.9\.4\b/);
   assert.equal(call('engine', 'which'), selected);
   call('familiars', 'create', '--json', '--', 'Finch');
+  const familiar = idOf(JSON.parse(call('familiars', '--json')), 'Finch');
+  assert(familiar, 'Missing fixture familiar');
+  const history = [];
   // The CLI initializes the session schema on the first listing.
   assert.deepEqual(JSON.parse(call('sessions', '--all', '--json')).sessions, []);
   // Exercise the large-ledger path without involving a real account.
@@ -76,6 +73,12 @@ async function measure(home, port) {
   const trace = () => readFileSync(join(home, 'launches'), 'utf8').trim().split('\n');
   const native = new Native(driver, []);
   let child;
+  const monitor = watchProfile(() => child);
+  const callDriver = native.call.bind(native);
+  native.call = (...args) => {
+    monitor.signal.throwIfAborted();
+    return callDriver(...args);
+  };
   async function stop() {
     if (!child || child.exitCode !== null || child.signalCode) return;
     const exit = once(child, 'exit');
@@ -90,6 +93,7 @@ async function measure(home, port) {
   async function launch(stage) {
     const offset = trace().length;
     const start = performance.now();
+    monitor.signal.throwIfAborted();
     child = spawn(binary, [], { cwd: home, env, stdio: 'ignore' });
     await once(child, 'spawn');
     const app = new App(native, child.pid);
@@ -104,6 +108,7 @@ async function measure(home, port) {
       30000,
       100,
     );
+    const windowMs = performance.now() - start;
     await until(
       'Finch composer',
       async () => {
@@ -115,12 +120,22 @@ async function measure(home, port) {
       30000,
       100,
     );
+    const textboxMs = performance.now() - start;
     const lane = new Lane({ app, native });
     await lane.idle();
+    const composerMs = performance.now() - start;
     if (stage === 'reopen') {
       await until('saved replies', async () => (await app.count('heading', reply)) === 8);
     }
-    results.push({ stage, ms: performance.now() - start, processes: trace().length - offset });
+    results.push({
+      stage,
+      windowMs,
+      textboxMs,
+      composerMs,
+      ms: performance.now() - start,
+      processes: trace().length - offset,
+    });
+    save();
     return { app, lane };
   }
   try {
@@ -140,6 +155,7 @@ async function measure(home, port) {
       );
       const offset = trace().length;
       const start = performance.now();
+      stages.begin(i, start);
       await native.must({ cmd: 'pressButton', label: 'Send' });
       let visible;
       await until(
@@ -164,69 +180,103 @@ async function measure(home, port) {
         60000,
         20,
       );
+      const readyMs = performance.now() - start;
       const commands = trace().slice(offset);
+      history.push(verifySuccessor(home, familiar, history));
 
       results.push({
         stage: i ? 'resumed' : 'fresh',
         ms: visible,
-        readyMs: performance.now() - start,
+        ...stages.finish(visible),
+        readyMs,
+        verifiedMs: performance.now() - start,
         processes: commands.length,
         listed: commands.includes('cli sessions --all'),
       });
+      save();
     }
     await stop();
     await launch('reopen');
+    assert(
+      verifySuccessor(home, familiar, history.slice(0, -1)) === history.at(-1),
+      'Head changed on reopen',
+    );
     assert.equal(native.restarts.length, 0, 'Accessibility driver restarted');
   } finally {
-    native.close();
-    await stop();
+    try {
+      native.close();
+      await stop();
+    } finally {
+      monitor.close();
+    }
+    monitor.signal.throwIfAborted();
   }
 }
 
 try {
   run('swiftc', ['-O', '-o', driver, 'scripts/native-acceptance/mac/NativeDriver.swift']);
-  run(
-    'corepack',
-    [
-      'pnpm',
-      'app:build',
-      '--no-bundle',
-      '--config',
-      '{"identifier":"ai.opencoven.chat.performance"}',
-    ],
-    { env: { ...process.env, CARGO_TARGET_DIR: target } },
-  );
-  for (let i = 0; i < +count; i++) {
-    console.log('Sample', i + 1, 'load', loadavg());
-    const fixture = await startModelFixture();
+  async function sample(executable, rows, save) {
+    const stages = fixtureStages();
+    const fixture = await startModelFixture({ onMessage: stages.request });
     try {
-      await measure(mkdtempSync(join(out, 'home-')), fixture.port);
+      interrupted.signal.throwIfAborted();
+      const home = mkdtempSync(join(out, 'home-'));
+      await measure(home, fixture.port, executable, rows, save, stages);
     } finally {
       await fixture.close();
     }
   }
-  for (const [stage, budget] of Object.entries(budgets)) {
-    const rows = results.filter((r) => r.stage === stage);
-    const times = rows.map((r) => r.ms).sort((a, b) => a - b);
-    const n = times.length;
-    const median = (times[Math.floor((n - 1) / 2)] + times[Math.floor(n / 2)]) / 2;
-    console.log({
-      stage,
-      n,
-      median,
-      p95: times[Math.ceil(n * 0.95) - 1],
-      maxProcesses: Math.max(...rows.map((r) => r.processes)),
-      budget,
+  if (mode === '--paired') {
+    await pairedProfiles({
+      roots: [baseline, candidate],
+      output,
+      count: +count,
+      cli: resolve(cli),
+      engine: resolve(engine),
+      target: join(out, 'targets'),
+      measure: sample,
     });
-  }
-  for (const r of results) {
-    assert(!r.listed, 'Send listed unrelated sessions');
-    assert(
-      r.processes > 0 && r.processes <= budgets[r.stage],
-      `${r.stage}: ${r.processes} processes, budget ${budgets[r.stage]}`,
+  } else {
+    assert.equal(mode, undefined);
+    run(
+      'corepack',
+      [
+        'pnpm',
+        'app:build',
+        '--no-bundle',
+        '--config',
+        '{"identifier":"ai.opencoven.chat.performance"}',
+      ],
+      { env: { ...process.env, CARGO_TARGET_DIR: target } },
     );
+    for (let i = 0; i < +count; i++) {
+      console.log('Sample', i + 1, 'load', loadavg());
+      await sample(binary, results, () => {});
+    }
+    for (const [stage, budget] of Object.entries(budgets)) {
+      const rows = results.filter((r) => r.stage === stage);
+      const times = rows.map((r) => r.ms).sort((a, b) => a - b);
+      const n = times.length;
+      const median = (times[Math.floor((n - 1) / 2)] + times[Math.floor(n / 2)]) / 2;
+      console.log({
+        stage,
+        n,
+        median,
+        p95: times[Math.ceil(n * 0.95) - 1],
+        maxProcesses: Math.max(...rows.map((r) => r.processes)),
+        budget,
+      });
+    }
+    for (const r of results) {
+      assert(!r.listed, 'Send listed unrelated sessions');
+      assert(
+        r.processes > 0 && r.processes <= budgets[r.stage],
+        `${r.stage}: ${r.processes} processes, budget ${budgets[r.stage]}`,
+      );
+    }
   }
 } finally {
-  console.log(JSON.stringify(results));
+  if (!mode) console.log(JSON.stringify(results));
   rmSync(out, { recursive: true, force: true });
+  interrupted.close();
 }
