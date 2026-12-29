@@ -161,6 +161,7 @@ fn logged_in(report: &str) -> Option<bool> {
 }
 
 fn json_sign_in(program: Option<Command>, args: &[&str]) -> SignIn {
+    profile_stage!(json_sign_in);
     let Some(program) = program else {
         return SignIn::Missing;
     };
@@ -172,6 +173,7 @@ fn json_sign_in(program: Option<Command>, args: &[&str]) -> SignIn {
 }
 
 fn exit_code_command_sign_in(program: Option<Command>, args: &[&str]) -> SignIn {
+    profile_stage!(exit_code_sign_in);
     let Some(program) = program else {
         return SignIn::Missing;
     };
@@ -411,6 +413,7 @@ fn engine_status() -> Engine {
 }
 
 fn selected_engine_status(cli: &Path) -> Engine {
+    profile_stage!(selected_engine_status);
     selected_json(
         cli,
         &["engine", "status", "--json"],
@@ -574,6 +577,7 @@ fn check_selected(
     pinned: Option<crate::coven_runtime::audit_preflight::PinnedCli>,
     others: impl FnOnce() -> (SignIn, SignIn),
 ) -> Value {
+    profile_stage!(check_selected);
     use crate::coven_runtime::audit_preflight::{check_setup, SetupProblem};
     if let Err(problem) = check_setup(state, selected, release, pinned) {
         let coven = match problem {

@@ -343,8 +343,12 @@ describe('Phase 1 specification guards', () => {
     expect(features?.trim().split(/\r?\n/)).toEqual([
       'phase1-conformance = []',
       'companion-fixture = []',
+      'desktop-profile = []',
       'mobile-transport = ["dep:coven-mobile-transport", "dep:anyhow", "dep:p256"]',
     ]);
+    expect(library).toContain('#[cfg(feature = "desktop-profile")]\nmod desktop_profile;');
+    expect(commands).not.toContain('desktop_profile');
+    expect(capability).not.toContain('desktop-profile');
     expect(manifest).toContain(
       'name = "mobile-snapshot"\nrequired-features = ["companion-fixture", "mobile-transport"]',
     );

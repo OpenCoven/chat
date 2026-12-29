@@ -446,6 +446,7 @@ fn verify_setup(
     first_inspection: impl FnOnce(&Path) -> Result<&'static str, &'static str>,
     daemon: fn() -> Result<(), String>,
 ) -> Result<(), SetupProblem> {
+    profile_stage!(database_audit);
     use super::{cli_selection, CommandBudget::SetupRecheck};
     use SetupProblem::{Daemon, Database};
     if let (Some(cli), Some(current)) = (&pinned, PinnedCli::open(program)) {
