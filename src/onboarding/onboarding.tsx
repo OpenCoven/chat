@@ -212,8 +212,12 @@ export function Onboarding({
           <footer className="coven-onboarding-actions">
             <FamButton
               variant={onlyCheck ? 'primary' : 'secondary'}
-              disabled={rechecking || run !== null}
-              onClick={() => void check()}
+              disabled={run !== null}
+              aria-disabled={rechecking || undefined}
+              onClick={() => {
+                // Native disabling drops keyboard focus during a manual recheck.
+                if (!rechecking) void check();
+              }}
             >
               {rechecking ? 'Checking…' : 'Check again'}
             </FamButton>
