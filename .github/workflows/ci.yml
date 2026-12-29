@@ -167,6 +167,27 @@ jobs:
   e2e:
     name: E2E
     runs-on: ubuntu-latest
+    # Required check name for branch protection. Aggregates the parallel E2E
+    # shards below so every Chromium and WebKit shard must pass while keeping
+    # docs-only PRs skipped.
+    needs: [changes, e2e-shards]
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    steps:
+      - name: Verify all E2E shards succeeded
+        env:
+          SHARDS_RESULT: ${{ needs.e2e-shards.result }}
+        run: |
+          if [ "${SHARDS_RESULT}" != "success" ]; then
+            echo "E2E shards ended with result: ${SHARDS_RESULT}" >&2
+            exit 1
+          fi
+
+  e2e-shards:
+    name: E2E (${{ matrix.label }})
+    runs-on: ubuntu-latest
     # Nothing here consumes web's output; waiting for it only serialised the
     # two longest Linux jobs behind the lint. Linux minutes on a branch that
     # then fails lint are the price of a shorter critical path on every
@@ -176,9 +197,9 @@ jobs:
     # minutes to time out on a two-commit docs branch, twice, which is the
     # entire argument for the condition.
     if: needs.changes.outputs.docs_only != 'true'
-    # The image carries Chromium and its system libraries already, so this job
-    # no longer downloads a browser or calls apt. That removed the step that
-    # hung five times. See .github/ci-image/Dockerfile.
+    # The image carries Chromium, WebKit, and their system libraries already,
+    # so these shards no longer download a browser or call apt. That removed
+    # the step that hung five times. See .github/ci-image/Dockerfile.
     container:
       image: ghcr.io/opencoven/chat-ci@sha256:adae669c4a53e86ec634aa8e1adaf277fa3521fc3623045ef6ea792a8fce5397
       # A package published by a workflow starts out private regardless of the
@@ -190,6 +211,30 @@ jobs:
     permissions:
       contents: read
       packages: read
+    # WebKit takes ~3.5x longer than Chromium on these Linux runners, so we run
+    # Chromium in one shard and split WebKit across four shards (keeping
+    # workers: 1 in playwright.config.ts so typing-performance.spec.ts runs
+    # uncontended). Every shard finishes in ~3-5 minutes against the 20-minute
+    # ceiling.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: chromium
+            project: chromium
+            shard: '1/1'
+          - label: webkit 1/4
+            project: webkit
+            shard: '1/4'
+          - label: webkit 2/4
+            project: webkit
+            shard: '2/4'
+          - label: webkit 3/4
+            project: webkit
+            shard: '3/4'
+          - label: webkit 4/4
+            project: webkit
+            shard: '4/4'
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -209,8 +254,15 @@ jobs:
       # If someone bumps @playwright/test without rebuilding the image, this
       # downloads the new browser and the suite still runs -- slower, but not
       # broken, and never touching apt.
-      - run: pnpm exec playwright install chromium
-      - run: pnpm test:e2e
+      - name: Ensure Playwright browser is installed
+        env:
+          PLAYWRIGHT_PROJECT: ${{ matrix.project }}
+        run: pnpm exec playwright install "${PLAYWRIGHT_PROJECT}"
+      - name: Run Playwright shard
+        env:
+          PLAYWRIGHT_PROJECT: ${{ matrix.project }}
+          PLAYWRIGHT_SHARD: ${{ matrix.shard }}
+        run: pnpm exec playwright test --project="${PLAYWRIGHT_PROJECT}" --shard="${PLAYWRIGHT_SHARD}"
 
   contract-canary:
     name: Contract canary
