@@ -1517,7 +1517,7 @@ describe('jump to latest', () => {
   });
 
   /** At the end of a chat with one message, then nudged up a little. */
-  function nudged() {
+  function nudged(extra: Partial<Parameters<typeof ChatLayout>[0]> = {}) {
     const message = (id: string) => ({ id, role: 'assistant' as const, text: `Message ${id}` });
     const props = {
       ...layoutProps(),
@@ -1525,6 +1525,7 @@ describe('jump to latest', () => {
       ready: true,
       draft: 'Next',
       messages: [message('1')],
+      ...extra,
     };
     const view = render(<ChatLayout {...props} />);
     const transcript = screen.getByRole('log');
@@ -1556,6 +1557,28 @@ describe('jump to latest', () => {
       '2 new messages',
     );
   });
+
+  it.each(['Try again', 'Continue saved work'])(
+    'shows what %s sends when the reader had only nudged the list',
+    (name) => {
+      const { transcript, show } = nudged({
+        error: 'The reply stopped.',
+        onRetry: vi.fn(),
+        onContinue: vi.fn(),
+        budget: {
+          consumed: 8,
+          limit: 8,
+          source: 'explicit',
+          unfinished: true,
+          canContinue: true,
+          sessionId: 's',
+        },
+      });
+      fireEvent.click(screen.getByRole('button', { name }));
+      show(2, 1140);
+      expect(transcript.scrollTop).toBe(1140);
+    },
+  );
 
   it('shows what the reader sends when they had only nudged the list', () => {
     const { transcript, show } = nudged();

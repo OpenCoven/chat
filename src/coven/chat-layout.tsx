@@ -1416,7 +1416,12 @@ export function ChatLayout(props: ChatLayoutProps) {
   const run = useMemo(() => runOptions(preferences, chatHarness), [preferences, chatHarness]);
   const { onResumeResearch } = props;
   const resumeResearchRef = useRef(onResumeResearch);
-  resumeResearchRef.current = onResumeResearch;
+  resumeResearchRef.current = onResumeResearch
+    ? (task, options) => {
+        showSent();
+        onResumeResearch(task, options);
+      }
+    : undefined;
   const runRef = useRef(run);
   runRef.current = run;
   const resumeResearch = useCallback(
@@ -1673,6 +1678,10 @@ export function ChatLayout(props: ChatLayoutProps) {
   // Too far to see the end. Closer than that, there's nothing to jump to.
   const [endFar, setEndFar] = useState(false);
   const showLatest = seenCount !== null && endFar;
+  /** Someone who can see the end wants to see what they send. */
+  const showSent = () => {
+    if (!showLatest) follower.restart();
+  };
   const previousSession = useRef({
     familiar: props.familiarId,
     id: props.sessionId,
@@ -1975,7 +1984,14 @@ export function ChatLayout(props: ChatLayoutProps) {
         <CopyButton className="coven-error-copy" text={props.error} label="Copy error" />
       )}
       {props.onRetry && !composerDisabled && (props.draft.trim() || props.attachments?.length) ? (
-        <FamButton size="sm" className="coven-error-retry" onClick={() => props.onRetry?.(run)}>
+        <FamButton
+          size="sm"
+          className="coven-error-retry"
+          onClick={() => {
+            showSent();
+            props.onRetry?.(run);
+          }}
+        >
           Try again
         </FamButton>
       ) : null}
@@ -2562,7 +2578,13 @@ export function ChatLayout(props: ChatLayoutProps) {
                     {props.budget.limit}). Partial output is retained.
                   </p>
                   {props.onContinue && !props.busy && !props.loading ? (
-                    <FamButton size="sm" onClick={() => props.onContinue?.(run)}>
+                    <FamButton
+                      size="sm"
+                      onClick={() => {
+                        showSent();
+                        props.onContinue?.(run);
+                      }}
+                    >
                       Continue saved work
                     </FamButton>
                   ) : (
@@ -2758,8 +2780,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                         : composer.placeholder
                   }
                   onSend={() => {
-                    // Someone who can see the end wants to see what they send.
-                    if (!showLatest) follower.restart();
+                    showSent();
                     props.onSend(run);
                   }}
                   {...(oversize

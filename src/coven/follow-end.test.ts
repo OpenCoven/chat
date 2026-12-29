@@ -103,6 +103,27 @@ describe('following the end of the message list', () => {
     expect(follower.look(node)).toEqual({ following: false, far: true });
   });
 
+  it('lets go when the reader scrolls well down in small steps', () => {
+    const { box, node, follower } = atEnd();
+    box.content += 1500;
+    for (let step = 0; step < 3; step++) {
+      node.scrollTop += 40;
+      follower.look(node);
+    }
+    expect(follower.following).toBe(false);
+  });
+
+  it("doesn't take the list moving with new content above for the reader coming back", () => {
+    const { box, node, follower } = atEnd();
+    node.scrollTop -= 40;
+    follower.look(node);
+    box.content += 30;
+    node.scrollTop += 30;
+    expect(follower.look(node).following).toBe(false);
+    node.scrollTop += 20;
+    expect(follower.look(node).following).toBe(true);
+  });
+
   it('starts again wherever a new chat leaves the list', () => {
     const { box, node, follower } = atEnd();
     node.scrollTop = 100;

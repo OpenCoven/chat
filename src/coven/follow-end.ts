@@ -14,12 +14,15 @@ export class EndFollower {
   private top = 0;
   private max = 0;
   private content = 0;
+  /** How far the list has gone down without reaching the end. */
+  private down = 0;
   private fresh = false;
 
   /** Follow what's about to be shown, wherever that leaves the list. */
   restart() {
     this.following = true;
     this.fresh = true;
+    this.down = 0;
   }
 
   /** Reads where the list is now. Call it before moving the list. */
@@ -33,6 +36,7 @@ export class EndFollower {
     const highest = Math.min(this.top, max);
     const lowest = Math.min(highest, this.content - list.clientHeight);
     const away = max - top;
+    const wasAway = this.max - this.top;
     if (this.fresh) {
       this.record(list);
       return { following: true, far: false };
@@ -40,10 +44,14 @@ export class EndFollower {
     // Heights are whole pixels but positions may not be, so allow for that.
     if (top < lowest - (lowest < this.top ? 1 : 0.5)) this.following = shorter && away <= 1;
     else if (top > highest + 0.5) {
-      if (away <= NEAR) this.following = true;
+      this.down += top - highest;
+      // The browser moves the list down with content added above the reader. That
+      // gets no nearer the end, so it isn't the reader coming back.
+      if (away <= NEAR) this.following ||= away < wasAway - 0.5;
       // Momentum can carry the list a little further just as a long block arrives.
-      else if (top - highest > NEAR) this.following = false;
+      else if (this.down > NEAR) this.following = false;
     } else if (shorter && away <= 1) this.following = true;
+    if (away <= NEAR) this.down = 0;
     this.record(list);
     return { following: this.following, far: away > NEAR };
   }
@@ -51,6 +59,7 @@ export class EndFollower {
   /** Moves the list and remembers that Chat did it. */
   moveTo(list: HTMLElement, top: number) {
     list.scrollTop = top;
+    this.down = 0;
     this.record(list);
   }
 
