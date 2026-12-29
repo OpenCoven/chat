@@ -1261,6 +1261,7 @@ describe('Phase 1 specification guards', () => {
 
     expect(gatedJobs).toEqual([
       'e2e',
+      'e2e-shards',
       'phase1-conformance',
       'desktop',
       'packaged-acceptance',
@@ -1300,6 +1301,37 @@ describe('Phase 1 specification guards', () => {
     expect(workflow).toContain('No usable base commit; treating this as a code change.');
     expect(workflow).toContain('No files changed; treating this as a code change.');
     expect(workflow).toMatch(/\*\) docs_only=false ;;/);
+  });
+
+  it('shards E2E across Chromium and four WebKit jobs under one required E2E check', () => {
+    const workflow = readText('.github/workflows/ci.yml');
+    const jobs = new Map(workflowJobs(workflow));
+    const aggregator = jobs.get('e2e') ?? '';
+    const shards = jobs.get('e2e-shards') ?? '';
+
+    expect(aggregator).toMatch(/^ {4}name: E2E$/m);
+    expect(aggregator).toContain('needs: [changes, e2e-shards]');
+    expect(aggregator).toContain("!cancelled() && needs.changes.outputs.docs_only != 'true'");
+    expect(aggregator).toContain('SHARDS_RESULT: $' + '{{ needs.e2e-shards.result }}');
+    expect(aggregator).toContain('if [ "${SHARDS_RESULT}" != "success" ]; then');
+
+    expect(shards).toContain('fail-fast: false');
+    expect(shards).toContain('pnpm exec playwright install "${PLAYWRIGHT_PROJECT}"');
+    expect(shards).toContain(
+      'pnpm exec playwright test --project="${PLAYWRIGHT_PROJECT}" --shard="${PLAYWRIGHT_SHARD}"',
+    );
+    const expectedShards: ReadonlyArray<readonly [string, string]> = [
+      ['chromium', '1/1'],
+      ['webkit', '1/4'],
+      ['webkit', '2/4'],
+      ['webkit', '3/4'],
+      ['webkit', '4/4'],
+    ];
+    for (const [project, shard] of expectedShards) {
+      expect(shards).toMatch(
+        new RegExp(`project: ${project}\\n {12}shard: '${shard.replace('/', '\\/')}'`),
+      );
+    }
   });
 
   it.each([
