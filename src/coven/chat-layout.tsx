@@ -60,6 +60,7 @@ import type { ChatMessage, ResearchAction, RunBudgetEvidence } from './events';
 import { LinkReviewContext, LinkReviewScope } from './external-link-review';
 import { FamiliarAvatar } from './familiar-avatar';
 import { FamiliarPortrait } from './familiar-portrait';
+import { EndFollower } from './follow-end';
 import { FormattedMessage, REVEAL_EVENT, ToolActivity, type ToolRow } from './formatted-message';
 import { HandoffDialog } from './handoff-dialog';
 import { InspectorResizer } from './inspector-resizer';
@@ -1663,13 +1664,32 @@ export function ChatLayout(props: ChatLayoutProps) {
     textareaRef: composerRef,
     disabled: Boolean(composerDisabled || props.busy),
   });
-  const nearBottom = useRef(true);
+  const [follower] = useState(() => new EndFollower());
   // Distance from the bottom to hold while older turns load above the reader.
   const keepFromBottom = useRef<{ distance: number; count: number } | null>(null);
   // Freeze the baseline only when leaving the bottom. Prepending older
   // messages shifts this baseline without adding unread replies.
   const [seenCount, setSeenCount] = useState<number | null>(null);
   const showLatest = seenCount !== null;
+  const lookAtEnd = (transcript: HTMLElement, seen: number) => {
+    const { following, far } = follower.look(transcript);
+    if (following) setSeenCount(null);
+    else if (far) setSeenCount((count) => count ?? seen);
+  };
+  // The browser moves the list when it, or what's in it, changes height. Look
+  // then too, so that isn't taken for the reader's scrolling later.
+  const lookNow = useRef(() => {});
+  lookNow.current = () => {
+    if (transcriptRef.current) lookAtEnd(transcriptRef.current, props.messages.length);
+  };
+  useEffect(() => {
+    const transcript = transcriptRef.current;
+    if (!transcript || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => lookNow.current());
+    observer.observe(transcript);
+    for (const child of transcript.children) observer.observe(child);
+    return () => observer.disconnect();
+  }, []);
   const previousSession = useRef({
     familiar: props.familiarId,
     id: props.sessionId,
@@ -1682,9 +1702,9 @@ export function ChatLayout(props: ChatLayoutProps) {
     if (previous.familiar !== props.familiarId || previous.id !== props.sessionId) {
       keepFromBottom.current = null;
       if (previous.familiar !== props.familiarId || previous.id !== props.verifiedParent) {
-        nearBottom.current = true;
+        follower.restart();
         setSeenCount(null);
-      } else if (!nearBottom.current && props.messages.length < previous.count) {
+      } else if (!follower.following && props.messages.length < previous.count) {
         // A bounded saved history can drop its oldest rows. Shift the
         // baseline by the same amount, without losing unread arrivals.
         const removed = previous.count - props.messages.length;
@@ -1697,17 +1717,22 @@ export function ChatLayout(props: ChatLayoutProps) {
       count: props.messages.length,
     };
     const transcript = transcriptRef.current;
+    if (!transcript) return;
     const held = keepFromBottom.current;
-    if (transcript && held && !props.loading) {
-      transcript.scrollTop = transcript.scrollHeight - held.distance;
+    if (held && !props.loading) {
+      follower.moveTo(transcript, transcript.scrollHeight - held.distance);
       keepFromBottom.current = null;
       const added = Math.max(0, props.messages.length - held.count);
       if (added) setSeenCount((count) => (count === null ? null : count + added));
       return;
     }
-    if (transcript && nearBottom.current && !quote.holding)
+    // A saved chat replaces the messages, and Chat puts the passage back itself.
+    if (previous.id !== props.sessionId && !follower.following) follower.record(transcript);
+    // Never move the list over scrolling that hasn't been reported yet.
+    else lookAtEnd(transcript, previous.count);
+    if (follower.following && !quote.holding)
       // With no messages there is no end to follow; what's wrong comes first.
-      transcript.scrollTop = props.messages.length ? transcript.scrollHeight : 0;
+      follower.moveTo(transcript, props.messages.length ? transcript.scrollHeight : 0);
   }, [
     props.messages,
     props.sessionId,
@@ -2393,13 +2418,10 @@ export function ChatLayout(props: ChatLayoutProps) {
             aria-busy={props.loading}
             // biome-ignore lint/a11y/noNoninteractiveTabindex: The transcript scrolls; the keyboard needs a way in.
             tabIndex={0}
-            onScroll={(event) => {
-              const transcript = event.currentTarget;
-              nearBottom.current =
-                transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop <= 80;
-              if (nearBottom.current) setSeenCount(null);
-              else setSeenCount((count) => count ?? props.messages.length);
-            }}
+            // Chat keeps the list at its end. Chromium would also move it back there
+            // after a resize, and that looks like the reader scrolling.
+            style={showLatest ? undefined : { overflowAnchor: 'none' }}
+            onScroll={() => lookNow.current()}
           >
             <div className="fr-column">
               {reviewing && visit && (
@@ -2423,7 +2445,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                   <FamButton
                     size="sm"
                     onClick={() => {
-                      nearBottom.current = true;
+                      follower.restart();
                       setVisits([]);
                       setSeenCount(null);
                       transcriptRef.current?.focus();
@@ -2609,11 +2631,11 @@ export function ChatLayout(props: ChatLayoutProps) {
                   className="coven-jump-latest"
                   onClick={() => {
                     const transcript = transcriptRef.current;
+                    follower.restart();
                     if (transcript) {
-                      transcript.scrollTop = transcript.scrollHeight;
+                      follower.moveTo(transcript, transcript.scrollHeight);
                       transcript.focus({ preventScroll: true });
                     }
-                    nearBottom.current = true;
                     setSeenCount(null);
                   }}
                 >

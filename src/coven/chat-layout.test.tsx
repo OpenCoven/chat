@@ -4038,7 +4038,9 @@ describe('inspector resizing', () => {
       'ResizeObserver',
       class {
         constructor(private callback: (entries: { contentRect: { width: number } }[]) => void) {}
-        observe() {
+        observe(target: Element) {
+          // The message list has a watcher of its own.
+          if (target.closest('[role="log"]')) return;
           report = (width: number) => this.callback([{ contentRect: { width } }]);
         }
         unobserve() {}

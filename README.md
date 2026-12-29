@@ -221,8 +221,9 @@ Until reply text starts to stream, the end of the thread shows the familiar's av
 run is doing right now: waiting for the familiar, running a named tool, or stopping. The status counts how long the run has been going. After thirty
 seconds without a sign of life, the row says it's still waiting, or still running the tool.
 
-**Jump to latest** returns you to new output after you scroll back, and counts the messages that
-arrived while you were reading.
+Chat follows a reply as it arrives until you scroll up, however little. Scroll back to the end to
+follow again. **Jump to latest** does that for you, and counts the messages that arrived while you
+were reading.
 
 Chat stops a message after 30 minutes, so a stuck run can't block your other familiars. The failure report gives the time limit first, followed by any engine diagnostics, so you can ask for a smaller step and send again.
 

@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import { EndFollower } from './follow-end';
+
+/** A list as a browser keeps it: never scrolled past its end. */
+function list(content: number, height: number) {
+  const box = { content, height, top: 0 };
+  const node = {
+    get scrollHeight() {
+      return Math.max(box.content, box.height);
+    },
+    get clientHeight() {
+      return box.height;
+    },
+    get scrollTop() {
+      box.top = Math.min(box.top, Math.max(0, box.content - box.height));
+      return box.top;
+    },
+    set scrollTop(value: number) {
+      box.top = Math.max(0, Math.min(value, box.content - box.height));
+    },
+  } as HTMLElement;
+  return { box, node };
+}
+
+function atEnd() {
+  const { box, node } = list(1000, 300);
+  const follower = new EndFollower();
+  follower.moveTo(node, node.scrollHeight);
+  return { box, node, follower };
+}
+
+describe('following the end of the message list', () => {
+  it('keeps following when a scroll is reported after more text arrived', () => {
+    const { box, node, follower } = atEnd();
+    box.content += 500;
+    expect(follower.look(node)).toEqual({ following: true, far: true });
+  });
+
+  it('lets go at the first pixel the reader scrolls up, however near the end', () => {
+    const { box, node, follower } = atEnd();
+    node.scrollTop -= 1;
+    expect(follower.look(node).following).toBe(true);
+    node.scrollTop -= 1;
+    expect(follower.look(node).following).toBe(false);
+    box.content += 500;
+    expect(follower.look(node)).toEqual({ following: false, far: true });
+  });
+
+  it.each(['the list gets taller', 'the content gets shorter'])(
+    "doesn't take the browser's own move for the reader when %s",
+    (change) => {
+      const { box, node, follower } = atEnd();
+      if (change === 'the list gets taller') box.height += 60;
+      else box.content -= 60;
+      expect(follower.look(node).following).toBe(true);
+      box.content += 500;
+      expect(follower.look(node).following).toBe(true);
+    },
+  );
+
+  it('sees the reader scroll up while the list gets taller', () => {
+    const { box, node, follower } = atEnd();
+    box.height += 60;
+    node.scrollTop -= 40;
+    expect(follower.look(node).following).toBe(false);
+  });
+
+  it('follows again only near the end', () => {
+    const { node, follower } = atEnd();
+    node.scrollTop = 100;
+    expect(follower.look(node)).toEqual({ following: false, far: true });
+    node.scrollTop = 400;
+    expect(follower.look(node)).toEqual({ following: false, far: true });
+    node.scrollTop = 640;
+    expect(follower.look(node)).toEqual({ following: true, far: false });
+  });
+
+  it('lets go when the reader scrolls down but the end is still far away', () => {
+    const { box, node, follower } = atEnd();
+    box.content += 500;
+    node.scrollTop += 100;
+    expect(follower.look(node)).toEqual({ following: false, far: true });
+  });
+
+  it('starts again wherever a new chat leaves the list', () => {
+    const { box, node, follower } = atEnd();
+    node.scrollTop = 100;
+    follower.look(node);
+    follower.restart();
+    box.content = 5000;
+    expect(follower.look(node).following).toBe(true);
+    node.scrollTop -= 50;
+    expect(follower.look(node).following).toBe(false);
+  });
+
+  it('ignores a bounce past either end', () => {
+    const { node, follower } = atEnd();
+    const bounced = Object.create(node, { scrollTop: { value: 730 } }) as HTMLElement;
+    expect(follower.look(bounced).following).toBe(true);
+    expect(follower.look(node).following).toBe(true);
+  });
+});
