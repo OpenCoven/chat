@@ -135,6 +135,27 @@ describe('following the end of the message list', () => {
     expect(follower.look(node).following).toBe(false);
   });
 
+  it("doesn't touch a list already at its end, so a scroll under way isn't cancelled", () => {
+    const { box, node, follower } = atEnd();
+    let moves = 0;
+    const watched = Object.create(node, {
+      scrollTop: {
+        // A browser's end can be a fraction past the whole-pixel heights.
+        get: () => node.scrollTop + 0.4,
+        set: (value: number) => {
+          moves += 1;
+          node.scrollTop = value;
+        },
+      },
+    }) as HTMLElement;
+    follower.moveTo(watched, watched.scrollHeight);
+    expect(moves).toBe(0);
+    box.content += 40;
+    follower.moveTo(watched, watched.scrollHeight);
+    expect(moves).toBe(1);
+    expect(node.scrollTop).toBe(740);
+  });
+
   // Both from #1133.
   it('keeps following when a tall card takes room from the list', () => {
     const { box, node, follower } = atEnd();

@@ -17,6 +17,8 @@ export class EndFollower {
   /** How far the list has gone down without reaching the end. */
   private down = 0;
   private fresh = false;
+  /** Where Chat last put the list, until something else moves it. */
+  private put: number | null = null;
 
   /** Follow what's about to be shown, wherever that leaves the list. */
   restart() {
@@ -28,6 +30,7 @@ export class EndFollower {
   /** Reads where the list is now. Call it before moving the list. */
   look(list: HTMLElement) {
     const max = limit(list);
+    if (Math.abs(list.scrollTop - this.top) >= 1) this.put = null;
     // Past either end, as in a bounce, is still the end.
     const top = Math.min(Math.max(list.scrollTop, 0), max);
     // Less to scroll through takes the list up with it. So does a taller list,
@@ -58,9 +61,13 @@ export class EndFollower {
 
   /** Moves the list and remembers that Chat did it. */
   moveTo(list: HTMLElement, top: number) {
-    list.scrollTop = top;
+    const to = Math.min(Math.max(top, 0), limit(list));
+    // In WebKit, setting the position cancels a wheel scroll it hasn't applied
+    // yet. With every word of a reply doing that, the reader couldn't get away.
+    if (this.put !== to || Math.abs(list.scrollTop - this.top) >= 1) list.scrollTop = top;
     this.down = 0;
     this.record(list);
+    this.put = to;
   }
 
   /** Takes the list as it is, when Chat moved it some other way. */
