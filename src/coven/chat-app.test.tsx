@@ -1842,6 +1842,7 @@ describe('canonical familiar controller', () => {
     );
     await screen.findByText(`History of ${next.id}`);
     expect(api.readSession).toHaveBeenCalledWith(next.id, 1, first.id);
+    expect(api.readSession).not.toHaveBeenCalledWith(next.id, 1, first.id, { tailOnly: true });
   });
 
   describe('returning while Coven refuses to read the chat the run started from', () => {

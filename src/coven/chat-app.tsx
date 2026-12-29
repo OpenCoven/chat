@@ -1018,6 +1018,8 @@ export function ChatApp({
         navigationRef.current.familiarId === current.familiarId ? depthRef.current : 1;
       const canTailAppend =
         !hadRequest &&
+        // What the reader came back to is a copy from when they left.
+        !run.left &&
         Boolean(current.sessionId) &&
         requestedDepth === 1 &&
         !partialRef.current &&
