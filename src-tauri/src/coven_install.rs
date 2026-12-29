@@ -665,24 +665,17 @@ mod tests {
         assert!(move_files(&from, &to).is_err());
         assert_eq!(fs::read_to_string(from.join("coven")).unwrap(), "newer");
         assert_eq!(fs::read_to_string(to.join("coven")).unwrap(), "coven");
-        // Every file moved, but the old folder can't go: they all come back.
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let locked = root.join("locked");
-            let from = locked.join("ready");
-            fs::create_dir_all(&from).unwrap();
-            for name in ["coven", "helper"] {
-                fs::write(from.join(name), name).unwrap();
-            }
-            let allow = |mode| fs::set_permissions(&locked, fs::Permissions::from_mode(mode));
-            allow(0o500).unwrap();
-            let moved = move_files(&from, &root.join("second"));
-            allow(0o700).unwrap();
-            assert!(moved.is_err());
-            assert!(from.join("coven").is_file() && from.join("helper").is_file());
-            assert!(!root.join("second").exists());
+        // One item can't move, because a folder can't go inside itself. The
+        // others come back, whoever runs this.
+        let from = root.join("undo");
+        let inner = from.join("inner");
+        fs::create_dir_all(&inner).unwrap();
+        for n in 0..8 {
+            fs::write(from.join(format!("file{n}")), "kept").unwrap();
         }
+        assert!(move_files(&from, &inner.join("to")).is_err());
+        assert!((0..8).all(|n| from.join(format!("file{n}")).is_file()));
+        assert!(!inner.join("to").exists());
         fs::remove_dir_all(root).unwrap();
     }
 
