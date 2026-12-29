@@ -93,6 +93,24 @@ describe('following the end of the message list', () => {
     expect(follower.look(node).following).toBe(false);
   });
 
+  // Both from #1133.
+  it('keeps following when a tall card takes room from the list', () => {
+    const { box, node, follower } = atEnd();
+    box.height -= 120;
+    expect(follower.look(node)).toEqual({ following: true, far: true });
+  });
+
+  it('keeps following a new chat that is shown from its top', () => {
+    const { box, node, follower } = atEnd();
+    node.scrollTop = 100;
+    follower.look(node);
+    follower.restart();
+    box.content = 600;
+    follower.look(node);
+    follower.moveTo(node, 0);
+    expect(follower.look(node)).toEqual({ following: true, far: true });
+  });
+
   it('ignores a bounce past either end', () => {
     const { node, follower } = atEnd();
     const bounced = Object.create(node, { scrollTop: { value: 730 } }) as HTMLElement;
