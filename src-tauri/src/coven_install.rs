@@ -271,13 +271,13 @@ pub(crate) async fn install(
         .filter(|path| path.is_absolute());
     let destination = install_dir(windows, &home, local_app_data.as_deref())?;
     crate::coven_runtime::cli_selection::daemon_preflight()?;
+    let parent = destination.parent().ok_or("Invalid Chat runtime folder.")?;
+    clear_leftovers(parent, SystemTime::now());
     if crate::coven_runtime::resolve_cli().is_ok() && crate::coven_runtime::cli_takes_run_budgets()
     {
         return Ok(json!({ "version": COVEN_VERSION, "installed": true }));
     }
-    let parent = destination.parent().ok_or("Invalid Chat runtime folder.")?;
     fs::create_dir_all(parent).map_err(|_| "Coven's install folder could not be created.")?;
-    clear_leftovers(parent, SystemTime::now());
     let staging = parent.join(format!("{STAGING}{}", uuid::Uuid::new_v4()));
     fs::create_dir(&staging).map_err(|_| "Coven's install folder could not be created.")?;
     let result = async {
@@ -385,27 +385,29 @@ fn move_files(from: &Path, to: &Path) -> std::io::Result<()> {
             fs::rename(entry.path(), &target)?;
             moved.push((entry.path(), target));
         }
-        Ok(())
+        // The old place must be free, so that a later move back can use it.
+        fs::remove_dir(from)
     })();
     if result.is_err() {
         for (original, target) in moved {
             fs::rename(target, original)?;
         }
         fs::remove_dir(to)?;
-    } else {
-        // So that a copy that fails its check can go back where it was.
-        let _ = fs::remove_dir(from);
     }
     result
 }
 
-/// Moves a folder in one step. Windows refuses while any program has a file in
-/// it open, and a virus scanner may just after Chat has written and run those
-/// files, so there the move is tried again for a few seconds (#1121).
+/// Moves a folder in one step, or its files if Windows refuses that. A virus
+/// scanner may allow neither just after Chat has written and run those files,
+/// so there both are tried again for a few seconds (#1121).
 fn move_folder(from: &Path, to: &Path, stopped: impl Fn() -> bool) -> std::io::Result<()> {
+    let windows = cfg!(windows);
     move_when_free(
-        cfg!(windows),
-        || fs::rename(from, to),
+        windows,
+        || match fs::rename(from, to) {
+            Err(error) if in_use(windows, &error) => move_files(from, to),
+            result => result,
+        },
         std::thread::sleep,
         stopped,
     )
@@ -487,16 +489,7 @@ fn activate(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
         Err(_) => return Err("Cannot inspect the Chat runtime folder.".into()),
     };
-    let moved = move_when_free(
-        cfg!(windows),
-        || match fs::rename(ready, destination) {
-            Err(error) if in_use(cfg!(windows), &error) => move_files(ready, destination),
-            result => result,
-        },
-        std::thread::sleep,
-        cancelled,
-    )
-    .map_err(|error| {
+    let moved = move_folder(ready, destination, cancelled).map_err(|error| {
         explain(
             "Chat downloaded Coven but couldn't move it into place.",
             error,
@@ -507,7 +500,12 @@ fn activate(
     let Err(problem) = result else { return Ok(()) };
     if activated {
         back(destination, ready).map_err(|error| {
-            format!("{problem} Chat also couldn't move the new copy away. Your earlier files were kept. The system said: {error}")
+            let earlier = if displaced {
+                " Chat's older copy was kept, but isn't in use."
+            } else {
+                ""
+            };
+            format!("{problem} Chat also couldn't take the new copy of Coven out again.{earlier} Choose Try again. The system said: {error}")
         })?;
     }
     if displaced {
@@ -667,6 +665,24 @@ mod tests {
         assert!(move_files(&from, &to).is_err());
         assert_eq!(fs::read_to_string(from.join("coven")).unwrap(), "newer");
         assert_eq!(fs::read_to_string(to.join("coven")).unwrap(), "coven");
+        // Every file moved, but the old folder can't go: they all come back.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let locked = root.join("locked");
+            let from = locked.join("ready");
+            fs::create_dir_all(&from).unwrap();
+            for name in ["coven", "helper"] {
+                fs::write(from.join(name), name).unwrap();
+            }
+            let allow = |mode| fs::set_permissions(&locked, fs::Permissions::from_mode(mode));
+            allow(0o500).unwrap();
+            let moved = move_files(&from, &root.join("second"));
+            allow(0o700).unwrap();
+            assert!(moved.is_err());
+            assert!(from.join("coven").is_file() && from.join("helper").is_file());
+            assert!(!root.join("second").exists());
+        }
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -725,6 +741,18 @@ mod tests {
         drop(open);
         assert_eq!(installed(), "first");
         assert!(!ready.exists());
+
+        // The new copy fails its check while that program still has it open:
+        // it goes back out and the earlier one returns, without waiting.
+        write(&ready, "bad");
+        let open = File::open(ready.join("coven.exe")).unwrap();
+        let started = std::time::Instant::now();
+        let error = activate(&ready, &destination, &go, || Err("It failed.".into())).unwrap_err();
+        assert!(started.elapsed() < MOVE_PATIENCE);
+        drop(open);
+        assert_eq!(error, "It failed.");
+        assert_eq!(installed(), "first");
+        assert_eq!(fs::read_to_string(ready.join("coven.exe")).unwrap(), "bad");
 
         write(&ready, "new");
         write(&destination, "old");
