@@ -17,7 +17,7 @@ pub(crate) const UNKNOWN: &str = "Coven could not recognize the local audit data
 const UNVERIFIED: &str = "Chat could not verify the local database. Keep your data in place. Check folder access and free space, then choose Check again. Support code WARD_UNVERIFIED.";
 const INCONSISTENT: &str = "Some records refer to missing audit history. Keep all database files in place and contact support with code WARD_REFERENCES.";
 const LIMIT: &str = "The active database is too large to inspect while its write-ahead log is in use. Finish active sessions and try again after closing other Coven apps. Keep all data in place. Support code WARD_SNAPSHOT_LIMIT.";
-const BUSY: &str = "The local database is busy or changed during the check. Let active work finish, then choose Check again. Keep your existing data. Support code WARD_BUSY.";
+const BUSY: &str = "Coven was still writing to its database while Chat checked it. That can happen while Coven starts. Wait a few seconds, then choose Check again. If it keeps happening, let other Coven work finish first. Chat didn't change anything. Support code WARD_BUSY.";
 const DAMAGED: &str = "The local database appears damaged. Keep the database and its companion files together. Contact support before trying to repair it. Support code WARD_DAMAGED.";
 const JOURNAL: &str = "A database recovery journal is present. Keep it with the database. Let any active work finish and check again. If this continues, contact support with code WARD_JOURNAL.";
 

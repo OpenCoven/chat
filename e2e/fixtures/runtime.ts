@@ -527,7 +527,7 @@ export async function installRuntimeFixture(
                     coven: {
                       ok: false,
                       databaseProblem:
-                        'Let active work finish, then choose Check again. Support code WARD_BUSY.',
+                        'Coven was still writing to its database while Chat checked it. Wait a few seconds, then choose Check again. Support code WARD_BUSY.',
                     },
                     engine: { ok: false },
                     signIn: {

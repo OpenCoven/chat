@@ -336,7 +336,7 @@ Chat looks for updates in one place: the `updater` release on [GitHub](https://g
 
 During setup, Chat asks the selected CLI where the local database lives. It checks the audit schema and references without running a migration. If Chat reports a database problem, keep the database and its companion files together. Let active sessions finish and choose **Check again**. For an unrecognized schema, check for Chat and CLI updates. If the warning persists, share the support code and **Copy Coven version details** with support. Do not delete the database or reinstall over the same data to resolve the warning.
 
-If the database changes while Chat checks it, Chat can repeat the read-only check up to twice within one second. This does not repeat an installation, create a familiar or send a message. If you see `WARD_BUSY`, let active work finish, then choose **Check again**. You can use Tab and Enter to run the check from the keyboard.
+If the database changes while Chat checks it, which can happen while Coven starts, Chat looks again up to twice within one second. It only reads: nothing is installed, created or sent again. If it is still changing, setup shows `WARD_BUSY`. Wait a few seconds, then choose **Check again**. If it keeps happening, let other Coven work finish first.
 
 On a Mac, Chat first tries to clone the active database and its write-ahead log to temporary storage on the same volume. If their combined size exceeds 1 GiB, both clones must succeed for the check to continue. If you see `WARD_SNAPSHOT_LIMIT`, let active work finish, close other Coven apps and choose **Check again**. Keep all database files together.
 
