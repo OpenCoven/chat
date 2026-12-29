@@ -211,12 +211,15 @@ fn execute(
         pipe_reader(stderr, true, sender).map_err(|_| lost("Cannot read Coven diagnostics."))?;
     let deadline = Instant::now() + timeout;
     let (mut output, mut errors) = (Vec::new(), Vec::new());
-    let (mut ended, mut status) = (0, None);
-    while ended < 2 || status.is_none() {
+    let mut ended = 0;
+    let mut status;
+    let mut exit_poll_step = 0u32;
+    loop {
         if cancel.load(Ordering::SeqCst) {
             return Err(lost("Stopped while Coven was answering."));
         }
-        if Instant::now() >= deadline {
+        let now = Instant::now();
+        if now >= deadline {
             return Err(lost("Coven did not answer in time."));
         }
         status = child
@@ -224,6 +227,17 @@ fn execute(
             .try_wait()
             .map_err(|_| lost("Could not inspect Coven process."))?;
         child.1 = status.is_some();
+        if ended == 2 && child.1 {
+            break;
+        }
+        if ended == 2 {
+            thread::sleep(
+                crate::coven_runtime::next_exit_poll_delay(exit_poll_step)
+                    .min(deadline.saturating_duration_since(now)),
+            );
+            exit_poll_step = exit_poll_step.saturating_add(1);
+            continue;
+        }
         match receiver.recv_timeout(Duration::from_millis(20)) {
             Ok(PipeData::End) => ended += 1,
             Ok(PipeData::Error) => return Err(lost("Could not read Coven process output.")),
@@ -239,7 +253,11 @@ fn execute(
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) if ended == 2 => {
-                thread::sleep(Duration::from_millis(20));
+                thread::sleep(
+                    crate::coven_runtime::next_exit_poll_delay(exit_poll_step)
+                        .min(deadline.saturating_duration_since(Instant::now())),
+                );
+                exit_poll_step = exit_poll_step.saturating_add(1);
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 return Err(lost("Coven output closed unexpectedly."))
@@ -541,6 +559,33 @@ struct Watch {
     stop: AtomicBool,
     /// Coven holds the mission open, so this watch doesn't use up a place.
     held: AtomicBool,
+    wake: (Mutex<bool>, std::sync::Condvar),
+}
+
+impl Watch {
+    fn request_stop(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Ok(mut stopped) = self.wake.0.lock() {
+            *stopped = true;
+            self.wake.1.notify_all();
+        }
+    }
+
+    fn wait_until(&self, resume: Instant) {
+        let Ok(mut stopped) = self.wake.0.lock() else {
+            return;
+        };
+        while !*stopped && !self.stop.load(Ordering::SeqCst) {
+            let remaining = resume.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            let Ok((guard, _)) = self.wake.1.wait_timeout(stopped, remaining) else {
+                break;
+            };
+            stopped = guard;
+        }
+    }
 }
 
 #[derive(Default)]
@@ -552,6 +597,8 @@ pub(crate) struct Missions {
     /// Missions last seen `reconciling`, which Coven may hold for good.
     held: Mutex<HashSet<String>>,
     store: Mutex<Store>,
+    /// The last save failed, so the next answer saves again even if it changes nothing.
+    unsaved: AtomicBool,
 }
 
 #[derive(Default, Clone)]
@@ -561,7 +608,7 @@ impl Drop for Missions {
     fn drop(&mut self) {
         if let Ok(watches) = self.watches.lock() {
             for watch in watches.values() {
-                watch.stop.store(true, Ordering::SeqCst);
+                watch.request_stop();
             }
         }
     }
@@ -631,7 +678,7 @@ impl Missions {
         open.held.store(held, Ordering::SeqCst);
         let mut watches = self.watches.lock().map_err(|_| STATE_UNAVAILABLE)?;
         if let Some(previous) = watches.get(mission_id) {
-            previous.stop.store(true, Ordering::SeqCst);
+            previous.request_stop();
         } else if !held
             && watches
                 .values()
@@ -658,6 +705,7 @@ impl Missions {
     /// Saves what an answer proved. The answer is shown whatever happens to
     /// the file: a record that stays behind is settled again after a restart.
     fn settle(&self, result: Result<(), String>) {
+        self.unsaved.store(result.is_err(), Ordering::SeqCst);
         if let Err(error) = result {
             eprintln!("Coven Chat: a mission record could not be saved ({error}).");
         }
@@ -707,14 +755,25 @@ impl Missions {
             {
                 return Ok(true);
             }
-            record.observed_revision = Some(view.revision);
-            record.principal_id = Some(view.principal_id.clone());
-            record.payload = None;
-            record.phase = if view.terminal {
+            let next_phase = if view.terminal {
                 Phase::Terminal
             } else {
                 Phase::Committed
             };
+            // `observed_revision` stays memory-only (v1 on disk omits it). Skip
+            // rewriting and double-fsyncing `missions-v1.json` when no persisted
+            // field changed.
+            let persisted_unchanged = record.principal_id.as_deref()
+                == Some(view.principal_id.as_str())
+                && record.payload.is_none()
+                && record.phase == next_phase;
+            record.observed_revision = Some(view.revision);
+            if persisted_unchanged && !self.unsaved.load(Ordering::SeqCst) {
+                return Ok(true);
+            }
+            record.principal_id = Some(view.principal_id.clone());
+            record.payload = None;
+            record.phase = next_phase;
         }
         self.settle(self.save());
         Ok(true)
@@ -1241,7 +1300,7 @@ enum Claude {
 }
 
 /// The Claude Code version on the path Chat starts Coven with.
-fn installed_claude() -> Claude {
+fn installed_claude(cancel: &AtomicBool) -> Claude {
     let (Ok(search), Ok(home)) = (tool_search_path(), home()) else {
         return Claude::Unknown;
     };
@@ -1252,7 +1311,7 @@ fn installed_claude() -> Claude {
         .env("DISABLE_AUTOUPDATER", "1")
         .env("PATH", &search)
         .current_dir(home);
-    match execute(command, None, &AtomicBool::new(false), CLAUDE_TIMEOUT) {
+    match execute(command, None, cancel, CLAUDE_TIMEOUT) {
         Ok(output) if output.code == Some(0) => {
             claude_version(&output.stdout).map_or(Claude::Unknown, Claude::Found)
         }
@@ -1933,7 +1992,63 @@ fn opened(app: &AppHandle, state: &State<'_, MissionState>) -> Result<Arc<Missio
 
 #[tauri::command]
 pub(crate) async fn mission_prepare(familiar_id: String) -> Result<MissionPreparation, String> {
-    queued(move || prepare(&live, RUNS_MISSIONS_HERE, &installed_claude, &familiar_id)).await
+    queued(move || prepare_overlapped(&coven, RUNS_MISSIONS_HERE, &installed_claude, &familiar_id))
+        .await
+}
+
+type SharedRun<'a> =
+    &'a (dyn Fn(&[&str], Option<&[u8]>, &AtomicBool) -> Result<CliOutput, RunFailure> + Sync);
+
+/// `prepare`, with its last three checks running at the same time: the key, the
+/// familiar's history and Claude Code don't depend on each other. An answer that
+/// ends the check early stops the ones still running.
+fn prepare_overlapped(
+    run: SharedRun,
+    runs_here: bool,
+    claude: &(dyn Fn(&AtomicBool) -> Claude + Sync),
+    familiar_id: &str,
+) -> Result<MissionPreparation, String> {
+    let done = AtomicBool::new(false);
+    thread::scope(|scope| {
+        let history = std::cell::RefCell::new(None);
+        let found = std::cell::RefCell::new(None);
+        let answer = prepare(
+            &|args, input| {
+                match args.first() {
+                    Some(&"automations") => {
+                        *history.borrow_mut() = thread::Builder::new()
+                            .spawn_scoped(scope, || {
+                                let args = ["familiar-ledger", "history", familiar_id, "--json"];
+                                run(&args, None, &done)
+                            })
+                            .ok();
+                        *found.borrow_mut() = thread::Builder::new()
+                            .spawn_scoped(scope, || claude(&done))
+                            .ok();
+                    }
+                    Some(&"familiar-ledger") => {
+                        if let Some(started) = history.borrow_mut().take() {
+                            return started.join().unwrap_or_else(|_| {
+                                Err(RunFailure::Interrupted(
+                                    "Chat could not read the familiar's history.".into(),
+                                ))
+                            });
+                        }
+                    }
+                    _ => {}
+                }
+                run(args, input, &done)
+            },
+            runs_here,
+            &|| match found.borrow_mut().take() {
+                Some(started) => started.join().unwrap_or(Claude::Unknown),
+                None => claude(&done),
+            },
+            familiar_id,
+        );
+        done.store(true, Ordering::SeqCst);
+        answer
+    })
 }
 
 /// Lists the names in one folder of a project the familiar is listed for, so
@@ -2109,7 +2224,7 @@ pub(crate) async fn mission_watch_stop(
         .map_err(|_| STATE_UNAVAILABLE)?
         .remove(&mission_id)
     {
-        watch.stop.store(true, Ordering::SeqCst);
+        watch.request_stop();
     }
     Ok(())
 }
@@ -2210,12 +2325,7 @@ fn watch(
             return Ok(());
         }
         let resume = Instant::now() + next_read(held, unchanged);
-        while Instant::now() < resume {
-            if open.stop.load(Ordering::SeqCst) {
-                return Ok(());
-            }
-            thread::sleep(Duration::from_millis(50));
-        }
+        open.wait_until(resume);
     }
 }
 

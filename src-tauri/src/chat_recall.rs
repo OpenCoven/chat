@@ -9,7 +9,9 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     fs::{self, OpenOptions},
+    ops::{Deref, DerefMut},
     path::{Path, PathBuf},
+    sync::Mutex,
 };
 use tauri::{AppHandle, Manager, State};
 
@@ -111,8 +113,81 @@ fn path(data: &Path, familiar: &str) -> PathBuf {
     ))
 }
 
+/// Which file a path names now. Its size and times change with Chat's own writes.
+#[cfg(unix)]
+fn file_identity(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = fs::symlink_metadata(path).ok()?;
+    meta.is_file().then(|| (meta.dev(), meta.ino()))
+}
+
+/// Windows doesn't let a file be replaced while a connection to it is open.
+#[cfg(not(unix))]
+fn file_identity(path: &Path) -> Option<(u64, u64)> {
+    fs::symlink_metadata(path)
+        .is_ok_and(|meta| meta.is_file())
+        .then_some((0, 0))
+}
+
+struct OpenLibrary {
+    path: PathBuf,
+    identity: (u64, u64),
+    conn: Connection,
+}
+
+static CACHED_DB: Mutex<Option<OpenLibrary>> = Mutex::new(None);
+
+fn evict_cached_db(target: &Path) {
+    if let Ok(mut guard) = CACHED_DB.lock() {
+        if guard.as_ref().is_some_and(|open| open.path == target) {
+            *guard = None;
+        }
+    }
+}
+
+#[cfg(test)]
+fn evict_cached_under(root: &Path) {
+    if let Ok(mut guard) = CACHED_DB.lock() {
+        if guard
+            .as_ref()
+            .is_some_and(|open| open.path.starts_with(root))
+        {
+            *guard = None;
+        }
+    }
+}
+
+struct CachedConnection(Option<OpenLibrary>);
+
+impl Deref for CachedConnection {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        &self.0.as_ref().expect("Recall connection active").conn
+    }
+}
+
+impl DerefMut for CachedConnection {
+    fn deref_mut(&mut self) -> &mut Connection {
+        &mut self.0.as_mut().expect("Recall connection active").conn
+    }
+}
+
+impl Drop for CachedConnection {
+    fn drop(&mut self) {
+        if let Some(open) = self.0.take() {
+            if file_identity(&open.path) == Some(open.identity) {
+                if let Ok(mut guard) = CACHED_DB.lock() {
+                    *guard = Some(open);
+                }
+            }
+        }
+    }
+}
+
 pub(crate) fn forget(data: &Path, familiar: &str) -> Result<()> {
     let db = path(data, familiar);
+    // An open connection would keep the deleted file, and Windows wouldn't remove it.
+    evict_cached_db(&db);
     for file in [db.with_extension("sqlite-journal"), db] {
         match fs::remove_file(file) {
             Ok(()) => (),
@@ -121,6 +196,27 @@ pub(crate) fn forget(data: &Path, familiar: &str) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn open_cached(data: &Path, familiar: &str) -> Result<CachedConnection> {
+    let path = path(data, familiar);
+    if let Some(identity) = file_identity(&path) {
+        if let Ok(mut guard) = CACHED_DB.lock() {
+            if let Some(open) = guard.take_if(|open| open.path == path) {
+                // A backup or a sync tool can put another file in this one's place.
+                if open.identity == identity {
+                    return Ok(CachedConnection(Some(open)));
+                }
+            }
+        }
+    }
+    let conn = open(data, familiar)?;
+    let identity = file_identity(&path).ok_or(STORE)?;
+    Ok(CachedConnection(Some(OpenLibrary {
+        path,
+        identity,
+        conn,
+    })))
 }
 
 fn open(data: &Path, familiar: &str) -> Result<Connection> {
@@ -161,8 +257,11 @@ fn open(data: &Path, familiar: &str) -> Result<Connection> {
 
 fn digest(events: &[Value]) -> String {
     let mut hash = Sha256::new();
+    let mut buf = Vec::with_capacity(4096);
     for event in events {
-        serde_json::to_writer(&mut hash, event).expect("JSON value");
+        buf.clear();
+        serde_json::to_writer(&mut buf, event).expect("JSON value");
+        hash.update(&buf);
     }
     format!("{:x}", hash.finalize())
 }
@@ -312,7 +411,7 @@ fn date_bound(value: &str) -> Result<&str> {
 
 struct Library<'a> {
     data: &'a Path,
-    db: Connection,
+    db: CachedConnection,
     catalog: &'a Catalog,
     head: &'a Record,
     epoch: String,
@@ -363,7 +462,7 @@ impl<'a> Library<'a> {
             .get(&q.head)
             .filter(|h| h.familiar_id == q.familiar)
             .ok_or(STALE)?;
-        let db = open(data, &q.familiar)?;
+        let db = open_cached(data, &q.familiar)?;
         let mut epoch = format!("{}:{}", catalog.generation, head.id);
         if let Some(prior) = sql(db
             .query_row(
@@ -649,6 +748,7 @@ impl<'a> Library<'a> {
         let lifecycle = chat_lifecycle::load(self.data)?;
         let mut previous: Option<(String, String, Vec<Passage>)> = None;
         let mut hits = vec![];
+        let mut hit_passage_ids: Vec<i64> = Vec::new();
         let mut stale = false;
         let mut more = false;
         let mut count = 0;
@@ -693,13 +793,31 @@ impl<'a> Library<'a> {
                 hit["suggestion"] = json!(sql(row.get::<_, Option<String>>(8))?);
             }
             if q.view == "Topics" {
-                let mut topics = sql(self.db.prepare_cached("SELECT DISTINCT name FROM groups_view WHERE passage=? AND axis='topic' AND name!='' ORDER BY name"))?;
-                let names = sql(
-                    topics.query_map([sql(row.get::<_, i64>(11))?], |r| r.get::<_, String>(0))
-                )?;
-                hit["topics"] = json!(sql(names.collect::<rusqlite::Result<Vec<_>>>())?);
+                hit_passage_ids.push(sql(row.get::<_, i64>(11))?);
             }
             hits.push(hit);
+        }
+        drop(rows);
+        if q.view == "Topics" && !hit_passage_ids.is_empty() {
+            let placeholders = std::iter::repeat_n("?", hit_passage_ids.len())
+                .collect::<Vec<_>>()
+                .join(",");
+            let topic_sql = format!(
+                "SELECT DISTINCT passage, name FROM groups_view WHERE axis='topic' AND name!='' AND passage IN ({placeholders}) ORDER BY passage, name"
+            );
+            let mut topic_stmt = sql(self.db.prepare(&topic_sql))?;
+            let topic_rows = sql(topic_stmt
+                .query_map(rusqlite::params_from_iter(hit_passage_ids.iter()), |r| {
+                    Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+                }))?;
+            let mut by_passage: HashMap<i64, Vec<String>> = HashMap::new();
+            for item in topic_rows {
+                let (pid, name) = sql(item)?;
+                by_passage.entry(pid).or_default().push(name);
+            }
+            for (hit, pid) in hits.iter_mut().zip(hit_passage_ids) {
+                hit["topics"] = json!(by_passage.remove(&pid).unwrap_or_default());
+            }
         }
         Ok(json!({"hits":hits,"more":more,"stale":stale,"workspace":self.head.project_root}))
     }
@@ -848,6 +966,7 @@ mod tests {
     }
     impl Drop for Fixture {
         fn drop(&mut self) {
+            evict_cached_under(&self.root);
             let _ = fs::remove_dir_all(&self.root);
         }
     }
@@ -1468,5 +1587,53 @@ mod tests {
         ] {
             assert_eq!(date_bound(value).unwrap_err(), CHECK_DATES, "{value}");
         }
+    }
+
+    #[test]
+    fn a_forgotten_library_starts_empty_and_no_write_ahead_log_keeps_old_text() {
+        let f = Fixture::new(3);
+        f.sync();
+        let db = path(&f.root, "fox");
+        assert!(db.is_file());
+        for sidecar in ["sqlite-journal", "sqlite-wal", "sqlite-shm"] {
+            assert!(!db.with_extension(sidecar).exists(), "{sidecar}");
+        }
+        forget(&f.root, "fox").unwrap();
+        assert!(!db.exists());
+        // The connection kept from before the deletion must not answer for the new file.
+        let fresh = open_cached(&f.root, "fox").unwrap();
+        let passages: i64 = fresh
+            .query_row("SELECT count(*) FROM passage", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(passages, 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_library_replaced_on_disk_is_opened_again() {
+        let f = Fixture::new(3);
+        f.sync();
+        let count = |table: &str| {
+            open_cached(&f.root, "fox")
+                .unwrap()
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .unwrap()
+        };
+        assert!(count("passage") > 0);
+
+        // A backup or a sync tool puts another library in this one's place.
+        let other = f.root.join("other");
+        fs::create_dir_all(&other).unwrap();
+        drop(open(&other, "fox").unwrap());
+        fs::rename(path(&other, "fox"), path(&f.root, "fox")).unwrap();
+
+        assert_eq!(count("passage"), 0);
+        open_cached(&f.root, "fox")
+            .unwrap()
+            .execute("INSERT INTO refinement VALUES('topic','a','b')", [])
+            .unwrap();
+        assert_eq!(count("refinement"), 1);
     }
 }

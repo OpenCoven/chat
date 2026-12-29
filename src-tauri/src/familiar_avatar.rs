@@ -1,11 +1,118 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::{
-    fs::File,
+    collections::VecDeque,
+    fs::{File, Metadata},
     io::{self, Cursor, Read},
     path::Path,
+    sync::Mutex,
 };
 
 const MAX_FILE_BYTES: u64 = 40 * 1024 * 1024;
+const AVATAR_CACHE_MAX_ENTRIES: usize = 512;
+const AVATAR_CACHE_MAX_BYTES: usize = 8 * 1024 * 1024;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct AvatarKey {
+    len: u64,
+    #[cfg(unix)]
+    unix: (u64, u64, i64, i64, i64, i64),
+    #[cfg(windows)]
+    windows: (u32, u32, u32, u32, u32, u32, u32),
+    #[cfg(not(any(unix, windows)))]
+    modified: Option<std::time::SystemTime>,
+}
+
+fn fd_avatar_key(file: &File, metadata: &Metadata) -> Option<AvatarKey> {
+    #[cfg(unix)]
+    {
+        let _ = file;
+        use std::os::unix::fs::MetadataExt;
+        Some(AvatarKey {
+            len: metadata.len(),
+            unix: (
+                metadata.dev(),
+                metadata.ino(),
+                metadata.ctime(),
+                metadata.ctime_nsec(),
+                metadata.mtime(),
+                metadata.mtime_nsec(),
+            ),
+        })
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Foundation::HANDLE;
+        use windows_sys::Win32::Storage::FileSystem::{
+            GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+        };
+        let mut info = unsafe { std::mem::zeroed::<BY_HANDLE_FILE_INFORMATION>() };
+        // SAFETY: `file` owns a valid open handle for the duration of the call.
+        if unsafe { GetFileInformationByHandle(file.as_raw_handle() as HANDLE, &mut info) } == 0 {
+            return None;
+        }
+        Some(AvatarKey {
+            len: metadata.len(),
+            windows: (
+                info.dwVolumeSerialNumber,
+                info.nFileIndexHigh,
+                info.nFileIndexLow,
+                info.ftLastWriteTime.dwHighDateTime,
+                info.ftLastWriteTime.dwLowDateTime,
+                info.ftCreationTime.dwHighDateTime,
+                info.ftCreationTime.dwLowDateTime,
+            ),
+        })
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = file;
+        Some(AvatarKey {
+            len: metadata.len(),
+            modified: metadata.modified().ok(),
+        })
+    }
+}
+
+#[derive(Default)]
+struct AvatarCache {
+    entries: VecDeque<(AvatarKey, String)>,
+    total_bytes: usize,
+}
+
+impl AvatarCache {
+    fn get(&mut self, key: &AvatarKey) -> Option<String> {
+        let pos = self.entries.iter().position(|(k, _)| k == key)?;
+        let entry = self.entries.remove(pos)?;
+        let value = entry.1.clone();
+        self.entries.push_back(entry);
+        Some(value)
+    }
+
+    fn insert(&mut self, key: AvatarKey, value: String) {
+        if let Some(pos) = self.entries.iter().position(|(k, _)| k == &key) {
+            if let Some((_, old)) = self.entries.remove(pos) {
+                self.total_bytes = self.total_bytes.saturating_sub(old.len());
+            }
+        }
+        let added = value.len();
+        if added > AVATAR_CACHE_MAX_BYTES {
+            return;
+        }
+        while self.entries.len() >= AVATAR_CACHE_MAX_ENTRIES
+            || self.total_bytes.saturating_add(added) > AVATAR_CACHE_MAX_BYTES
+        {
+            let Some((_, oldest)) = self.entries.pop_front() else {
+                break;
+            };
+            self.total_bytes = self.total_bytes.saturating_sub(oldest.len());
+        }
+        self.total_bytes = self.total_bytes.saturating_add(added);
+        self.entries.push_back((key, value));
+    }
+}
+
+static AVATAR_CACHE: Mutex<Option<AvatarCache>> = Mutex::new(None);
 
 pub(crate) fn read_avatar(workspace: &Path, name: &str) -> Result<Option<String>, String> {
     if !workspace.is_absolute()
@@ -27,6 +134,16 @@ pub(crate) fn read_avatar(workspace: &Path, name: &str) -> Result<Option<String>
         .map_err(|error| format!("Cannot inspect familiar avatar: {error}"))?;
     if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES {
         return Err("Familiar avatar must be an image file no larger than 40 MiB.".into());
+    }
+    // Key off the already-opened FD's metadata (zero TOCTOU): symlink refusal
+    // in `open_avatar` has already run before any cache lookup.
+    let cache_key = fd_avatar_key(&file, &metadata);
+    if let Some(ref key) = cache_key {
+        if let Ok(mut guard) = AVATAR_CACHE.lock() {
+            if let Some(cached) = guard.as_mut().and_then(|cache| cache.get(key)) {
+                return Ok(Some(cached));
+            }
+        }
     }
     let mut bytes = Vec::new();
     file.take(MAX_FILE_BYTES + 1)
@@ -53,10 +170,18 @@ pub(crate) fn read_avatar(workspace: &Path, name: &str) -> Result<Option<String>
         .thumbnail(128, 128)
         .write_to(&mut encoded, image::ImageFormat::Png)
         .map_err(|error| format!("Cannot encode familiar avatar thumbnail: {error}"))?;
-    Ok(Some(format!(
+    let data_url = format!(
         "data:image/png;base64,{}",
         STANDARD.encode(encoded.into_inner())
-    )))
+    );
+    if let Some(key) = cache_key {
+        if let Ok(mut guard) = AVATAR_CACHE.lock() {
+            guard
+                .get_or_insert_with(AvatarCache::default)
+                .insert(key, data_url.clone());
+        }
+    }
+    Ok(Some(data_url))
 }
 
 #[cfg(unix)]

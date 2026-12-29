@@ -9,9 +9,10 @@
 //! request, durably, before the turn starts, so one click is never two turns.
 
 use std::{
+    collections::{HashMap, HashSet},
     fs::{self, OpenOptions},
     io::{self, Read, Seek, SeekFrom, Write},
-    path::Path,
+    path::{Path, PathBuf},
     sync::Mutex,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -543,7 +544,70 @@ fn read_file(path: &Path) -> Result<Vec<Entry>, String> {
         .collect())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct LogStamp {
+    len: u64,
+    modified: Option<SystemTime>,
+    #[cfg(unix)]
+    identity: (u64, u64, i64, i64),
+}
+
+fn log_stamp(path: &Path) -> io::Result<Option<LogStamp>> {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_file() => Ok(Some(LogStamp {
+            len: metadata.len(),
+            modified: metadata.modified().ok(),
+            #[cfg(unix)]
+            identity: (
+                metadata.dev(),
+                metadata.ino(),
+                metadata.ctime(),
+                metadata.ctime_nsec(),
+            ),
+        })),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Ok(_) => Err(io::Error::new(io::ErrorKind::InvalidInput, "not a file")),
+        Err(error) => Err(error),
+    }
+}
+
+static CLEAN_LOG_STAMPS: std::sync::LazyLock<Mutex<HashMap<PathBuf, LogStamp>>> =
+    std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn invalidate_clean_log(data: &Path) {
+    if let Ok(mut cache) = CLEAN_LOG_STAMPS.lock() {
+        cache.remove(&data.join(LOG_FILE));
+    }
+}
+
+fn log_known_clean(data: &Path) -> bool {
+    let path = data.join(LOG_FILE);
+    match log_stamp(&path) {
+        Ok(None) => true,
+        Ok(Some(stamp)) => CLEAN_LOG_STAMPS
+            .lock()
+            .ok()
+            .is_some_and(|cache| cache.get(&path) == Some(&stamp)),
+        Err(_) => false,
+    }
+}
+
+fn mark_log_clean(data: &Path) {
+    let path = data.join(LOG_FILE);
+    if let Ok(Some(stamp)) = log_stamp(&path) {
+        if let Ok(mut cache) = CLEAN_LOG_STAMPS.lock() {
+            if cache.len() >= 64 {
+                cache.clear();
+            }
+            cache.insert(path, stamp);
+        }
+    }
+}
+
 fn append(data: &Path, entry: &Entry) -> Result<(), String> {
+    invalidate_clean_log(data);
     fs::create_dir_all(data).map_err(|_| LOG_UNAVAILABLE)?;
     let path = data.join(LOG_FILE);
     // The oldest half goes first. A request caught in it stops being open,
@@ -856,10 +920,20 @@ fn supersede_before_send_while(
     familiar: &str,
     now: u64,
 ) -> Result<(), String> {
+    if !asking && log_known_clean(data) {
+        return Ok(());
+    }
     match supersede(data, familiar, now) {
         Err(_) if asking => Err(SEND_UNRECORDED.into()),
         _ => Ok(()),
     }
+}
+
+pub(crate) fn supersede_after_init(data: &Path, familiar: &str, now: u64) -> Result<(), String> {
+    if !asking_for_sends() && log_known_clean(data) {
+        return Ok(());
+    }
+    supersede(data, familiar, now)
 }
 
 /// A new turn replaces whatever the familiar was still waiting on. Every
@@ -870,16 +944,22 @@ fn supersede_before_send_while(
 pub(crate) fn supersede(data: &Path, familiar: &str, now: u64) -> Result<(), String> {
     let _log = lock(data)?;
     let entries = read_file(&data.join(LOG_FILE))?;
-    let waiting: Vec<&Entry> = entries
+    let answered: HashSet<&str> = entries
         .iter()
-        .filter(|entry| {
-            entry.event == "requested"
-                && entry.familiar_id == familiar
-                && !entries.iter().any(|answer| {
-                    answer.approval_id == entry.approval_id && is_answer(&answer.event)
-                })
-        })
+        .filter(|entry| is_answer(&entry.event))
+        .map(|entry| entry.approval_id.as_str())
         .collect();
+    let mut other_familiar_waiting = false;
+    let mut waiting = Vec::new();
+    for entry in &entries {
+        if entry.event == "requested" && !answered.contains(entry.approval_id.as_str()) {
+            if entry.familiar_id == familiar {
+                waiting.push(entry);
+            } else {
+                other_familiar_waiting = true;
+            }
+        }
+    }
     for request in waiting {
         append(
             data,
@@ -892,6 +972,9 @@ pub(crate) fn supersede(data: &Path, familiar: &str, now: u64) -> Result<(), Str
                 ..Entry::default()
             },
         )?;
+    }
+    if !other_familiar_waiting {
+        mark_log_clean(data);
     }
     Ok(())
 }
@@ -1922,5 +2005,29 @@ mod tests {
         );
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
         assert!(allow(&data.0, &request.id, Device::Desktop, "run-2", 2_000).is_ok());
+    }
+
+    #[test]
+    fn supersede_with_asking_off_skips_lock_on_absent_or_clean_log_and_catches_new_requests() {
+        let data = Data::new();
+        data.head("astra", "session-1");
+        // Absent permission log: fast-path without creating the lock file.
+        supersede_before_send_while(false, &data.0, "astra", 1_000).unwrap();
+        assert!(!data.0.join(LOCK_FILE).exists());
+
+        // Once a request is submitted, the clean cache invalidates and closes it.
+        submit(&data.0, "astra", "session-1", "run-1", proposal(), 1_500).unwrap();
+        assert!(!log_known_clean(&data.0));
+        supersede_before_send_while(false, &data.0, "astra", 2_000).unwrap();
+        assert!(pending(&data.0, 2_500).unwrap().is_empty());
+        assert!(log_known_clean(&data.0));
+
+        // After clean supersede, a subsequent check skips locking even if the lock path is blocked.
+        let lock_path = data.0.join(LOCK_FILE);
+        fs::remove_file(&lock_path).unwrap();
+        fs::create_dir(&lock_path).unwrap();
+        assert!(log_known_clean(&data.0));
+        supersede_after_init(&data.0, "astra", 2_600).unwrap();
+        fs::remove_dir(&lock_path).unwrap();
     }
 }
