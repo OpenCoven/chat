@@ -3154,6 +3154,10 @@ The v0.1.6 release preparation landed in [PR #768](https://github.com/OpenCoven/
 
 [PR #787](https://github.com/OpenCoven/chat/pull/787) merged at `f1dbd179242dbf06b76d2cd87bb4c045a1b42982`, tree `680662a5efc81b13a6043d0b805f7f2485c7d724`. The only changed production entry is `src-tauri/src/lib.rs`, which registers `coven_runtime_handoffs` for the Handoffs tab. All 25 harness files and the other nine production entries match the Read-only Missions authority. This records source identity only.
 
+## E2E sharding authority
+
+[PR #1128](https://github.com/OpenCoven/chat/pull/1128) merged at `1b9d1877799af4eef68e5eb7fbcc871b91f7b571`, tree `45ea08a37652b0da6ef98437362ac15306aeddac`. The only changed governed entry is `.github/workflows/ci.yml`, which splits Playwright E2E execution across five parallel Linux shards (`chromium` `1/1` and `webkit` `1/4` through `4/4`) behind the required `E2E` aggregator job. The other 24 governed harness files, all ten production entries, and the separate Chat reference, SDK, Cave, Coven and evidence revisions stay unchanged.
+
 ## Remote screens authority
 
 [PR #1006](https://github.com/OpenCoven/chat/pull/1006) merged at `1bb08407cb0fd0bb426d43d624e59e48b9cee632`, tree `69684d1004f23e2d33ff72cb81290764ac8c516e`. All 25 governed harness files match the mobile snapshot authority. Four of the ten production entries changed. The Cargo manifest and lockfile add native consent dialogs and enable subprocess support. The keyring adapter isolates screen credentials and the host registers the new screen commands. The separate Chat reference, SDK, Cave, Coven and evidence revisions stay unchanged.
