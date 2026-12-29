@@ -85,7 +85,7 @@ pub(crate) fn daemon_preflight() -> Result<(), String> {
     check_daemon(&profile)
 }
 
-fn version(path: &Path, timeout: Duration) -> Option<String> {
+pub(super) fn version(path: &Path, timeout: impl Into<CommandBudget>) -> Option<String> {
     let mut command = child_env::command(path);
     command
         .arg("--version")
@@ -141,8 +141,13 @@ pub(crate) enum Discovery {
     Ready(PathBuf, String),
 }
 
-pub(crate) fn discover() -> Discovery {
-    inspect(cli_search_list())
+pub(crate) fn discover() -> (Discovery, Option<audit_preflight::PinnedCli>) {
+    let mut pinned = None;
+    let discovery = inspect_with(cli_search_list(), |path, timeout| {
+        pinned = audit_preflight::PinnedCli::open(path);
+        version(path, timeout)
+    });
+    (discovery, pinned)
 }
 
 // Identity is scoped to one workspace request, from before the version
@@ -248,7 +253,7 @@ fn inspect_with(
 
 // This path is available even when a store command cannot run. Never include
 // subprocess text, profile directories or candidate paths in the support JSON.
-pub(crate) fn diagnostics() -> Value {
+pub(crate) fn diagnostics(runtime: &super::CovenRuntimeState) -> Value {
     let inherited = child_env::var_os("PATH").and_then(|value| {
         std::env::split_paths(&value)
             .filter(|p| p.is_absolute())
@@ -292,7 +297,7 @@ pub(crate) fn diagnostics() -> Value {
         "path": path.as_deref().and_then(Path::to_str),
         "support": {
             "chat": env!("CARGO_PKG_VERSION"), "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
-            "wardAudit": if state == "qualified" { super::audit_preflight::support_state() } else { "not_checked" },
+            "wardAudit": if state == "qualified" { super::audit_preflight::support_state(runtime) } else { "not_checked" },
             "daemonCheck": if daemon_preflight().is_ok() { "clear" } else { "blocked" },
             "state":state, "cli":found, "source":source, "recommended":COVEN_VERSION, "matchesLaunchPath":same,
         }

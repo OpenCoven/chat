@@ -9,6 +9,7 @@ declare global {
       calls: string[];
       inputs?: unknown[];
       finish?: (nextSessionId?: string) => void;
+      finishBusyCheck?: () => void;
       /** Append to both the active channel and the eventual saved transcript. */
       appendDelta?: (text: string) => void;
       /** Mission, screen and lifecycle requests in order, for journeys to read back. */
@@ -76,6 +77,8 @@ export type RuntimeFixtureOptions = {
   setupComplete?: boolean;
   /** Coven is already on this computer when setup first checks. Default false. */
   covenInstalled?: boolean;
+  /** Hold a manual recheck at the database warning until the test releases it. */
+  busyDatabase?: boolean;
   /**
    * An engine already on this computer that is older than Chat needs, as
    * `coven engine status` reports it. `override` when `COVEN_ENGINE_BIN` chose it.
@@ -192,6 +195,7 @@ export async function installRuntimeFixture(
       screen,
       screenDirectory,
       covenInstalled,
+      busyDatabase,
       olderEngine,
     }) => {
       const portrait = document.createElement('canvas');
@@ -204,6 +208,7 @@ export async function installRuntimeFixture(
       const avatarUrl = portrait.toDataURL('image/png');
       const callbacks = new Map<number, (data: unknown) => void>();
       let callbackId = 0;
+      let setupChecks = 0;
       let rejectRun: ((error: Error) => void) | undefined;
       // Whether a run is open: the host refuses lifecycle changes until it ends.
       let running = false;
@@ -511,6 +516,30 @@ export async function installRuntimeFixture(
               case 'companion_active_run':
                 return null;
               case 'setup_check': {
+                if (busyDatabase && ++setupChecks <= 2) {
+                  if (setupChecks === 2) {
+                    await new Promise<void>((resolve) => {
+                      window.__covenFixture.finishBusyCheck = resolve;
+                    });
+                  }
+                  return {
+                    platform: { ok: true, os: 'macos' },
+                    coven: {
+                      ok: false,
+                      databaseProblem:
+                        'Let active work finish, then choose Check again. Support code WARD_BUSY.',
+                    },
+                    engine: { ok: false },
+                    signIn: {
+                      ok: false,
+                      engine: 'missing',
+                      claude: 'missing',
+                      chatgpt: 'missing',
+                      claudeInstaller: 'curl -fsSL https://claude.ai/install.sh | bash',
+                    },
+                    familiar: { ok: false, count: 0 },
+                  };
+                }
                 const familiars = setupComplete ? 1 : (state.created?.length ?? 0);
                 return {
                   platform: { ok: true, os: 'macos' },
@@ -1025,6 +1054,7 @@ export async function installRuntimeFixture(
       screen: options.screen ?? null,
       screenDirectory: options.screenDirectory ?? false,
       covenInstalled: options.covenInstalled ?? false,
+      busyDatabase: options.busyDatabase ?? false,
       olderEngine: options.olderEngine ?? null,
     },
   );

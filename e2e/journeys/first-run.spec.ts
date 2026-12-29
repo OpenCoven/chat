@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { installRuntimeFixture } from '../fixtures/runtime';
-import { endJourney, hostCalls, sends, watchConsole } from './journey';
+import { endJourney, hostCalls, sends, tab, watchConsole } from './journey';
 
 // Journey 1: a new install, from the setup screen to a first reply that is
 // still there after the window reloads.
@@ -120,4 +120,36 @@ test('first run: set up Coven, create a familiar, and keep its first reply', asy
   });
 
   await endJourney(page, problems, [request, reply, 'What can you do?']);
+});
+
+test('a busy database keeps keyboard recovery available without repeating setup', async ({
+  page,
+}) => {
+  const problems = watchConsole(page);
+  await installRuntimeFixture(page, { busyDatabase: true });
+  await page.goto('/');
+  const again = page.getByRole('button', { name: 'Check again' });
+  await expect(page.getByRole('alert')).toContainText('WARD_BUSY');
+  await expect(page.getByRole('button', { name: /Install|Continue|Create/ })).toHaveCount(0);
+  await tab(page);
+  await expect(page.getByRole('button', { name: 'Check Coven version' })).toBeFocused();
+  await tab(page);
+  await expect(again).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('main')).toHaveAttribute('aria-busy', 'true');
+  await expect(page.getByRole('button', { name: 'Checking…' })).toBeDisabled();
+  await page.keyboard.press('Enter');
+  await page.evaluate(() => window.__covenFixture.finishBusyCheck?.());
+  await expect(again).toBeEnabled();
+  await expect(again).toBeFocused();
+  await expect(page.getByRole('alert')).toContainText('Check again');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Local familiar', exact: true })).toBeVisible();
+  expect((await hostCalls(page)).filter((name) => name.startsWith('setup_'))).toEqual([
+    'setup_check',
+    'setup_check',
+    'setup_check',
+  ]);
+  expect(await sends(page)).toHaveLength(0);
+  await endJourney(page, problems, []);
 });

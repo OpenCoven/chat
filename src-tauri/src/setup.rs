@@ -484,7 +484,7 @@ fn coven_report(takes_budgets: bool, candidate: Option<&Path>, version: Option<&
     coven
 }
 
-fn check() -> Result<Value, String> {
+fn check(state: &crate::coven_runtime::CovenRuntimeState) -> Result<Value, String> {
     if !supported_platform() {
         return Ok(json!({
             "platform": { "ok": false, "os": std::env::consts::OS },
@@ -526,7 +526,8 @@ fn check() -> Result<Value, String> {
             "familiar": { "ok": false, "count": 0 },
         }));
     }
-    let (selected, release) = match discover() {
+    let (discovery, pinned) = discover();
+    let (selected, release) = match discovery {
         Discovery::Ready(path, release) => (path, release),
         other => {
             let mut coven = json!({"ok": false, "required": crate::coven_install::COVEN_VERSION});
@@ -547,14 +548,33 @@ fn check() -> Result<Value, String> {
     };
     // Keep the audit and all related reads on the same qualified path.
     // The next setup check starts from discovery again.
-    Ok(check_selected(&selected, &release, claude, antigravity))
+    Ok(check_selected(
+        state,
+        &selected,
+        &release,
+        pinned,
+        claude,
+        antigravity,
+    ))
 }
 
-fn check_selected(selected: &Path, release: &str, claude: SignIn, antigravity: SignIn) -> Value {
-    if let Err(problem) = crate::coven_runtime::audit_preflight::check(selected) {
+fn check_selected(
+    state: &crate::coven_runtime::CovenRuntimeState,
+    selected: &Path,
+    release: &str,
+    pinned: Option<crate::coven_runtime::audit_preflight::PinnedCli>,
+    claude: SignIn,
+    antigravity: SignIn,
+) -> Value {
+    use crate::coven_runtime::audit_preflight::{check_setup, SetupProblem};
+    if let Err(problem) = check_setup(state, selected, release, pinned) {
+        let coven = match problem {
+            SetupProblem::Database(message) => json!({ "ok": false, "databaseProblem": message }),
+            SetupProblem::Daemon(message) => json!({ "ok": false, "daemonProblem": message }),
+        };
         return json!({
             "platform": { "ok": true, "os": std::env::consts::OS },
-            "coven": { "ok": false, "databaseProblem": problem },
+            "coven": coven,
             "engine": { "ok": false },
             "signIn": sign_in_report(SignIn::Missing, claude, SignIn::Missing, antigravity),
             "familiar": { "ok": false, "count": 0 },
@@ -608,11 +628,19 @@ fn check_selected(selected: &Path, release: &str, claude: SignIn, antigravity: S
 /// Reports each setup step as `{ ok, ... }`. Read-only: it starts Coven and
 /// the sign-in tools only to ask for their status.
 #[tauri::command]
-pub(crate) async fn setup_check(diagnostics_only: Option<bool>) -> Result<Value, String> {
-    if diagnostics_only == Some(true) {
-        return blocking(|| Ok(crate::coven_runtime::cli_selection::diagnostics())).await;
-    }
-    blocking(check).await
+pub(crate) async fn setup_check(
+    app: tauri::AppHandle,
+    diagnostics_only: Option<bool>,
+) -> Result<Value, String> {
+    use tauri::Manager;
+    blocking(move || {
+        let state = app.state::<crate::coven_runtime::CovenRuntimeState>();
+        if diagnostics_only == Some(true) {
+            return Ok(crate::coven_runtime::cli_selection::diagnostics(&state));
+        }
+        check(&state)
+    })
+    .await
 }
 
 /// `coven engine install` downloads and verifies the engine; give it time.
@@ -996,7 +1024,14 @@ esac
 "#).unwrap();
         fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
         let release = format!("coven v{}", crate::coven_install::COVEN_VERSION);
-        let report = check_selected(&cli, &release, SignIn::Unknown, SignIn::Unknown);
+        let report = check_selected(
+            &Default::default(),
+            &cli,
+            &release,
+            crate::coven_runtime::audit_preflight::PinnedCli::open(&cli),
+            SignIn::Unknown,
+            SignIn::Unknown,
+        );
         assert_eq!(report["familiar"]["count"], 1);
         assert_eq!(report["coven"]["ok"], true);
         assert_eq!(report["signIn"]["engine"], "signed-in");
@@ -1027,7 +1062,14 @@ esac
 "#).unwrap();
         fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
         let release = format!("coven v{}", crate::coven_install::COVEN_VERSION);
-        let report = check_selected(&cli, &release, SignIn::Missing, SignIn::Missing);
+        let report = check_selected(
+            &Default::default(),
+            &cli,
+            &release,
+            crate::coven_runtime::audit_preflight::PinnedCli::open(&cli),
+            SignIn::Missing,
+            SignIn::Missing,
+        );
         assert_eq!(report["coven"]["ok"], true);
         assert_eq!(report["familiar"]["count"], 1);
         assert_eq!(report["engine"]["ok"], false);
@@ -1037,7 +1079,14 @@ esac
         );
         fs::write(&log, "").unwrap();
         fs::write(cli.with_extension("invalid"), "").unwrap();
-        let report = check_selected(&cli, &release, SignIn::Missing, SignIn::Missing);
+        let report = check_selected(
+            &Default::default(),
+            &cli,
+            &release,
+            crate::coven_runtime::audit_preflight::PinnedCli::open(&cli),
+            SignIn::Missing,
+            SignIn::Missing,
+        );
         assert!(report["coven"]["databaseProblem"].is_string());
         assert_eq!(fs::read_to_string(&log).unwrap(), "config paths --json\n");
     }
@@ -1740,7 +1789,7 @@ esac
             coven_home.starts_with(&home),
             "point COVEN_HOME inside the scratch HOME"
         );
-        let report = check().unwrap();
+        let report = check(&Default::default()).unwrap();
         println!("{}", serde_json::to_string_pretty(&report).unwrap());
         assert_eq!(report["platform"]["ok"], json!(true));
         assert_eq!(report["familiar"]["count"], json!(0));
@@ -1789,7 +1838,10 @@ esac
         if before.outdated() {
             assert_ne!(before.version, after.version);
         }
-        assert_eq!(check().unwrap()["engine"]["ok"], json!(true));
+        assert_eq!(
+            check(&Default::default()).unwrap()["engine"]["ok"],
+            json!(true)
+        );
 
         // Asking again changes nothing.
         install_engine(&cancel, &mut lines).unwrap();

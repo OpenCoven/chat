@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc, Arc, Mutex, OnceLock,
     },
     thread,
@@ -105,8 +105,19 @@ impl Budget {
 }
 type Runs = Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>;
 
+// A deadline may release setup before a snapshot finishes. Keep shutdown
+// behind cleanup of the last temporary database, including on Windows.
+struct SnapshotRead(Arc<AtomicUsize>);
+
+impl Drop for SnapshotRead {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct CovenRuntimeState {
+    snapshots: Arc<AtomicUsize>,
     recall: Arc<Mutex<recall::Catalog>>,
     runs: Runs,
     shutting_down: Arc<AtomicBool>,
@@ -178,6 +189,16 @@ impl CovenRuntimeState {
         ))
     }
 
+    fn acquire_snapshot(&self) -> Result<Arc<SnapshotRead>, ()> {
+        // Serialize admission with both shutdown and updater restart.
+        let _runs = self.runs.lock().map_err(|_| ())?;
+        if self.shutting_down.load(Ordering::SeqCst) {
+            return Err(());
+        }
+        self.snapshots.fetch_add(1, Ordering::SeqCst);
+        Ok(Arc::new(SnapshotRead(self.snapshots.clone())))
+    }
+
     /// Holds new runs back while an update downloads and installs (#356). It
     /// refuses while a run is active, under the same lock `register_run` takes,
     /// so no run can start between the check and the hold.
@@ -188,6 +209,9 @@ impl CovenRuntimeState {
             .map_err(|_| "Coven runtime state is unavailable.")?;
         if !runs.is_empty() {
             return Err("Finish or stop the current reply first, then restart to update.".into());
+        }
+        if self.snapshots.load(Ordering::SeqCst) != 0 {
+            return Err("Wait for the database check to finish, then restart to update.".into());
         }
         if self.shutting_down.swap(true, Ordering::SeqCst) {
             return Err("Chat is already closing or updating.".into());
@@ -222,13 +246,14 @@ impl CovenRuntimeState {
     }
 }
 
-fn wait_for_runs(runs: &Runs, timeout: Duration) -> Result<bool, String> {
+fn wait_for_runs(runs: &Runs, snapshots: &AtomicUsize, timeout: Duration) -> Result<bool, String> {
     let deadline = Instant::now() + timeout;
     loop {
         if runs
             .lock()
             .map_err(|_| "Coven runtime state is unavailable.")?
             .is_empty()
+            && snapshots.load(Ordering::SeqCst) == 0
         {
             return Ok(true);
         }
@@ -254,21 +279,24 @@ pub(crate) fn handle_exit_requested(app: &AppHandle, api: &tauri::ExitRequestApi
         Ok(true) => {}
     }
     let runs = state.runs.clone();
+    let snapshots = state.snapshots.clone();
     let ready = state.exit_ready.clone();
     let shutting_down = state.shutting_down.clone();
     let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || match wait_for_runs(&runs, SHUTDOWN_TIMEOUT) {
-        Ok(true) => {
-            ready.store(true, Ordering::SeqCst);
-            app.exit(code);
-        }
-        Ok(false) => {
-            eprintln!("Coven shutdown cleanup exceeded 25 seconds; exit was prevented. Retry closing after cleanup.");
-            shutting_down.store(false, Ordering::SeqCst);
-        }
-        Err(error) => {
-            eprintln!("Coven shutdown cleanup failed; exit was prevented: {error}");
-            shutting_down.store(false, Ordering::SeqCst);
+    tauri::async_runtime::spawn_blocking(move || {
+        match wait_for_runs(&runs, &snapshots, SHUTDOWN_TIMEOUT) {
+            Ok(true) => {
+                ready.store(true, Ordering::SeqCst);
+                app.exit(code);
+            }
+            Ok(false) => {
+                eprintln!("Coven shutdown cleanup exceeded 25 seconds; exit was prevented. Retry closing after cleanup.");
+                shutting_down.store(false, Ordering::SeqCst);
+            }
+            Err(error) => {
+                eprintln!("Coven shutdown cleanup failed; exit was prevented: {error}");
+                shutting_down.store(false, Ordering::SeqCst);
+            }
         }
     });
 }
@@ -554,6 +582,12 @@ pub(crate) fn selected_cli_takes_run_budgets(program: &Path) -> bool {
     .is_ok_and(|adapters| run_budget::takes_budgets(&adapters))
 }
 
+#[cfg(unix)]
+enum Shutdown {
+    Graceful,
+    Immediate,
+}
+
 /// The Coven CLI process together with whatever it started. On Unix that is
 /// its process group; on Windows it is a kill-on-close Job Object, so that
 /// stopping a run always ends the whole tree. The flag records that the
@@ -562,6 +596,7 @@ struct OwnedChild(
     Child,
     bool,
     #[cfg(windows)] Option<crate::windows_job::KillOnCloseJob>,
+    #[cfg(unix)] Shutdown,
 );
 
 #[cfg(windows)]
@@ -606,7 +641,12 @@ impl OwnedChild {
             Ok(OwnedChild(child, false, Some(job)))
         }
         #[cfg(not(windows))]
-        Ok(OwnedChild(child, false))
+        Ok(OwnedChild(
+            child,
+            false,
+            #[cfg(unix)]
+            Shutdown::Graceful,
+        ))
     }
 }
 
@@ -614,7 +654,7 @@ impl Drop for OwnedChild {
     fn drop(&mut self) {
         #[cfg(unix)]
         {
-            if !self.1 {
+            if !self.1 && matches!(self.2, Shutdown::Graceful) {
                 // Coven supervises harnesses in their own groups. Let its
                 // signal handler reap those before escalating our group.
                 unsafe { libc::kill(self.0.id() as i32, libc::SIGTERM) };
@@ -778,10 +818,22 @@ struct ProcessReport {
     exit_code: Option<i32>,
 }
 
+#[derive(Clone, Copy)]
+enum CommandBudget {
+    Timeout(Duration),
+    SetupRecheck(Instant),
+}
+
+impl From<Duration> for CommandBudget {
+    fn from(timeout: Duration) -> Self {
+        Self::Timeout(timeout)
+    }
+}
+
 fn execute_command_bounded(
     command: Command,
     cancel: &dyn Cancellation,
-    timeout: Duration,
+    timeout: impl Into<CommandBudget>,
     on_event: Option<&mut dyn FnMut(Value) -> Result<(), String>>,
     output_limit: usize,
     diagnostics: Option<&mut ProcessReport>,
@@ -800,11 +852,15 @@ fn execute_command_bounded(
 fn execute_command_output(
     mut command: Command,
     cancel: &dyn Cancellation,
-    timeout: Duration,
+    timeout: impl Into<CommandBudget>,
     mut on_event: Option<&mut dyn FnMut(Value) -> Result<(), String>>,
     mut diagnostics: Option<&mut ProcessReport>,
     mut on_output: impl FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<(), String> {
+    let budget = timeout.into();
+    if matches!(budget, CommandBudget::SetupRecheck(end) if Instant::now() >= end) {
+        return Err(TIMED_OUT.into());
+    }
     if let Some(sink) = diagnostics.as_deref_mut() {
         *sink = ProcessReport::default();
     }
@@ -813,6 +869,13 @@ fn execute_command_output(
     }
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = OwnedChild::spawn(&mut command, "Could not launch installed Coven CLI.")?;
+    // Only --version and config paths run with this deadline. Neither
+    // starts a harness. Skip the grace period on every early exit, including
+    // malformed or excessive output, and still reap the entire group.
+    #[cfg(unix)]
+    if matches!(budget, CommandBudget::SetupRecheck(_)) {
+        child.2 = Shutdown::Immediate;
+    }
     let (sender, receiver) = mpsc::sync_channel(16);
     let stdout = child
         .0
@@ -828,7 +891,10 @@ fn execute_command_output(
         pipe_reader(stdout, false, sender.clone()).map_err(|_| "Cannot read Coven output.")?;
     let _stderr =
         pipe_reader(stderr, true, sender).map_err(|_| "Cannot read Coven diagnostics.")?;
-    let deadline = Instant::now() + timeout;
+    let deadline = match budget {
+        CommandBudget::Timeout(duration) => Instant::now() + duration,
+        CommandBudget::SetupRecheck(end) => end,
+    };
     let mut errors = Vec::new();
     let mut pending = Vec::new();
     let mut ended = 0;
@@ -850,7 +916,9 @@ fn execute_command_output(
         if ended == 2 && child.1 {
             break;
         }
-        match receiver.recv_timeout(Duration::from_millis(20)) {
+        let poll =
+            Duration::from_millis(20).min(deadline.saturating_duration_since(Instant::now()));
+        match receiver.recv_timeout(poll) {
             Ok(PipeData::End) => ended += 1,
             Ok(PipeData::Error) => return Err("Could not read Coven process output.".into()),
             Ok(PipeData::Bytes(is_error, bytes)) => {
@@ -883,7 +951,7 @@ fn execute_command_output(
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) if ended == 2 => {
-                thread::sleep(Duration::from_millis(20));
+                thread::sleep(poll);
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 return Err("Coven output closed unexpectedly.".into())
@@ -1033,9 +1101,18 @@ pub(crate) fn selected_json(
     args: &[&str],
     cancel: &dyn Cancellation,
 ) -> Result<Value, String> {
+    selected_json_with_timeout(program, args, cancel, READ_TIMEOUT)
+}
+
+fn selected_json_with_timeout(
+    program: &Path,
+    args: &[&str],
+    cancel: &dyn Cancellation,
+    timeout: impl Into<CommandBudget>,
+) -> Result<Value, String> {
     let args: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
     let command = prepare_selected_command(program, &args, None, None)?;
-    let bytes = execute_command_bounded(command, cancel, READ_TIMEOUT, None, OUTPUT_LIMIT, None)?;
+    let bytes = execute_command_bounded(command, cancel, timeout, None, OUTPUT_LIMIT, None)?;
     serde_json::from_slice(&bytes).map_err(|_| "Coven returned invalid JSON.".into())
 }
 
@@ -3687,7 +3764,7 @@ mod tests {
         ready.recv_timeout(Duration::from_secs(10)).unwrap();
         assert!(state.begin_shutdown().unwrap());
         assert!(state.register_run("too-late").is_err());
-        assert!(wait_for_runs(&state.runs, Duration::from_secs(3)).unwrap());
+        assert!(wait_for_runs(&state.runs, &state.snapshots, Duration::from_secs(3)).unwrap());
         assert_eq!(worker.join().unwrap().unwrap_err(), RUN_CANCELLED);
         assert!(!state.begin_shutdown().unwrap());
         assert!(include_str!("lib.rs").contains("handle_exit_requested"));
@@ -4277,10 +4354,10 @@ mod tests {
         let state = CovenRuntimeState::default();
         let (_, registration) = state.register_run("still-cleaning-up").unwrap();
         assert!(state.begin_shutdown().unwrap());
-        assert!(!wait_for_runs(&state.runs, Duration::from_millis(1)).unwrap());
+        assert!(!wait_for_runs(&state.runs, &state.snapshots, Duration::from_millis(1)).unwrap());
         assert!(!state.exit_ready.load(Ordering::SeqCst));
         drop(registration);
-        assert!(wait_for_runs(&state.runs, Duration::from_millis(1)).unwrap());
+        assert!(wait_for_runs(&state.runs, &state.snapshots, Duration::from_millis(1)).unwrap());
     }
 
     #[test]
