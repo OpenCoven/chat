@@ -37,9 +37,12 @@ export class EndFollower {
       return { following: true, far: false };
     }
     // Heights are whole pixels but positions may not be, so allow for that.
-    if (top < expected - (shorter ? 1 : 0.5)) this.following = away <= 1;
-    else if (top > expected + 1) this.following = away <= NEAR;
-    else if (away <= 1) this.following = true;
+    if (top < expected - (shorter ? 1 : 0.5)) this.following = shorter && away <= 1;
+    else if (top > expected + 0.5) {
+      if (away <= NEAR) this.following = true;
+      // Momentum can carry the list a little further just as a long block arrives.
+      else if (top - expected > NEAR) this.following = false;
+    } else if (shorter && away <= 1) this.following = true;
     this.top = top;
     this.max = max;
     return { following: this.following, far: away > NEAR };

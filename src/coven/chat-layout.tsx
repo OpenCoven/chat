@@ -1670,17 +1670,26 @@ export function ChatLayout(props: ChatLayoutProps) {
   // Freeze the baseline only when leaving the bottom. Prepending older
   // messages shifts this baseline without adding unread replies.
   const [seenCount, setSeenCount] = useState<number | null>(null);
-  const showLatest = seenCount !== null;
-  const lookAtEnd = (transcript: HTMLElement, seen: number) => {
+  // Too far to see the end. Closer than that, there's nothing to jump to.
+  const [endFar, setEndFar] = useState(false);
+  const showLatest = seenCount !== null && endFar;
+  const previousSession = useRef({
+    familiar: props.familiarId,
+    id: props.sessionId,
+    count: props.messages.length,
+  });
+  const lookAtEnd = (transcript: HTMLElement) => {
     const { following, far } = follower.look(transcript);
-    if (following) setSeenCount(null);
-    else if (far) setSeenCount((count) => count ?? seen);
+    // Messages the effect below hasn't handled yet are still new to the reader.
+    const seen = previousSession.current.count;
+    setSeenCount((count) => (following ? null : (count ?? seen)));
+    setEndFar((shown) => !following && (shown || far));
   };
   // The browser moves the list when it, or what's in it, changes height. Look
   // then too, so that isn't taken for the reader's scrolling later.
   const lookNow = useRef(() => {});
   lookNow.current = () => {
-    if (transcriptRef.current) lookAtEnd(transcriptRef.current, props.messages.length);
+    if (transcriptRef.current) lookAtEnd(transcriptRef.current);
   };
   useEffect(() => {
     const transcript = transcriptRef.current;
@@ -1690,11 +1699,6 @@ export function ChatLayout(props: ChatLayoutProps) {
     for (const child of transcript.children) observer.observe(child);
     return () => observer.disconnect();
   }, []);
-  const previousSession = useRef({
-    familiar: props.familiarId,
-    id: props.sessionId,
-    count: props.messages.length,
-  });
   // biome-ignore lint/correctness/useExhaustiveDependencies: live content changes height; letting go of a quotation is no reason to scroll.
   useEffect(() => {
     if (reviewing) return;
@@ -1711,12 +1715,16 @@ export function ChatLayout(props: ChatLayoutProps) {
         setSeenCount((count) => (count === null ? null : Math.max(0, count - removed)));
       }
     }
+    const transcript = transcriptRef.current;
+    // Never move the list over scrolling that hasn't been reported yet.
+    if (transcript && follower.following) lookAtEnd(transcript);
+    // A saved chat replaces the messages, and Chat puts the passage back itself.
+    else if (transcript && previous.id !== props.sessionId) follower.record(transcript);
     previousSession.current = {
       familiar: props.familiarId,
       id: props.sessionId,
       count: props.messages.length,
     };
-    const transcript = transcriptRef.current;
     if (!transcript) return;
     const held = keepFromBottom.current;
     if (held && !props.loading) {
@@ -1726,10 +1734,6 @@ export function ChatLayout(props: ChatLayoutProps) {
       if (added) setSeenCount((count) => (count === null ? null : count + added));
       return;
     }
-    // A saved chat replaces the messages, and Chat puts the passage back itself.
-    if (previous.id !== props.sessionId && !follower.following) follower.record(transcript);
-    // Never move the list over scrolling that hasn't been reported yet.
-    else lookAtEnd(transcript, previous.count);
     if (follower.following && !quote.holding)
       // With no messages there is no end to follow; what's wrong comes first.
       follower.moveTo(transcript, props.messages.length ? transcript.scrollHeight : 0);
@@ -1759,7 +1763,7 @@ export function ChatLayout(props: ChatLayoutProps) {
       node.classList.remove('recall-target');
     };
   }, [visit]);
-  const unseen = showLatest ? Math.max(0, props.messages.length - seenCount) : 0;
+  const unseen = seenCount !== null ? Math.max(0, props.messages.length - seenCount) : 0;
   const lastMessage = props.messages[props.messages.length - 1];
   const counts = useMemo(
     () =>
@@ -2420,7 +2424,7 @@ export function ChatLayout(props: ChatLayoutProps) {
             tabIndex={0}
             // Chat keeps the list at its end. Chromium would also move it back there
             // after a resize, and that looks like the reader scrolling.
-            style={showLatest ? undefined : { overflowAnchor: 'none' }}
+            style={seenCount === null ? { overflowAnchor: 'none' } : undefined}
             onScroll={() => lookNow.current()}
           >
             <div className="fr-column">
@@ -2520,7 +2524,7 @@ export function ChatLayout(props: ChatLayoutProps) {
               {historyError ? errorCard : null}
               <ReadingPosition
                 transcript={transcriptRef}
-                reading={showLatest && !reviewing}
+                reading={seenCount !== null && !reviewing}
                 familiarId={props.familiarId}
                 sessionId={props.sessionId}
                 verifiedParent={props.verifiedParent}
@@ -2753,7 +2757,11 @@ export function ChatLayout(props: ChatLayoutProps) {
                         ? RUNNING_PLACEHOLDER
                         : composer.placeholder
                   }
-                  onSend={() => props.onSend(run)}
+                  onSend={() => {
+                    // Someone who can see the end wants to see what they send.
+                    if (!showLatest) follower.restart();
+                    props.onSend(run);
+                  }}
                   {...(oversize
                     ? {
                         warning: {

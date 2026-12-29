@@ -1516,6 +1516,55 @@ describe('jump to latest', () => {
     );
   });
 
+  /** At the end of a chat with one message, then nudged up a little. */
+  function nudged() {
+    const message = (id: string) => ({ id, role: 'assistant' as const, text: `Message ${id}` });
+    const props = {
+      ...layoutProps(),
+      connected: true,
+      ready: true,
+      draft: 'Next',
+      messages: [message('1')],
+    };
+    const view = render(<ChatLayout {...props} />);
+    const transcript = screen.getByRole('log');
+    const height = (value: number) =>
+      Object.defineProperty(transcript, 'scrollHeight', { configurable: true, value });
+    Object.defineProperty(transcript, 'clientHeight', { configurable: true, value: 300 });
+    height(1000);
+    transcript.scrollTop = 700;
+    fireEvent.scroll(transcript);
+    transcript.scrollTop = 690;
+    fireEvent.scroll(transcript);
+    const show = (count: number, scrollHeight: number) => {
+      height(scrollHeight);
+      const messages = Array.from({ length: count }, (_, at) => message(String(at + 1)));
+      view.rerender(<ChatLayout {...props} messages={messages} />);
+    };
+    return { transcript, show };
+  }
+
+  it('counts every message since the reader left, not since the end went out of sight', () => {
+    const { transcript, show } = nudged();
+    expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+    show(2, 1040);
+    fireEvent.scroll(transcript);
+    show(3, 1300);
+    fireEvent.scroll(transcript);
+    expect(transcript.scrollTop).toBe(690);
+    expect(screen.getByRole('button', { name: /Jump to latest/ })).toHaveTextContent(
+      '2 new messages',
+    );
+  });
+
+  it('shows what the reader sends when they had only nudged the list', () => {
+    const { transcript, show } = nudged();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    show(2, 1140);
+    expect(transcript.scrollTop).toBe(1140);
+    expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+  });
+
   it('counts the messages that arrived while the reader was scrolled back', () => {
     const props = { ...layoutProps(), messages: [{ id: '1', role: 'assistant', text: 'One' }] };
     const view = render(<ChatLayout {...props} />);

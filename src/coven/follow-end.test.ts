@@ -39,8 +39,6 @@ describe('following the end of the message list', () => {
   it('lets go at the first pixel the reader scrolls up, however near the end', () => {
     const { box, node, follower } = atEnd();
     node.scrollTop -= 1;
-    expect(follower.look(node).following).toBe(true);
-    node.scrollTop -= 1;
     expect(follower.look(node).following).toBe(false);
     box.content += 500;
     expect(follower.look(node)).toEqual({ following: false, far: true });
@@ -75,7 +73,14 @@ describe('following the end of the message list', () => {
     expect(follower.look(node)).toEqual({ following: true, far: false });
   });
 
-  it('lets go when the reader scrolls down but the end is still far away', () => {
+  it('keeps following when momentum carries the list on as a long block arrives', () => {
+    const { box, node, follower } = atEnd();
+    box.content += 500;
+    node.scrollTop += 12;
+    expect(follower.look(node)).toEqual({ following: true, far: true });
+  });
+
+  it('lets go when the reader scrolls well down but the end is still far away', () => {
     const { box, node, follower } = atEnd();
     box.content += 500;
     node.scrollTop += 100;

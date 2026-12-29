@@ -79,6 +79,25 @@ test('scrolling up a pixel at a time stops following', async ({ page }) => {
   expect(await log(page).evaluate((list) => list.scrollTop)).toBe(top);
 });
 
+test('a nudge up before sending still shows the message and its reply', async ({ page }) => {
+  await openReply(page);
+  await page.evaluate(() => window.__covenFixture.finish?.('saved-once'));
+  await expect(page.getByRole('button', { name: 'Stop run', exact: true })).toHaveCount(0);
+  await expect(page.getByText('Checking…')).toHaveCount(0);
+  await frames(page);
+  await log(page).evaluate((list) => {
+    list.scrollTop -= 5;
+  });
+  await frames(page);
+  await expect(jump(page)).toHaveCount(0);
+  await composer(page).fill('Another question');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByText('Another question', { exact: true })).toBeInViewport();
+  await add(page, `\n\n${lines('Second reply', 40)}`);
+  await expect(page.getByText('Second reply 39.', { exact: true })).toBeInViewport();
+  await expect(jump(page)).toHaveCount(0);
+});
+
 test('keeps following when a shorter draft makes the list taller', async ({ page }) => {
   await openReply(page);
   for (const round of [1, 2, 3]) {
