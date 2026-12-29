@@ -356,6 +356,8 @@ When everything is in place, you see no setup screen and the chat opens as usual
 3. Chat verifies the staged CLI version and run-budget support in a temporary workspace. It installs the executables under `~/.local/share/opencoven-chat/runtime/<version>` on macOS and Linux or `%LOCALAPPDATA%\Programs\OpenCoven\Chat\runtime\<version>` on Windows.
 4. Chat checks the activated version before continuing to engine setup.
 
+On Windows, another program can have the new files open just after they're unpacked. Chat then moves the files themselves instead of their folder, and keeps trying for up to three seconds. If that fails, the earlier copy stays in use and setup says what Windows reported. The next time you install or update Coven, Chat also removes download folders of its own that earlier attempts left behind, once they're a day old.
+
 If setup offers **Update Coven**, Chat can install or repair its managed copy without replacing your terminal installation. Chat checks the managed folder first. If you see “unsupported ward_audit schema fingerprint” or another audit database compatibility error, keep your data in place and check for updates to both Chat and any other apps that use Coven. Coven 0.5.2 cannot open the audit schema created by 0.5.3. If the error persists, include the support code and both version numbers in your report. Keep local paths and conversation contents private.
 
 **Install the engine:** Chat runs `coven engine install`, which downloads and verifies the engine
