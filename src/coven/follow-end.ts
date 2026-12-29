@@ -13,6 +13,7 @@ export class EndFollower {
   following = true;
   private top = 0;
   private max = 0;
+  private content = 0;
   private fresh = false;
 
   /** Follow what's about to be shown, wherever that leaves the list. */
@@ -26,25 +27,24 @@ export class EndFollower {
     const max = limit(list);
     // Past either end, as in a bounce, is still the end.
     const top = Math.min(Math.max(list.scrollTop, 0), max);
-    // A shorter list, or shorter content, takes the list up with it.
+    // Less to scroll through takes the list up with it. So does a taller list,
+    // even if more text has arrived since and hides that it happened.
     const shorter = max < this.max;
-    const expected = shorter ? Math.min(this.top, max) : this.top;
+    const highest = Math.min(this.top, max);
+    const lowest = Math.min(highest, this.content - list.clientHeight);
     const away = max - top;
     if (this.fresh) {
-      this.fresh = false;
-      this.top = top;
-      this.max = max;
+      this.record(list);
       return { following: true, far: false };
     }
     // Heights are whole pixels but positions may not be, so allow for that.
-    if (top < expected - (shorter ? 1 : 0.5)) this.following = shorter && away <= 1;
-    else if (top > expected + 0.5) {
+    if (top < lowest - (lowest < this.top ? 1 : 0.5)) this.following = shorter && away <= 1;
+    else if (top > highest + 0.5) {
       if (away <= NEAR) this.following = true;
       // Momentum can carry the list a little further just as a long block arrives.
-      else if (top - expected > NEAR) this.following = false;
+      else if (top - highest > NEAR) this.following = false;
     } else if (shorter && away <= 1) this.following = true;
-    this.top = top;
-    this.max = max;
+    this.record(list);
     return { following: this.following, far: away > NEAR };
   }
 
@@ -58,6 +58,7 @@ export class EndFollower {
   record(list: HTMLElement) {
     this.fresh = false;
     this.max = limit(list);
+    this.content = list.scrollHeight;
     this.top = Math.min(Math.max(list.scrollTop, 0), this.max);
   }
 }

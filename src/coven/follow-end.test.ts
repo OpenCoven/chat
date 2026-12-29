@@ -56,6 +56,22 @@ describe('following the end of the message list', () => {
     },
   );
 
+  it('knows the list was moved up when it got taller and longer before the next look', () => {
+    const { box, node, follower } = atEnd();
+    box.height += 140;
+    expect(node.scrollTop).toBe(560);
+    box.content += 460;
+    expect(follower.look(node).following).toBe(true);
+  });
+
+  it('keeps following when the list got taller and longer at once', () => {
+    const { box, node, follower } = atEnd();
+    box.height += 140;
+    box.content += 460;
+    expect(node.scrollTop).toBe(700);
+    expect(follower.look(node).following).toBe(true);
+  });
+
   it('sees the reader scroll up while the list gets taller', () => {
     const { box, node, follower } = atEnd();
     box.height += 60;
