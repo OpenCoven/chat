@@ -1457,12 +1457,19 @@ export function ChatApp({
   // Rows remind the reader of unsent text; keys are per familiar (see draftKey).
   const drafts = useMemo(() => {
     const byFamiliar: Record<string, string> = {};
-    for (const familiar of familiars) {
-      const text = navigation.drafts[draftKey({ ...navigation, familiarId: familiar.id })];
-      if (text?.trim()) byFamiliar[familiar.id] = text;
+    for (const [key, text] of Object.entries(navigation.drafts)) {
+      if (!text?.trim()) continue;
+      try {
+        const parsed: unknown = JSON.parse(key);
+        if (Array.isArray(parsed) && typeof parsed[0] === 'string' && parsed[1] === '') {
+          byFamiliar[parsed[0]] = text;
+        }
+      } catch {
+        // Ignore non-canonical draft keys.
+      }
     }
     return byFamiliar;
-  }, [familiars, navigation]);
+  }, [navigation.drafts]);
   const staged = attachments[draftKey(navigation)];
   // Draft text follows the familiar. Consent to send bytes belongs to one head.
   const visibleFiles = useMemo(
@@ -1522,6 +1529,11 @@ export function ChatApp({
         ),
     });
   }
+  const continueSavedWorkRef = useRef(continueSavedWork);
+  continueSavedWorkRef.current = continueSavedWork;
+  const handleResumeResearch = useCallback((task: ResearchAction, options: RunOptions) => {
+    void continueSavedWorkRef.current(options, task);
+  }, []);
   const unavailableError =
     available && chatUnavailable
       ? "Coven couldn't load this chat. Refresh local data in the details panel to try again."
@@ -1731,7 +1743,7 @@ export function ChatApp({
         navigate({ ...latest, drafts: { ...latest.drafts, [key]: value } });
         return true;
       }}
-      onResumeResearch={(task, options) => void continueSavedWork(options, task)}
+      onResumeResearch={handleResumeResearch}
       onSend={(options) => void send(options)}
       onHandOff={handOff}
       listHandoffs={listHandoffs}

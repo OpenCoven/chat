@@ -57,16 +57,15 @@ import { CompanionPanel } from './companion-panel';
 import { ContextPicker } from './context-picker';
 import { CopyButton } from './copy-button';
 import type { ChatMessage, ResearchAction, RunBudgetEvidence } from './events';
-import { LinkReviewContext } from './external-link-review';
+import { LinkReviewContext, LinkReviewScope } from './external-link-review';
 import { FamiliarAvatar } from './familiar-avatar';
 import { FamiliarPortrait } from './familiar-portrait';
 import { FormattedMessage, REVEAL_EVENT, ToolActivity, type ToolRow } from './formatted-message';
 import { HandoffDialog } from './handoff-dialog';
-import { HandoffPanel } from './handoff-panel';
 import { InspectorResizer } from './inspector-resizer';
 import { inspectorRoom, settleInspectorWidth } from './inspector-width';
+import { latePanel } from './late-panel';
 import { useMentionCompletion } from './mention-completion';
-import { MissionPanel } from './mission-panel';
 import {
   canAttach,
   harnessLabel,
@@ -96,7 +95,7 @@ import {
   useTypeToCompose,
   useWindowEscape,
 } from './rail-shortcuts';
-import { type Location, Recall } from './recall';
+import type { Location } from './recall';
 import { dayLabel } from './recall-dates';
 import {
   activityTime,
@@ -111,9 +110,21 @@ import { SetupStep } from './setup-step';
 import { UpdatesPanel, useUpdateOffered } from './updates-panel';
 import { useNow } from './use-now';
 import { useViewportTier } from './viewport';
+// The late panels' styles come with the app. One arriving later makes the
+// browser drop a focus change made at that moment.
+import './handoff-panel.css';
+import './mission-panel.css';
+import './recall.css';
 import '../design/familiars-shell.css';
 import './chat-app.css';
 import './attachments.css';
+
+// Loaded just after the chat starts, so the chat itself starts sooner.
+const LateRecall = latePanel(() => import('./recall').then((m) => m.Recall));
+const LateMissionPanel = latePanel(() => import('./mission-panel').then((m) => m.MissionPanel));
+const LateHandoffPanel = latePanel(() => import('./handoff-panel').then((m) => m.HandoffPanel));
+const LATE_PANELS = [LateRecall, LateMissionPanel, LateHandoffPanel];
+const LATE_PANELS_DELAY_MS = 1_000;
 
 export type ChatLayoutProps = Readonly<{
   familiars: readonly {
@@ -532,7 +543,61 @@ function sameRow(a: ToolRow, b: ToolRow) {
  * re-projects every message on each streamed chunk, so identity alone would
  * re-render the whole history for every token.
  */
+const UTF8_ENCODER = new TextEncoder();
+const UTF8_DECODER = new TextDecoder();
+const EMPTY_ACTIVITY_COUNTS = { sent: 0, replies: 0, tools: 0, failed: 0, breakdown: '' };
+const EMPTY_FIND_MATCHES: ReturnType<typeof findMatches> = [];
+
+/** Isolated 1-second timer for the live run elapsed indicator, avoiding full-shell ticks. */
+const ElapsedTime = memo(function ElapsedTime({ startedAt }: Readonly<{ startedAt: number }>) {
+  const now = useNow(1000);
+  const elapsed = formatElapsed(now - startedAt);
+  return elapsed ? <span className="coven-run-elapsed"> · {elapsed}</span> : null;
+});
+
+/** Isolated live-row indicator that switches to the long-wait copy once after LONG_WAIT_MS. */
+const LiveRowIndicator = memo(function LiveRowIndicator({
+  name,
+  avatarUrl,
+  cancelling,
+  runningTool,
+  runStartedAt,
+}: Readonly<{
+  name: string;
+  avatarUrl: string | undefined;
+  cancelling: boolean | undefined;
+  runningTool: string | undefined;
+  runStartedAt: number | undefined;
+}>) {
+  const [longWait, setLongWait] = useState(
+    () => Boolean(runStartedAt) && Date.now() - (runStartedAt ?? 0) >= LONG_WAIT_MS,
+  );
+  useEffect(() => {
+    if (!runStartedAt) {
+      setLongWait(false);
+      return;
+    }
+    const remaining = LONG_WAIT_MS - (Date.now() - runStartedAt);
+    if (remaining <= 0) {
+      setLongWait(true);
+      return;
+    }
+    setLongWait(false);
+    const timer = setTimeout(() => setLongWait(true), remaining);
+    return () => clearTimeout(timer);
+  }, [runStartedAt]);
+  const label = liveRowText(name, Boolean(cancelling), runningTool, longWait);
+  return (
+    <div className="fr-thinking-row coven-live-row">
+      <FamiliarAvatar name={name} avatarUrl={avatarUrl} size={24} />
+      <ThinkingIndicator label={label} />
+    </div>
+  );
+});
+
 export function sameBlock(a: TranscriptBlockData, b: TranscriptBlockData): boolean {
+  if (a === b) return true;
+  if (a.kind === 'message' && b.kind === 'message' && a.message === b.message) return true;
   if (a.kind === 'tools' || b.kind === 'tools') {
     return (
       a.kind === 'tools' &&
@@ -1155,6 +1220,13 @@ export function ChatLayout(props: ChatLayoutProps) {
   const readingResult = useRef<string | undefined>(undefined);
   readingResult.current = reviewing ? visit?.result : undefined;
   const [tab, setTab] = useState<InspectorTab>('overview');
+  useEffect(() => {
+    // Opening a panel tries again, and reports it, if this load fails.
+    const timer = setTimeout(() => {
+      for (const panel of LATE_PANELS) panel.preload().catch(() => undefined);
+    }, LATE_PANELS_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, []);
   // The familiar whose Screen tab has been opened. Its viewer stays mounted,
   // hidden, while another tab shows, so the connection survives the switch.
   // Another familiar never inherits it: the viewer's teardown closes the host
@@ -1234,8 +1306,11 @@ export function ChatLayout(props: ChatLayoutProps) {
   const leftTrack = drawers ? 28 : sidebar ? REVEAL_WIDTH : 60;
   const room = inspectorRoom(shellWidth, leftTrack);
   const inspectorWidth = settleInspectorWidth(previewWidth ?? preferences.inspectorWidth, room);
-  const direction =
-    shellRef.current && getComputedStyle(shellRef.current).direction === 'rtl' ? 'rtl' : 'ltr';
+  const getInspectorDirection = useCallback(
+    () =>
+      shellRef.current && getComputedStyle(shellRef.current).direction === 'rtl' ? 'ltr' : 'rtl',
+    [],
+  );
   useEffect(() => {
     if (!scrim) return;
     const onKey = (event: KeyboardEvent) => {
@@ -1339,9 +1414,13 @@ export function ChatLayout(props: ChatLayoutProps) {
   const chatHarness = session ? (session.harness ?? 'coven-code') : undefined;
   const run = useMemo(() => runOptions(preferences, chatHarness), [preferences, chatHarness]);
   const { onResumeResearch } = props;
+  const resumeResearchRef = useRef(onResumeResearch);
+  resumeResearchRef.current = onResumeResearch;
+  const runRef = useRef(run);
+  runRef.current = run;
   const resumeResearch = useCallback(
-    (task: ResearchAction) => onResumeResearch?.(task, run),
-    [onResumeResearch, run],
+    (task: ResearchAction) => resumeResearchRef.current?.(task, runRef.current),
+    [],
   );
   // Only Coven Code takes attached files; the host refuses them for the others.
   const onAttach = canAttach(run, chatHarness) ? props.onAttach : undefined;
@@ -1362,7 +1441,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   ).length;
   const composer = composerCopy(props.connected, familiar?.name, props.familiars.length > 0);
   // The host refuses a prompt over 32 KiB; say so before the send, not after.
-  const draftBytes = new TextEncoder().encode(props.draft).length;
+  const draftBytes = UTF8_ENCODER.encode(props.draft).length;
   const oversize = draftBytes > PROMPT_LIMIT_BYTES;
   // Draft files decoded once per change; the cards preview their text.
   const attachmentFiles = useMemo(
@@ -1372,7 +1451,7 @@ export function ChatLayout(props: ChatLayoutProps) {
           file.id,
           {
             size: file.bytes.length,
-            text: new TextDecoder().decode(Uint8Array.from(file.bytes)),
+            text: UTF8_DECODER.decode(Uint8Array.from(file.bytes)),
           },
         ]),
       ),
@@ -1416,10 +1495,9 @@ export function ChatLayout(props: ChatLayoutProps) {
   useEffect(() => {
     onWindowTitle?.(title);
   }, [title, onWindowTitle]);
-  // Captions age while the window sits open; a live run counts by the second.
-  const now = useNow(props.busy ? 1000 : 60_000);
+  // Captions age by the minute; the live run timer lives in an isolated leaf.
+  const now = useNow(60_000);
   const updated = formatUpdatedCaption(session?.updatedAt, now);
-  const elapsed = props.busy && props.runStartedAt ? formatElapsed(now - props.runStartedAt) : '';
   const workspace = session?.projectRoot || familiar?.workspace;
   const workspaceLabel = session?.projectRoot ? 'Chat project' : 'Familiar workspace';
   const reviewFiles = props.attachments?.some((file) => file.needsReview);
@@ -1658,7 +1736,11 @@ export function ChatLayout(props: ChatLayoutProps) {
   }, [visit]);
   const unseen = showLatest ? Math.max(0, props.messages.length - seenCount) : 0;
   const lastMessage = props.messages[props.messages.length - 1];
-  const counts = useMemo(() => activityCounts(props.messages), [props.messages]);
+  const counts = useMemo(
+    () =>
+      inspector && tab === 'activity' ? activityCounts(props.messages) : EMPTY_ACTIVITY_COUNTS,
+    [inspector, tab, props.messages],
+  );
   // A run whose newest event is an unfinished tool call is running that tool,
   // and the status says so instead of "responding".
   const runningTool =
@@ -1702,9 +1784,14 @@ export function ChatLayout(props: ChatLayoutProps) {
   const [findQuery, setFindQuery] = useState('');
   const [findAt, setFindAt] = useState(0);
   const findRef = useRef<HTMLInputElement>(null);
-  const matches = useMemo(() => findMatches(blocks, findQuery), [blocks, findQuery]);
+  const matches = useMemo(
+    () => (findOpen && findQuery ? findMatches(blocks, findQuery) : EMPTY_FIND_MATCHES),
+    [findOpen, blocks, findQuery],
+  );
   const activeMatch =
     findOpen && matches.length ? matches[Math.min(findAt, matches.length - 1)] : undefined;
+  // Only an archived chat has the Restore row in its header.
+  const hasLifecycle = Boolean(session && props.onLifecycle && props.selectedArchived);
   const openFind = useCallback(() => {
     // The find bar is part of the chat, so a drawer covering it closes first.
     if (drawers) setSidebar(false);
@@ -1776,15 +1863,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   }, [props.sessionId, props.familiarId]);
   // Streaming prose is its own sign of life; the live row covers every other
   // moment of a run, from the send until the first token or tool.
-  const liveRow =
-    runHere && !checking && !(lastMessage?.role === 'assistant' && lastMessage.text)
-      ? liveRowText(
-          name,
-          props.cancelling,
-          runningTool,
-          Boolean(props.runStartedAt) && now - (props.runStartedAt ?? 0) >= LONG_WAIT_MS,
-        )
-      : '';
+  const showLiveRow =
+    runHere && !checking && !(lastMessage?.role === 'assistant' && lastMessage.text);
   // Keep the first matching head, as for selection. Typing only changes the
   // draft preview, never the roster's order or the timestamps used to sort it.
   const { heads, listed } = useMemo(() => {
@@ -2169,6 +2249,7 @@ export function ChatLayout(props: ChatLayoutProps) {
           className="fr-thread"
           {...dropProps}
           data-dragging={dragging || undefined}
+          data-has-lifecycle={hasLifecycle || undefined}
           // A drawer covers the chat: its controls leave the Tab order until it closes.
           inert={scrim}
         >
@@ -2181,7 +2262,7 @@ export function ChatLayout(props: ChatLayoutProps) {
               </span>
             </div>
           ) : null}
-          <header className="fr-thread-header">
+          <header className="fr-thread-header" data-has-lifecycle={hasLifecycle || undefined}>
             <div className="fr-thread-header-lead">
               {!drawers && !inspector ? (
                 <FamIconButton
@@ -2424,26 +2505,28 @@ export function ChatLayout(props: ChatLayoutProps) {
                 messages={props.messages}
               />
               <LinkReviewContext.Provider value={linkReview}>
-                <TranscriptBlocks
-                  onReadAttachment={props.onReadAttachment}
-                  blocks={blocks}
-                  name={name}
-                  avatarUrl={familiar?.avatarUrl}
-                  withCard={Boolean(familiar)}
-                  cardOpen={inspector && tab === 'overview'}
-                  onShowCard={onShowCard}
-                  onDraftNextStep={composerDisabled ? undefined : draftNextStep}
-                  onResumeResearch={
-                    hasResearchActions &&
-                    props.ready &&
-                    !props.busy &&
-                    !props.loading &&
-                    onResumeResearch
-                      ? resumeResearch
-                      : undefined
-                  }
-                  onOpenFamiliar={onOpenFamiliar}
-                />
+                <LinkReviewScope>
+                  <TranscriptBlocks
+                    onReadAttachment={props.onReadAttachment}
+                    blocks={blocks}
+                    name={name}
+                    avatarUrl={familiar?.avatarUrl}
+                    withCard={Boolean(familiar)}
+                    cardOpen={inspector && tab === 'overview'}
+                    onShowCard={onShowCard}
+                    onDraftNextStep={composerDisabled ? undefined : draftNextStep}
+                    onResumeResearch={
+                      hasResearchActions &&
+                      props.ready &&
+                      !props.busy &&
+                      !props.loading &&
+                      onResumeResearch
+                        ? resumeResearch
+                        : undefined
+                    }
+                    onOpenFamiliar={onOpenFamiliar}
+                  />
+                </LinkReviewScope>
               </LinkReviewContext.Provider>
               {historyError ? null : errorCard}
               {props.budget?.unfinished ? (
@@ -2465,11 +2548,14 @@ export function ChatLayout(props: ChatLayoutProps) {
                   )}
                 </div>
               ) : null}
-              {!reviewing && liveRow ? (
-                <div className="fr-thinking-row coven-live-row">
-                  <FamiliarAvatar name={name} avatarUrl={familiar?.avatarUrl} size={24} />
-                  <ThinkingIndicator label={liveRow} />
-                </div>
+              {!reviewing && showLiveRow ? (
+                <LiveRowIndicator
+                  name={name}
+                  avatarUrl={familiar?.avatarUrl}
+                  cancelling={props.cancelling}
+                  runningTool={runningTool}
+                  runStartedAt={props.runStartedAt}
+                />
               ) : null}
               {/* A chat Coven couldn't load isn't a new one: its error says what
                 happened, and "the start of your conversation" would contradict it. */}
@@ -2559,8 +2645,8 @@ export function ChatLayout(props: ChatLayoutProps) {
                       : runStatusText(name, runName, runHere, props.cancelling, runningTool)}
                   </output>
                   {/* Beside the live region, not in it: it would be read out every second. */}
-                  {elapsed && !checking ? (
-                    <span className="coven-run-elapsed"> · {elapsed}</span>
+                  {props.runStartedAt && !checking ? (
+                    <ElapsedTime startedAt={props.runStartedAt} />
                   ) : null}
                 </p>
               )}
@@ -2832,7 +2918,7 @@ export function ChatLayout(props: ChatLayoutProps) {
               width={inspectorWidth}
               room={room}
               // The panel sits left of the chat now, so its edge widens the other way.
-              direction={direction === 'ltr' ? 'rtl' : 'ltr'}
+              direction={getInspectorDirection}
               onPreview={setPreviewWidth}
               onCommit={(width) => setPreferences({ inspectorWidth: width })}
             />
@@ -2872,7 +2958,7 @@ export function ChatLayout(props: ChatLayoutProps) {
             <section className="fr-inspector-panel" aria-label={titleCase(tab)}>
               {tab === 'recall' &&
                 (session && familiar && !session.unavailable ? (
-                  <Recall
+                  <LateRecall
                     key={`${familiar.id}:${session.id}`}
                     familiar={familiar.id}
                     head={session.id}
@@ -3123,7 +3209,7 @@ export function ChatLayout(props: ChatLayoutProps) {
               ) : null}
               {tab === 'handoffs' ? (
                 familiar && props.listHandoffs ? (
-                  <HandoffPanel
+                  <LateHandoffPanel
                     key={familiar.id}
                     familiarId={familiar.id}
                     familiars={props.familiars}
@@ -3151,7 +3237,7 @@ export function ChatLayout(props: ChatLayoutProps) {
               ) : null}
               {tab === 'missions' ? (
                 familiar ? (
-                  <MissionPanel key={familiar.id} familiar={familiar} name={name} />
+                  <LateMissionPanel key={familiar.id} familiar={familiar} name={name} />
                 ) : (
                   <InspectorEmpty
                     icon="chats-circle"
