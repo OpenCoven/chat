@@ -231,20 +231,24 @@ impl Service {
         session: &StoredSession,
         account: &str,
         machine: &str,
+        generation: u64,
+        permission: &str,
     ) -> Result<Zeroizing<String>, String> {
         #[derive(Deserialize)]
         struct Grant {
+            permission: String,
             grant: String,
         }
         let result: Grant = response(
             self.http
                 .post(self.endpoint("/api/desktop/grant")?)
                 .bearer_auth(&session.access_token)
-                .json(&json!({"id":machine,"accountId":account})),
+                .json(&json!({"id":machine,"accountId":account,"generation":generation,"permission":permission})),
             RequestKind::Grant,
         )
         .await?;
-        if result.grant.is_empty()
+        if result.permission != permission
+            || result.grant.is_empty()
             || result.grant.len() > 4096
             || !result.grant.bytes().all(|c| c.is_ascii_graphic())
         {
@@ -339,7 +343,9 @@ mod tests {
 #[cfg(test)]
 mod gateway_test {
     use super::*;
-    use crate::screen_relay::{encode_frame, handshake, OP_BINARY, OP_TEXT};
+    use crate::screen_relay::{
+        encode_frame, handshake, mask_key, Decoder, Message, OP_BINARY, OP_PONG, OP_TEXT,
+    };
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     #[tokio::test]
@@ -372,12 +378,49 @@ mod gateway_test {
             expires_at: now() + 300,
             email: String::new(),
         };
-        let error = api.grant(&session, "test", "desktop").await.unwrap_err();
+        let error = api
+            .grant(&session, "test", "desktop", 1, "view")
+            .await
+            .unwrap_err();
         server.await.unwrap();
         assert_eq!(
             error,
             crate::screen_relay::cloud_refusal(StatusCode::TOO_MANY_REQUESTS)
         );
+    }
+
+    // The real gateway can interleave a heartbeat with any stage, including
+    // the RFB greeting. Preserve buffered frames between reads on each peer.
+    async fn fixture_message(
+        socket: &mut (impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin),
+        decoder: &mut Decoder,
+    ) -> Option<Vec<u8>> {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let mut chunk = [0u8; 512];
+            loop {
+                while let Some(message) = decoder.next().unwrap() {
+                    match message {
+                        Message::Close(_, _) => return None,
+                        Message::Ping(payload) => {
+                            let pong = encode_frame(OP_PONG, &payload, mask_key().unwrap());
+                            // Require a read to confirm any concurrent closure.
+                            let _ = socket.write_all(&pong).await;
+                        }
+                        Message::Data(data) => return Some(data),
+                    }
+                }
+                let count = match socket.read(&mut chunk).await {
+                    Ok(0) => return None,
+                    Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => {
+                        return None
+                    }
+                    result => result.unwrap(),
+                };
+                decoder.feed(&chunk[..count]).unwrap();
+            }
+        })
+        .await
+        .unwrap()
     }
 
     // A disposable issuer and Daytona simulator, never a live bearer or URL.
@@ -413,9 +456,12 @@ mod gateway_test {
         let account = api.account(&session).await.unwrap();
         assert!(account.subscribed);
         let machine = &account.machines[0].id;
-        assert_eq!(account.ready(&account.handle(machine)).unwrap(), machine);
+        assert_eq!(
+            account.ready(&account.handle(machine, 1)).unwrap().id,
+            *machine
+        );
         let grant = api
-            .grant(&session, &account.account_id, machine)
+            .grant(&session, &account.account_id, machine, 1, "view")
             .await
             .unwrap();
         let request = || {
@@ -424,16 +470,18 @@ mod gateway_test {
                 .bearer_auth(grant.as_str())
         };
         let mut socket = handshake(request(), true).await.unwrap();
-        let mut banner = [0u8; 14];
-        socket.read_exact(&mut banner).await.unwrap();
-        assert_eq!(&banner[2..], b"RFB 003.008\n");
+        let mut decoder = Decoder::default();
+        assert_eq!(
+            fixture_message(&mut socket, &mut decoder).await.unwrap(),
+            b"RFB 003.008\n"
+        );
         eprintln!(
             "Fixture list, grant, upgrade and RFB banner in {:?}",
             start.elapsed()
         );
         assert!(handshake(request(), true).await.is_err());
         let fresh = api
-            .grant(&session, &account.account_id, machine)
+            .grant(&session, &account.account_id, machine, 1, "view")
             .await
             .unwrap();
         let frame = serde_json::to_vec(&json!({"grant":fresh.as_str()})).unwrap();
@@ -446,26 +494,77 @@ mod gateway_test {
             .write_all(&encode_frame(OP_BINARY, b"hello", [5, 6, 7, 8]))
             .await
             .unwrap();
-        let mut echo = [0u8; 7];
-        socket.read_exact(&mut echo).await.unwrap();
-        assert_eq!(&echo[2..], b"hello");
+        assert_eq!(
+            fixture_message(&mut socket, &mut decoder).await.unwrap(),
+            b"hello"
+        );
+        drop(socket);
+        assert!(!account.machines[0].can_control);
+        assert!(api
+            .grant(&session, &account.account_id, machine, 1, "control")
+            .await
+            .is_err());
+        // Transport-only timing ends at the server banner. Actual framebuffer
+        // latency and canvas reclamation require the graphical rehearsal.
+        let mut times = Vec::with_capacity(30);
+        for _ in 0..30 {
+            let started = std::time::Instant::now();
+            let listed = api.account(&session).await.unwrap();
+            let selection = listed.ready(&account.handle(machine, 1)).unwrap();
+            let next = api
+                .grant(
+                    &session,
+                    &listed.account_id,
+                    &selection.id,
+                    selection.generation,
+                    "view",
+                )
+                .await
+                .unwrap();
+            let mut stream = handshake(
+                api.http
+                    .get(api.stream().unwrap())
+                    .bearer_auth(next.as_str()),
+                true,
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                fixture_message(&mut stream, &mut Decoder::default())
+                    .await
+                    .unwrap(),
+                b"RFB 003.008\n"
+            );
+            times.push(started.elapsed().as_micros());
+        }
+        eprintln!("Fixture reconnects to banner (microseconds): {times:?}");
+        let current = api
+            .grant(&session, &account.account_id, machine, 1, "view")
+            .await
+            .unwrap();
+        let mut socket = handshake(
+            api.http
+                .get(api.stream().unwrap())
+                .bearer_auth(current.as_str()),
+            true,
+        )
+        .await
+        .unwrap();
+        let mut decoder = Decoder::default();
+        assert_eq!(
+            fixture_message(&mut socket, &mut decoder).await.unwrap(),
+            b"RFB 003.008\n"
+        );
         let start = std::time::Instant::now();
         std::fs::OpenOptions::new()
             .create_new(true)
             .write(true)
             .open(path.with_file_name("revoke"))
             .unwrap();
-        let mut close = [0u8; 2];
-        match tokio::time::timeout(Duration::from_secs(5), socket.read(&mut close))
-            .await
-            .unwrap()
-        {
-            Ok(0) | Err(_) => {}
-            Ok(_) => assert_eq!(close[0] & 15, 8),
-        }
+        assert!(fixture_message(&mut socket, &mut decoder).await.is_none());
         eprintln!("Fixture access revoked in {:?}", start.elapsed());
         assert!(api
-            .grant(&session, &account.account_id, machine)
+            .grant(&session, &account.account_id, machine, 1, "view")
             .await
             .is_err());
     }

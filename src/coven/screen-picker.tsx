@@ -113,9 +113,9 @@ export function useScreenPicker(directory: ScreenDirectory, visible: boolean) {
     const live = () => request === sequence.current;
     setProblem('');
     setAction(next);
-    // Account controls only appear in the picker, alongside the optional
-    // advanced form. Discard any manual draft before changing identities.
+    // Discard the active selection and any manual draft before changing identities.
     if (next === 'signOut' || next === 'signIn' || next === 'switch') {
+      choose(null);
       returnFocus.current = 'cloud';
       resetManual((value) => value + 1);
     }
@@ -438,8 +438,8 @@ function CloudMachines({
             <>
               {!cloud.error ? (
                 <p>
-                  Use the account with your subscription to find your desktop. No sign-in needed for
-                  personal devices.
+                  Sign in through your browser to find your cloud desktop. Chat opens again when you
+                  finish. Personal devices work without sign-in.
                 </p>
               ) : null}
               <FamButton
@@ -452,26 +452,7 @@ function CloudMachines({
               </FamButton>
             </>
           )}
-          {account || cloud.error ? (
-            <div className="coven-screen-bar coven-screen-account-actions">
-              <FamButton
-                variant="ghost"
-                size="sm"
-                disabled={busy}
-                onClick={() => void perform('switch')}
-              >
-                Switch account
-              </FamButton>
-              <FamButton
-                variant="ghost"
-                size="sm"
-                disabled={busy}
-                onClick={() => void perform('signOut')}
-              >
-                Sign out
-              </FamButton>
-            </div>
-          ) : null}
+          {account || cloud.error ? <ScreenAccountActions busy={busy} perform={perform} /> : null}
         </>
       )}
     </section>
@@ -495,5 +476,24 @@ export function ScreenPicker(props: Picker) {
       <Devices {...props} />
       <CloudMachines {...props} />
     </>
+  );
+}
+
+export function ScreenAccountActions({
+  busy,
+  perform,
+}: {
+  busy: boolean;
+  perform: (action: 'switch' | 'signOut') => void;
+}) {
+  return (
+    <div className="coven-screen-bar coven-screen-account-actions">
+      <FamButton variant="ghost" size="sm" disabled={busy} onClick={() => void perform('switch')}>
+        Switch account
+      </FamButton>
+      <FamButton variant="ghost" size="sm" disabled={busy} onClick={() => void perform('signOut')}>
+        Sign out
+      </FamButton>
+    </div>
   );
 }

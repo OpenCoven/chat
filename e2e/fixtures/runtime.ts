@@ -321,7 +321,8 @@ export async function installRuntimeFixture(
         email: 'alex@example.invalid',
         subscribed: true,
         machines: [
-          { id: 'design', name: 'Design desktop', status: 'ready' },
+          { canControl: true, id: 'design', name: 'Design desktop', status: 'ready' },
+          { id: 'reference', name: 'Reference desktop', status: 'ready', canControl: false },
           { id: 'research', name: 'Research', status: 'sleeping' },
           { id: 'worker', name: 'Build worker', status: 'headless' },
         ],

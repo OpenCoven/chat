@@ -24,13 +24,11 @@ export async function desktop(dir, name, cleanup, lab = false) {
   const tag = `${name}:offline`;
   docker('build', '--tag', tag, 'scripts/cloud-qualification/desktop');
   cleanup.push(() => docker('image', 'rm', tag));
-  docker(
-    'run',
-    '--name',
-    name,
+  // Separate process, network and mount namespaces. Only the X11 socket
+  // directory is shared. The desktop user cannot own the relay listeners.
+  const isolation = [
     '--detach',
-    '--env',
-    lab ? 'DESKTOP=Lab' : 'DESKTOP=Studio',
+    '--init',
     '--network',
     'none',
     '--cap-drop',
@@ -43,11 +41,47 @@ export async function desktop(dir, name, cleanup, lab = false) {
     '--memory=384m',
     '--pids-limit',
     '96',
+  ];
+  const session = `${name}-session`;
+  // Create the service first. The image supplies the X socket directory
+  // permissions when Docker initializes the new volume.
+  docker('run', '--name', name, ...isolation, '--mount', 'type=volume,dst=/tmp/.X11-unix', tag);
+  cleanup.push(() => docker('rm', '-fv', name));
+  const volume = execFileSync(
+    'docker',
+    [
+      ...prefix,
+      'inspect',
+      '--type=container',
+      '--format',
+      '{{range .Mounts}}{{if eq .Destination "/tmp/.X11-unix"}}{{.Name}}{{end}}{{end}}',
+      name,
+    ],
+    { encoding: 'utf8' },
+  ).trim();
+  if (!/^[a-f0-9]{64}$/.test(volume)) throw Error('Missing disposable display volume');
+  docker(
+    'run',
+    '--name',
+    session,
+    ...isolation,
+    '--mount',
+    `type=volume,src=${volume},dst=/tmp/.X11-unix,readonly`,
+    '--user',
+    'visitor',
+    '--env',
+    lab ? 'DESKTOP=Lab' : 'DESKTOP=Studio',
+    '--entrypoint',
+    'sh',
     tag,
+    '/opt/session.sh',
   );
-  cleanup.push(() => docker('rm', '-f', name));
+  cleanup.push(() => docker('rm', '-f', session));
+  docker('exec', name, 'python3', '/opt/ready.py');
+  docker('exec', session, 'xdpyinfo');
   const path = `/${randomBytes(32).toString('hex')}`;
   const sockets = new Set();
+  const children = new Set();
   const server = createServer((socket) => {
     sockets.add(socket);
     socket.on('close', () => sockets.delete(socket));
@@ -58,15 +92,26 @@ export async function desktop(dir, name, cleanup, lab = false) {
       buffer = Buffer.concat([buffer, chunk]);
       if (buffer.length > 16384) return socket.destroy();
       if (buffer.indexOf('\r\n\r\n') === -1) return;
-      if (!buffer.toString('latin1').startsWith(`GET ${path} HTTP/1.1\r\n`))
-        return socket.destroy();
+      const request = buffer.toString('latin1');
+      const control = request.startsWith(`GET ${path}/control HTTP/1.1\r\n`);
+      if (!control && !request.startsWith(`GET ${path} HTTP/1.1\r\n`)) return socket.destroy();
       socket.off('data', header);
       socket.setTimeout(0);
       const pipe = spawn(
         'docker',
-        [...prefix, 'exec', '-i', name, 'socat', 'STDIO', 'TCP:127.0.0.1:6080'],
+        [
+          ...prefix,
+          'exec',
+          '-i',
+          name,
+          'socat',
+          'STDIO',
+          control ? 'TCP:127.0.0.1:6080' : 'TCP:127.0.0.1:6081',
+        ],
         { stdio: ['pipe', 'pipe', 'ignore'] },
       );
+      children.add(pipe);
+      pipe.once('close', () => children.delete(pipe));
       socket.on('close', () => pipe.kill());
       for (const stream of [pipe, pipe.stdin, pipe.stdout])
         stream.on('error', () => socket.destroy());
@@ -90,5 +135,10 @@ export async function desktop(dir, name, cleanup, lab = false) {
       mode: 0o600,
     },
   );
-  return () => sockets.size;
+  return Object.assign(() => Math.max(sockets.size, children.size), {
+    checkInput(mode) {
+      if (mode !== 'held' && mode !== 'clean') throw Error('Invalid input observation');
+      docker('exec', name, 'python3', '/opt/release.py', mode);
+    },
+  });
 }
