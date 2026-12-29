@@ -231,7 +231,14 @@ fn inspect_with(
         let snapshot = dir.join("coven.sqlite3");
         let snapshot_wal = dir.join("coven.sqlite3-wal");
         for (source, target, len) in [(path, &snapshot, size), (&wal, &snapshot_wal, wal_size)] {
-            snapshot_file(source, target, len, over_budget)?;
+            // A checkpoint can shorten or remove a file as it is copied.
+            snapshot_file(source, target, len, over_budget).map_err(|problem| {
+                if problem == UNVERIFIED && stamps().is_ok_and(|now| now != before) {
+                    BUSY
+                } else {
+                    problem
+                }
+            })?;
         }
         classify(&snapshot, false)
     } else {
@@ -321,13 +328,14 @@ const RECHECK_WINDOW: Duration = Duration::from_secs(1);
 // setup operation, a diagnostic, or any of the post-audit CLI probes.
 fn recover_busy(
     first: Result<&str, &'static str>,
+    window: Duration,
     mut retry: impl FnMut(Instant) -> Result<(), SetupProblem>,
 ) -> Result<(), SetupProblem> {
     use SetupProblem::Database;
     if first != Err(BUSY) {
         return first.map(|_| ()).map_err(Database);
     }
-    let deadline = Instant::now() + RECHECK_WINDOW;
+    let deadline = Instant::now() + window;
     for delay in [Duration::from_millis(50), Duration::from_millis(150)] {
         if deadline.saturating_duration_since(Instant::now()) <= delay {
             break;
@@ -382,6 +390,9 @@ fn snapshot_until(
     })
 }
 
+/// The program as it was when Chat found it. Some can't be pinned: one that
+/// may be run but not read, or one on a drive that has no file identity.
+/// Setup still works with those, without a second look at a busy database.
 pub(crate) struct PinnedCli {
     file: fs::File,
     stamp: Stamp,
@@ -390,21 +401,24 @@ pub(crate) struct PinnedCli {
 impl PinnedCli {
     pub(crate) fn open(program: &Path) -> Option<Self> {
         let path = program.canonicalize().ok()?;
+        let file = open_source(&path).ok()?;
+        file_id(&file).ok()?;
         Some(Self {
-            file: open_source(&path).ok()?,
+            file,
             stamp: stamp(&path).ok()??,
         })
     }
 
     fn matches(&self, program: &Path) -> bool {
-        let Some(current) = Self::open(program) else {
-            return false;
-        };
+        Self::open(program).is_some_and(|current| self.same(current))
+    }
+
+    fn same(&self, current: Self) -> bool {
         self.stamp == current.stamp && same_file(Some(&self.file), Ok(current.file))
     }
 }
 
-const CLI_CHANGED: &str = "Chat could not verify the same Coven version. Finish active work, then choose Check again. Keep your existing data.";
+const CLI_CHANGED: &str = "Coven changed while Chat was checking it, which can happen during an update. Wait for the update to finish, then choose Check again. Chat didn't change anything.";
 
 pub(crate) fn check_setup(
     state: &super::CovenRuntimeState,
@@ -417,6 +431,7 @@ pub(crate) fn check_setup(
         program,
         release,
         pinned,
+        RECHECK_WINDOW,
         inspect,
         super::cli_selection::daemon_preflight,
     )
@@ -427,29 +442,41 @@ fn verify_setup(
     program: &Path,
     release: &str,
     pinned: Option<PinnedCli>,
+    window: Duration,
     first_inspection: impl FnOnce(&Path) -> Result<&'static str, &'static str>,
     daemon: fn() -> Result<(), String>,
 ) -> Result<(), SetupProblem> {
     use super::{cli_selection, CommandBudget::SetupRecheck};
     use SetupProblem::{Daemon, Database};
-    let cli = pinned
-        .filter(|cli| cli.matches(program))
-        .ok_or(Database(CLI_CHANGED))?;
+    if let (Some(cli), Some(current)) = (&pinned, PinnedCli::open(program)) {
+        if !cli.same(current) {
+            return Err(Database(CLI_CHANGED));
+        }
+    }
     let path = ledger_path(program, super::READ_TIMEOUT).map_err(Database)?;
     let ledger = open_source(&path).ok();
+    let reading = state
+        .acquire_snapshot()
+        .map_err(|()| Database(UNVERIFIED))?;
+    let first = first_inspection(&path);
+    // Coven may have made the database just now. Without a way to tell that
+    // the program and the database are still the same ones, don't look again.
+    let ledger = ledger
+        .or_else(|| open_source(&path).ok())
+        .filter(|file| file_id(file).is_ok());
+    let (Some(cli), Some(ledger)) = (pinned, ledger) else {
+        return first.map(|_| ()).map_err(Database);
+    };
     let unchanged = || {
         if !cli.matches(program) {
             return Err(Database(CLI_CHANGED));
         }
-        if !same_file(ledger.as_ref(), open_source(&path)) {
+        if !same_file(Some(&ledger), open_source(&path)) {
             return Err(Database(UNVERIFIED));
         }
         Ok(())
     };
-    let reading = state
-        .acquire_snapshot()
-        .map_err(|()| Database(UNVERIFIED))?;
-    recover_busy(first_inspection(&path), |deadline| {
+    recover_busy(first, window, |deadline| {
         let check_time = || {
             if Instant::now() >= deadline {
                 Err(Database(BUSY))
@@ -542,13 +569,16 @@ esac
         );
         fs::write(&cli, &fixture).unwrap();
         fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
-        let verify = |during: fn(&Path), daemon: fn() -> Result<(), String>| {
+        // Only the slow case is about the limit. The others get plenty, so a
+        // busy test machine can't run out of it.
+        let verify_in = |window, during: fn(&Path), daemon: fn() -> Result<(), String>| {
             fs::write(&log, "").unwrap();
             verify_setup(
                 &Default::default(),
                 &cli,
                 &release,
                 PinnedCli::open(&cli),
+                window,
                 |ledger| {
                     assert_eq!(ledger, path);
                     during(home.path());
@@ -557,6 +587,7 @@ esac
                 daemon,
             )
         };
+        let verify = |during, daemon| verify_in(Duration::from_secs(60), during, daemon);
         let config = "config paths --json\n";
         assert_eq!(verify(|_| {}, || Ok(())), Ok(()));
         assert_eq!(
@@ -570,7 +601,11 @@ esac
         assert_eq!(fs::read_to_string(&log).unwrap(), config);
         let started = Instant::now();
         assert_eq!(
-            verify(|root| fs::write(root.join("slow"), "").unwrap(), || Ok(())),
+            verify_in(
+                RECHECK_WINDOW,
+                |root| fs::write(root.join("slow"), "").unwrap(),
+                || Ok(())
+            ),
             Err(Database(BUSY))
         );
         assert!(started.elapsed() < RECHECK_WINDOW + Duration::from_secs(2));
@@ -619,6 +654,80 @@ esac
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn setup_works_when_the_program_or_database_cannot_be_pinned() {
+        use std::os::unix::fs::PermissionsExt;
+        use SetupProblem::Database;
+        let home = tempfile::tempdir().unwrap();
+        let cli = home.path().join("coven");
+        let path = home.path().join("coven.sqlite3");
+        let release = format!("coven v{}", crate::coven_install::COVEN_VERSION);
+        fs::write(
+            &cli,
+            format!(
+                r#"#!/bin/sh
+cd "${{0%/*}}" || exit 2
+case "$*" in
+  --version) echo '{release}' ;;
+  *) echo '{{"schema":"coven.config.paths","version":1,"surfaces":[{{"id":"store.session_ledger","status":"resolved","path":"'"$PWD"'/coven.sqlite3"}}]}}' ;;
+esac
+"#
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+        let check = |pinned, first: &dyn Fn() -> Result<&'static str, &'static str>| {
+            verify_setup(
+                &Default::default(),
+                &cli,
+                &release,
+                pinned,
+                Duration::from_secs(60),
+                |_| first(),
+                || Ok(()),
+            )
+        };
+        let make = || {
+            Connection::open(&path)
+                .unwrap()
+                .execute_batch(WARD_AUDIT_SCHEMA_SQL)
+                .unwrap()
+        };
+        // No identity: a quiet database is fine, a busy one isn't read again.
+        assert_eq!(check(None, &|| Ok("current")), Ok(()));
+        assert_eq!(check(None, &|| Err(BUSY)), Err(Database(BUSY)));
+        // No database yet, and none made during the check: nothing to compare.
+        let pinned = || PinnedCli::open(&cli);
+        assert_eq!(check(pinned(), &|| Ok("absent")), Ok(()));
+        assert_eq!(check(pinned(), &|| Err(BUSY)), Err(Database(BUSY)));
+        // Coven makes the database during the first look: the second passes.
+        let made = check(pinned(), &|| {
+            make();
+            Err(BUSY)
+        });
+        assert_eq!(made, Ok(()));
+    }
+
+    #[test]
+    fn a_failed_copy_is_busy_only_when_the_database_changed_under_it() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("coven.sqlite3");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;")
+            .unwrap();
+        db.execute_batch(WARD_AUDIT_SCHEMA_SQL).unwrap();
+        let fails = |problem: &'static str, change: &str| {
+            inspect_with(&path, |_, _, _, _| {
+                db.execute_batch(change).unwrap();
+                Err(problem)
+            })
+        };
+        assert_eq!(fails(UNVERIFIED, ""), Err(UNVERIFIED));
+        assert_eq!(fails(UNVERIFIED, "CREATE TABLE a(b);"), Err(BUSY));
+        assert_eq!(fails(LIMIT, "CREATE TABLE c(d);"), Err(LIMIT));
+    }
+
     #[test]
     fn setup_rechecks_a_changed_wal_from_scratch() {
         let home = tempfile::tempdir().unwrap();
@@ -643,7 +752,7 @@ esac
             });
             assert_eq!(first, Err(BUSY));
             let mut retries = 0;
-            let result = recover_busy(first, |_| {
+            let result = recover_busy(first, Duration::from_secs(60), |_| {
                 retries += 1;
                 inspect(&path).map(|_| ()).map_err(SetupProblem::Database)
             });
@@ -655,19 +764,22 @@ esac
     #[test]
     fn setup_only_rechecks_busy_and_stops_at_the_first_definitive_result() {
         use SetupProblem::{Daemon, Database};
-        assert_eq!(recover_busy(Ok("current"), |_| unreachable!()), Ok(()));
+        assert_eq!(
+            recover_busy(Ok("current"), Duration::from_secs(60), |_| unreachable!()),
+            Ok(())
+        );
         for error in [UNKNOWN, UNVERIFIED, DAMAGED, JOURNAL, LIMIT, INCONSISTENT] {
             assert_eq!(
-                recover_busy(Err(error), |_| unreachable!()),
+                recover_busy(Err(error), Duration::from_secs(60), |_| unreachable!()),
                 Err(Database(error))
             );
             assert_eq!(
-                recover_busy(Err(BUSY), |_| Err(Database(error))),
+                recover_busy(Err(BUSY), Duration::from_secs(60), |_| Err(Database(error))),
                 Err(Database(error))
             );
         }
         let mut calls = 0;
-        let busy = recover_busy(Err(BUSY), |_| {
+        let busy = recover_busy(Err(BUSY), Duration::from_secs(60), |_| {
             calls += 1;
             Err(Database(BUSY))
         });
@@ -675,7 +787,9 @@ esac
         assert_eq!(calls, 2);
         let incompatible = Daemon("incompatible".into());
         assert_eq!(
-            recover_busy(Err(BUSY), |_| Err(Daemon("incompatible".into()))),
+            recover_busy(Err(BUSY), Duration::from_secs(60), |_| Err(Daemon(
+                "incompatible".into()
+            ))),
             Err(incompatible)
         );
     }
@@ -710,7 +824,7 @@ esac
         let (started, files) = std::sync::mpsc::channel();
         let (release, hold) = std::sync::mpsc::channel();
         let result = snapshot_until(
-            Instant::now() + Duration::from_millis(500),
+            Instant::now() + Duration::from_millis(1500),
             state.acquire_snapshot().unwrap(),
             move || {
                 inspect_with(&ledger, |source, target, len, clone_only| {

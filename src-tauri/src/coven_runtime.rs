@@ -65,6 +65,7 @@ pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(20);
 /// familiar, so a run that hangs unattended has to end; Stop ends it sooner.
 const RUN_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(25);
+const SNAPSHOT_GRACE: Duration = Duration::from_secs(3);
 const HISTORY_SESSION_LIMIT: usize = 64;
 pub(crate) const PERMISSION_LOG_LIMIT: usize = 200;
 const HISTORY_PAGE_LIMIT: usize = 16;
@@ -246,16 +247,22 @@ impl CovenRuntimeState {
     }
 }
 
+/// Waits for every reply to stop, then briefly for a database check to remove
+/// its temporary copy. A check can't be cancelled, and one stuck on a slow
+/// drive must not keep Chat open.
 fn wait_for_runs(runs: &Runs, snapshots: &AtomicUsize, timeout: Duration) -> Result<bool, String> {
     let deadline = Instant::now() + timeout;
+    let mut stopped = None;
     loop {
         if runs
             .lock()
             .map_err(|_| "Coven runtime state is unavailable.")?
             .is_empty()
-            && snapshots.load(Ordering::SeqCst) == 0
         {
-            return Ok(true);
+            let since: Instant = *stopped.get_or_insert_with(Instant::now);
+            if snapshots.load(Ordering::SeqCst) == 0 || since.elapsed() >= SNAPSHOT_GRACE {
+                return Ok(true);
+            }
         }
         if Instant::now() >= deadline {
             return Ok(false);
@@ -4347,6 +4354,21 @@ mod tests {
         assert!(more);
         assert_eq!(count, HISTORY_PAGE_LIMIT);
         assert_eq!(events.len(), HISTORY_PAGE_LIMIT);
+    }
+
+    #[test]
+    fn a_stuck_database_check_cannot_keep_chat_open() {
+        let state = CovenRuntimeState::default();
+        let _stuck = state.acquire_snapshot().unwrap();
+        let (_, registration) = state.register_run("still-cleaning-up").unwrap();
+        assert!(state.begin_shutdown().unwrap());
+        // A reply that hasn't stopped still holds the exit for the full wait.
+        let wait = SNAPSHOT_GRACE + Duration::from_millis(200);
+        assert!(!wait_for_runs(&state.runs, &state.snapshots, wait).unwrap());
+        drop(registration);
+        let started = Instant::now();
+        assert!(wait_for_runs(&state.runs, &state.snapshots, SHUTDOWN_TIMEOUT).unwrap());
+        assert!(started.elapsed() < SHUTDOWN_TIMEOUT / 2);
     }
 
     #[test]

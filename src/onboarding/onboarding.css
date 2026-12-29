@@ -185,3 +185,10 @@
   outline: 2px solid var(--ring-focus, var(--accent-presence));
   outline-offset: 1px;
 }
+
+/* Check again keeps the keyboard's place while it works, so it isn't
+   natively disabled. */
+.coven-onboarding-actions .fr-btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
