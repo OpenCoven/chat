@@ -25,6 +25,7 @@ export class EndFollower {
     this.following = true;
     this.fresh = true;
     this.down = 0;
+    this.put = null;
   }
 
   /** Reads where the list is now. Call it before moving the list. */

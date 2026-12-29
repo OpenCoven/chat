@@ -156,6 +156,17 @@ describe('following the end of the message list', () => {
     expect(node.scrollTop).toBe(740);
   });
 
+  it('jumps to the end however slowly the reader drifted away from it', () => {
+    const { node, follower } = atEnd();
+    for (let step = 0; step < 100; step++) {
+      node.scrollTop -= 0.9;
+      follower.look(node);
+    }
+    follower.restart();
+    follower.moveTo(node, node.scrollHeight);
+    expect(node.scrollTop).toBe(700);
+  });
+
   // Both from #1133.
   it('keeps following when a tall card takes room from the list', () => {
     const { box, node, follower } = atEnd();
