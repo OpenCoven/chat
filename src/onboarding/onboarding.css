@@ -336,3 +336,10 @@
     display: none;
   }
 }
+
+/* Check again keeps the keyboard's place while it works, so it isn't
+   natively disabled. */
+.coven-onboarding-actions .fr-btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
