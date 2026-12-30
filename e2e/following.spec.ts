@@ -79,6 +79,34 @@ test('scrolling up a pixel at a time stops following', async ({ page }) => {
   expect(await log(page).evaluate((list) => list.scrollTop)).toBe(top);
 });
 
+test('follows again when a tall line arrives just as the reader is back at the end', async ({
+  page,
+}) => {
+  await openReply(page);
+  for (const [round, tall] of [lines('Tall', 3), lines('Taller', 12)].entries()) {
+    await log(page).evaluate((list) => {
+      list.scrollTop -= 5;
+    });
+    await frames(page);
+    await add(page, `\n\nWhile away ${round}.`);
+    await frames(page);
+    expect(await away(page)).toBeGreaterThan(3);
+    await page.evaluate((text) => {
+      const list = document.querySelector('[role="log"][aria-label="Messages"]');
+      if (!list) throw new Error('No message list');
+      // In the frame that shows the line, so Chat hears of both at once.
+      requestAnimationFrame(() => {
+        list.scrollTop = list.scrollHeight;
+      });
+      window.__covenFixture.appendDelta?.(`\n\n${text}`);
+    }, tall);
+    await expect.poll(() => away(page)).toBeLessThanOrEqual(1);
+    await add(page, `\n\n${lines(`After ${round}`, 8)}`);
+    await expect(page.getByText(`After ${round} 7.`, { exact: true })).toBeInViewport();
+    await expect(jump(page)).toHaveCount(0);
+  }
+});
+
 test('a nudge up before sending still shows the message and its reply', async ({ page }) => {
   await openReply(page);
   await page.evaluate(() => window.__covenFixture.finish?.('saved-once'));
