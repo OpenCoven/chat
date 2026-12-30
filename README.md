@@ -344,7 +344,7 @@ On a Mac, Chat first tries to clone the active database and its write-ahead log 
 
 Before the chat opens, Chat checks what it needs:
 
-- **Coven:** Chat checks the CLI version before using it. This build accepts Coven 0.5.3 with run-budget support. It skips incompatible copies even if they appear first in your terminal. Each copy gets up to three seconds to answer. If one doesn't, because the computer is busy, say, Chat asks you to try again instead of offering an install.
+- **Coven:** Chat checks the CLI version before using it. This build accepts Coven 0.5.3 with run-budget support. It skips incompatible copies even if they appear first in your terminal. Each copy gets up to three seconds to answer. If none answers with the right version and one didn't answer in time, because the computer is busy, say, Chat asks you to try again. Setup keeps **Repair Coven** under **If this keeps happening**.
 - **Engine:** Chat checks for a stable Coven Code version of 0.9.4 or newer during setup and before each Coven Code message. If the CLI reports a prerelease, a development build or an unreadable version, use the engine update offered by setup. If you set `COVEN_ENGINE_BIN`, update that executable or remove the override first.
 - **Sign-in:** a model provider is signed in, through the engine's own sign-in, a Claude
   subscription in Claude Code, ChatGPT, or Google Antigravity (`agy login`).
