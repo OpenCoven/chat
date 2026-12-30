@@ -18,6 +18,10 @@ Don't publish another Chat release until Coven 0.5.4 is out. The check names the
 
 On `main` since v0.1.12: finding Tailscale Macs and subscriber cloud desktops in **Screen** (#1006, #1016, #1018), **Install Update and Restart** in the Mac app menu (#1008), recovery for damaged handoff lists (#1007), wrapped long code and simpler Recall dates (#1010), encrypted chat snapshots for the iPhone companion (#1009), fewer repeated checks when you send a message (#994) or open setup (#1000), and from [#1020](https://github.com/OpenCoven/chat/issues/1020): keeping your place when a reply is saved (#1045, #1067), a **Checking…** state after each reply and a safer late Stop (#1028, #1030), and fewer checks when Chat opens (#1063, #1064, #1065). Open desktop work is tracked in #1020.
 
+## After that: v0.1.14
+
+It adds smoother long replies (#1138), better following of a reply (#1139, #1152), a clear message when Coven is slow (#1148), a fix for quick commands that hung behind others on a Mac (#1147), a second look while Coven creates its database (#1149) and Japanese typing in the AppImage (#1151). [What was tested](https://github.com/OpenCoven/chat/issues/1145)
+
 ## Settled decisions
 
 Val settled these on 2026-12-16: handoff results return only through **Add result to message**, only people start handoffs, one run at a time, and old records stay as they are (#782); Chat doesn't restart a one-message legacy chat on its own (#870); the [design review](https://github.com/OpenCoven/chat/issues/533) values stay.

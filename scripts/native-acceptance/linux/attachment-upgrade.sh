@@ -37,6 +37,14 @@ case "$ATTACHMENT_BASELINE" in
     deb_sha=5d11fc76c939a83469f54d58f841e2525b5a05ab0b1de6de364fa4345156f1ae
     cli_sha=cb2b7ee1abb4cd66c2af9bea9898f8e5d4a707e52122c045106f0177f080e88e
     ;;
+  0.1.13)
+    cli=0.5.3
+    # Written before v0.1.13 was published, so its own checksum list is used.
+    deb_sha=$(curl -fsSL --retry 3 "https://github.com/OpenCoven/chat/releases/download/v0.1.13/SHA256SUMS" \
+      | awk '$2 == "Coven.Chat_0.1.13_amd64.deb" { print $1 }')
+    test "${#deb_sha}" = 64
+    cli_sha=cb2b7ee1abb4cd66c2af9bea9898f8e5d4a707e52122c045106f0177f080e88e
+    ;;
   *) exit 2 ;;
 esac
 curl -fsSL --retry 3 -o published.deb "https://github.com/OpenCoven/chat/releases/download/v$ATTACHMENT_BASELINE/Coven.Chat_${ATTACHMENT_BASELINE}_amd64.deb"

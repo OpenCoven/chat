@@ -237,7 +237,7 @@ async function open(
               ? {
                   available: true,
                   currentVersion: '0.1.12',
-                  version: '0.1.13',
+                  version: '0.1.14',
                   notes: '- Conversations keep your place\n- Faster start',
                 }
               : { available: false, currentVersion: '0.1.12' };
