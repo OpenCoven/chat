@@ -1688,7 +1688,11 @@ export function ChatLayout(props: ChatLayoutProps) {
     count: props.messages.length,
   });
   const lookAtEnd = (transcript: HTMLElement) => {
+    const wasFollowing = follower.following;
     const { following, far } = follower.look(transcript);
+    // The reader is back at the end, and more is already showing below it.
+    if (following && far && !wasFollowing && !quote.holding)
+      follower.moveTo(transcript, transcript.scrollHeight);
     // Messages the effect below hasn't handled yet are still new to the reader.
     const seen = previousSession.current.count;
     setSeenCount((count) => (following ? null : (count ?? seen)));
