@@ -240,6 +240,26 @@ describe('first-run setup', () => {
     expect(screen.getByText('The chat')).toBeInTheDocument();
   });
 
+  it('keeps showing why an update failed when Coven is then slow (#1141)', async () => {
+    const coven = { ok: false, installed: true, required: '0.5.3' };
+    const run = vi.fn(async () => {
+      throw new Error('Coven could not be downloaded.');
+    });
+    await renderWith({
+      ...setupReturning(report({ coven }), report({ coven: { ...coven, slow: true } })),
+      run,
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Update Coven' }));
+    });
+    if (!screen.queryByText(/didn't answer in time/))
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+      });
+    expect(step('Coven')).toHaveTextContent("Coven didn't answer in time.");
+    expect(screen.getByText('Coven could not be downloaded.')).toBeVisible();
+  });
+
   it('updates a Coven too old for run budgets, as Chat v0.1.3 left it, and holds the chat back until then', async () => {
     const outdated = report({
       coven: { ok: false, installed: true, version: 'coven v0.4.10', required: '0.5.3' },

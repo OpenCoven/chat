@@ -1445,16 +1445,14 @@ pub(crate) async fn coven_runtime_status(
 ) -> Result<Value, String> {
     profile_stage!(coven_runtime_status);
     blocking(move || {
-        // A missing CLI is the first setup step, not a failure to read Coven.
+        // A missing or slow CLI is a setup step, not a failure to read Coven.
         let (daemon_status, (program, version)) = match cli_selection::daemon_preflight_status()
             .and_then(|daemon| {
                 cli_selection::WorkspaceCli::select(cli_search_list())
                     .map(|release| (daemon, release))
             }) {
             Ok(result) => result,
-            Err(error) => {
-                return Ok(json!({"available": false, "setup": "install-cli", "error": error}))
-            }
+            Err(error) => return Ok(cli_selection::unavailable(error)),
         };
         let engine = selected_json(
             program.initial_path(),

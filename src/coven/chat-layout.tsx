@@ -2477,7 +2477,12 @@ export function ChatLayout(props: ChatLayoutProps) {
               )}
               {/* Only when Coven is what's missing. A connected Coven with no familiar
                 chosen, or an archived chat, needs no setup. */}
-              {props.status && !props.ready && !props.connected && !props.loading ? (
+              {props.status &&
+              !props.ready &&
+              !props.connected &&
+              !props.loading &&
+              // A slow Coven is set up. The card below says all there is to say.
+              props.setup !== 'check-again' ? (
                 <Disclosure
                   key={props.setup ?? 'unknown'}
                   label="Coven setup required"

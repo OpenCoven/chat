@@ -2,7 +2,8 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { canUseTauriCommands, type InvokeCommand } from './desktop-host';
 
 /** The next install step when Coven is not ready: the CLI itself, or its engine. */
-export type CovenSetupStep = 'install-cli' | 'install-engine';
+/** `check-again`: Coven didn't answer in time, so there is nothing to install. */
+export type CovenSetupStep = 'install-cli' | 'install-engine' | 'check-again';
 export type CovenStatus = {
   workspace?: { familiars: CovenFamiliar[]; sessions: CovenSessionHead[] };
   available: boolean;
@@ -256,7 +257,7 @@ function status(value: unknown): value is CovenStatus {
     optionalText(value.error, 2048) &&
     oneOf(value.sdkHealth, ['ok', 'unavailable']) &&
     oneOf(value.transport, ['cli']) &&
-    oneOf(value.setup, ['install-cli', 'install-engine'])
+    oneOf(value.setup, ['install-cli', 'install-engine', 'check-again'])
   );
 }
 function familiar(value: unknown): value is CovenFamiliar {

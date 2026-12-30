@@ -404,7 +404,11 @@ function CovenStep({ report, runner, place }: StepProps) {
           again.
         </p>
         {runner.available ? (
-          <Disclosure label="If this keeps happening">
+          <Disclosure
+            label="If this keeps happening"
+            // A repair that already failed says why in here.
+            defaultOpen={runner.failure?.step === 'install_coven'}
+          >
             <p>
               Chat can install or repair its own copy. Your terminal installation and conversation
               history stay in place.

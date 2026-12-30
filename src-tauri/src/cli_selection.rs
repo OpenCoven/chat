@@ -158,11 +158,24 @@ pub(super) fn select(paths: Vec<PathBuf>) -> Result<(PathBuf, String), String> {
     selected(inspect(paths))
 }
 
+const SLOW: &str =
+    "Coven didn't answer in time. This computer may be busy. Wait a moment, then try again.";
+
+/// The status of a Coven Chat can't use: why, and the step that gets past it.
+pub(super) fn unavailable(error: String) -> Value {
+    let step = if error == SLOW {
+        "check-again"
+    } else {
+        "install-cli"
+    };
+    json!({"available": false, "setup": step, "error": error})
+}
+
 fn selected(discovery: Discovery) -> Result<(PathBuf, String), String> {
     match discovery {
         Discovery::Ready(path, version) => Ok((path, version)),
         Discovery::Missing => Err("Coven CLI is not installed. Install Coven CLI, then retry.".into()),
-        Discovery::Slow(_) => Err("Coven didn't answer in time. This computer may be busy. Wait a moment, then try again.".into()),
+        Discovery::Slow(_) => Err(SLOW.into()),
         Discovery::Unverified(..) => Err(format!("Chat could not verify a compatible Coven CLI. Install Coven {COVEN_VERSION} from setup or update Chat, then choose Check again. Keep your existing data.")),
     }
 }
@@ -418,34 +431,73 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_coven_that_is_slow_to_answer_is_not_called_missing_or_the_wrong_version() {
+    fn a_program_still_running_at_its_limit_timed_out_and_one_that_exits_badly_failed() {
         use std::os::unix::fs::PermissionsExt;
         let temp = tempfile::tempdir().unwrap();
-        let program = |name: &str, script: String| {
-            let path = temp.path().join(name);
-            fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
-            path
+        let cli = temp.path().join("coven");
+        let ask = |script: &str, limit| {
+            fs::write(&cli, format!("#!/bin/sh\n{script}\n")).unwrap();
+            fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+            ask_version(&cli, limit)
         };
-        let slow = program("slow", "exec sleep 20".into());
-        let old = program("old", "echo 'coven v0.5.2'".into());
-        let broken = program("broken", "exit 1".into());
-        let good = program("good", format!("echo 'coven v{COVEN_VERSION}'"));
-        let problem = |paths: &[&PathBuf]| {
-            select(paths.iter().map(|path| (*path).clone()).collect()).unwrap_err()
-        };
+        let patient = Duration::from_secs(60);
+        let slow = ask("exec sleep 60", Duration::from_millis(200));
+        assert!(matches!(slow, Answer::TimedOut));
+        assert!(matches!(ask("exit 1", patient), Answer::Failed));
+        assert!(matches!(ask("echo hello", patient), Answer::Said(said) if said == "hello\n"));
+    }
 
-        let answer = problem(&[&slow]);
-        assert!(answer.contains("didn't answer in time"), "{answer}");
-        assert!(answer.contains("try again"), "{answer}");
-        assert!(!answer.contains("Install"), "{answer}");
+    #[test]
+    fn a_coven_that_is_slow_to_answer_is_not_called_missing_or_the_wrong_version() {
+        let temp = tempfile::tempdir().unwrap();
+        let choose = |names: &[&str]| {
+            let paths = names.iter().map(|name| {
+                let path = temp.path().join(name);
+                fs::write(&path, "").unwrap();
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+                }
+                path
+            });
+            selected(inspect_with(paths.collect(), |path, _| {
+                match path.file_stem().and_then(|name| name.to_str()) {
+                    Some("slow") => Answer::TimedOut,
+                    Some("old") => Answer::Said("coven v0.5.2\n".into()),
+                    Some("good") => Answer::Said(format!("coven v{COVEN_VERSION}\n")),
+                    _ => Answer::Failed,
+                }
+            }))
+        };
+        assert_eq!(choose(&["slow.exe"]), Err(SLOW.into()));
+        assert!(!SLOW.contains("Install"));
         // One wrong copy says nothing about the copy that never answered.
-        assert_eq!(problem(&[&old, &slow]), answer);
+        assert_eq!(choose(&["old.exe", "slow.exe"]), Err(SLOW.into()));
+        assert_eq!(choose(&["slow.exe", "broken.exe"]), Err(SLOW.into()));
         // A real answer is still read as before.
-        assert!(problem(&[&old]).contains("compatible Coven CLI"));
-        assert!(problem(&[&broken]).contains("compatible Coven CLI"));
-        assert!(problem(&[]).contains("not installed"));
-        assert_eq!(select(vec![slow, good.clone()]).unwrap().0, good);
+        for wrong in ["old.exe", "broken.exe"] {
+            assert!(choose(&[wrong])
+                .unwrap_err()
+                .contains("compatible Coven CLI"));
+        }
+        assert!(choose(&[]).unwrap_err().contains("not installed"));
+        assert!(choose(&["slow.exe", "good.exe"])
+            .unwrap()
+            .0
+            .ends_with("good.exe"));
+    }
+
+    #[test]
+    fn a_slow_coven_asks_for_another_check_and_a_missing_one_for_an_install() {
+        assert_eq!(unavailable(SLOW.into())["setup"], "check-again");
+        assert_eq!(unavailable(SLOW.into())["error"], SLOW);
+        for other in [
+            selected(Discovery::Missing),
+            selected(Discovery::Unverified("x".into(), None)),
+        ] {
+            assert_eq!(unavailable(other.unwrap_err())["setup"], "install-cli");
+        }
     }
 
     #[test]

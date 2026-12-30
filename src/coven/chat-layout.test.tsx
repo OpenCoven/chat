@@ -134,6 +134,17 @@ describe('empty transcript copy', () => {
     expect(screen.getAllByRole('button', { name: 'Check again' }).length).toBeGreaterThan(0);
   });
 
+  it('asks for another check when Coven was slow, and never to install it (#1141)', () => {
+    const slow =
+      "Coven didn't answer in time. This computer may be busy. Wait a moment, then try again.";
+    render(<ChatLayout {...layoutProps()} ready={false} status={slow} setup="check-again" />);
+    const step = screen.getByRole('region', { name: "Coven didn't answer in time" });
+    expect(within(step).getByText(/choose Check again/)).toBeVisible();
+    expect(screen.getAllByRole('button', { name: 'Check again' }).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/npm install|setup required/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Copy command' })).toBeNull();
+  });
+
   it('drops the setup step once Coven is connected', () => {
     render(
       <ChatLayout
