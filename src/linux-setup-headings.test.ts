@@ -25,6 +25,16 @@ describe('Linux setup headings (#962)', () => {
   });
 });
 
+it('builds every release-style AppImage with IBus input and checks the result (#1150)', () => {
+  const release = readFileSync('.github/workflows/release.yml', 'utf8');
+  const packaged = section('packaged-acceptance', '\n  appimage:', '\n  linux:');
+  const native = section('native-acceptance', '\n  linux:', '\n  attachment-upgrade:');
+  for (const job of [release, packaged, native]) {
+    expect(job).toMatch(/patchelf libfuse2t64 file ibus-gtk3$/m);
+    expect(job).toContain('scripts/ci/check-appimage-ibus.sh');
+  }
+});
+
 const headingsPath = '../scripts/native-acceptance/linux/setup-headings.mjs';
 
 it('requires the setup title and all four named step headings at their native levels', async () => {
