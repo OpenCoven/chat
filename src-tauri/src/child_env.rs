@@ -12,6 +12,7 @@
 
 use std::{
     ffi::{OsStr, OsString},
+    io::{PipeReader, PipeWriter},
     path::{Path, PathBuf},
     process::{Child, Command, Output, Stdio},
     sync::{Mutex, MutexGuard, OnceLock, PoisonError},
@@ -59,12 +60,22 @@ pub(crate) fn start(command: &mut Command) -> std::io::Result<Child> {
     command.spawn()
 }
 
-/// Runs a program to its end and collects what it printed.
+/// Runs a program to its end, with nothing to read, and collects what it printed.
 pub(crate) fn output(command: &mut Command) -> std::io::Result<Output> {
-    start(command.stdout(Stdio::piped()).stderr(Stdio::piped()))?.wait_with_output()
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    start(command)?.wait_with_output()
 }
 
-/// Held while a program starts. Elsewhere the system closes the gap itself.
+/// A pipe for Chat's own use, which no program Chat starts can inherit.
+pub(crate) fn pipe() -> std::io::Result<(PipeReader, PipeWriter)> {
+    let _turn = start_turn();
+    std::io::pipe()
+}
+
+/// Held while a program starts or a pipe is made. Elsewhere the system closes the gap itself.
 pub(crate) fn start_turn() -> Option<MutexGuard<'static, ()>> {
     static TURN: Mutex<()> = Mutex::new(());
     cfg!(target_os = "macos").then(|| TURN.lock().unwrap_or_else(PoisonError::into_inner))
@@ -351,7 +362,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn commands_started_together_do_not_inherit_each_others_pipes() {
-        use std::thread;
+        use std::{
+            sync::atomic::{AtomicBool, Ordering},
+            thread,
+        };
         const ALONE: &str = "CHAT_TEST_PIPES_ALONE";
         if std::env::var_os(ALONE).is_none() {
             let mut alone = Command::new(std::env::current_exe().unwrap());
@@ -371,17 +385,25 @@ mod tests {
         }
         let open_files = || {
             let mut list = Command::new("/bin/sh");
-            list.args(["-c", "for f in /dev/fd/*; do echo ${f##*/}; done"])
-                .stdin(Stdio::null());
+            list.args(["-c", "for f in /dev/fd/*; do echo ${f##*/}; done"]);
             let output = output(&mut list).unwrap();
             String::from_utf8(output.stdout).unwrap().lines().count()
         };
         let expected = open_files();
+        let done = AtomicBool::new(false);
         let inherited: usize = thread::scope(|scope| {
+            // Chat makes pipes of its own meanwhile, as listing chats does.
+            scope.spawn(|| {
+                while !done.load(Ordering::Relaxed) {
+                    drop(pipe().unwrap());
+                }
+            });
             let threads: Vec<_> = (0..8)
                 .map(|_| scope.spawn(|| (0..250).filter(|_| open_files() > expected).count()))
                 .collect();
-            threads.into_iter().map(|t| t.join().unwrap()).sum()
+            let inherited = threads.into_iter().map(|t| t.join().unwrap_or(1)).sum();
+            done.store(true, Ordering::Relaxed);
+            inherited
         });
         assert_eq!(inherited, 0, "commands inherited another command's pipe");
     }
