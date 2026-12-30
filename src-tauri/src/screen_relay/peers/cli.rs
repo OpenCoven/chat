@@ -37,14 +37,16 @@ pub(super) async fn query<T: DeserializeOwned>(args: &[&str]) -> Result<T, Strin
         command.env("TAILSCALE_BE_CLI", "1");
         #[cfg(windows)]
         command.creation_flags(0x08000000); // CREATE_NO_WINDOW
-        let mut child = command
+        command
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|_| UNAVAILABLE)?;
+            .kill_on_drop(true);
+        let mut child = {
+            let _turn = crate::coven_runtime::child_env::start_turn();
+            command.spawn().map_err(|_| UNAVAILABLE)?
+        };
         let mut raw = Vec::new();
         child
             .stdout

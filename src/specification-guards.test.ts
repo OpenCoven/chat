@@ -840,6 +840,23 @@ describe('Phase 1 specification guards', () => {
     expect(config.build.devUrl).toBe('http://127.0.0.1:4173/');
   });
 
+  it('starts every program through the one place that keeps their pipes apart (#1146)', () => {
+    // A program that starts while another's pipe is being made can inherit it on macOS.
+    // The three files the conformance lock pins start nothing whose output the app reads.
+    const allowed = ['child_env.rs', 'cave.rs', 'conformance.rs', 'coven.rs'];
+    const root = resolve('src-tauri/src');
+    const direct = readdirSync(root, { recursive: true, encoding: 'utf8' })
+      .filter(
+        (file) => file.endsWith('.rs') && !file.endsWith('_tests.rs') && !allowed.includes(file),
+      )
+      .filter((file) => {
+        const source = readFileSync(resolve(root, file), 'utf8').split(/\n *mod tests \{/)[0] ?? '';
+        const held = source.replaceAll(/start_turn\(\);\s*command\.spawn\(\)/g, '');
+        return /\.(?:spawn|output)\(\)/.test(held);
+      });
+    expect(direct).toEqual([]);
+  });
+
   it('registers only narrow non-secret native connection commands', () => {
     const commands = readText('src-tauri/src/commands.rs');
     const lib = readText('src-tauri/src/lib.rs');

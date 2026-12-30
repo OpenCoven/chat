@@ -630,7 +630,7 @@ impl OwnedChild {
         #[allow(unused_mut)]
         let mut child = {
             profile_stage!(process_spawn);
-            command.spawn().map_err(|_| launch_error)?
+            child_env::start(command).map_err(|_| launch_error)?
         };
         #[cfg(windows)]
         {

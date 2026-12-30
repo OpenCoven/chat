@@ -1707,7 +1707,7 @@ mod tests {
         }
         impl Worker {
             fn start(data: &Path, id: &str, run: &str) -> Self {
-                let child = Command::new(std::env::current_exe().unwrap())
+                let child = crate::coven_runtime::child_env::start(Command::new(std::env::current_exe().unwrap())
                     .args([
                         "--exact",
                         "chat_approvals::tests::approval_answers_are_exclusive_across_processes",
@@ -1716,8 +1716,7 @@ mod tests {
                     .env("CHAT_APPROVAL_TEST_DATA", data)
                     .env("CHAT_APPROVAL_TEST_ID", id)
                     .env("CHAT_APPROVAL_TEST_RUN", run)
-                    .stdout(std::process::Stdio::null())
-                    .spawn()
+                    .stdout(std::process::Stdio::null()))
                     .unwrap();
                 Self {
                     child: Some(child),
