@@ -96,19 +96,39 @@ pub(crate) fn daemon_preflight() -> Result<(), String> {
     daemon_preflight_status().map(|_| ())
 }
 
+/// What a program said when asked for its version.
+enum Answer {
+    Said(String),
+    /// Still running when its time ran out, as a good Coven can be on a busy
+    /// computer. That says nothing about its version (#1141).
+    TimedOut,
+    Failed,
+}
+
 pub(super) fn version(path: &Path, timeout: impl Into<CommandBudget>) -> Option<String> {
+    match ask_version(path, timeout) {
+        Answer::Said(version) => Some(version),
+        Answer::TimedOut | Answer::Failed => None,
+    }
+}
+
+fn ask_version(path: &Path, timeout: impl Into<CommandBudget>) -> Answer {
     profile_stage!(cli_version);
+    let (Ok(home), Ok(search_path)) = (home(), tool_search_path()) else {
+        return Answer::Failed;
+    };
     let mut command = child_env::command(path);
     command
         .arg("--version")
         .stdin(Stdio::null())
         .env("NO_COLOR", "1")
-        .current_dir(home().ok()?)
-        .env("PATH", tool_search_path().ok()?);
-    let output =
-        execute_command_bounded(command, &AtomicBool::new(false), timeout, None, 1024, None)
-            .ok()?;
-    String::from_utf8(output).ok()
+        .current_dir(home)
+        .env("PATH", search_path);
+    match execute_command_bounded(command, &AtomicBool::new(false), timeout, None, 1024, None) {
+        Ok(output) => String::from_utf8(output).map_or(Answer::Failed, Answer::Said),
+        Err(problem) if problem == TIMED_OUT => Answer::TimedOut,
+        Err(_) => Answer::Failed,
+    }
 }
 
 /// Check the release in a disposable store before publishing its directory.
@@ -142,6 +162,7 @@ fn selected(discovery: Discovery) -> Result<(PathBuf, String), String> {
     match discovery {
         Discovery::Ready(path, version) => Ok((path, version)),
         Discovery::Missing => Err("Coven CLI is not installed. Install Coven CLI, then retry.".into()),
+        Discovery::Slow(_) => Err("Coven didn't answer in time. This computer may be busy. Wait a moment, then try again.".into()),
         Discovery::Unverified(..) => Err(format!("Chat could not verify a compatible Coven CLI. Install Coven {COVEN_VERSION} from setup or update Chat, then choose Check again. Keep your existing data.")),
     }
 }
@@ -149,6 +170,8 @@ fn selected(discovery: Discovery) -> Result<(PathBuf, String), String> {
 #[derive(Debug)]
 pub(crate) enum Discovery {
     Missing,
+    /// At least one copy ran out of time, and no copy that answered will do.
+    Slow(PathBuf),
     Unverified(PathBuf, Option<String>),
     Ready(PathBuf, String),
 }
@@ -157,7 +180,7 @@ pub(crate) fn discover() -> (Discovery, Option<audit_preflight::PinnedCli>) {
     let mut pinned = None;
     let discovery = inspect_with(cli_search_list(), |path, timeout| {
         pinned = audit_preflight::PinnedCli::open(path);
-        version(path, timeout)
+        ask_version(path, timeout)
     });
     (discovery, pinned)
 }
@@ -187,7 +210,7 @@ impl WorkspaceCli {
         #[cfg(unix)]
         let discovery = inspect_with(paths, |path, timeout| {
             stamp = identity(path);
-            version(path, timeout)
+            ask_version(path, timeout)
         });
         #[cfg(not(unix))]
         let discovery = inspect(paths);
@@ -219,15 +242,16 @@ impl WorkspaceCli {
 }
 
 fn inspect(paths: Vec<PathBuf>) -> Discovery {
-    inspect_with(paths, version)
+    inspect_with(paths, ask_version)
 }
 
 fn inspect_with(
     paths: Vec<PathBuf>,
-    mut probe: impl FnMut(&Path, Duration) -> Option<String>,
+    mut probe: impl FnMut(&Path, Duration) -> Answer,
 ) -> Discovery {
     profile_stage!(cli_selection);
     let mut fallback = Discovery::Missing;
+    let mut slow = None;
     let mut seen = HashSet::new();
     let deadline = Instant::now() + Duration::from_secs(8);
     for path in paths {
@@ -242,9 +266,17 @@ fn inspect_with(
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
+            slow.get_or_insert(path);
             break;
         }
-        let output = probe(&path, remaining.min(Duration::from_secs(3)));
+        let output = match probe(&path, remaining.min(Duration::from_secs(3))) {
+            Answer::Said(output) => Some(output),
+            Answer::Failed => None,
+            Answer::TimedOut => {
+                slow.get_or_insert(path);
+                continue;
+            }
+        };
         if let Some(release) = output.as_deref().filter(|s| qualified(s)) {
             return Discovery::Ready(path, release.trim().to_owned());
         }
@@ -261,7 +293,8 @@ fn inspect_with(
             fallback = Discovery::Unverified(path, label);
         }
     }
-    fallback
+    // The copy that never answered may be the right one, so don't judge by the others.
+    slow.map_or(fallback, Discovery::Slow)
 }
 
 // This path is available even when a store command cannot run. Never include
@@ -280,6 +313,7 @@ pub(crate) fn diagnostics(runtime: &super::CovenRuntimeState) -> Value {
     });
     let (state, path, found) = match inspect(candidates) {
         Discovery::Missing => ("missing", None, None),
+        Discovery::Slow(path) => ("slow", Some(path), None),
         Discovery::Unverified(path, label) => ("unverified", Some(path), label),
         Discovery::Ready(path, version) => (
             "qualified",
@@ -380,6 +414,38 @@ mod tests {
         );
         fs::write(&cli, "#!/bin/sh\necho 'coven v0.5.2'\n").unwrap();
         assert!(select(vec![cli]).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_coven_that_is_slow_to_answer_is_not_called_missing_or_the_wrong_version() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let program = |name: &str, script: String| {
+            let path = temp.path().join(name);
+            fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+            path
+        };
+        let slow = program("slow", "exec sleep 20".into());
+        let old = program("old", "echo 'coven v0.5.2'".into());
+        let broken = program("broken", "exit 1".into());
+        let good = program("good", format!("echo 'coven v{COVEN_VERSION}'"));
+        let problem = |paths: &[&PathBuf]| {
+            select(paths.iter().map(|path| (*path).clone()).collect()).unwrap_err()
+        };
+
+        let answer = problem(&[&slow]);
+        assert!(answer.contains("didn't answer in time"), "{answer}");
+        assert!(answer.contains("try again"), "{answer}");
+        assert!(!answer.contains("Install"), "{answer}");
+        // One wrong copy says nothing about the copy that never answered.
+        assert_eq!(problem(&[&old, &slow]), answer);
+        // A real answer is still read as before.
+        assert!(problem(&[&old]).contains("compatible Coven CLI"));
+        assert!(problem(&[&broken]).contains("compatible Coven CLI"));
+        assert!(problem(&[]).contains("not installed"));
+        assert_eq!(select(vec![slow, good.clone()]).unwrap().0, good);
     }
 
     #[test]

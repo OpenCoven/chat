@@ -13,7 +13,7 @@ type Details = {
     arch: string;
     cli: string | null;
     source: 'managed' | 'external' | 'npm' | 'none';
-    state: 'qualified' | 'unverified' | 'missing';
+    state: 'qualified' | 'slow' | 'unverified' | 'missing';
     recommended: string;
     wardAudit: string;
     daemonCheck: 'clear' | 'blocked';
@@ -68,7 +68,9 @@ export function RuntimeDetails({ label, hint }: Readonly<{ label?: string; hint?
               ? `Chat selected ${info.cli} (${info.source}).`
               : info.state === 'missing'
                 ? 'No Coven installation found.'
-                : `Chat could not verify ${info.cli ?? 'this installation'}. Recommended version: ${info.recommended}.`}
+                : info.state === 'slow'
+                  ? "Coven didn't answer in time. Wait a moment, then try again."
+                  : `Chat could not verify ${info.cli ?? 'this installation'}. Recommended version: ${info.recommended}.`}
           </p>
           {details.path ? (
             <p>

@@ -30,3 +30,14 @@ test('checks on demand and copies only version information', async () => {
   expect(await screen.findByText(/could not check/)).toBeInTheDocument();
   expect(screen.queryByText(/private/)).toBeNull();
 });
+
+test('says when Coven was too slow to answer, not that it is the wrong version (#1141)', async () => {
+  invoke.mockResolvedValueOnce({
+    path: '/bin/coven',
+    support: { state: 'slow', cli: null, source: 'managed', recommended: '0.5.3' },
+  });
+  render(<RuntimeDetails />);
+  fireEvent.click(screen.getByRole('button', { name: 'Check Coven version' }));
+  expect(await screen.findByText(/didn't answer in time/)).toBeInTheDocument();
+  expect(screen.queryByText(/could not verify/)).toBeNull();
+});

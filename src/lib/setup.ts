@@ -9,6 +9,7 @@ export type SetupReport = {
   /**
    * `ok` means qualified for Chat and able to give Coven Code a model-round allowance.
    * `installed` without `ok` identifies an incompatible or unverifiable executable.
+   * `slow` means it didn't answer in time, so its version isn't known.
    * `required` is the managed version. `path` is for local inspection only.
    */
   coven: {
@@ -16,6 +17,7 @@ export type SetupReport = {
     daemonProblem?: string;
     databaseProblem?: string;
     installed?: boolean;
+    slow?: boolean;
     version?: string;
     required?: string;
     path?: string;
@@ -95,6 +97,7 @@ function report(value: unknown): value is SetupReport {
     (coven.version === undefined ||
       (typeof coven.version === 'string' && coven.version.length <= 256)) &&
     (coven.installed === undefined || typeof coven.installed === 'boolean') &&
+    (coven.slow === undefined || typeof coven.slow === 'boolean') &&
     shortText(coven.daemonProblem, 512) &&
     shortText(coven.databaseProblem, 512) &&
     shortText(coven.required, 64) &&
@@ -151,7 +154,7 @@ export function setupComplete(value: SetupReport): boolean {
 
 /** Coven is installed, but Chat cannot verify compatibility. */
 export function covenOutdated(value: SetupReport): boolean {
-  return !value.coven.ok && value.coven.installed === true;
+  return !value.coven.ok && value.coven.installed === true && value.coven.slow !== true;
 }
 
 /** An engine is installed, but it is older than Chat needs. */
