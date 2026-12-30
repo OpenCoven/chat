@@ -1437,6 +1437,10 @@ export function ChatLayout(props: ChatLayoutProps) {
   const runFamiliarId = props.busy ? props.runFamiliarId || props.familiarId : '';
   const checking = props.busy && Boolean(props.reconciling);
   const runHere = props.busy && runFamiliarId === props.familiarId;
+  // Coven is set up and took too long to answer, so nothing needs installing.
+  const slow = props.setup === 'check-again';
+  const emptyThread =
+    !reviewing && !props.messages.length && !props.loading && !runHere && !session?.unavailable;
   const runName =
     props.familiars.find((item) => item.id === runFamiliarId)?.name ?? 'Another familiar';
   // Runs that ended elsewhere and have not been looked at; the collapsed
@@ -2481,13 +2485,13 @@ export function ChatLayout(props: ChatLayoutProps) {
               !props.ready &&
               !props.connected &&
               !props.loading &&
-              // A slow Coven is set up. The card below says all there is to say.
-              props.setup !== 'check-again' ? (
+              // The card in an empty chat says all there is to say about a slow Coven.
+              !(slow && emptyThread) ? (
                 <Disclosure
                   key={props.setup ?? 'unknown'}
-                  label="Coven setup required"
+                  label={slow ? "Coven didn't answer" : 'Coven setup required'}
                   // The setup card below says the same in plainer words; keep the raw text folded.
-                  defaultOpen={!props.setup}
+                  defaultOpen={!props.setup || slow}
                   className="coven-connection"
                 >
                   <div className="coven-status-row">
@@ -2612,11 +2616,7 @@ export function ChatLayout(props: ChatLayoutProps) {
               ) : null}
               {/* A chat Coven couldn't load isn't a new one: its error says what
                 happened, and "the start of your conversation" would contradict it. */}
-              {!reviewing &&
-              !props.messages.length &&
-              !props.loading &&
-              !runHere &&
-              !session?.unavailable ? (
+              {emptyThread ? (
                 <div className="fr-thread-empty">
                   {familiar ? (
                     <FamiliarAvatar name={name} avatarUrl={familiar.avatarUrl} size={56} />

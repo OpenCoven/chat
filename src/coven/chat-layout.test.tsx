@@ -145,6 +145,23 @@ describe('empty transcript copy', () => {
     expect(screen.queryByRole('button', { name: 'Copy command' })).toBeNull();
   });
 
+  it('says why a refresh failed when the chat on screen hides the card (#1141)', () => {
+    const slow =
+      "Coven didn't answer in time. This computer may be busy. Wait a moment, then try again.";
+    render(
+      <ChatLayout
+        {...layoutProps()}
+        messages={[{ id: 'm', role: 'assistant', text: 'An earlier reply' }]}
+        ready={false}
+        status={slow}
+        setup="check-again"
+      />,
+    );
+    expect(screen.queryByRole('region', { name: "Coven didn't answer in time" })).toBeNull();
+    expect(screen.getByText(slow)).toBeVisible();
+    expect(screen.queryByText(/setup required/)).toBeNull();
+  });
+
   it('drops the setup step once Coven is connected', () => {
     render(
       <ChatLayout
