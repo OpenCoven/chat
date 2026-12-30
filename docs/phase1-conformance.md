@@ -3154,6 +3154,10 @@ The v0.1.6 release preparation landed in [PR #768](https://github.com/OpenCoven/
 
 [PR #787](https://github.com/OpenCoven/chat/pull/787) merged at `f1dbd179242dbf06b76d2cd87bb4c045a1b42982`, tree `680662a5efc81b13a6043d0b805f7f2485c7d724`. The only changed production entry is `src-tauri/src/lib.rs`, which registers `coven_runtime_handoffs` for the Handoffs tab. All 25 harness files and the other nine production entries match the Read-only Missions authority. This records source identity only.
 
+## Cave font-fetch recovery authority
+
+[PR #1140](https://github.com/OpenCoven/chat/pull/1140) merged at `bf8c47df02e3af95e6ef91951127aa5db5935a71`, tree `41e30b0865f59616015d636032716a0c25ad9ed1`. Three governed harness files changed: `scripts/phase1-conformance.mjs`, `scripts/phase1-schema-v2-producer.mjs`, and `.github/workflows/client-v1-conformance.yml`, adding a bounded 65-second wait before a single retry on isolated Google Fonts download failures across both Cave build paths, stricter mixed-error classification, Unix cancellation forwarding during recovery, and updated workflow digests. The other 22 governed harness files, all ten production entries, and the separate Chat reference, SDK, Cave, Coven and evidence revisions stay unchanged.
+
 ## E2E sharding authority
 
 [PR #1128](https://github.com/OpenCoven/chat/pull/1128) merged at `1b9d1877799af4eef68e5eb7fbcc871b91f7b571`, tree `45ea08a37652b0da6ef98437362ac15306aeddac`. The only changed governed entry is `.github/workflows/ci.yml`, which splits Playwright E2E execution across five parallel Linux shards (`chromium` `1/1` and `webkit` `1/4` through `4/4`) behind the required `E2E` aggregator job. The other 24 governed harness files, all ten production entries, and the separate Chat reference, SDK, Cave, Coven and evidence revisions stay unchanged.
