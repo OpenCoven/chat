@@ -2098,20 +2098,20 @@ revision authorities can therefore have different workflow hashes:
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `.github/workflows/client-v1-conformance.yml` | 183,221 | `65bfabe1685aa6f6efb9aa7d33e244735fc6230308ac62bc22e7b6f101d0afd4` |
+| `.github/workflows/client-v1-conformance.yml` | 183,221 | `568b4ba4bae71b3838e9e74f687a070fac0b3ca6413749a21c056d8a63f7dd2c` |
 | `scripts/contract-canary.mjs` | 40,618 | `a4c2fe0a5eb6a5ff4653de5374c34c0fb46907c6806a5d23b86d8b37206ef958` |
 | `scripts/executable-resolution.mjs` | 9,154 | `31e3c412ff8c835f14522f36a59e91f4a4ba82913210ae8e3b4455217503f430` |
 | `scripts/owned-temp-directory.mjs` | 9,205 | `1ba30d2d5f0312143e2837956899a4f3f116f3619937d5d9756ff197ecb2a325` |
 | `scripts/phase1-artifact-secret-scan.mjs` | 21,638 | `8b3c85cb8461fd520892a53a6169201e1db1bf50fe1457ed6315ba9fcd2fd658` |
 | `scripts/phase1-conformance-lock.mjs` | 48,960 | `92f981c43f75bc65c81e9e9ee16084aae658617b929d451a9db0d7c9e6bedbe2` |
-| `scripts/phase1-conformance.mjs` | 220,183 | `8f045e44cbe31377d7bb0697a398c27606c6505d2b3ff2ca23f8932809cb205c` |
+| `scripts/phase1-conformance.mjs` | 221,505 | `232aa2c39c47b5dbd80dafe4d318531074e84146c70a201d552b6a10fc6de233` |
 | `scripts/phase1-evidence-contract.mjs` | 15,088 | `24180ae03835fa6aac45559682adb3c1e626bab76466eddc55b9e2300f0a2b7f` |
 | `scripts/phase1-evidence-runtime.mjs` | 6,572 | `b09a0d20abc7ebbc6289c57c985fd42b8a4b5d196895bc035b8fca40281d9315` |
 | `scripts/phase1-linux-secret-service.mjs` | 4,270 | `ddf834c6f57853c5116b4b1f345952a218ff0687c5d741737c68e20bc2ecda92` |
 | `scripts/phase1-macos-keychain.mjs` | 5,091 | `ab0c2dd08cf606d9502f5da206175707d471d99f484e8c8c79b5b08a5772b9a4` |
 | `scripts/phase1-process-supervisor.mjs` | 3,820 | `16b51fb1a33b4bfef98daca549aacf5dc2d2c098cfbd664753b69c940d1e6f6c` |
 | `scripts/phase1-schema-v2-evidence.mjs` | 52,505 | `0aede2ab3abd76fabf5ac61d64d2dbaaffa497c8647b82236403de16a47751c8` |
-| `scripts/phase1-schema-v2-producer.mjs` | 240,370 | `24c0750ebdc917d653e76ec929372f5abfe5dbfc52e11e685fb64f4766b82ba7` |
+| `scripts/phase1-schema-v2-producer.mjs` | 242,168 | `439d5585907c44e7307b646ab34c24341382aaadc2992f7d7841dc8c59766688` |
 | `scripts/process-owned-artifact-root.mjs` | 13,061 | `103cc789f12a6bbde16b2414aecf05813d9d28a2c40c7d6eaa2073b86e8e5d77` |
 | `scripts/supervised-exec.mjs` | 2,875 | `a5edfd985b934d3b46247a0da3141682c411d30bb582edf87ae7b29791dad65b` |
 | `scripts/supervisor-status.mjs` | 854 | `ac332ca7b6b040ecc846088bb3a6ad5e7112a0454eb3ea71d2a819d55e64254e` |
@@ -3153,6 +3153,10 @@ The v0.1.6 release preparation landed in [PR #768](https://github.com/OpenCoven/
 ## Familiar handoffs authority
 
 [PR #787](https://github.com/OpenCoven/chat/pull/787) merged at `f1dbd179242dbf06b76d2cd87bb4c045a1b42982`, tree `680662a5efc81b13a6043d0b805f7f2485c7d724`. The only changed production entry is `src-tauri/src/lib.rs`, which registers `coven_runtime_handoffs` for the Handoffs tab. All 25 harness files and the other nine production entries match the Read-only Missions authority. This records source identity only.
+
+## Cave font-fetch recovery authority
+
+[PR #1140](https://github.com/OpenCoven/chat/pull/1140) merged at `bf8c47df02e3af95e6ef91951127aa5db5935a71`, tree `41e30b0865f59616015d636032716a0c25ad9ed1`. Three governed harness files changed: `scripts/phase1-conformance.mjs`, `scripts/phase1-schema-v2-producer.mjs`, and `.github/workflows/client-v1-conformance.yml`, adding a bounded 65-second wait before a single retry on isolated Google Fonts download failures across both Cave build paths, stricter mixed-error classification, Unix cancellation forwarding during recovery, and updated workflow digests. The other 22 governed harness files, all ten production entries, and the separate Chat reference, SDK, Cave, Coven and evidence revisions stay unchanged.
 
 ## E2E sharding authority
 
