@@ -216,6 +216,50 @@ describe('first-run setup', () => {
     expect(screen.getByRole('button', { name: 'Check again' })).toBeEnabled();
   });
 
+  it('asks to check again when Coven is slow, and keeps repairing it as a last resort (#1141)', async () => {
+    const slow = report({
+      coven: { ok: false, installed: true, slow: true, required: '0.5.3', path: '/bin/coven' },
+      engine: { ok: false },
+    });
+    const run = vi.fn(async () => {});
+    await renderWith({ ...setupReturning(slow, report()), run });
+    const coven = step('Coven');
+    expect(coven).toHaveTextContent("Coven didn't answer in time.");
+    expect(coven).not.toHaveTextContent('Chat could not verify the installed Coven');
+    expect(screen.queryByText(/(Install|Update) Coven first/)).toBeNull();
+    expect(screen.queryByRole('heading', { name: /Model sign-in/ })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: /Install Coven|Update Coven|Continue to Chat/ }),
+    ).toBeNull();
+    fireEvent.click(within(coven).getByText('If this keeps happening'));
+    expect(within(coven).getByRole('button', { name: 'Repair Coven' })).toBeEnabled();
+    expect(run).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    });
+    expect(screen.getByText('The chat')).toBeInTheDocument();
+  });
+
+  it('keeps showing why an update failed when Coven is then slow (#1141)', async () => {
+    const coven = { ok: false, installed: true, required: '0.5.3' };
+    const run = vi.fn(async () => {
+      throw new Error('Coven could not be downloaded.');
+    });
+    await renderWith({
+      ...setupReturning(report({ coven }), report({ coven: { ...coven, slow: true } })),
+      run,
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Update Coven' }));
+    });
+    if (!screen.queryByText(/didn't answer in time/))
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+      });
+    expect(step('Coven')).toHaveTextContent("Coven didn't answer in time.");
+    expect(screen.getByText('Coven could not be downloaded.')).toBeVisible();
+  });
+
   it('updates a Coven too old for run budgets, as Chat v0.1.3 left it, and holds the chat back until then', async () => {
     const outdated = report({
       coven: { ok: false, installed: true, version: 'coven v0.4.10', required: '0.5.3' },

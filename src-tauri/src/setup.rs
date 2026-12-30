@@ -536,11 +536,18 @@ fn check(state: &crate::coven_runtime::CovenRuntimeState) -> Result<Value, Strin
                 let (claude, antigravity) = others();
                 let mut coven =
                     json!({"ok": false, "required": crate::coven_install::COVEN_VERSION});
-                if let Discovery::Unverified(path, version) = other {
-                    coven = coven_report(false, Some(&path), None);
-                    if let Some(version) = version {
-                        coven["version"] = Value::String(version);
+                match other {
+                    Discovery::Unverified(path, version) => {
+                        coven = coven_report(false, Some(&path), None);
+                        if let Some(version) = version {
+                            coven["version"] = Value::String(version);
+                        }
                     }
+                    Discovery::Slow(path) => {
+                        coven = coven_report(false, Some(&path), None);
+                        coven["slow"] = Value::Bool(true);
+                    }
+                    Discovery::Missing | Discovery::Ready(..) => {}
                 }
                 return Ok(json!({
                     "platform": { "ok": true, "os": std::env::consts::OS },

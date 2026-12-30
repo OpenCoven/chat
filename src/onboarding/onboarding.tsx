@@ -165,7 +165,9 @@ export function Onboarding({
 
   if (phase.kind === 'chat') return children;
   const report = phase.kind === 'report' ? phase.report : null;
-  const held = Boolean(report?.coven.databaseProblem ?? report?.coven.daemonProblem);
+  const held = Boolean(
+    report?.coven.databaseProblem ?? report?.coven.daemonProblem ?? report?.coven.slow,
+  );
   const next = report
     ? [report.coven, report.engine, report.signIn, report.familiar].findIndex((step) => !step.ok)
     : -1;
@@ -390,6 +392,30 @@ function CovenStep({ report, runner, place }: StepProps) {
     return (
       <Step title="Coven" problem place={place}>
         <p role="alert">{problem}</p>
+        <RuntimeDetails />
+      </Step>
+    );
+  }
+  if (report.coven.slow) {
+    return (
+      <Step title="Coven" problem place={place}>
+        <p role="alert">
+          Coven didn't answer in time. This computer may be busy. Wait a moment, then choose Check
+          again.
+        </p>
+        {runner.available ? (
+          <Disclosure
+            label="If this keeps happening"
+            // A repair that already failed says why in here.
+            defaultOpen={runner.failure?.step === 'install_coven'}
+          >
+            <p>
+              Chat can install or repair its own copy. Your terminal installation and conversation
+              history stay in place.
+            </p>
+            <RunControls step="install_coven" label="Repair Coven" runner={runner} lead={false} />
+          </Disclosure>
+        ) : null}
         <RuntimeDetails />
       </Step>
     );
