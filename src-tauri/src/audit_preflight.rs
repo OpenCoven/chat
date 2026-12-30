@@ -9,7 +9,8 @@ use rusqlite::{Connection, OpenFlags};
 use std::{
     fs,
     io::{self, Read},
-    path::Path,
+    path::{Path, PathBuf},
+    sync::{LazyLock, Mutex},
     time::SystemTime,
 };
 
@@ -29,6 +30,30 @@ struct Stamp {
     #[cfg(unix)]
     identity: (u64, u64, i64, i64),
 }
+
+const CACHE_CAPACITY: usize = 8;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct StorePathKey {
+    program: PathBuf,
+    stamp: Option<Stamp>,
+    coven_home: Option<std::ffi::OsString>,
+    home: Option<std::ffi::OsString>,
+}
+
+static STORE_PATH_CACHE: LazyLock<Mutex<Vec<(StorePathKey, PathBuf)>>> =
+    LazyLock::new(|| Mutex::new(Vec::new()));
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct InspectKey {
+    path: PathBuf,
+    stamps: [Option<Stamp>; 3],
+}
+
+type InspectResult = Result<&'static str, &'static str>;
+
+static INSPECT_CACHE: LazyLock<Mutex<Vec<(InspectKey, InspectResult)>>> =
+    LazyLock::new(|| Mutex::new(Vec::new()));
 
 fn stamp(path: &Path) -> io::Result<Option<Stamp>> {
     #[cfg(unix)]
@@ -176,7 +201,44 @@ fn snapshot_file(
     copy_exact(source, target, len).map_err(|_| UNVERIFIED)
 }
 
+fn store_stamps(path: &Path) -> Result<[Option<Stamp>; 3], &'static str> {
+    let parent = path.parent().ok_or(UNVERIFIED)?;
+    let wal = parent.join("coven.sqlite3-wal");
+    let journal = parent.join("coven.sqlite3-journal");
+    Ok([
+        stamp(path).map_err(|_| UNVERIFIED)?,
+        stamp(&wal).map_err(|_| UNVERIFIED)?,
+        stamp(&journal).map_err(|_| UNVERIFIED)?,
+    ])
+}
+
 fn inspect(path: &Path) -> Result<&'static str, &'static str> {
+    if let Ok(before) = store_stamps(path) {
+        let key = InspectKey {
+            path: path.to_path_buf(),
+            stamps: before,
+        };
+        if let Ok(cache) = INSPECT_CACHE.lock() {
+            if let Some((_, cached)) = cache.iter().find(|(k, _)| *k == key) {
+                return *cached;
+            }
+        }
+        let result = inspect_with(path, snapshot_file);
+        // Only cache stable observations whose stamps did not move during the check.
+        if store_stamps(path).ok().as_ref() == Some(&before) {
+            if let Ok(mut cache) = INSPECT_CACHE.lock() {
+                if let Some(slot) = cache.iter_mut().find(|(k, _)| k.path == key.path) {
+                    *slot = (key, result);
+                } else {
+                    if cache.len() >= CACHE_CAPACITY {
+                        let _ = cache.remove(0);
+                    }
+                    cache.push((key, result));
+                }
+            }
+        }
+        return result;
+    }
     inspect_with(path, snapshot_file)
 }
 
@@ -243,27 +305,167 @@ fn inspect_with(
     result
 }
 
-pub(crate) fn check(program: &Path) -> Result<&'static str, &'static str> {
-    let paths = super::selected_json(
-        program,
-        &["config", "paths", "--json"],
-        &std::sync::atomic::AtomicBool::new(false),
-    )
-    .map_err(|_| UNVERIFIED)?;
-    if paths["schema"] != "coven.config.paths" || paths["version"] != 1 {
-        return Err(UNVERIFIED);
+fn store_path_key(program: &Path) -> StorePathKey {
+    let canonical = fs::canonicalize(program).unwrap_or_else(|_| program.to_path_buf());
+    StorePathKey {
+        stamp: stamp(&canonical).ok().flatten(),
+        program: canonical,
+        coven_home: std::env::var_os("COVEN_HOME"),
+        home: std::env::var_os("HOME"),
     }
-    let path = paths["surfaces"]
-        .as_array()
-        .and_then(|rows| {
-            rows.iter()
-                .find(|s| s["id"] == "store.session_ledger" && s["status"] == "resolved")
-        })
-        .and_then(|s| s["path"].as_str())
-        .map(Path::new)
-        .filter(|p| p.is_absolute() && p.file_name().is_some_and(|n| n == "coven.sqlite3"))
-        .ok_or(UNVERIFIED)?;
-    inspect(path)
+}
+
+fn query_store_path(program: &Path, key: StorePathKey) -> Result<PathBuf, &'static str> {
+    let result = (|| {
+        let paths = super::selected_json(
+            program,
+            &["config", "paths", "--json"],
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .map_err(|_| UNVERIFIED)?;
+        if paths["schema"] != "coven.config.paths" || paths["version"] != 1 {
+            return Err(UNVERIFIED);
+        }
+        paths["surfaces"]
+            .as_array()
+            .and_then(|rows| {
+                rows.iter()
+                    .find(|s| s["id"] == "store.session_ledger" && s["status"] == "resolved")
+            })
+            .and_then(|s| s["path"].as_str())
+            .map(Path::new)
+            .filter(|p| p.is_absolute() && p.file_name().is_some_and(|n| n == "coven.sqlite3"))
+            .map(Path::to_path_buf)
+            .ok_or(UNVERIFIED)
+    })();
+    if let Ok(mut cache) = STORE_PATH_CACHE.lock() {
+        match &result {
+            Ok(path) => {
+                if let Some(slot) = cache.iter_mut().find(|(k, _)| *k == key) {
+                    slot.1 = path.clone();
+                } else {
+                    if cache.len() >= CACHE_CAPACITY {
+                        cache.remove(0);
+                    }
+                    cache.push((key, path.clone()));
+                }
+            }
+            Err(_) => {
+                cache.retain(|(k, _)| *k != key);
+            }
+        }
+    }
+    result
+}
+
+fn resolve_store_path(program: &Path) -> Result<PathBuf, &'static str> {
+    let key = store_path_key(program);
+    if let Ok(cache) = STORE_PATH_CACHE.lock() {
+        if let Some((_, path)) = cache.iter().find(|(k, _)| *k == key) {
+            return Ok(path.clone());
+        }
+    }
+    query_store_path(program, key)
+}
+
+pub(crate) fn check(program: &Path) -> Result<&'static str, &'static str> {
+    // Always probe `config paths --json` live during setup/audit preflight so
+    // path-resolution failures immediately block startup and evict any cached path.
+    let key = store_path_key(program);
+    let path = query_store_path(program, key)?;
+    inspect(&path)
+}
+
+/// Returns the verified `coven.sqlite3` store path if and only if `audit_preflight`
+/// confirms the store is in schema state `"current"` (`WARD_AUDIT_SCHEMA_STATE_CURRENT_V030`).
+/// Returns `None` on `absent`, `migration_required`, or any verification error so callers
+/// fall back cleanly to the Coven CLI.
+pub(crate) fn verified_current_store(program: &Path) -> Option<PathBuf> {
+    let path = resolve_store_path(program).ok()?;
+    if inspect(&path).ok()? == "current" {
+        Some(path)
+    } else {
+        None
+    }
+}
+
+/// Runs a read-only SQLite query against a verified `coven.sqlite3` store without
+/// migrating or creating sidecars.
+///
+/// - Cold store (no `-wal` or 0-byte `-wal`): opens via `?immutable=1` + `SQLITE_OPEN_NOFOLLOW`
+///   and verifies pre/post file stamps (guaranteed zero `-wal`/`-shm` creation).
+/// - Active WAL (`-wal` > 0): if `-shm` already exists as a regular file, opens directly with
+///   `SQLITE_OPEN_READ_ONLY | SQLITE_OPEN_NOFOLLOW` + `PRAGMA query_only=ON; busy_timeout=500`;
+///   otherwise clones/copies DB+WAL into a `0o700` temp dir using `snapshot_file` (APFS CoW
+///   clone on macOS) and verifies pre/post stamps.
+/// - Returns `None` on recovery journal, symlink, stamp mismatch, `BUSY`, or any SQLite error
+///   so callers fall back seamlessly to the Coven CLI.
+pub(crate) fn with_readonly_store<T>(
+    path: &Path,
+    read: impl FnOnce(&Connection) -> Result<T, rusqlite::Error>,
+) -> Option<T> {
+    let parent = path.parent()?;
+    let wal = parent.join("coven.sqlite3-wal");
+    let shm = parent.join("coven.sqlite3-shm");
+    let before = store_stamps(path).ok()?;
+    if before[2].is_some_and(|s| s.len > 0) {
+        return None;
+    }
+    let Stamp { len: size, .. } = before[0]?;
+    if size == 0 {
+        return None;
+    }
+    let root = parent.canonicalize().ok()?;
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW;
+    let wal_size = before[1].map(|s| s.len).filter(|n| *n > 0);
+
+    if let Some(wal_len) = wal_size {
+        if stamp(&shm).ok().flatten().is_some() {
+            let db = Connection::open_with_flags(root.join("coven.sqlite3"), flags).ok()?;
+            db.execute_batch(
+                "PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA busy_timeout=500;",
+            )
+            .ok()?;
+            return read(&db).ok();
+        }
+        let over_budget = requires_clone(size, wal_len);
+        #[cfg(not(target_os = "macos"))]
+        if over_budget {
+            return None;
+        }
+        let mut builder = tempfile::Builder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            builder.permissions(fs::Permissions::from_mode(0o700));
+        }
+        let scratch = builder.prefix("chat-ledger-").tempdir().ok()?;
+        let dir = scratch.path().canonicalize().ok()?;
+        let snapshot = dir.join("coven.sqlite3");
+        let snapshot_wal = dir.join("coven.sqlite3-wal");
+        for (source, target, len) in [(path, &snapshot, size), (&wal, &snapshot_wal, wal_len)] {
+            snapshot_file(source, target, len, over_budget).ok()?;
+        }
+        let db = Connection::open_with_flags(&snapshot, flags).ok()?;
+        db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;")
+            .ok()?;
+        let value = read(&db).ok()?;
+        if store_stamps(path).ok()? != before {
+            return None;
+        }
+        return Some(value);
+    }
+
+    let mut uri = url::Url::from_file_path(root.join("coven.sqlite3")).ok()?;
+    uri.set_query(Some("immutable=1"));
+    let db = Connection::open_with_flags(uri.as_str(), flags | OpenFlags::SQLITE_OPEN_URI).ok()?;
+    db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;")
+        .ok()?;
+    let value = read(&db).ok()?;
+    if store_stamps(path).ok()? != before {
+        return None;
+    }
+    Some(value)
 }
 
 pub(crate) fn support_state() -> &'static str {

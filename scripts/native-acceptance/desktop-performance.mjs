@@ -21,8 +21,10 @@ const out = mkdtempSync('/tmp/chat-perf-');
 const driver = join(out, 'driver');
 const results = [];
 const reply = 'Recalled proof-123abc';
-// Opening a saved chat adds a separately qualified successor read.
-const budgets = { startup: 19, reopen: 22, fresh: 14, resumed: 14 };
+// Direct read-only SQLite reads eliminate `cli sessions --all` and `cli sessions show`
+// subprocesses when `audit_preflight` confirms `WARD_AUDIT_SCHEMA_STATE_CURRENT_V030`.
+// Stacked with Phase 1–2 stat-keyed CLI/capability caching, these drop further to <=6.
+const budgets = { startup: 18, reopen: 20, fresh: 13, resumed: 12 };
 const run = (command, args, options) =>
   execFileSync(command, args, { stdio: 'inherit', ...options });
 
@@ -155,10 +157,7 @@ async function measure(home, port) {
           visible ??= performance.now() - start;
           return (
             !nodes.some((n) => n.name === 'Stop run' || runPending(n)) &&
-            nodes.some((n) => n.name === 'Message Finch' && n.enabled) &&
-            trace()
-              .slice(offset)
-              .filter((line) => line === 'cli sessions show').length >= (i ? 2 : 1)
+            nodes.some((n) => n.name === 'Message Finch' && n.enabled)
           );
         },
         60000,
