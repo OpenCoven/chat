@@ -124,27 +124,18 @@ describe('following the end of the message list', () => {
     expect(follower.look(node).following).toBe(true);
   });
 
-  it.each([60, 500])(
-    'follows again when the reader reached the end just as %i more pixels arrived',
-    (more) => {
+  it.each([5, 300])(
+    "doesn't pull down a reader %i pixels up when lines above and new text arrive together",
+    (up) => {
       const { box, node, follower } = atEnd();
-      node.scrollTop -= 5;
+      node.scrollTop -= up;
+      follower.look(node);
+      // The browser keeps the same lines in view while the list grows both ways.
+      box.content += 900;
+      node.scrollTop += 500;
       expect(follower.look(node).following).toBe(false);
-      node.scrollTop += 5;
-      box.content += more;
-      expect(follower.look(node).following).toBe(true);
     },
   );
-
-  it("doesn't take content added above for the reader reaching the end", () => {
-    const { box, node, follower } = atEnd();
-    node.scrollTop -= 5;
-    follower.look(node);
-    // The browser keeps the same lines in view, so the end is as far away as before.
-    box.content += 500;
-    node.scrollTop += 500;
-    expect(follower.look(node).following).toBe(false);
-  });
 
   it('starts again wherever a new chat leaves the list', () => {
     const { box, node, follower } = atEnd();

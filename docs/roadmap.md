@@ -20,7 +20,7 @@ On `main` since v0.1.12: finding Tailscale Macs and subscriber cloud desktops in
 
 ## After that: v0.1.14
 
-It adds smoother long replies (#1138), better following of a reply (#1139, #1152), a clear message when Coven is slow (#1148), a fix for quick commands that hung behind others on a Mac (#1147), a second look while Coven creates its database (#1149) and Japanese typing in the AppImage (#1151). [What was tested](https://github.com/OpenCoven/chat/issues/1145)
+It adds smoother long replies (#1138), better following of a reply (#1139), a clear message when Coven is slow (#1148), a fix for quick commands that hung behind others on a Mac (#1147), a second look while Coven creates its database (#1149) and Japanese typing in the AppImage (#1151). [What was tested](https://github.com/OpenCoven/chat/issues/1145)
 
 ## Settled decisions
 

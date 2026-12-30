@@ -51,10 +51,7 @@ export class EndFollower {
       this.down += top - highest;
       // The browser moves the list down with content added above the reader. That
       // gets no nearer the end, so it isn't the reader coming back.
-      const moved = Math.abs(away - wasAway) > 0.5;
-      // The reader got to the end, and then more arrived before this look.
-      if (!this.following && moved && top >= this.max - 0.5) this.following = true;
-      else if (away <= NEAR) this.following ||= away < wasAway - 0.5;
+      if (away <= NEAR) this.following ||= away < wasAway - 0.5;
       // Momentum can carry the list a little further just as a long block arrives.
       else if (this.down > NEAR) this.following = false;
     } else if (shorter && away <= 1) this.following = true;
