@@ -800,25 +800,32 @@ export function scrubEvidenceAuthorizationEnvironment(environment = process.env)
 // refusing the Google Fonts hosts through a proxy. Before this pattern the
 // first read as `compile.module-resolution`, indistinguishable from a real
 // missing module, and was seen intermittently on Windows and macOS.
-export const caveFontFetchFailurePattern =
-  /can't resolve '@vercel\/turbopack-next\/internal\/font\/google\/font'|failed to fetch [^\n]+ from google fonts/iu;
+const fontModule =
+  /(?:Error: )?(?:module not found:[ \t]*)?can't resolve '@vercel\/turbopack-next\/internal\/font\/google\/font'/giu;
+const fontStylesheet =
+  /^(?:Error: next\/font: error:\r?\n)?failed to fetch [^\r\n]+ from google fonts\.?$/gimu;
 
-// A font download failure is a network event outside the candidate, so the
-// Cave build is attempted once more when, and only when, the first attempt
-// failed on that signature. Any other failure, and any second failure, is
-// reported exactly as before.
-export async function retryCaveBuildOnceOnFontFetch(build) {
+export function withoutCaveFontModuleErrors(output) {
+  return output.replace(fontModule, '');
+}
+
+// CI and the protected producer have distinct command error types. Each
+// accepts only its own bounded font diagnostic. Keep the second call outside
+// the try so its original error always reaches the packaging reporter.
+export async function retryCaveBuildOnceOnFontFetch(
+  build,
+  isFontFailure = (error) =>
+    error instanceof CommandExecutionError && error.result?.reason === 'compile-font-fetch',
+) {
   try {
     return await build();
   } catch (error) {
-    if (
-      !(error instanceof CommandExecutionError) ||
-      error.result?.reason !== 'compile-font-fetch'
-    ) {
-      throw error;
-    }
-    return build();
+    if (!isFontFailure(error)) throw error;
   }
+  // A fresh minute after failure covers an outage starting at the first
+  // request, plus five seconds of margin. Normal process cancellation applies.
+  await new Promise((resolveWait) => setTimeout(resolveWait, 65_000));
+  return build();
 }
 
 export function schemaV2CaveBuildEnvironment(
@@ -1423,7 +1430,8 @@ export function classifyCavePluginEvaluationFailure(output) {
 }
 
 export function classifyCavePackageFailure(result) {
-  const output = `${result?.stdout ?? ''}\n${result?.stderr ?? ''}`;
+  if (result?.signal || result?.reason) return undefined;
+  const output = stripVTControlCharacters(`${result?.stdout ?? ''}\n${result?.stderr ?? ''}`);
   if (
     !output.includes('Creating an optimized production build') ||
     /^> coven-cave@\d+\.\d+\.\d+ (?:build:server|postbuild)(?:\s+.+)?$/mu.test(output) ||
@@ -1439,25 +1447,54 @@ export function classifyCavePackageFailure(result) {
   const classifications = [
     [/timeout while receiving message from process/iu, 'turbopack-plugin-timeout'],
     [
-      /heap out of memory|allocation failed|javascript heap|fatal process out of memory/iu,
+      /heap out of memory|allocation failed|javascript heap|fatal process out of memory|\bENOMEM\b/iu,
       'memory-exhausted',
     ],
     [/no space left on device|\bENOSPC\b/u, 'disk-exhausted'],
-    [/\b(?:SIGKILL|Killed: 9|signal 9)\b/u, 'process-killed'],
+    [/\b(?:SIGKILL|SIGTERM|SIGINT|Killed: 9|signal 9)\b/u, 'process-killed'],
     [/\b(?:TurbopackInternalError|panic|segmentation fault|bus error)\b/iu, 'compiler-crash'],
     [/\b(?:static|build) worker exited\b/iu, 'worker-exited'],
     [/failed to collect page data/iu, 'page-data-failed'],
     [/\b(?:EACCES|EPERM)\b|permission denied|operation not permitted/iu, 'compile-permission'],
-    [caveFontFetchFailurePattern, 'compile-font-fetch'],
-    [/module not found|can't resolve|cannot find module/iu, 'compile-module-resolution'],
+    [
+      /module not found|can't resolve|cannot find (?:module|package)/iu,
+      'compile-module-resolution',
+    ],
     [
       /failed to load external module|\bdlopen\(|mach-o.*(?:incompatible|not found)|image not found/iu,
       'compile-native-module',
     ],
     [/error evaluating node\.js code|turbopack.*plugin.*(?:failed|error)/iu, 'compile-plugin'],
-    [/failed to compile/iu, 'compile-failed'],
+    [
+      /failed to compile|(?:syntax|type|reference) ?error:|parsing ecmascript source code failed|export .+ doesn't exist in target module/iu,
+      'compile-failed',
+    ],
   ];
-  const reason = classifications.find(([pattern]) => pattern.test(output))?.[1];
+  // Remove only the synthetic module error. An independent compile error
+  // in the same output must win over either font signature.
+  const remaining = withoutCaveFontModuleErrors(output).replace(fontStylesheet, '');
+  const reason = classifications.find(([pattern]) => pattern.test(remaining))?.[1];
+  if (reason === undefined && remaining !== output) {
+    // Preserve the resource diagnostics shared with the ordinary build.
+    if (/\b(?:EAGAIN|Killed)\b/u.test(remaining)) return undefined;
+    if (
+      /\b(?:EMFILE|ENFILE|uncaughtException|unhandledRejection)\b|\b\w+Error:/iu.test(remaining)
+    ) {
+      return 'compile-failed';
+    }
+    // Turbopack can report unrelated errors in the same batch. Require
+    // every reported error to be accounted for, even for unknown diagnostics.
+    const summary = /^Error: Turbopack build failed with (\d+) errors?:/imu;
+    const count = summary.exec(output)?.[1];
+    if (count !== undefined) {
+      const fonts =
+        (output.match(fontModule)?.length ?? 0) + (output.match(fontStylesheet)?.length ?? 0);
+      if (fonts !== Number(count)) return 'compile-failed';
+    }
+    return /^[ \t]*Error:/imu.test(remaining.replace(summary, ''))
+      ? 'compile-failed'
+      : 'compile-font-fetch';
+  }
   const pluginClass =
     reason === 'compile-plugin' ? classifyCavePluginEvaluationFailure(output) : undefined;
   return pluginClass === undefined ? reason : `compile-plugin-${pluginClass}`;
