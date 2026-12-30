@@ -16,7 +16,28 @@ const button = (label) =>
 const machine = () => node('section[aria-label="Cloud machines"] li button');
 const account = () => node('.coven-screen-account')?.innerText ?? '';
 const canvas = () => node('[data-testid="screen-surface"] canvas');
-const toggle = () => node('.coven-screen-toggle input');
+const toggle = () => {
+  const element = node('[data-screen-permission]');
+  return (
+    element && {
+      checked: element.dataset.screenPermission === 'view',
+      click: () => element.click(),
+    }
+  );
+};
+const replaced = [];
+async function changePermission() {
+  const previous = canvas();
+  replaced.push(new WeakRef(previous));
+  const view = toggle().checked;
+  const started = performance.now();
+  toggle().click();
+  await until(
+    () => canvas() !== previous && visible() && toggle() && toggle().checked !== view,
+    8000,
+  );
+  await metric(view ? 'control visible' : 'view restored', started);
+}
 function check(value) {
   if (!value) throw Error('check');
 }
@@ -66,19 +87,28 @@ function ownerMarker() {
   return lab ? r > 210 && g < 165 : r < 135 && g > 180;
 }
 const visible = () =>
+  !document.hidden &&
   canvas()?.width === 1024 &&
   canvas().height === 768 &&
   canvas().getBoundingClientRect().width > 0 &&
+  canvas().getBoundingClientRect().height > 0 &&
   ownerMarker();
-async function connect(action = 'Connect') {
+async function connect(action = 'Connect', cycle = 0) {
   await phase(action);
+  const control = await until(() => {
+    const target = button(action);
+    return target && !target.disabled && target;
+  });
   const start = performance.now();
-  await click(action);
+  control.click();
   await until(() => toggle() && canvas());
-  await metric('connected', start);
+  const connected = performance.now() - start;
   await until(visible);
-  await metric(`${action} visible`, start);
+  const ms = performance.now() - start;
   check(toggle().checked);
+  // Keep disk writes and IPC off the path to the first visible framebuffer.
+  await send('metric', { label: 'connected', ms: connected, cycle });
+  await send('metric', { label: `${action} visible`, ms, cycle });
 }
 async function input(verify = false) {
   const pointer = green(90, 565),
@@ -119,7 +149,6 @@ async function input(verify = false) {
 }
 async function activity(repetitions = 1) {
   await phase('active interval');
-  const switching = performance.now();
   const original = canvas();
   await click('Overview');
   await restoreViewer(original);
@@ -132,13 +161,9 @@ async function activity(repetitions = 1) {
     await until(fitted);
   }
   check(canvas() === original && toggle().checked);
-  const excluded = performance.now() - switching;
-  toggle().click();
-  await wait(160);
+  await changePermission();
   for (let i = 0; i < repetitions; i++) await input(true);
-  toggle().click();
-  await wait(160);
-  return excluded;
+  await changePermission();
 }
 
 // The inspector may fold when the shell changes size. A hidden but still
@@ -165,14 +190,17 @@ async function soak() {
   let ahead = 0;
   // WebKit can coalesce timers while the display sleeps. Observe actual
   // noVNC flips on this synthetic canvas, independent of the watchdog.
-  const original = canvas();
-  const context = original.getContext('2d');
+  let original = canvas();
+  let context = original.getContext('2d');
   const draw = context.drawImage;
   let timerTicks = 0,
     excludedMs = 0,
     returns = 0;
   let lastVisible = start;
   function observe() {
+    // noVNC may still draw on an outgoing or folded canvas. Keep the gap
+    // clock running until a visible frame belongs to the attached viewer.
+    if (canvas() !== original || !visible()) return;
     const pixels = context.getImageData(94, 403, 397, 1).data;
     let code = 0;
     for (let i = 0; i < 12; i++) if (pixels[36 * i * 4 + 1] > 180) code |= 1 << i;
@@ -190,10 +218,11 @@ async function soak() {
       else ageBuckets[Math.min(age, 11)]++;
     }
   }
-  context.drawImage = function (...args) {
+  const measure = function (...args) {
     draw.apply(this, args);
     observe();
   };
+  context.drawImage = measure;
   try {
     observe();
     let nextActivity = 900000;
@@ -208,7 +237,30 @@ async function soak() {
       }
       if (performance.now() - start - excludedMs >= nextActivity) {
         nextActivity += 900000;
-        excludedMs += await activity(12);
+        const activityStart = performance.now();
+        const watch = setInterval(() => {
+          if (!visible() || canvas() === original) return;
+          context.drawImage = draw;
+          original = canvas();
+          context = original.getContext('2d');
+          context.drawImage = measure;
+          observe();
+        }, 40);
+        try {
+          await activity(12);
+          // Separate interactive measurements from sustained viewing,
+          // including BOTH permission handshakes. Neither watchdog pauses.
+          excludedMs += performance.now() - activityStart;
+        } finally {
+          clearInterval(watch);
+        }
+        if (canvas() !== original) {
+          context.drawImage = draw;
+          original = canvas();
+          context = original.getContext('2d');
+          context.drawImage = measure;
+          observe();
+        }
       }
       check(visible() && toggle().checked && gap < 8000 && performance.now() - last < 8000);
       lastVisible = performance.now();
@@ -240,9 +292,47 @@ async function soak() {
     timerTicks,
   });
 }
+// Check the actual server state on each side of an upstream interruption.
+// No synthetic keyup or mouseup is sent by this client before the cut.
+async function holdInput() {
+  const surface = canvas();
+  const rect = surface.getBoundingClientRect();
+  surface.focus();
+  surface.dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key: 'Shift',
+      code: 'ShiftLeft',
+      location: 1,
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  surface.dispatchEvent(
+    new MouseEvent('mousedown', {
+      bubbles: true,
+      cancelable: true,
+      view: window,
+      shiftKey: true,
+      button: 0,
+      buttons: 1,
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2,
+    }),
+  );
+  await send('inputState', 'held');
+}
 async function closed() {
   await until(() => !canvas() && !toggle(), 25000);
   await send('idle');
+}
+async function measureClosure(action) {
+  const start = performance.now();
+  await command(action);
+  await closed();
+  const ms = performance.now() - start;
+  await send('metric', { label: `closed-${action}`, ms });
+  check(ms <= 20000);
 }
 async function back() {
   if (button('Back to screens')) await click('Back to screens');
@@ -303,6 +393,7 @@ async function exercise() {
   }
   await studio();
   check(account().includes('alice@example.invalid'));
+  await send('observation', 'ordinary');
   await phase('machine-states');
   for (const [action, status] of [
     ['sleeping', 'Sleeping'],
@@ -324,9 +415,17 @@ async function exercise() {
   check(!green(90, 565) && !green(310, 565));
   await input();
   check(!green(90, 565) && !green(310, 565));
+  await phase('server view-only');
+  canvas().qaView(false);
+  try {
+    await input();
+    await wait(1000);
+    check(visible() && !green(90, 565) && !green(310, 565));
+  } finally {
+    canvas().qaView(true);
+  }
   await phase('interactive');
-  toggle().click();
-  await wait(160);
+  await changePermission();
   await input();
   await phase('pointer');
   await until(() => green(90, 565));
@@ -367,15 +466,23 @@ async function exercise() {
     await until(() => button('Expand') && fitted());
   }
   await phase('preserve session across inspector tabs');
-  const original = canvas();
+  let original = canvas();
   await click('Overview');
   await click('Screen');
   await until(visible);
   check(canvas() === original && !toggle().checked);
+  replaced.push(new WeakRef(original));
+  original = null;
   await phase('interrupted');
+  await holdInput();
   await command('interrupt');
   await closed();
+  await send('inputState', 'clean');
   await connect('Reconnect');
+  await changePermission();
+  await send('inputState', 'clean');
+  await changePermission();
+  replaced.push(new WeakRef(canvas()));
   await click('Disconnect');
   await closed();
   await connect('Reconnect');
@@ -407,6 +514,7 @@ async function exercise() {
   const live = (arr) => arr.map((v) => (v.deref() ? 1 : 0)).join('');
   const reportReachability = () => ({
     remaining: live(released),
+    replaced: live(replaced),
     controls: live(controls),
     ticks: [requested, cancelled, other],
   });
@@ -427,7 +535,7 @@ async function exercise() {
     holder.c.remove();
     controls.push(new WeakRef(holder.c));
   }
-  async function cycle() {
+  async function cycle(index) {
     released.push(new WeakRef(canvas()));
     let holder = makeControl();
     await click('Disconnect');
@@ -436,32 +544,36 @@ async function exercise() {
     dropControl(holder);
     holder = null;
     await send('observation', 'disconnected', reportReachability());
-    await connect('Reconnect');
+    await connect('Reconnect', index);
     await wait(480);
     check(visible() && toggle().checked);
     await send('observation', 'connected', reportReachability());
   }
-  for (let i = 0; i < 30; i++) await cycle();
+  for (let i = 1; i <= 30; i++) await cycle(i);
   // Exercise normal JS allocation with disposable synthetic objects in
   // separate WebKit tasks. This is a diagnostic, not the timed run.
-  for (let round = 0; round < 48; round++) {
-    const block = Array.from({ length: 360000 }, (_, i) => ({ x: i, y: round }));
-    check(block[round].y === round);
-    await wait(250);
-    if (round % 8 === 7) await send('observation', 'connected', reportReachability());
+  async function collect(state) {
+    for (let round = 0; round < 48; round++) {
+      const block = Array.from({ length: 360000 }, (_, i) => ({ x: i, y: round }));
+      check(block[round].y === round);
+      await wait(250);
+      if (round % 8 === 7) await send('observation', state, reportReachability());
+    }
   }
+  await collect('connected');
   window.requestAnimationFrame = orig;
   window.cancelAnimationFrame = cancel;
+  const collected = () =>
+    !live(replaced).includes('1') && !live(released).includes('1') && !live(controls).includes('1');
 
+  check(collected());
   for (const [action, recover] of [
     ['generation', 'ready'],
     ['outage', 'recover'],
   ]) {
     await phase(action);
-    const start = performance.now();
-    await command(action);
-    await closed();
-    await metric(`closed-${action}`, start);
+    replaced.push(new WeakRef(canvas()));
+    await measureClosure(action);
     await command(recover);
     await back();
     await click('Refresh cloud machines');
@@ -469,11 +581,10 @@ async function exercise() {
     await connect();
   }
   for (const action of ['expire', 'revoke']) {
+    if (action === 'revoke') await changePermission();
     await phase(action);
-    const start = performance.now();
-    await command(action);
-    await closed();
-    await metric(`closed-${action}`, start);
+    replaced.push(new WeakRef(canvas()));
+    await measureClosure(action);
     await back();
     await click('Refresh cloud machines');
     if (action === 'expire') {
@@ -506,29 +617,39 @@ async function exercise() {
   machine().click();
   await connect();
   check(!green(90, 565) && !green(310, 565));
-  toggle().click();
-  await wait(160);
+  await changePermission();
   await input();
   await until(() => green(90, 565) && green(310, 565));
   await send('screenshot', canvas().toDataURL().split(',')[1]);
-  await click('Disconnect');
-  await closed();
-  await back();
+  replaced.push(new WeakRef(canvas()));
   await signIn('Subscriber', 'Switch account');
+  await closed();
   lab = false;
   check(!canvas() && !document.body.innerText.includes('cara@example.invalid'));
   check(document.querySelectorAll('section[aria-label="Cloud machines"] li').length === 1);
   (await studio()).click();
   await connect();
-  await click('Disconnect');
-  await closed();
-  await back();
+  replaced.push(new WeakRef(canvas()));
   await phase('logout');
   await click('Sign out');
+  await closed();
   await until(() => button('Sign in with WorkOS'));
   check(!machine() && !account() && !canvas());
+  const logout = performance.now();
   await send('observation', 'signed-out', reportReachability());
-  check(!live(released).includes('1') && !live(controls).includes('1'));
+
+  if (durationMs >= 180000) {
+    for (const seconds of [5, 15, 30, 60, 120]) {
+      await wait(Math.max(0, logout + seconds * 1000 - performance.now()));
+      await send('recovery', seconds, {
+        ...reportReachability(),
+        elapsedMs: performance.now() - logout,
+      });
+    }
+  }
+  // Only apply extra allocation pressure after ordinary recovery measurements.
+  await collect('signed-out-collection');
+  check(collected());
   await send('done');
 }
 exercise().catch(async (error) => {

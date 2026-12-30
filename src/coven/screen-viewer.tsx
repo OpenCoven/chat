@@ -19,7 +19,13 @@ import type {
 } from '../vendor/novnc/core/rfb.js';
 import { useScreenCredentials } from './screen-credentials';
 import { ScreenDisplay } from './screen-display';
-import { describe, machineStatus, ScreenPicker, useScreenPicker } from './screen-picker';
+import {
+  describe,
+  machineStatus,
+  ScreenAccountActions,
+  ScreenPicker,
+  useScreenPicker,
+} from './screen-picker';
 import './screen-viewer.css';
 
 export type RfbClass = typeof RFB;
@@ -139,6 +145,9 @@ function ScreenSession({
   const [advanced, setAdvanced] = useState(!directory.available);
   const id = useId();
   const [address, setAddress] = useState('');
+  const releaseInput = useRef(() => {});
+  const layout = useRef({ expanded: false, fit: true });
+  const [requestingControl, setRequestingControl] = useState(false);
   const [viewOnly, setViewOnly] = useState(true);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   // The credential types the server is waiting for, while the reader is asked.
@@ -176,6 +185,7 @@ function ScreenSession({
   const teardown = useCallback(() => {
     clearAnswers();
     generation.current += 1;
+    releaseInput.current();
     rfbRef.current?.disconnect();
     rfbRef.current = null;
     channelRef.current?.close();
@@ -202,7 +212,11 @@ function ScreenSession({
     if (asked)
       panel.current?.querySelector<HTMLInputElement>('.coven-screen-password input')?.focus();
     else if (phase.kind === 'connected')
-      panel.current?.querySelector<HTMLInputElement>('.coven-screen-toggle input:enabled')?.focus();
+      panel.current
+        ?.querySelector<HTMLElement>(
+          '.coven-screen-toggle input:enabled, [data-screen-permission], .coven-screen-tools button:enabled',
+        )
+        ?.focus();
     else if (phase.kind === 'ended') {
       const retry =
         panel.current?.querySelector<HTMLElement>('button[type="submit"]:enabled') ??
@@ -236,9 +250,18 @@ function ScreenSession({
     return () => window.clearTimeout(timer);
   }, [phase.kind, asked, awaitingConsent, teardown]);
 
-  async function connect(event: FormEvent) {
-    event.preventDefault();
-    if (!canConnect || !relay || phase.kind === 'connecting' || phase.kind === 'connected') return;
+  async function connect(event?: FormEvent, control = false) {
+    event?.preventDefault();
+    const changing = !event && machine && phase.kind === 'connected';
+    if (
+      !canConnect ||
+      !relay ||
+      phase.kind === 'connecting' ||
+      (phase.kind === 'connected' && !changing)
+    )
+      return;
+    if (!changing) layout.current = { expanded: false, fit: true };
+    setRequestingControl(control);
     if (!destination && /^\s*(?:peer|cloud):/i.test(address)) {
       setPhase({
         kind: 'ended',
@@ -266,7 +289,11 @@ function ScreenSession({
     let rfb: RFB;
     try {
       channel = relay.open(
-        device ? `peer:${device.id}` : machine ? `cloud:${machine.id}` : address,
+        device
+          ? `peer:${device.id}`
+          : machine
+            ? `cloud:${control ? 'control:' : ''}${machine.id}`
+            : address,
       );
     } catch (failure) {
       setPhase({ kind: 'ended', reason: describe(failure) });
@@ -346,6 +373,7 @@ function ScreenSession({
       () => {
         if (!live() || connected) return;
         connected = true;
+        setViewOnly(!control);
         clearAnswers();
         setPhase({ kind: 'connected', name: shownName() });
         if (device && credentials.remember && !credentials.useSaved && channel.relayId) {
@@ -471,7 +499,9 @@ function ScreenSession({
         ? awaitingConsent
           ? 'Approve the saved sign-in on this computer.'
           : machine
-            ? 'Checking access and connecting to the desktop…'
+            ? requestingControl
+              ? 'Requesting control…'
+              : 'Checking access and connecting to the desktop…'
             : 'Connecting…'
         : phase.kind === 'connected'
           ? `Connected to ${phase.name}${viewOnly ? ' · view only' : ' · control on'}`
@@ -638,7 +668,11 @@ function ScreenSession({
             <p>Reconnect checks access again and starts in view only.</p>
           ) : null}
           {machine.status === 'ready' && phase.kind === 'idle' ? (
-            <p>You’ll start in view only. Uncheck it to control the desktop.</p>
+            <p>
+              {machine.canControl
+                ? 'Start in view only. Request control when you need the keyboard or pointer.'
+                : 'This desktop is available for viewing only.'}
+            </p>
           ) : null}
         </>
       ) : null}
@@ -746,9 +780,28 @@ function ScreenSession({
           client={rfbRef}
           name={phase.name}
           viewOnly={viewOnly}
-          setViewOnly={setViewOnly}
+          releaseInput={releaseInput}
+          layout={layout}
+          cloud={!!machine}
+          canControl={machine?.canControl === true}
+          setViewOnly={
+            machine
+              ? (view) => {
+                  void connect(undefined, !view);
+                }
+              : setViewOnly
+          }
           disconnect={disconnect}
           visible={visible}
+        />
+      ) : null}
+      {machine && phase.kind === 'connected' ? (
+        <ScreenAccountActions
+          busy={!!picker.action}
+          perform={(action) => {
+            teardown();
+            void picker.perform(action);
+          }}
         />
       ) : null}
     </section>

@@ -29,6 +29,9 @@ if (
   seconds > 21600
 )
   throw Error('On macOS supply an Agents checkout and optionally 3 to 21600 seconds');
+const competing = process.argv[4] === '--competing-typecheck';
+if (process.argv.length > 5 || (process.argv[4] && (!competing || seconds !== 180)))
+  throw Error('The competing typecheck is only for a 180-second diagnostic');
 const agents = resolve(process.argv[2]);
 const dir = mkdtempSync('/tmp/chat-qa-');
 const id = randomBytes(10).toString('hex');
@@ -39,7 +42,7 @@ const cleanup = [() => rmSync(dir, { recursive: true, force: true })];
 const file = (name) => join(dir, name);
 const read = (name) => readFileSync(file(name), 'utf8');
 const stats = () => JSON.parse(read('stats.json'));
-const report = { seconds, phases: [], samples: [], passed: false };
+const report = { seconds, competing, phases: [], samples: [], passed: false };
 function save() {
   const target = join(output, 'report.json');
   writeFileSync(`${target}.tmp`, `${JSON.stringify(report, null, 2)}\n`);
@@ -179,6 +182,29 @@ async function browserLogin(origin) {
   };
 }
 
+// The local fixture renews on a scale of minutes. Check progress throughout
+// the measured interval, without counting sign-in or post-soak activity.
+function renewalProgress(samples) {
+  const summary = {};
+  for (const key of ['renewals', 'refreshes']) {
+    const first = samples[0];
+    let last = first.at;
+    let count = first.gateway[key];
+    let maxGapMs = 0;
+    for (const { at, gateway } of samples) {
+      if (!Number.isSafeInteger(gateway[key]) || gateway[key] < count || at < last)
+        throw Error('Invalid renewal counter');
+      maxGapMs = Math.max(maxGapMs, at - last);
+      if (gateway[key] > count) last = at;
+      count = gateway[key];
+    }
+    const delta = count - first.gateway[key];
+    if (!delta || maxGapMs >= 900000) throw Error('Renewal stalled');
+    summary[key] = { delta, maxGapMs };
+  }
+  return summary;
+}
+
 async function run() {
   console.log('Local evidence', output);
   step('preflight');
@@ -188,6 +214,17 @@ async function run() {
   const studioPeers = await desktop(dir, `chat-${id}`, cleanup);
   const labPeers = await desktop(dir, `lab-${id}`, cleanup, true);
   const connections = () => studioPeers() + labPeers();
+  const idle = () => {
+    const gateway = stats();
+    return (
+      gateway.activeDownstreams === 0 &&
+      gateway.activeUpstreams === 0 &&
+      gateway.activeControllers === 0 &&
+      gateway.activeStreams === 0 &&
+      gateway.pendingStreams === 0 &&
+      connections() === 0
+    );
+  };
   step('gateway');
   const gateway = spawn(
     process.execPath,
@@ -238,7 +275,7 @@ async function run() {
     timer,
     restarted = false;
   let interruptedLogin = false;
-  let lastSample;
+  let lastSample, soakStart;
   function sampleSoak() {
     sample(app.pid, renderer);
     const current = { tick: performance.now(), wall: Date.now() };
@@ -270,7 +307,7 @@ async function run() {
     renameSync(file('next'), file('command.json'));
     await until(() => !existsSync(file('command.json')));
   };
-  async function event({ kind, value, pid, remaining, controls, ticks }) {
+  async function event({ kind, value, pid, remaining, replaced, controls, ticks, elapsedMs }) {
     switch (kind) {
       case 'renderer':
         renderer = pid;
@@ -291,6 +328,10 @@ async function run() {
         report.phases.push({ ...value, at: Date.now() });
         save();
         break;
+      case 'inputState':
+        studioPeers.checkInput(value);
+        step(`input-${value}`);
+        break;
       case 'command':
         await command(value);
         break;
@@ -304,15 +345,22 @@ async function run() {
         sample(app.pid, renderer);
         const record = report.samples.pop();
         const expected = value === 'connected' ? 1 : 0;
-        if (record.gateway.activeStreams !== expected || connections() !== expected)
+        if (
+          expected
+            ? record.gateway.activeStreams !== 1 ||
+              record.gateway.activeDownstreams !== 1 ||
+              record.gateway.activeUpstreams !== 1 ||
+              connections() !== 1
+            : !idle()
+        )
           throw Error('stream count');
         report.observations ??= [];
-        report.observations.push({ ...record, phase: value, remaining, controls, ticks });
+        report.observations.push({ ...record, phase: value, remaining, replaced, controls, ticks });
         save();
         break;
       }
       case 'idle':
-        await until(() => stats().activeStreams === 0 && connections() === 0);
+        await until(() => idle());
         break;
       case 'restart':
         if (restarted) throw Error('repeat');
@@ -328,7 +376,32 @@ async function run() {
         });
         break;
       case 'start':
+        soakStart = report.samples.length;
         sampleSoak();
+        if (competing) {
+          const startWork = setTimeout(() => {
+            step('typecheck-start');
+            const child = spawn(
+              process.execPath,
+              ['node_modules/typescript/bin/tsc', '--noEmit', '--project', 'tsconfig.json'],
+              {
+                stdio: 'ignore',
+                timeout: 120000,
+                env: { PATH: process.env.PATH, HOME: dir },
+              },
+            );
+            cleanup.push(() => stop(child));
+            child.once('error', () => fail('typecheck launch'));
+            child.once('exit', (code) => {
+              if (code !== 0) fail('typecheck exit');
+              else {
+                report.workloadCompleted = true;
+                step('typecheck-finish');
+              }
+            });
+          }, 30000);
+          cleanup.push(() => clearTimeout(startWork));
+        }
         timer = setInterval(() => {
           try {
             sampleSoak();
@@ -340,6 +413,7 @@ async function run() {
       case 'finish':
         clearInterval(timer);
         if (
+          (competing && !report.workloadCompleted) ||
           !lastSample ||
           !Number.isFinite(value.elapsedMs) ||
           !Number.isFinite(value.excludedMs) ||
@@ -351,26 +425,34 @@ async function run() {
           throw Error('Invalid frame observations');
         sampleSoak();
         report.frames = value;
+        if (seconds >= 3600) report.progress = renewalProgress(report.samples.slice(soakStart));
         save();
         break;
+      case 'recovery': {
+        sample(app.pid, renderer);
+        const record = report.samples.pop();
+        if (!idle()) throw Error('stream leak');
+        report.recovery ??= [];
+        report.recovery.push({
+          ...record,
+          secondsAfterLogout: value,
+          elapsedMs,
+          replaced,
+          remaining,
+          controls,
+        });
+        if (value === 15) report.afterLogout = record;
+        save();
+        break;
+      }
       case 'done':
-        await until(
-          () => stats().logouts >= 5 && stats().activeStreams === 0 && connections() === 0,
-        );
+        await until(() => stats().logouts >= 5 && idle());
         if (!restarted || !report.frames) throw Error('Incomplete rehearsal');
         checkSession(config.cwd, session.keychainPath, false);
         step('keychain-session-cleared');
         report.gateway = stats();
         if (seconds >= 3600 && (!report.gateway.renewals || !report.gateway.refreshes))
           throw Error('renewal');
-        if (seconds >= 3600) {
-          // Keep the app idle long enough to observe the disconnected
-          // renderer separately from the continuous viewing interval.
-          await wait(15000);
-          sample(app.pid, renderer);
-          report.afterLogout = report.samples.pop();
-          if (report.afterLogout.gateway.activeStreams || connections()) throw Error('stream leak');
-        }
         done.resolve();
         break;
       default:

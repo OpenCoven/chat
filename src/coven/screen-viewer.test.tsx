@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { CloudAccount, ScreenDirectory } from '../lib/screen-directory';
 import type { ScreenChannel, ScreenRelay } from '../lib/screen-relay';
@@ -440,7 +440,7 @@ const account: CloudAccount = {
   email: 'user@example.test',
   subscribed: true,
   machines: [
-    { id: 'one', name: 'Build desktop', status: 'ready' },
+    { canControl: true, id: 'one', name: 'Build desktop', status: 'ready' },
     { id: 'two', name: 'Paint desktop', status: 'starting' },
     { id: 'three', name: 'Office desktop', status: 'sleeping' },
     { id: 'four', name: 'Guest desktop', status: 'unavailable' },
@@ -884,6 +884,45 @@ describe('Screen destinations', () => {
     expect(screen.getByRole('heading', { name: 'Cloud machines' })).toHaveFocus();
   });
 
+  it('keeps viewing without offering unauthorized control', async () => {
+    const directory = fakeDirectory();
+    directory.account.mockResolvedValue({
+      ...account,
+      machines: [{ id: 'one', name: 'Build desktop', status: 'ready' }],
+    });
+    const { rfbs, channels } = await openPicker(directory);
+    await click(/Build desktop/);
+    await click('Connect');
+    act(() => rfbs[0]?.emit('connect', {}));
+    expect(screen.queryByRole('button', { name: 'Request control' })).toBeNull();
+    expect(screen.getByText(/Control unavailable/)).toBeVisible();
+    expect(channels[0]?.close).not.toHaveBeenCalled();
+  });
+
+  it.each(['Switch account', 'Sign out'])(
+    'ends active cloud control before %s completes',
+    async (action) => {
+      const directory = fakeDirectory();
+      directory.account.mockResolvedValue(account);
+      const end = deferred<void>();
+      directory.signOut.mockReturnValueOnce(end.promise);
+      const { rfbs, channels } = await openPicker(directory);
+      await click(/Build desktop/);
+      await click('Connect');
+      act(() => rfbs[0]?.emit('connect', {}));
+      await click('Request control');
+      act(() => rfbs[1]?.emit('connect', {}));
+      await click(action);
+      expect(directory.signOut).toHaveBeenCalledOnce();
+      expect(channels[1]?.close).toHaveBeenCalledOnce();
+      expect(screen.queryByText(/Build desktop/)).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Return to view only' })).toBeNull();
+      directory.account.mockResolvedValue(null);
+      await act(async () => end.resolve());
+      expect(screen.getByText('Studio Mac')).toBeVisible();
+    },
+  );
+
   it('drops control when a machine stops and requires a fresh view-only connection after recovery', async () => {
     const directory = fakeDirectory();
     directory.account.mockResolvedValue(account);
@@ -891,8 +930,11 @@ describe('Screen destinations', () => {
     await click(/Build desktop/);
     await click('Connect');
     act(() => rfbs[0]?.emit('connect', {}));
-    fireEvent.click(screen.getByLabelText('View only'));
-    expect(rfbs[0]?.viewOnly).toBe(false);
+    await click('Request control');
+    expect(channels[1]).toMatchObject({ url: 'cloud:control:one' });
+    expect(rfbs[1]?.viewOnly).toBe(true);
+    act(() => rfbs[1]?.emit('connect', {}));
+    expect(rfbs[1]?.viewOnly).toBe(false);
     await show(false);
     directory.account.mockResolvedValue({
       ...account,
@@ -904,9 +946,11 @@ describe('Screen destinations', () => {
     expect(screen.getByText(/No display.*operator/)).toBeVisible();
     directory.account.mockResolvedValue(account);
     await click('Refresh');
-    expect(channels).toHaveLength(1);
+    expect(channels).toHaveLength(2);
+    expect(channels[1]?.close).toHaveBeenCalledOnce();
     await click('Reconnect');
-    expect(rfbs[1]?.viewOnly).toBe(true);
+    expect(channels[2]).toMatchObject({ url: 'cloud:one' });
+    expect(rfbs[2]?.viewOnly).toBe(true);
   });
 
   it('allows local sign-out during an outage and reports any remaining browser step', async () => {
@@ -959,7 +1003,10 @@ describe('Screen destinations', () => {
     await click(/Build desktop/);
     await click('Connect');
     act(() => rfbs[0]?.emit('connect', {}));
-    fireEvent.click(screen.getByLabelText('View only'));
+    fireEvent.click(screen.getByRole('button', { name: 'Request control' }));
+    await waitFor(() => expect(channels[1]).toMatchObject({ url: 'cloud:control:one' }));
+    act(() => rfbs[1]?.emit('connect', {}));
+    expect(rfbs[1]?.viewOnly).toBe(false);
     await show(false);
     directory.account.mockResolvedValue({ ...account, subscribed: false, machines: [] });
     await show(true);
@@ -978,6 +1025,10 @@ describe('Screen destinations', () => {
     await click(/Build desktop/);
     await click('Connect');
     act(() => rfbs[0]?.emit('connect', {}));
+    fireEvent.click(screen.getByRole('button', { name: 'Request control' }));
+    await waitFor(() => expect(rfbs).toHaveLength(2));
+    rfbs.shift();
+    act(() => rfbs[0]?.emit('connect', {}));
     const dialog = document.querySelector('dialog');
     const canvas = document.querySelector('canvas');
     if (!dialog || !canvas) throw new Error('Expected the remote desktop');
@@ -991,10 +1042,10 @@ describe('Screen destinations', () => {
     expect(rfbs[0]?.scaleViewport).toBe(false);
     await click('Expand');
     expect(dialog).toContainElement(canvas);
-    fireEvent.click(screen.getByLabelText('View only'));
+    canvas.focus();
     expect(canvas).toHaveFocus();
     fireEvent.keyDown(canvas, { key: 'Escape' });
-    expect(screen.getByLabelText('View only')).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Return to view only' })).toHaveFocus();
     await click('Send Escape');
     expect(rfbs[0]?.sendKey).toHaveBeenCalledWith(0xff1b, 'Escape');
     await click('Fit');

@@ -160,7 +160,31 @@ export async function build({ dir, service, origin, seconds }) {
   patch(serviceFile, 'Client::builder()', `$&${pin}`);
   patch('src/screen_relay.rs', 'reqwest::Client::builder()', `$&${pin}`);
   const dist = join(dir, 'dist');
-  await run('corepack', ['pnpm', 'exec', 'vite', 'build', '--outDir', dist], { timeout: 180000 });
+  // Only this isolated build can exercise a view grant with a sending
+  // client. Keep the adapter out of app sources and release bundles.
+  if (new URL(origin).hostname !== '127.0.0.1') throw Error('Expected local fixture');
+  const { build: bundle } = await import('vite');
+  let instrumented = false;
+  await bundle({
+    build: { outDir: dist },
+    plugins: [
+      {
+        name: 'synthetic-viewer-input',
+        enforce: 'pre',
+        transform(source, id) {
+          if (!id.endsWith('/src/vendor/novnc/core/rfb.js')) return;
+          const marker = 'this._viewOnly = viewOnly;';
+          if (!source.includes(marker)) throw Error('Recheck synthetic client');
+          instrumented = true;
+          return source.replace(
+            marker,
+            `${marker} if (this._canvas) this._canvas.qaView = (mode) => { this.viewOnly = mode; };`,
+          );
+        },
+      },
+    ],
+  });
+  if (!instrumented) throw Error('Missing synthetic client');
   patch('../dist/index.html', '</body>', '<script type="module" src="/probe.js"></script></body>');
   writeFileSync(
     join(dist, 'probe.js'),

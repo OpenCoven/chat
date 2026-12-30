@@ -14,6 +14,10 @@ function releaseKeys(rfb: RFB) {
 }
 
 type DisplayProps = {
+  layout: RefObject<{ expanded: boolean; fit: boolean }>;
+  releaseInput: RefObject<() => void>;
+  cloud: boolean;
+  canControl: boolean;
   target: HTMLDivElement;
   client: RefObject<RFB | null>;
   name: string;
@@ -25,6 +29,10 @@ type DisplayProps = {
 
 export function ScreenDisplay({
   target,
+  layout,
+  releaseInput,
+  cloud,
+  canControl,
   client,
   name,
   viewOnly,
@@ -32,14 +40,17 @@ export function ScreenDisplay({
   disconnect,
   visible,
 }: DisplayProps) {
-  const [fit, setFit] = useState(true);
-  const [expanded, setExpanded] = useState(false);
+  const [fit, setFit] = useState(layout.current.fit);
+  const [expanded, setExpanded] = useState(layout.current.expanded);
   const dialog = useRef<HTMLDialogElement>(null);
   const frame = useRef<HTMLDivElement>(null);
+  const permission = useRef<HTMLButtonElement>(null);
   const toggle = useRef<HTMLInputElement>(null);
   const expand = useRef<HTMLButtonElement>(null);
 
-  const releaseInput = useRef(() => {});
+  useLayoutEffect(() => {
+    layout.current = { expanded, fit };
+  }, [expanded, fit, layout]);
   useLayoutEffect(() => {
     const canvas = target.querySelector('canvas');
     const rfb = client.current;
@@ -75,11 +86,12 @@ export function ScreenDisplay({
     window.addEventListener('blur', release);
     return () => {
       release();
+      releaseInput.current = () => {};
       for (const type of events) canvas.removeEventListener(type, track, true);
       canvas.removeEventListener('blur', release);
       window.removeEventListener('blur', release);
     };
-  }, [client, target]);
+  }, [client, target, releaseInput]);
 
   // Keep noVNC's own canvas, resize observer and pointer coordinates intact.
   // A modal dialog can escape the inspector's clipping and traps focus natively.
@@ -91,14 +103,14 @@ export function ScreenDisplay({
       releaseInput.current();
       target.remove();
     };
-  }, [target, expanded]);
+  }, [target, expanded, releaseInput]);
 
   useLayoutEffect(() => {
     if (!visible) {
       releaseInput.current();
       setExpanded(false);
     }
-  }, [visible]);
+  }, [visible, releaseInput]);
 
   useLayoutEffect(() => {
     const rfb = client.current;
@@ -117,7 +129,13 @@ export function ScreenDisplay({
       // before noVNC consumes the keystroke on its canvas.
       canvas.tabIndex = viewOnly ? -1 : 0;
     }
-  }, [client, target, viewOnly]);
+  }, [client, target, viewOnly, releaseInput]);
+  const previousMode = useRef(true);
+  useLayoutEffect(() => {
+    if (cloud && visible && previousMode.current && !viewOnly)
+      client.current?.focus?.({ preventScroll: true });
+    previousMode.current = viewOnly;
+  }, [client, cloud, viewOnly, visible]);
 
   useLayoutEffect(() => {
     // Moving the canvas can leave noVNC waiting for a deferred resize
@@ -157,19 +175,33 @@ export function ScreenDisplay({
     <>
       <div className="coven-screen-bar coven-screen-tools">
         {expanded ? <strong>{name}</strong> : null}
-        <label className="coven-screen-toggle">
-          <input
-            ref={toggle}
-            type="checkbox"
-            checked={viewOnly}
-            onChange={(event) => {
-              const next = event.target.checked;
-              setViewOnly(next);
-              if (!next) client.current?.focus?.({ preventScroll: true });
-            }}
-          />
-          View only
-        </label>
+        {cloud && viewOnly && !canControl ? (
+          <span className="coven-screen-hint">View only · Control unavailable</span>
+        ) : cloud ? (
+          <button
+            type="button"
+            className="fr-btn fr-btn--secondary fr-btn--sm"
+            ref={permission}
+            data-screen-permission={viewOnly ? 'view' : 'control'}
+            onClick={() => setViewOnly(!viewOnly)}
+          >
+            {viewOnly ? 'Request control' : 'Return to view only'}
+          </button>
+        ) : (
+          <label className="coven-screen-toggle">
+            <input
+              ref={toggle}
+              type="checkbox"
+              checked={viewOnly}
+              onChange={(event) => {
+                const next = event.target.checked;
+                setViewOnly(next);
+                if (!cloud && !next) client.current?.focus?.({ preventScroll: true });
+              }}
+            />
+            View only
+          </label>
+        )}
         <FamButton size="sm" onClick={disconnect}>
           Disconnect
         </FamButton>
@@ -217,7 +249,12 @@ export function ScreenDisplay({
           if (event.key === 'Escape') {
             event.preventDefault();
             releaseInput.current();
-            toggle.current?.focus();
+            (
+              (cloud ? permission : toggle).current ??
+              frame.current?.previousElementSibling?.querySelector<HTMLButtonElement>(
+                'button:enabled',
+              )
+            )?.focus();
           }
         }}
       />

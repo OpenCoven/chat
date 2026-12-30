@@ -268,7 +268,8 @@ for (const width of [480, 1440]) {
     await snapshot('inactive');
     await button('Reconnect').click();
     await expect(viewer).toContainText('Connected to Design desktop · view only');
-    const viewOnly = viewer.getByRole('checkbox', { name: 'View only' });
+    await snapshot('viewing');
+    const viewOnly = button('Return to view only');
     await canvas.click();
     await expect(canvas).toBeFocused();
     await page.keyboard.press('a');
@@ -278,7 +279,7 @@ for (const width of [480, 1440]) {
     expect(await screenRequests(page, 'screen_key')).toHaveLength(0);
     expect(await screenRequests(page, 'screen_click')).toHaveLength(0);
     await button('Expand').click();
-    await viewOnly.uncheck();
+    await button('Request control').click();
     await expect(canvas).toBeFocused();
     await expect(canvas).not.toHaveCSS('cursor', 'none');
     await canvas.click();
@@ -310,14 +311,14 @@ for (const width of [480, 1440]) {
     await canvas.hover();
     await page.mouse.down();
     await page.keyboard.down('c');
-    await viewOnly.evaluate((el: HTMLInputElement) => el.click());
-    await expect(viewOnly).toBeChecked();
+    await viewOnly.evaluate((el: HTMLButtonElement) => el.click());
+    await expect(button('Request control')).toBeVisible();
     await expect.poll(keys).toEqual([1, 0, 1, 0, 1, 0, 1, 0]);
     await expect.poll(buttons).toEqual([1, 0, 1, 0, 1, 0]);
     await expect(page.locator('#noVNC_mouse_capture_elem')).toBeHidden();
     await page.mouse.up();
     await page.keyboard.up('c');
-    await viewOnly.uncheck();
+    await button('Request control').click();
     await button('Send Escape').click();
     await expect.poll(keys).toEqual([1, 0, 1, 0, 1, 0, 1, 0, 1, 0]);
     await button('Actual size').click();
@@ -342,18 +343,28 @@ for (const width of [480, 1440]) {
     await snapshot('disconnected');
     await button('Reconnect').click();
     await expect(viewer).toContainText('Connected to Design desktop · view only');
-    await expect(viewOnly).toBeChecked();
+    await expect(button('Request control')).toBeVisible();
     await expect(button('Fit')).toHaveAttribute('aria-pressed', 'true');
     await button('Disconnect').click();
     await button('Back to screens').click();
+    await viewer.getByRole('button', { name: /Reference desktop/ }).click();
+    await button('Connect').click();
+    await expect(viewer).toContainText('Control unavailable');
+    await expect(button('Request control')).toHaveCount(0);
+    await snapshot('restricted');
     await button('Sign out').click();
+    await expect(canvas).toHaveCount(0);
     await expect(button('Sign in with WorkOS')).toBeEnabled();
     const requests = await screenRequests(page, 'coven_screen_connect');
     expect(requests.map((r) => r.args.url)).toEqual([
       'peer:studio',
       'cloud:design',
       'cloud:design',
+      'cloud:control:design',
       'cloud:design',
+      'cloud:control:design',
+      'cloud:design',
+      'cloud:reference',
     ]);
     await endJourney(page, problems, ['example-password']);
   });

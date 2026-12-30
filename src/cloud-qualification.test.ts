@@ -22,6 +22,7 @@ async function observeFrames(durationMs: number, pause: number, batch = 1, fold 
   };
   const original = vi.fn();
   const context = { drawImage: original, getImageData: image };
+  const surface = { getContext: () => context };
   const send = vi.fn();
   let folded = false;
   await runInNewContext(`(async ${declaration(probe, 'soak')})()`, {
@@ -42,7 +43,7 @@ async function observeFrames(durationMs: number, pause: number, batch = 1, fold 
       time += fold;
     },
     toggle: () => ({ checked: true }),
-    canvas: () => ({ getContext: () => context }),
+    canvas: () => surface,
     check: (ok: boolean) => {
       if (!ok) throw Error('gap');
     },
@@ -177,4 +178,75 @@ test('interruptions record only the signal and always run cleanup even if saving
   expect(save).toHaveBeenCalledOnce();
   expect(finish).toHaveBeenCalledOnce();
   expect(exit).toHaveBeenCalledWith(1);
+});
+
+test('revocation budget includes waiting for zero active streams', async () => {
+  for (const ms of [20000, 20001]) {
+    let time = 0;
+    const send = vi.fn();
+    const measure = runInNewContext(`(async ${declaration(probe, 'measureClosure')})`, {
+      performance: { now: () => time },
+      command: () => {
+        time += 100;
+      },
+      closed: () => {
+        time = ms;
+      },
+      send,
+      check: (ok: boolean) => {
+        if (!ok) throw Error('late');
+      },
+    });
+    if (ms === 20000) await measure('revoke');
+    else await expect(measure('revoke')).rejects.toThrow('late');
+    expect(send).toHaveBeenCalledWith('metric', { label: 'closed-revoke', ms });
+  }
+});
+
+test('hidden canvas draws cannot reset continuity or increase visible frame counts', async () => {
+  const last = await observeFrames(2500, 100, 1, 300);
+  expect(last?.[1]).toMatchObject({ gap: 500, changes: 21 });
+});
+
+test('visible reconnect timing excludes reporting and distinguishes measured cycles', async () => {
+  let time = 0;
+  const send = vi.fn(() => {
+    time += 800;
+  });
+  const connect = runInNewContext(`(async ${declaration(probe, 'connect')})`, {
+    phase: vi.fn(),
+    performance: { now: () => time },
+    send,
+    button: () => ({
+      click: () => {
+        time += 200;
+      },
+    }),
+    until: (fn: () => unknown) => fn(),
+    canvas: () => true,
+    toggle: () => ({ checked: true }),
+    visible: () => {
+      time += 300;
+      return true;
+    },
+    check: (ok: boolean) => expect(ok).toBe(true),
+  });
+  await connect('Reconnect', 17);
+  expect(send).toHaveBeenCalledWith('metric', { label: 'connected', ms: 200, cycle: 17 });
+  expect(send).toHaveBeenCalledWith('metric', { label: 'Reconnect visible', ms: 500, cycle: 17 });
+});
+
+test('renewal proof excludes prior activity and rejects stalls including the trailing interval', () => {
+  const progress = runInNewContext(`(${declaration(controller, 'renewalProgress')})`);
+  const at = (seconds: number, renewals: number, refreshes = renewals) => ({
+    at: seconds * 1000,
+    gateway: { renewals, refreshes },
+  });
+  expect(progress([at(0, 10), at(150, 11), at(300, 12), at(490, 12)])).toEqual({
+    renewals: { delta: 2, maxGapMs: 190000 },
+    refreshes: { delta: 2, maxGapMs: 190000 },
+  });
+  expect(() => progress([at(0, 10), at(150, 11, 10)])).toThrow();
+  expect(() => progress([at(0, 10), at(150, 11), at(1050, 11)])).toThrow();
+  expect(() => progress([at(0, 10), at(150, 9)])).toThrow();
 });

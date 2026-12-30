@@ -9,6 +9,7 @@ export type ScreenDevice = Readonly<{
   compatible: boolean;
 }>;
 export type CloudMachine = Readonly<{
+  canControl?: boolean;
   id: string;
   name: string;
   status: 'ready' | 'starting' | 'sleeping' | 'headless' | 'unavailable';
@@ -65,6 +66,7 @@ function destination(
 function machine(value: unknown): value is CloudMachine {
   return (
     destination(value) &&
+    (value.canControl === undefined || typeof value.canControl === 'boolean') &&
     (value.status === 'ready' ||
       value.status === 'starting' ||
       value.status === 'sleeping' ||
