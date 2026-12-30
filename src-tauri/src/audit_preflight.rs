@@ -484,7 +484,9 @@ fn verify_setup(
         .or_else(|| open_source(&path).ok())
         .filter(|file| file_id(file).is_ok());
     let (Some(cli), Some(ledger)) = (pinned, ledger) else {
-        return first.map(|_| ()).map_err(lasting);
+        return recover_busy(first, Duration::ZERO, |_| {
+            unreachable!("no time to look again")
+        });
     };
     let unchanged = || {
         if !cli.matches(program) {
@@ -843,6 +845,9 @@ esac
         fs::remove_file(&journal).unwrap();
         fs::write(&path, []).unwrap();
         assert_eq!(look(&mut || {}), Err(Database(UNVERIFIED)));
+        // With no time to look again, an empty database still reads as before.
+        let at_once = recover_busy(Err(EMPTY), Duration::ZERO, |_| unreachable!());
+        assert_eq!(at_once, Err(Database(UNVERIFIED)));
         // Running out of time on a journal doesn't turn it into a busy database.
         let late = recover_busy(Err(JOURNAL), Duration::from_secs(60), |_| {
             Err(Database(BUSY))
