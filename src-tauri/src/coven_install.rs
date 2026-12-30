@@ -174,10 +174,8 @@ fn tar_program(windows: bool) -> Option<PathBuf> {
 }
 
 fn run_tar(tar: &Path, args: &[&std::ffi::OsStr]) -> Result<String, String> {
-    let output = crate::coven_runtime::child_env::command(tar)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
+    use crate::coven_runtime::child_env;
+    let output = child_env::output(child_env::command(tar).args(args).stdin(Stdio::null()))
         .map_err(|_| "Coven could not be unpacked.")?;
     if !output.status.success() {
         return Err("Coven could not be unpacked.".into());
