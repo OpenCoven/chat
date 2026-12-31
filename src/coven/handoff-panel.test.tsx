@@ -1,0 +1,36 @@
+import { render, screen } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import type { CovenHandoff } from '../lib/coven-runtime';
+import { HandoffPanel } from './handoff-panel';
+
+const row: CovenHandoff = {
+  runId: 'run',
+  fromFamiliarId: 'a',
+  toFamiliarId: 'b',
+  fromSessionId: null,
+  toSessionId: null,
+  status: 'finished',
+  startedMs: 1000,
+};
+function props() {
+  return {
+    familiarId: 'a',
+    familiars: [
+      { id: 'a', name: 'Astra' },
+      { id: 'b', name: 'Bram' },
+    ],
+    listHandoffs: vi.fn().mockResolvedValue([row]),
+    refreshKey: 1,
+    onOpenChat: vi.fn(),
+    onAddResult: vi.fn(),
+  };
+}
+it('leaves history visible without offering to navigate to a removed familiar', async () => {
+  const data = props();
+  const view = render(<HandoffPanel {...data} />);
+  expect(await screen.findByText('To Bram')).toBeVisible();
+  view.rerender(<HandoffPanel {...data} familiars={data.familiars.slice(0, 1)} />);
+  expect(screen.getByText('To b')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Open .*chat/ })).toBeNull();
+  expect(screen.getByText('This familiar is no longer available.')).toBeVisible();
+});
