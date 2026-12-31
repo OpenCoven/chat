@@ -872,7 +872,7 @@ fn the_claude_version_is_reported_and_never_decides() {
 fn the_claude_version_belongs_to_the_coven_chat_installs() {
     // Moving the Coven pin means reading which Claude Code, computer and
     // descriptor that release runs missions with, then updating these.
-    assert_eq!(crate::coven_install::COVEN_VERSION, "0.5.3");
+    assert_eq!(crate::coven_install::COVEN_VERSION, "0.5.5");
     assert_eq!(CLAUDE_VERSION, "2.1.305");
     assert_eq!(
         claude_install(false),
