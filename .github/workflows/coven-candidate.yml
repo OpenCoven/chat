@@ -1,7 +1,7 @@
 # Checks a published OpenCoven Chat beside a Coven CLI that isn't published yet
 # (#1046, OpenCoven/coven#2284). A new Coven reaches people before the Chat
 # release that supports it, so the Chat they already have must keep using its own
-# qualified copy, refuse the newer daemon without losing anything, and still open
+# qualified copy, keep sending after the daemon upgrade, and still open
 # a database the newer Coven has changed.
 #
 # Each lane builds the named Coven commit from the public source, installs the
