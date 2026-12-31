@@ -759,6 +759,7 @@ function FamiliarAccess({
   }
   const all = familiar.projectAccess;
   // Keep labels stable as the list narrows.
+  const repeatedNames = repeatedLabels(all.map((project) => project.name));
   const ambiguousPaths = repeatedLabels(all.map((project) => homeRelative(project.path)));
   const writes = all.filter((project) => project.access === 'write').length;
   const needle = query.trim().normalize().toLowerCase();
@@ -846,7 +847,11 @@ function FamiliarAccess({
                   <CopyButton
                     className="coven-access-copy"
                     text={project.path}
-                    label={`Copy ${project.name} path`}
+                    label={
+                      repeatedNames.has(project.name)
+                        ? `Copy ${project.name} path: ${project.path}`
+                        : `Copy ${project.name} path`
+                    }
                   />
                 </li>
               ))}

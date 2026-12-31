@@ -176,3 +176,9 @@ it('does not collapse different project roots to the same displayed path', () =>
   fireEvent.change(field, { target: { value: '/home/lee' } });
   expect(screen.getByText('/home/lee/work')).toBeVisible();
 });
+it('distinguishes copy buttons with the same project name', () => {
+  renderAccessProjects();
+  expect(screen.getByRole('button', { name: 'Copy Shared path: /Users/alex/work' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Copy Shared path: /home/lee/work' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Copy Café path' })).toBeEnabled();
+});
