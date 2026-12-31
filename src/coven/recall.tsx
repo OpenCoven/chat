@@ -295,6 +295,7 @@ type EntryActions = Readonly<{
 
 const Entry = memo(function Entry({
   hit: result,
+  replacing,
   query,
   grouped,
   today,
@@ -305,6 +306,7 @@ const Entry = memo(function Entry({
   archived,
 }: {
   hit: Hit;
+  replacing: boolean;
   /** The search's words, marked in the excerpt. */
   query: string;
   /** Under a one-day heading (Today, Yesterday) the card shows only the time. */
@@ -354,6 +356,7 @@ const Entry = memo(function Entry({
     <article>
       <RowButton
         className="recall-hit"
+        disabled={replacing}
         data-result={resultKey(result)}
         onClick={() => actions.current.open(result)}
       >
@@ -883,6 +886,7 @@ export function Recall({
       <Entry
         key={editorKey(hit)}
         hit={hit}
+        replacing={pending && batch.offset === 0}
         query={query}
         grouped={grouped}
         today={today}

@@ -424,6 +424,31 @@ it('keeps the last results, dimmed, until the next search lands', async () => {
   expect(screen.getByRole('status')).toHaveTextContent('No results for “later”');
 });
 
+it('keeps an obsolete result visible but cannot open it during a replacement search', async () => {
+  const response = deferred();
+  await showRecall((q) => (q.action === 'search' && q.query ? response.promise : undefined));
+  const original = button(/Original decision/);
+  change(screen.getByRole('searchbox'), 'new');
+  fireEvent.click(original);
+  expect(requests('window')).toHaveLength(0);
+  await settle();
+  expect(original).toBeVisible();
+  expect(original).toBeDisabled();
+  await act(async () => response.resolve({ hits: [hit], more: false }));
+  expect(button(/Original decision/)).toBeEnabled();
+});
+
+it('keeps current results navigable during Load more', async () => {
+  const next = deferred();
+  await showRecall((q) =>
+    q.action !== 'search' ? undefined : q.offset ? next.promise : { hits: [hit], more: true },
+  );
+  fireEvent.click(loadMore());
+  await settle();
+  expect(button(/Original decision/)).toBeEnabled();
+  await act(async () => next.resolve({ hits: [], more: false }));
+});
+
 it('prevents double submissions and keeps edits on a failed memory save', async () => {
   const write = deferred();
   await showRecall((q) => (q.action === 'remember' ? write.promise : undefined));

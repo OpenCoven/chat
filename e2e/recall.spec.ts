@@ -328,6 +328,8 @@ for (const [width, reducedMotion] of [
       const hit = (name: string) => page.locator('.recall-hit', { hasText: `Archive ${name}` });
       const log = page.getByRole('log', { name: 'Messages' });
       const results = log.getByRole('button', { name: 'Results', exact: true });
+      // A replacement search may still be showing the previous rows.
+      await expect(hit('two')).toBeEnabled();
       await hit('two').focus();
       await page.keyboard.press('Enter');
 
