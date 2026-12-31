@@ -35,7 +35,7 @@ type MentionCompletionProps = Readonly<{
 function mentionToken(value: string, start: number, end: number) {
   if (start !== end) return null;
   const before = value.slice(0, start);
-  const trigger = /(?:^|[\s([{"'])([@#])(\{?)([^@#{}\n]*)$/u.exec(before);
+  const trigger = /(?:^|[\s\p{Ps}\p{Pi}"'])([@#])(\{?)([^@#{}\n]*)$/u.exec(before);
   if (!trigger || /^\s/u.test(trigger[3] ?? '')) return null;
   const marker = trigger[1] ?? '';
   const brace = trigger[2] ?? '';
@@ -43,7 +43,11 @@ function mentionToken(value: string, start: number, end: number) {
   const from = start - marker.length - brace.length - query.length;
   // A finished visible reference is never an autocomplete token, even inside its name.
   if (brace && /^[^{}\n]*\}/u.test(value.slice(start))) return null;
-  const tail = /^[^\s{}@#]*/u.exec(value.slice(start))?.[0] ?? '';
+  // Replace the remainder of a partially typed name, preserving sentence punctuation.
+  const tail = (/^[^\s{}@#]*/u.exec(value.slice(start))?.[0] ?? '').replace(
+    /[\p{Pe}\p{Pf}"'.,;:!?…]+$/u,
+    '',
+  );
   return { start: from, end: start + tail.length, query: `${marker}${query}` };
 }
 

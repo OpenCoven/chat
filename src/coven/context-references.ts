@@ -85,6 +85,6 @@ export function insertContextReference(
   const to = Math.max(from, Math.min(end, draft.length));
   const before = draft.slice(0, from);
   const after = draft.slice(to);
-  const insertion = `${before && !/\s$/.test(before) ? ' ' : ''}${reference.text}${!after || !/^\s/.test(after) ? ' ' : ''}`;
+  const insertion = `${before && !/[\s\p{Ps}\p{Pi}"']$/u.test(before) ? ' ' : ''}${reference.text}${!after || !/^[\s\p{Pe}\p{Pf}"'.,;:!?…]/u.test(after) ? ' ' : ''}`;
   return { value: before + insertion + after, caret: before.length + insertion.length };
 }
