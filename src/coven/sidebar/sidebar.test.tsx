@@ -56,6 +56,11 @@ function resizable(start: number) {
 
 const shell = () => document.querySelector('.coven-chat');
 const sidebar = () => screen.getByRole('complementary', { name: 'Familiars sidebar' });
+const search = () => screen.getByRole('searchbox', { name: 'Search familiars' });
+const rows = () =>
+  [...document.querySelectorAll('button.coven-agent-row')].map((row) =>
+    row.getAttribute('aria-label'),
+  );
 
 beforeEach(() => localStorage.clear());
 afterEach(() => vi.unstubAllGlobals());
@@ -108,5 +113,47 @@ describe('the pin', () => {
     expect(localStorage.getItem(PREFERENCES_KEY)).toBeNull();
     fireEvent.click(pin());
     expect(JSON.parse(localStorage.getItem(PREFERENCES_KEY) ?? '{}').sidebarPinned).toBe(true);
+  });
+});
+
+describe('a search', () => {
+  const type = (value: string) => fireEvent.change(search(), { target: { value } });
+
+  it('ends once a familiar is chosen, so the folded column shows everyone again', () => {
+    const p = props();
+    render(<ChatLayout {...p} />);
+    type('bra');
+    expect(rows()).toEqual(['Bram']);
+    fireEvent.click(screen.getByRole('button', { name: 'Bram' }));
+    expect(p.onFamiliar).toHaveBeenCalledWith('b');
+    expect(search()).toHaveValue('');
+    expect(rows()).toEqual(['Astra', 'Bram', 'Cass']);
+  });
+
+  it('ends when Enter opens the first match', () => {
+    render(<ChatLayout {...props()} />);
+    type('cas');
+    fireEvent.keyDown(search(), { key: 'Enter' });
+    expect(search()).toHaveValue('');
+    expect(rows()).toHaveLength(3);
+  });
+
+  it('no longer hides familiars from Cmd/Ctrl+[ and ] after a choice', () => {
+    const p = props();
+    const view = render(<ChatLayout {...p} />);
+    type('bra');
+    fireEvent.click(screen.getByRole('button', { name: 'Bram' }));
+    view.rerender(<ChatLayout {...p} familiarId="b" />);
+    fireEvent.keyDown(window, { key: ']', code: 'BracketRight', metaKey: true });
+    expect(p.onFamiliar).toHaveBeenLastCalledWith('c');
+  });
+
+  it('keeps its matches while Cmd/Ctrl+] steps through them', () => {
+    const p = props();
+    const view = render(<ChatLayout {...p} />);
+    type('a');
+    view.rerender(<ChatLayout {...p} familiarId="b" />);
+    fireEvent.keyDown(window, { key: ']', code: 'BracketRight', metaKey: true });
+    expect(search()).toHaveValue('a');
   });
 });

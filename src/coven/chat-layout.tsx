@@ -1414,7 +1414,12 @@ export function ChatLayout(props: ChatLayoutProps) {
     setSettings((open) => open ?? 'general');
   }, []);
   useSettingsShortcut(onSettingsShortcut);
+  /** Picking a familiar from the list answers the search that found it. */
   function chooseFamiliar(id: string) {
+    setQuery('');
+    showFamiliar(id);
+  }
+  function showFamiliar(id: string) {
     props.onFamiliar(id);
     setComposerFocus((previous) => ({
       id,
@@ -1953,7 +1958,7 @@ export function ChatLayout(props: ChatLayoutProps) {
     const at = agents.findIndex((item) => item.id === props.familiarId);
     const next = at < 0 ? (direction > 0 ? 0 : agents.length - 1) : at + direction;
     const target = agents[next];
-    if (target) chooseFamiliar(target.id);
+    if (target) showFamiliar(target.id);
   });
   function rowButtons() {
     return Array.from(
