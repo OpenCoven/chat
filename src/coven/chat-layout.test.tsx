@@ -3733,6 +3733,16 @@ describe('find in the conversation', () => {
     expect(view.container.querySelector('.coven-find-count')).toHaveTextContent('3 of 4');
   });
 
+  it('matches equivalent Unicode forms in the transcript, tool output and familiar filter', () => {
+    const blocks = [
+      { kind: 'message' as const, message: { id: 'x', role: 'user' as const, text: 'café' } },
+      { kind: 'tools' as const, id: 'y', rows: [{ name: 'List', args: '', result: 'CAFÉ' }] },
+    ];
+    expect(findMatches(blocks, 'café').map((hit) => hit.id)).toEqual(['x', 'y#0']);
+    expect(findMatches(blocks, 'café').map((hit) => hit.id)).toEqual(['x', 'y#0']);
+    expect(matchesFamiliar({ id: 'a', name: 'José' }, 'José')).toBe(true);
+  });
+
   it('matches message text and tool calls, case-insensitively, oldest first', () => {
     const blocks = [
       { kind: 'message' as const, message: messages[0] as (typeof messages)[0] },

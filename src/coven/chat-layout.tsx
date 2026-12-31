@@ -453,10 +453,10 @@ export function matchesFamiliar(
   item: Readonly<{ name: string; id: string; description?: string | undefined }>,
   query: string,
 ): boolean {
-  const needle = query.trim().toLowerCase();
+  const needle = query.trim().normalize().toLowerCase();
   if (!needle) return true;
   return [item.name, item.id, item.description ?? ''].some((field) =>
-    field.toLowerCase().includes(needle),
+    field.normalize().toLowerCase().includes(needle),
   );
 }
 
@@ -924,17 +924,17 @@ export function findMatches(
   blocks: readonly TranscriptBlockData[],
   query: string,
 ): readonly FindMatch[] {
-  const needle = query.trim().toLowerCase();
+  const needle = query.trim().normalize().toLowerCase();
   if (!needle) return [];
   const hits: FindMatch[] = [];
   for (const block of blocks) {
     if (block.kind === 'message') {
-      if (block.message.text.toLowerCase().includes(needle))
+      if (block.message.text.normalize().toLowerCase().includes(needle))
         hits.push({ id: block.message.id, group: block.message.id });
       continue;
     }
     for (const [index, row] of block.rows.entries()) {
-      const text = `${row.name} ${row.args} ${row.result ?? ''}`.toLowerCase();
+      const text = `${row.name} ${row.args} ${row.result ?? ''}`.normalize().toLowerCase();
       if (text.includes(needle))
         hits.push({ id: row.id ?? `${block.id}#${index}`, group: block.id });
     }
