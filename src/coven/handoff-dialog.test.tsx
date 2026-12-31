@@ -259,3 +259,31 @@ describe('Handoffs tab', () => {
     expect(screen.getByText('Chat closed before it finished')).toBeInTheDocument();
   });
 });
+
+function reviewDraft() {
+  const props = {
+    from: { id: 'astra', name: 'Astra' },
+    familiars,
+    initialBrief: 'Keep my brief.',
+    onSend: vi.fn(),
+    onClose: vi.fn(),
+  };
+  const view = render(<HandoffDialog {...props} />);
+  fireEvent.click(screen.getByRole('radio', { name: /Cody/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Review handoff' }));
+  return { props, view };
+}
+
+it('keeps the brief and provides a way back if the selected receiver disappears', () => {
+  const { props, view } = reviewDraft();
+  view.rerender(
+    <HandoffDialog {...props} familiars={familiars.filter((item) => item.id !== 'cody')} />,
+  );
+  expect(screen.getByRole('button', { name: 'Send handoff' })).toBeDisabled();
+  expect(screen.getByText(/no longer available/)).toBeVisible();
+  expect(screen.getByText(/Keep my brief/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect(screen.getByLabelText('Brief')).toHaveValue('Keep my brief.');
+  expect(screen.getByRole('radio', { name: /Sage/ })).toHaveFocus();
+  expect(props.onSend).not.toHaveBeenCalled();
+});

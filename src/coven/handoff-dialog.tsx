@@ -54,6 +54,10 @@ export function HandoffDialog({
   const limitId = useId();
   const candidates = familiars.filter((familiar) => familiar.id !== from.id);
   const receiver = candidates.find((familiar) => familiar.id === to);
+  const unavailable =
+    !receiver && step === 'review'
+      ? 'This familiar is no longer available. Go back and choose another recipient.'
+      : undefined;
   const bytes = briefBytes(brief);
   const tooLong = bytes > HANDOFF_PROMPT_LIMIT_BYTES;
   const ready = Boolean(receiver) && brief.trim().length > 0 && !tooLong;
@@ -98,7 +102,7 @@ export function HandoffDialog({
             if (ready) setStep('review');
             return;
           }
-          if (!receiver || blocked) return;
+          if (!receiver || blocked || !ready) return;
           onSend(receiver.id, brief);
           close();
         }}
@@ -109,7 +113,9 @@ export function HandoffDialog({
           description={
             step === 'choose'
               ? 'Choose a familiar and write a brief. Bring their reply back from Handoffs.'
-              : `This is exactly what ${receiver ? displayName(receiver) : 'they'} will get, in their own chat.`
+              : receiver
+                ? `This is exactly what ${displayName(receiver)} will get, in their own chat.`
+                : 'Your brief is still here.'
           }
         />
         {step === 'choose' ? (
@@ -183,13 +189,14 @@ export function HandoffDialog({
           <DialogBody>
             <dl className="coven-handoff-summary">
               <dt>To</dt>
-              <dd>{receiver ? `${displayName(receiver)} (${receiver.id})` : ''}</dd>
+              <dd>{receiver ? `${displayName(receiver)} (${receiver.id})` : to}</dd>
               <dt>From</dt>
               <dd>{`${from.name}’s chat`}</dd>
             </dl>
             <pre className="coven-handoff-preview" data-handoff-focus tabIndex={-1}>
-              {receiver ? handoffPrompt(from.name, from.id, brief) : ''}
+              {handoffPrompt(from.name, from.id, brief)}
             </pre>
+            {unavailable ? <Notice tone="warning" title={unavailable} role="status" /> : null}
             {blocked ? <Notice tone="warning" title={blocked} role="status" /> : null}
           </DialogBody>
         )}
@@ -208,7 +215,7 @@ export function HandoffDialog({
               <FamButton variant="ghost" onClick={() => setStep('choose')}>
                 Back
               </FamButton>
-              <FamButton variant="primary" type="submit" disabled={Boolean(blocked)}>
+              <FamButton variant="primary" type="submit" disabled={!ready || Boolean(blocked)}>
                 Send handoff
               </FamButton>
             </>
