@@ -652,8 +652,7 @@ cancel, a time limit, a failed run or a Coven restart while the mission was runn
 keeps that familiar's place in that project, and has no command yet that frees it. Use another
 project, or another familiar, for the next mission.
 
-*Can't check* means Chat can't reach Coven right now. The card names the state it last saw and
-says that may be out of date. Chat keeps asking.
+*Can't check* means Chat can’t confirm the current state. The card names the last state it saw, if any, and says it may be out of date. Chat keeps asking when it can’t reach Coven. If automatic updates stop, choose **Check again** to resume them. Chat can follow four running missions at a time, so you may need to wait for another to finish.
 
 A mission sent in the older `r0-read.1` format still opens, and its card names that format.
 

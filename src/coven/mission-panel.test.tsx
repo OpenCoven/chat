@@ -755,6 +755,51 @@ describe('Missions tab errors', () => {
     },
   );
 
+  it('marks the last live state when updates stop and resumes after Check again', async () => {
+    let push!: (answer: MissionAnswer) => void;
+    const raw = 'Chat follows four running missions at a time';
+    const running = { ...queued(), state: 'running', revision: 2 };
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'committed' }]),
+      get: vi.fn().mockResolvedValue({ kind: 'view', mission: running }),
+      watch: vi
+        .fn()
+        .mockRejectedValueOnce(new Error(raw))
+        .mockImplementation((_id, update) => {
+          push = update;
+          return new Promise<void>(() => {});
+        }),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    expect(await screen.findByText('Can’t check')).toBeVisible();
+    expect(screen.getByText(/last seen as “Running”/)).toHaveTextContent('Check again');
+    expect(screen.getByText(raw)).not.toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(await screen.findByText('Running')).toBeVisible();
+    expect(screen.queryByText(raw)).toBeNull();
+    expect(api.watch).toHaveBeenCalledTimes(2);
+    act(() => push({ kind: 'view', mission: view({ revision: 3 }) }));
+    expect(screen.getByText('Couldn’t run')).toBeVisible();
+  });
+
+  it('does not promise automatic checks after a watch fails before receipt', async () => {
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'sending' }]),
+      get: vi
+        .fn()
+        .mockResolvedValueOnce({ kind: 'checking', missionId: ID })
+        .mockResolvedValueOnce({ kind: 'view', mission: view() }),
+      watch: vi.fn().mockRejectedValue(new Error('Watch unavailable')),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    expect(await screen.findByText('Can’t check')).toBeVisible();
+    expect(screen.getByText(/hasn’t confirmed receipt/)).toHaveTextContent('Check again');
+    expect(screen.queryByText(/will keep asking/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(await screen.findByText('Couldn’t run')).toBeVisible();
+    expect(api.watch).toHaveBeenCalledOnce();
+  });
+
   it('prepare fails: one alert with the heading, raw text hidden behind "Technical details"', async () => {
     const api = client({ prepare: vi.fn().mockRejectedValue(new Error(PREPARE_RAW)) });
     render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
