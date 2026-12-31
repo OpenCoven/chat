@@ -373,6 +373,14 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
 
   // All cards in this panel depend on the same selected Coven store.
   const ownerGeneration = useRef(0);
+  // A late submit, cancel or refresh must not start a watch after teardown.
+  // The host replaces any live watch for the same mission, even on a new tab.
+  // Keep this separate from the list effect, which also restarts on retry.
+  useEffect(() => {
+    return () => {
+      ownerGeneration.current += 1;
+    };
+  }, []);
   const pendingReads = useRef(new Set<string>());
   // The saved missions in the host's order. One sent since isn't in it.
   const order = useRef<string[]>([]);

@@ -690,6 +690,71 @@ describe('Missions tab errors', () => {
     return { promise, resolve };
   }
 
+  it('does not replace a reopened mission watch with a late submission from the previous tab', async () => {
+    const submission = deferred<MissionAnswer>();
+    let push!: (answer: MissionAnswer) => void;
+    const api = client({
+      list: vi
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockResolvedValue([{ missionId: ID, phase: 'committed' }]),
+      submit: vi.fn().mockReturnValue(submission.promise),
+      get: vi.fn().mockResolvedValue({ kind: 'view', mission: queued() }),
+      watch: vi.fn((_id: string, update: (answer: MissionAnswer) => void) => {
+        push = update;
+        return new Promise<void>(() => {});
+      }),
+    });
+    const first = render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    await compose();
+    fireEvent.click(screen.getByRole('button', { name: 'Send mission' }));
+    expect(api.submit).toHaveBeenCalledOnce();
+    first.unmount();
+
+    const second = render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    await screen.findByText('Waiting to start');
+    expect(api.watch).toHaveBeenCalledOnce();
+    await act(async () => submission.resolve({ kind: 'checking', missionId: ID }));
+    expect(api.watch).toHaveBeenCalledOnce();
+    act(() => push({ kind: 'view', mission: view() }));
+    expect(screen.getByText('Couldn’t run')).toBeVisible();
+    second.unmount();
+    expect(api.stopWatch).toHaveBeenCalledOnce();
+  });
+
+  it.each(['cancel', 'check'] as const)(
+    'does not restart a watch for a late %s answer after leaving Missions',
+    async (action) => {
+      const pending = deferred<MissionAnswer>();
+      const api = client({
+        list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'committed' }]),
+        get: vi
+          .fn()
+          .mockResolvedValueOnce(
+            action === 'cancel'
+              ? { kind: 'view', mission: queued() }
+              : { kind: 'checking', missionId: ID },
+          )
+          .mockReturnValue(pending.promise),
+        cancel: vi.fn().mockReturnValue(pending.promise),
+        watch: vi.fn(() => new Promise<void>(() => {})),
+      });
+      const panel = render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+      if (action === 'cancel') {
+        fireEvent.click(await screen.findByRole('button', { name: 'Cancel mission' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel mission' }));
+        expect(api.cancel).toHaveBeenCalledOnce();
+      } else {
+        fireEvent.click(await screen.findByRole('button', { name: 'Check again' }));
+        expect(api.get).toHaveBeenCalledTimes(2);
+      }
+      panel.unmount();
+      expect(api.stopWatch).toHaveBeenCalledWith(ID);
+      await act(async () => pending.resolve({ kind: 'checking', missionId: ID }));
+      expect(api.watch).toHaveBeenCalledOnce();
+    },
+  );
+
   it('prepare fails: one alert with the heading, raw text hidden behind "Technical details"', async () => {
     const api = client({ prepare: vi.fn().mockRejectedValue(new Error(PREPARE_RAW)) });
     render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
