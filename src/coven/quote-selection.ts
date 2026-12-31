@@ -53,7 +53,7 @@ export type QuoteResult =
 export function appendQuote(draft: string, passage: string, promptLimit: number): QuoteResult {
   const lines = quoteLines(passage);
   if (!lines) return { kind: 'empty' };
-  const separator = !draft || draft.endsWith('\n\n') ? '' : draft.endsWith('\n') ? '\n' : '\n\n';
+  const separator = !draft || /\n\r?\n$/.test(draft) ? '' : draft.endsWith('\n') ? '\n' : '\n\n';
   const insertion = `${separator}${lines}\n\n`;
   const bytes = utf8.encode(insertion).length;
   if (bytes > QUOTE_LIMIT_BYTES) return { kind: 'too-long', bytes };
