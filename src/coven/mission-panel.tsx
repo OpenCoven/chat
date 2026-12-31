@@ -25,6 +25,7 @@ import './mission-panel.css';
  * state shown is Coven's; nothing is inferred or simulated here.
  */
 
+const DEFAULT_TIME_LIMIT = 10;
 const TIME_LIMITS = [5, 10, 15, 30, 60] as const;
 const STATEMENT_LIMIT = 200;
 const PROMPT_LIMIT = 32 * 1024;
@@ -323,7 +324,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
   const projects = familiar.projectAccess ?? [];
   const [project, setProject] = useState(projects[0]?.path ?? '');
   const [scopes, setScopes] = useState<MissionScope[]>([]);
-  const [timeLimit, setTimeLimit] = useState<number>(10);
+  const [timeLimit, setTimeLimit] = useState<number>(DEFAULT_TIME_LIMIT);
   const [reviewing, setReviewing] = useState(false);
   const reviewPanel = useRef<HTMLElement>(null);
   const titleInput = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
@@ -931,6 +932,8 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
                   setStatement('');
                   setPrompt('');
                   setScopes([]);
+                  setProject(projects[0]?.path ?? '');
+                  setTimeLimit(DEFAULT_TIME_LIMIT);
                   setComposing(false);
                   requestAnimationFrame(() => document.getElementById(`${id}-new`)?.focus());
                 }}

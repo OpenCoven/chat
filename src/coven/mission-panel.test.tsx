@@ -853,6 +853,36 @@ describe('Missions tab errors', () => {
     expect(await screen.findByLabelText('Title')).toHaveValue('');
   });
 
+  it('keeps project and timeout through Edit but discards them on Cancel', async () => {
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+    });
+    const { rerender } = render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New mission' }));
+    const project = () => screen.getByLabelText('Project folder');
+    const limit = () => screen.getByRole('combobox', { name: 'Time limit' });
+    fireEvent.change(project(), { target: { value: '/work/temporary' } });
+    fireEvent.change(limit(), { target: { value: '60' } });
+    await compose();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(project()).toHaveValue('/work/temporary');
+    expect(limit()).toHaveValue('60');
+    expect(screen.getByRole('button', { name: 'Remove README.md' })).toBeVisible();
+
+    const updated = {
+      ...familiar,
+      projectAccess: [{ name: 'Docs', path: '/work/docs', access: 'read' as const }],
+    };
+    rerender(<MissionPanel familiar={updated} name="Sage" missions={api} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New mission' }));
+    expect(project()).toHaveValue('/work/docs');
+    expect(limit()).toHaveValue('10');
+    expect(screen.getByLabelText('What should Sage look into?')).toHaveValue('');
+    expect(screen.queryByRole('button', { name: 'Remove README.md' })).toBeNull();
+    expect(api.submit).not.toHaveBeenCalled();
+  });
+
   it('says what is still missing before Review, and counts the title near its limit', async () => {
     render(<MissionPanel familiar={familiar} name="Sage" missions={client()} />);
     const title = await screen.findByLabelText('Title');
