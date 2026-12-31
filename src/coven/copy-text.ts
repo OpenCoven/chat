@@ -4,7 +4,10 @@
  * webview that withholds it. A `false` is shown to the reader as a failure,
  * never as "Copied".
  */
-export async function copyText(text: string): Promise<boolean> {
+export async function copyText(
+  text: string,
+  stillCurrent: () => boolean = () => true,
+): Promise<boolean> {
   try {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(text);
@@ -13,6 +16,8 @@ export async function copyText(text: string): Promise<boolean> {
   } catch {
     // Fall through to the legacy path.
   }
+  // A delayed denial must not replace a newer copy via the fallback.
+  if (!stillCurrent()) return false;
   if (typeof document === 'undefined' || typeof document.execCommand !== 'function') return false;
   const host = document.createElement('textarea');
   host.value = text;

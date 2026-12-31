@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { cx, FamIconButton } from '../design/familiars-ui';
 import { copyText } from './copy-text';
 import './copy-button.css';
@@ -24,6 +24,14 @@ export function CopyButton({
   className?: string;
 }) {
   const [state, setState] = useState<CopyState>('idle');
+  const attempt = useRef(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Changing the source invalidates the previous operation without remounting the focused button.
+  useLayoutEffect(() => {
+    setState('idle');
+    return () => {
+      attempt.current += 1;
+    };
+  }, [text, label]);
   useEffect(() => {
     if (state === 'idle') return;
     const timer = setTimeout(() => setState('idle'), SETTLE_MS);
@@ -39,7 +47,11 @@ export function CopyButton({
       className={cx('coven-copy', className)}
       data-state={state}
       onClick={() => {
-        void copyText(text).then((ok) => setState(ok ? 'copied' : 'failed'));
+        const id = ++attempt.current;
+        const current = () => id === attempt.current;
+        void copyText(text, current).then((ok) => {
+          if (current()) setState(ok ? 'copied' : 'failed');
+        });
       }}
     >
       <span className="coven-sr-only" aria-live="polite">
