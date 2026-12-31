@@ -42,3 +42,13 @@ it('reopens an incomplete edit as a blank invalid field instead of displaying Na
   expect(field).toHaveValue('24');
   expect(field).not.toHaveAttribute('aria-invalid');
 });
+it.each([1e25, 12345678901234567000, Number.POSITIVE_INFINITY])(
+  'reopens a number too long to keep (%s) as a blank invalid field, not another number',
+  (initial) => {
+    render(<Budget initial={initial} />);
+    const field = screen.getByLabelText('Model rounds');
+    expect(field).toHaveValue('');
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveAccessibleDescription(/whole number/);
+  },
+);

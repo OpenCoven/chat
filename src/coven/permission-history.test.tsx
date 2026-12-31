@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { PermissionLogEntry } from '../lib/coven-runtime';
 import { DEFAULT_PREFERENCES } from './preferences';
@@ -54,4 +54,16 @@ it('puts the scrollable permission history in keyboard order', async () => {
   const list = await screen.findByRole('list', { name: 'Permission log, newest first' });
   list.focus();
   expect(list).toHaveFocus();
+});
+it.each([
+  ['works', vi.fn().mockRejectedValueOnce(new Error('Busy')).mockResolvedValue([])],
+  ['fails again', vi.fn().mockRejectedValue(new Error('Busy'))],
+])('keeps the keyboard in Settings when a retry %s', async (_, read) => {
+  render(access(read));
+  const retry = await screen.findByRole('button', { name: 'Retry permission log' });
+  retry.focus();
+  fireEvent.click(retry);
+  await waitFor(() => expect(screen.queryByText('Reading the log…')).toBeNull());
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement);
 });

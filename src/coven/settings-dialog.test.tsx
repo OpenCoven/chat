@@ -129,7 +129,7 @@ describe('Settings › Model with Antigravity', () => {
   });
 });
 
-function renderAccessProjects() {
+function renderAccessProjects(names: string[] = []) {
   const projectAccess = [
     '/Users/alex/work',
     '/home/lee/work',
@@ -140,7 +140,7 @@ function renderAccessProjects() {
     '/src/d',
   ].map((path, i) => ({
     path,
-    name: i < 2 ? 'Shared' : i === 2 ? 'Café' : path,
+    name: names[i] ?? (i < 2 ? 'Shared' : i === 2 ? 'Café' : path),
     access: 'read' as const,
   }));
   render(
@@ -191,4 +191,11 @@ it('announces the filtered count independently of declared totals', () => {
   expect(count).toHaveTextContent('0 of 7 projects');
   fireEvent.change(field, { target: { value: '' } });
   expect(count).toBeEmptyDOMElement();
+});
+it('distinguishes copy buttons whose names only look the same', () => {
+  renderAccessProjects(['Caf\u00e9', 'Cafe\u0301', 'Other']);
+  const labels = screen
+    .getAllByRole('button', { name: /^Copy Caf/ })
+    .map((button) => button.getAttribute('aria-label')?.normalize());
+  expect(new Set(labels).size).toBe(2);
 });
