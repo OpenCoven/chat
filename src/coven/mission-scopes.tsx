@@ -42,7 +42,8 @@ export function ScopeText({ scope }: { scope: MissionScope }) {
 }
 
 function message(reason: unknown): string {
-  return reason instanceof Error ? reason.message : String(reason);
+  const detail = reason instanceof Error ? reason.message : String(reason ?? '');
+  return detail.trim() || 'Could not list this folder.';
 }
 
 type Props = {
@@ -58,7 +59,8 @@ type Props = {
 export function MissionScopes({ familiarId, name, project, scopes, onChange, missions }: Props) {
   const id = useId();
   const [open, setOpen] = useState(false);
-  const [folder, setFolder] = useState('');
+  const [location, setLocation] = useState({ folder: '' });
+  const { folder } = location;
   const [listing, setListing] = useState<ReadableFolder>();
   const [error, setError] = useState('');
   const [typed, setTyped] = useState('');
@@ -71,7 +73,7 @@ export function MissionScopes({ familiarId, name, project, scopes, onChange, mis
     setListing(undefined);
     setError('');
     void missions
-      .readable(familiarId, project, folder)
+      .readable(familiarId, project, location.folder)
       .then((value) => {
         if (alive) setListing(value);
       })
@@ -81,9 +83,10 @@ export function MissionScopes({ familiarId, name, project, scopes, onChange, mis
     return () => {
       alive = false;
     };
-  }, [open, familiarId, project, folder, missions]);
+  }, [open, familiarId, project, location, missions]);
 
   const has = (path: string) => scopes.some((scope) => scope.path === path);
+  const duplicate = has(typed.trim());
   const full = scopes.length >= SCOPE_LIMIT;
   function add(path: string, recursive: boolean) {
     if (!path || full || has(path)) return;
@@ -94,16 +97,23 @@ export function MissionScopes({ familiarId, name, project, scopes, onChange, mis
     });
   }
   function remove(path: string) {
+    const index = scopes.findIndex((scope) => scope.path === path);
     onChange(scopes.filter((scope) => scope.path !== path));
-    requestAnimationFrame(() => document.getElementById(`${id}-choose`)?.focus());
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return;
+      const next =
+        document.getElementById(`${id}-remove-${index}`) ??
+        document.getElementById(`${id}-remove-${index - 1}`);
+      (next ?? document.getElementById(`${id}-choose`))?.focus();
+    });
   }
   function go(next: string) {
-    setFolder(next);
+    setLocation({ folder: next });
     browser.current?.focus();
   }
   function addTyped(recursive: boolean) {
     const path = typed.trim();
-    if (!path) return;
+    if (!path || full || duplicate) return;
     add(path, recursive);
     setTyped('');
     document.getElementById(`${id}-typed`)?.focus();
@@ -118,7 +128,7 @@ export function MissionScopes({ familiarId, name, project, scopes, onChange, mis
       </span>
       {scopes.length ? (
         <ul className="coven-scopes-chosen" aria-label="Files and folders to read">
-          {scopes.map((scope) => (
+          {scopes.map((scope, index) => (
             <li key={scope.path}>
               <Icon name={scope.recursive ? 'folder-open' : 'file-text'} size={14} />
               <span className="coven-scopes-path">
@@ -127,6 +137,7 @@ export function MissionScopes({ familiarId, name, project, scopes, onChange, mis
               <FamIconButton
                 icon="x"
                 size="xs"
+                id={`${id}-remove-${index}`}
                 label={`Remove ${scope.path}`}
                 onClick={() => remove(scope.path)}
               />
@@ -172,7 +183,12 @@ export function MissionScopes({ familiarId, name, project, scopes, onChange, mis
             </span>
           </div>
           {error ? (
-            <output className="fr-field-hint">{error}</output>
+            <div>
+              <output className="fr-field-hint">{error}</output>
+              <FamButton size="sm" onClick={() => go(folder)}>
+                Retry listing
+              </FamButton>
+            </div>
           ) : !listing ? (
             <ThinkingIndicator label="Listing files…" />
           ) : listing.entries.length === 0 ? (
@@ -237,17 +253,20 @@ export function MissionScopes({ familiarId, name, project, scopes, onChange, mis
                   }}
                 />
               </Field>
+              {duplicate ? (
+                <output className="fr-field-hint">This path is already selected.</output>
+              ) : null}
               <div className="coven-missions-actions">
                 <FamButton
                   size="sm"
-                  disabled={!typed.trim() || full}
+                  disabled={!typed.trim() || full || duplicate}
                   onClick={() => addTyped(false)}
                 >
                   Add file
                 </FamButton>
                 <FamButton
                   size="sm"
-                  disabled={!typed.trim() || full}
+                  disabled={!typed.trim() || full || duplicate}
                   onClick={() => addTyped(true)}
                 >
                   Add folder
