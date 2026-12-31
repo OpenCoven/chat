@@ -1560,9 +1560,18 @@ export function ChatLayout(props: ChatLayoutProps) {
     const block = (event: DragEvent) => {
       if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
     };
+    // A drop outside the thread, a cancelled drag or loss of the window
+    // can end the gesture without a matching leave for each entered node.
+    const clear = () => setDragDepth(0);
+    window.addEventListener('drop', clear, true);
+    window.addEventListener('dragend', clear, true);
+    window.addEventListener('blur', clear);
     window.addEventListener('dragover', block);
     window.addEventListener('drop', block);
     return () => {
+      window.removeEventListener('drop', clear, true);
+      window.removeEventListener('dragend', clear, true);
+      window.removeEventListener('blur', clear);
       window.removeEventListener('dragover', block);
       window.removeEventListener('drop', block);
     };
@@ -1579,8 +1588,8 @@ export function ChatLayout(props: ChatLayoutProps) {
       event.preventDefault();
       event.dataTransfer.dropEffect = canRequestAttachment ? 'copy' : 'none';
     },
-    onDragLeave: (event: ReactDragEvent) => {
-      if (!hasFiles(event)) return;
+    onDragLeave: () => {
+      // Some webviews clear DataTransfer.types before dispatching dragleave.
       setDragDepth((depth) => Math.max(0, depth - 1));
     },
     onDrop: (event: ReactDragEvent) => {
