@@ -485,4 +485,22 @@ describe('agent doctor local evidence', () => {
       }
     },
   );
+
+  test('keeps local evidence when the runtime policy cannot be parsed', () => {
+    const root = mkdtempSync(join(tmpdir(), 'doctor-runtime-'));
+    try {
+      writeFileSync(join(root, 'runtime-compatibility.json'), '{ broken');
+      const report = local((args) => (args[0] === 'status' ? '' : null), root);
+      expect(report.checkout.dirty).toBe(false);
+      expect(report.runtime.installer.status).toBe('unknown');
+      expect(formatDoctor(report)).toContain('Cannot parse runtime-compatibility.json');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  test('an unknown installer pin is not a missing release named vnull', () => {
+    const report = assessRuntime({ chatSha: 'a'.repeat(40), installerPin: null, releases: [] });
+    expect(report.published.status).toBe('unknown');
+    expect(report.published.detail).not.toContain('vnull');
+  });
 });

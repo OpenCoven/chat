@@ -17,8 +17,9 @@ export function assessRuntime({
   releases,
   receipts = [],
 }) {
-  const published =
-    releases === null
+  const published = !installerPin
+    ? result('unknown', 'Installer pin unavailable')
+    : releases === null
       ? result('unknown', 'Published releases unavailable')
       : releases.some((r) => r.tag_name === `v${installerPin}` && !r.draft && !r.prerelease)
         ? result(
@@ -390,6 +391,14 @@ export function collectDoctor({
       return '';
     }
   };
+  const readJson = (path) => {
+    try {
+      return JSON.parse(read(path) || '{}');
+    } catch {
+      unknowns.push(`Cannot parse ${path}`);
+      return null;
+    }
+  };
   const api = (endpoint, paged = false) => {
     if (offline) {
       unknowns.push(`Offline: ${endpoint}`);
@@ -447,12 +456,7 @@ export function collectDoctor({
         .flatMap((s) => s.split('\0').filter(Boolean)),
     ),
   ];
-  let manager;
-  try {
-    manager = JSON.parse(read('package.json') || '{}')?.packageManager;
-  } catch {
-    unknowns.push('Cannot parse package.json');
-  }
+  const manager = readJson('package.json')?.packageManager;
   const rustChannel = read('rust-toolchain.toml').match(/channel\s*=\s*"([^"]+)"/)?.[1];
   const pins = {
     node: read('.node-version').trim(),
@@ -533,9 +537,12 @@ export function collectDoctor({
     checkSha && api(`repos/OpenCoven/chat/commits/${checkSha}/statuses?per_page=100`, true);
   const releases = api('repos/OpenCoven/coven/releases?per_page=100', true);
   const engineReleases = api('repos/OpenCoven/coven-code/releases?per_page=100', true);
-  const policy = JSON.parse(read('runtime-compatibility.json') || '{}');
-  const installerPin = policy.recommended ?? null;
-  const engineSetupPin = policy.engine?.chatMinimum ?? null;
+  const policy = readJson('runtime-compatibility.json');
+  const installerPin = typeof policy?.recommended === 'string' ? policy.recommended : null;
+  const engineSetupPin =
+    typeof policy?.engine?.chatMinimum === 'string' ? policy.engine.chatMinimum : null;
+  if (!installerPin || !engineSetupPin)
+    unknowns.push('Runtime pins incomplete in runtime-compatibility.json');
   const runtime = assessRuntime({
     chatSha: head,
     installerPin,
