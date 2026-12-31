@@ -714,6 +714,16 @@ function AccessSection(props: SettingsDialogProps) {
   );
 }
 
+function repeatedLabels(values: string[]) {
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const value of values) {
+    if (seen.has(value)) repeated.add(value);
+    seen.add(value);
+  }
+  return repeated;
+}
+
 function FamiliarAccess({
   familiar,
   onRefresh,
@@ -748,6 +758,8 @@ function FamiliarAccess({
     );
   }
   const all = familiar.projectAccess;
+  // Keep labels stable as the list narrows.
+  const ambiguousPaths = repeatedLabels(all.map((project) => homeRelative(project.path)));
   const writes = all.filter((project) => project.access === 'write').length;
   const needle = query.trim().normalize().toLowerCase();
   const shown = needle
@@ -825,7 +837,11 @@ function FamiliarAccess({
                     {project.access === 'write' ? 'Read and write' : 'Read only'}
                   </StatusPill>
                   <span className="coven-access-path" title={project.path}>
-                    <bdi dir="ltr">{homeRelative(project.path)}</bdi>
+                    <bdi dir="ltr">
+                      {ambiguousPaths.has(homeRelative(project.path))
+                        ? project.path
+                        : homeRelative(project.path)}
+                    </bdi>
                   </span>
                   <CopyButton
                     className="coven-access-copy"

@@ -168,3 +168,11 @@ it('finds projects by their displayed and full paths and equivalent name spellin
     expect(screen.queryByText('Shared')).not.toBeInTheDocument();
   }
 });
+it('does not collapse different project roots to the same displayed path', () => {
+  const field = renderAccessProjects();
+  expect(screen.getByText('/Users/alex/work')).toBeVisible();
+  expect(screen.getByText('/home/lee/work')).toBeVisible();
+  expect(screen.getByText('~/notes')).toBeVisible();
+  fireEvent.change(field, { target: { value: '/home/lee' } });
+  expect(screen.getByText('/home/lee/work')).toBeVisible();
+});
