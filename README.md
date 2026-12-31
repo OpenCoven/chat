@@ -86,7 +86,9 @@ slides out over the panels beside it, with the avatars staying where they are. M
 folds back. A tap on a touch screen chooses a familiar without leaving the names open.
 
 The **Familiars** button at the top of the list pins it open. Pinned, the list takes its own
-272px column and moves the panels over instead of covering them; press it again to unpin. Its
+272px column and moves the panels over instead of covering them; press it again to unpin. Chat
+remembers the pin on this device, so the list is as you left it when you reopen Chat or bring a
+narrow window back to full width. Its
 accessible name says whether it pins or unpins, and gives the count of finished runs you haven't
 opened.
 
@@ -114,7 +116,7 @@ its width in pixels. It ranges from 280px to
 600px, and the conversation column always keeps at least 440px, so a narrower window or a pinned
 familiar list can hold the inspector under your choice for a while; the width you chose comes back
 when there is room. The default is 360px, and Settings → General shows the current width with a
-**Reset**. Only that number is remembered on this device. In the drawer layouts there is no
+**Reset**. Of the panel, only that number is remembered on this device. In the drawer layouts there is no
 handle; drawers keep their own width.
 
 ## Keyboard shortcuts

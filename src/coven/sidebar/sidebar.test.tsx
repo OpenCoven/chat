@@ -1,0 +1,112 @@
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ChatLayout, type ChatLayoutProps } from '../chat-layout';
+import { PREFERENCES_KEY, readPreferences } from '../preferences';
+
+/** The familiar sidebar as the window mounts it: inside the real layout (#1238). */
+
+const FAMILIARS = [
+  { id: 'a', name: 'Astra', description: 'Reviews pull requests.' },
+  { id: 'b', name: 'Bram' },
+  { id: 'c', name: 'Cass' },
+];
+
+function props(patch: Partial<ChatLayoutProps> = {}): ChatLayoutProps {
+  return {
+    familiars: FAMILIARS,
+    sessions: [],
+    messages: [],
+    familiarId: 'a',
+    sessionId: '',
+    draft: '',
+    status: '',
+    ready: true,
+    connected: true,
+    busy: false,
+    loading: false,
+    cancelling: false,
+    error: '',
+    onFamiliar: vi.fn(),
+    onDraft: vi.fn(),
+    onSend: vi.fn(),
+    onCancel: vi.fn(),
+    onRefresh: vi.fn(),
+    ...patch,
+  };
+}
+
+/** A window whose width the test sets, answering the layout's media queries. */
+function resizable(start: number) {
+  let width = start;
+  const listeners = new Set<() => void>();
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    get matches() {
+      return width <= Number(/max-width: (\d+)px/.exec(query)?.[1] ?? -1);
+    },
+    media: query,
+    addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+    removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+  }));
+  return (next: number) =>
+    act(() => {
+      width = next;
+      for (const listener of [...listeners]) listener();
+    });
+}
+
+const shell = () => document.querySelector('.coven-chat');
+const sidebar = () => screen.getByRole('complementary', { name: 'Familiars sidebar' });
+
+beforeEach(() => localStorage.clear());
+afterEach(() => vi.unstubAllGlobals());
+
+describe('the pin', () => {
+  const pin = () => within(sidebar()).getByRole('button', { name: /^(Pin|Unpin) familiars/ });
+
+  it('is still pinned the next time Chat opens', () => {
+    render(<ChatLayout {...props()} />);
+    expect(shell()).toHaveAttribute('data-sidebar', 'closed');
+    fireEvent.click(pin());
+    cleanup();
+    render(<ChatLayout {...props()} />);
+    expect(shell()).toHaveAttribute('data-sidebar', 'open');
+    fireEvent.click(pin());
+    cleanup();
+    render(<ChatLayout {...props()} />);
+    expect(shell()).toHaveAttribute('data-sidebar', 'closed');
+  });
+
+  it('survives a trip through a narrow window, whose drawer is a separate thing', () => {
+    const resize = resizable(1440);
+    render(<ChatLayout {...props()} />);
+    fireEvent.click(pin());
+    resize(480);
+    expect(shell()).toHaveAttribute('data-tier', 'compact');
+    expect(shell()).toHaveAttribute('data-sidebar', 'closed');
+    // Opening and closing the drawer says nothing about the pin.
+    fireEvent.click(screen.getByRole('button', { name: 'Show familiars' }));
+    expect(shell()).toHaveAttribute('data-sidebar', 'open');
+    fireEvent.click(screen.getByRole('button', { name: 'Hide familiars' }));
+    expect(readPreferences().sidebarPinned).toBe(true);
+    resize(1440);
+    expect(shell()).toHaveAttribute('data-sidebar', 'open');
+    expect(pin()).toHaveAccessibleName('Unpin familiars');
+  });
+
+  it('is never set by a drawer left open while the window widens', () => {
+    const resize = resizable(480);
+    render(<ChatLayout {...props()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show familiars' }));
+    resize(1440);
+    expect(shell()).toHaveAttribute('data-sidebar', 'closed');
+    resize(480);
+    expect(shell()).toHaveAttribute('data-sidebar', 'closed');
+  });
+
+  it('writes nothing until the reader pins', () => {
+    render(<ChatLayout {...props()} />);
+    expect(localStorage.getItem(PREFERENCES_KEY)).toBeNull();
+    fireEvent.click(pin());
+    expect(JSON.parse(localStorage.getItem(PREFERENCES_KEY) ?? '{}').sidebarPinned).toBe(true);
+  });
+});

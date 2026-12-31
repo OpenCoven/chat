@@ -1190,7 +1190,11 @@ const FamiliarRow = memo(function FamiliarRow({
 
 export function ChatLayout(props: ChatLayoutProps) {
   const tier = useViewportTier();
-  const [sidebar, setSidebar] = useState(false);
+  const [preferences, setPreferences] = useStoredPreferences();
+  // Two different things show the list: in a compact window a drawer, open for
+  // one errand; everywhere else the pin, which the reader keeps.
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const sidebar = tier === 'compact' ? drawerOpen : preferences.sidebarPinned;
   // Off the compact tier a mouse resting on the folded list reveals its names
   // after a short pause. Touch has no hover, and a tap must never leave the
   // list open over the chat, so only a mouse pointer peeks.
@@ -1221,7 +1225,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   if (foldedFor !== tier) {
     setFoldedFor(tier);
     if (tier !== 'wide') setInspector(false);
-    if (tier === 'compact') setSidebar(false);
+    setDrawerOpen(false);
   }
   const [query, setQuery] = useState('');
   const [visits, setVisits] = useState<Location[]>([]);
@@ -1248,7 +1252,6 @@ export function ChatLayout(props: ChatLayoutProps) {
     tab === 'screen' ? props.familiarId : screenFor === props.familiarId ? screenFor : null;
   if (keptScreen !== screenFor) setScreenFor(keptScreen);
   const screenOpen = keptScreen !== null;
-  const [preferences, setPreferences] = useStoredPreferences();
   // The open Settings section, or null while Settings is closed.
   const [settings, setSettings] = useState<SettingsSection | null>(null);
   const settingsOpener = useRef<HTMLElement | null>(null);
@@ -1328,7 +1331,7 @@ export function ChatLayout(props: ChatLayoutProps) {
     const onKey = (event: KeyboardEvent) => {
       // A dialog takes its own Escape; the rails behind it stay put.
       if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
-      if (drawers) setSidebar(false);
+      if (drawers) setDrawerOpen(false);
       setInspector(false);
     };
     window.addEventListener('keydown', onKey);
@@ -1354,6 +1357,10 @@ export function ChatLayout(props: ChatLayoutProps) {
   useEffect(() => {
     if (resultFocus) openedResult(inspectorRef.current, readingResult.current)?.focus();
   }, [resultFocus]);
+  function setSidebar(open: boolean) {
+    if (drawers) setDrawerOpen(open);
+    else setPreferences({ sidebarPinned: open });
+  }
   function openSidebar() {
     sidebarOpener.current = activeControl();
     setSidebar(true);
@@ -1362,10 +1369,10 @@ export function ChatLayout(props: ChatLayoutProps) {
   function openInspector() {
     inspectorOpener.current = activeControl();
     setInspector(true);
-    if (drawers) setSidebar(false);
+    if (drawers) setDrawerOpen(false);
   }
   function closeDrawers() {
-    if (drawers) setSidebar(false);
+    if (drawers) setDrawerOpen(false);
     setInspector(false);
   }
   // A stable handle for transcript entries, so the memoised history is not
@@ -1414,7 +1421,7 @@ export function ChatLayout(props: ChatLayoutProps) {
       from: props.familiarId,
       n: (previous?.n ?? 0) + 1,
     }));
-    if (drawers) setSidebar(false);
+    if (drawers) setDrawerOpen(false);
     // A choice is made: the revealed list folds, as an overlay drawer closes,
     // so it no longer covers the conversation the pointer heads for next.
     endPeek();
@@ -1847,7 +1854,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   const hasLifecycle = Boolean(session && props.onLifecycle && props.selectedArchived);
   const openFind = useCallback(() => {
     // The find bar is part of the chat, so a drawer covering it closes first.
-    if (drawers) setSidebar(false);
+    if (drawers) setDrawerOpen(false);
     if (inspectorOverlay) setInspector(false);
     setFindOpen(true);
     requestAnimationFrame(() => {
@@ -2165,7 +2172,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                   aria-keyshortcuts={LEFT_RAIL_SHORTCUT}
                   title={LEFT_RAIL_HINT}
                   data-opens="sidebar"
-                  onClick={() => setSidebar((pinned) => !pinned)}
+                  onClick={() => setSidebar(!sidebar)}
                 >
                   <span className="coven-rail-pin-icon">
                     <Icon name="sidebar-simple" size={17} />
