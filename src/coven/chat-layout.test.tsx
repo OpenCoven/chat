@@ -3577,6 +3577,31 @@ describe('dropping files onto the thread', () => {
     expect(screen.queryByText(/Drop text or code files/)).toBeNull();
   });
 
+  it.each(['drop', 'dragend', 'blur'])('clears pending drag depth on window %s', (type) => {
+    const p = base();
+    const { container } = render(<ChatLayout {...p} />);
+    const thread = container.querySelector('main.fr-thread') as HTMLElement;
+    fireEvent.dragEnter(thread, { dataTransfer: transfer([file]) });
+    fireEvent.dragEnter(thread, { dataTransfer: transfer([file]) });
+    fireEvent(window, new Event(type));
+    expect(thread).not.toHaveAttribute('data-dragging');
+    expect(p.onAttach).not.toHaveBeenCalled();
+    fireEvent.dragEnter(thread, { dataTransfer: transfer([file]) });
+    fireEvent.drop(thread, { dataTransfer: transfer([file]) });
+    expect(p.onAttach).toHaveBeenCalledExactlyOnceWith([file]);
+  });
+
+  it('keeps nested enters balanced when the leaving drag no longer reports types', () => {
+    const { container } = render(<ChatLayout {...base()} />);
+    const thread = container.querySelector('main.fr-thread') as HTMLElement;
+    fireEvent.dragEnter(thread, { dataTransfer: transfer([file]) });
+    fireEvent.dragEnter(thread, { dataTransfer: transfer([file]) });
+    fireEvent.dragLeave(thread, { dataTransfer: { types: [] } });
+    expect(thread).toHaveAttribute('data-dragging', 'true');
+    fireEvent.dragLeave(thread, { dataTransfer: { types: [] } });
+    expect(thread).not.toHaveAttribute('data-dragging');
+  });
+
   it('keeps a stray file drop from navigating the window', () => {
     render(<ChatLayout {...base()} />);
     const stray = new Event('drop', { bubbles: true, cancelable: true });

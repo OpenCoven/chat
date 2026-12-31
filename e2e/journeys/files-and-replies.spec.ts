@@ -196,3 +196,27 @@ test('files and formatted replies: drop, send, inspect the tool, table and link,
 
   await endJourney(page, problems, [request, 'Agenda: ship v1.', 'Agenda summary']);
 });
+
+test('recovers after an outside file drop and attaches only the next file', async ({ page }) => {
+  await installRuntimeFixture(page, {});
+  await page.goto('/');
+  await expect(page.getByRole('textbox', { name: 'Message Local familiar' })).toBeEnabled();
+  const thread = page.locator('main.fr-thread');
+  const transfer = (name: string) =>
+    page.evaluateHandle((filename) => {
+      const data = new DataTransfer();
+      data.items.add(new File(['hello'], filename, { type: 'text/plain' }));
+      return data;
+    }, name);
+  const outside = await transfer('outside.txt');
+  await thread.dispatchEvent('dragenter', { dataTransfer: outside });
+  await expect(thread).toHaveAttribute('data-dragging', 'true');
+  await page.locator('body').dispatchEvent('drop', { dataTransfer: outside });
+  await expect(thread).not.toHaveAttribute('data-dragging', 'true');
+  const inside = await transfer('inside.txt');
+  await thread.dispatchEvent('dragenter', { dataTransfer: inside });
+  await thread.dispatchEvent('drop', { dataTransfer: inside });
+  await expect(page.getByRole('button', { name: 'Preview inside.txt' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Preview outside.txt' })).toHaveCount(0);
+  expect(await sends(page)).toHaveLength(0);
+});
