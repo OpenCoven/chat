@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { PermissionLogEntry } from '../lib/coven-runtime';
 import { DEFAULT_PREFERENCES } from './preferences';
@@ -26,4 +26,12 @@ it('never describes a failed permission log as empty', async () => {
   render(access(vi.fn().mockRejectedValue(new Error('  '))));
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not read the permission log.');
   expect(screen.queryByText(/Nothing yet. When a familiar/)).toBeNull();
+});
+it('retries a failed history read without leaving Access', async () => {
+  const read = vi.fn().mockRejectedValueOnce(new Error('Busy')).mockResolvedValueOnce([]);
+  render(access(read));
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry permission log' }));
+  expect(await screen.findByText(/Nothing yet. When a familiar/)).toBeVisible();
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('alert')).toBeNull();
 });

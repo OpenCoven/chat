@@ -639,9 +639,12 @@ function logLine(entry: PermissionLogEntry, name: string): string {
 }
 
 function PermissionLog({ onPermissionLog, familiarName }: SettingsDialogProps) {
+  const [attempt, retry] = useState(0);
   const [log, setLog] = useState<{ entries: PermissionLogEntry[]; error: string } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each explicit retry starts a new read.
   useEffect(() => {
     if (!onPermissionLog) return;
+    setLog(null);
     let alive = true;
     onPermissionLog()
       .then((entries) => {
@@ -659,15 +662,20 @@ function PermissionLog({ onPermissionLog, familiarName }: SettingsDialogProps) {
     return () => {
       alive = false;
     };
-  }, [onPermissionLog]);
+  }, [onPermissionLog, attempt]);
   return (
     <Group title="Permission log">
       {log === null ? (
         <p className="coven-settings-note">Reading the log…</p>
       ) : log.error ? (
-        <p role="alert" className="coven-settings-note coven-settings-row-error">
-          {log.error}
-        </p>
+        <div>
+          <p role="alert" className="coven-settings-note coven-settings-row-error">
+            {log.error}
+          </p>
+          <FamButton size="sm" onClick={() => retry((previous) => previous + 1)}>
+            Retry permission log
+          </FamButton>
+        </div>
       ) : log.entries.length === 0 ? (
         <p className="coven-settings-note">
           Nothing yet. When a familiar asks for permission, the request, your answer and each tool
