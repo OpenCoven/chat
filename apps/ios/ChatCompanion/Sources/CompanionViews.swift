@@ -57,16 +57,18 @@ struct CompanionRoot: View {
       guard phase == .active, let pairing = model.pairing else { return }
       candidates = []
       candidateIndex = 0
-      discovery.start(
-        fingerprint: pairing.fingerprint,
-        found: { endpoint in
-          if endpoint != model.pairing?.endpoint, endpoint != candidates.last {
-            candidates.removeAll { $0 == endpoint }
-            candidates.append(endpoint)
-            if candidates.count > 4 { candidates.removeFirst() }
-          }
-        },
-        access: { allowed in model.localNetworkAccess(allowed: allowed) })
+      if !Pairing.isTailnet(pairing.endpoint) {
+        discovery.start(
+          fingerprint: pairing.fingerprint,
+          found: { endpoint in
+            if endpoint != model.pairing?.endpoint, endpoint != candidates.last {
+              candidates.removeAll { $0 == endpoint }
+              candidates.append(endpoint)
+              if candidates.count > 4 { candidates.removeFirst() }
+            }
+          },
+          access: { allowed in model.localNetworkAccess(allowed: allowed) })
+      }
       while !Task.isCancelled {
         await model.refresh()
         if !model.connected, !candidates.isEmpty {

@@ -58,6 +58,7 @@ const companionCommands = [
   'companion_enable',
   'companion_disable',
   'companion_forget',
+  'companion_set_network',
   'companion_active_run',
 ];
 const covenRuntimeCommands = [

@@ -154,8 +154,8 @@ import Observation
       status = "Connected to your Mac"
     } catch {
       candidate?.invalidate()
-      if generation == expected { self.error = Self.explain(error) }
-      if !(error is CompanionError), let attempted, await localNetworkBlocks(attempted),
+      if generation == expected { self.error = Self.explain(error, endpoint: attempted) }
+      if !(error is CompanionError), let attempted, !Pairing.isTailnet(attempted), await localNetworkBlocks(attempted),
         generation == expected
       {
         localNetworkDenied = true
@@ -393,7 +393,9 @@ import Observation
   }
   /// Discovery reports whether iOS allows Local Network access while the phone is paired.
   func localNetworkAccess(allowed: Bool) {
-    guard pairing != nil, localNetworkDenied == allowed else { return }
+    // Tailscale traffic doesn't need Local Network access.
+    guard let saved = pairing, !Pairing.isTailnet(saved.endpoint), localNetworkDenied == allowed
+    else { return }
     localNetworkDenied = !allowed
     guard !connected else { return }
     if allowed {
@@ -524,7 +526,7 @@ import Observation
     } else {
       connected = false
       status = "Mac unreachable — reconnecting…"
-      error = Self.explain(failure)
+      error = Self.explain(failure, endpoint: pairing?.endpoint)
     }
   }
   private func clearConversation() {
@@ -698,16 +700,19 @@ import Observation
   static let localNetworkOffStatus = "Local Network access is off"
   static let localNetworkOff =
     "Coven Chat needs Local Network access to reach your Mac. Turn on Coven Chat in Settings › Privacy & Security › Local Network."
-  private static func explain(_ error: Error) -> String {
+  private static func explain(_ error: Error, endpoint: URL? = nil) -> String {
     if let known = error as? CompanionError { return known.localizedDescription }
     if let network = error as? URLError {
+      if let endpoint, Pairing.isTailnet(endpoint) {
+        return "Check that both devices are connected to the same Tailscale network and that Chat is running on your Mac."
+      }
       switch network.code {
       case .notConnectedToInternet:
         return "Check Wi-Fi and connect to the same network as your Mac."
       case .networkConnectionLost:
         return "The connection dropped. Check Wi-Fi on both devices."
       case .timedOut, .cannotConnectToHost:
-        return "Wake your Mac and check that the iPhone companion is on in Chat → Settings → Devices. It turns off when Chat restarts."
+        return "Wake your Mac and check that the iPhone companion is on in Chat → Settings → Devices."
       default: break
       }
     }
