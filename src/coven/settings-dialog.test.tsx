@@ -182,3 +182,13 @@ it('distinguishes copy buttons with the same project name', () => {
   expect(screen.getByRole('button', { name: 'Copy Shared path: /home/lee/work' })).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Copy Café path' })).toBeEnabled();
 });
+it('announces the filtered count independently of declared totals', () => {
+  const field = renderAccessProjects();
+  const count = screen.getByLabelText('Project filter results');
+  fireEvent.change(field, { target: { value: 'Shared' } });
+  expect(count).toHaveTextContent('2 of 7 projects');
+  fireEvent.change(field, { target: { value: 'missing' } });
+  expect(count).toHaveTextContent('0 of 7 projects');
+  fireEvent.change(field, { target: { value: '' } });
+  expect(count).toBeEmptyDOMElement();
+});

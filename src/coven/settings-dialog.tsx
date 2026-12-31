@@ -821,6 +821,9 @@ function FamiliarAccess({
               onChange={(event) => setQuery(event.target.value)}
             />
           ) : null}
+          <output className="coven-sr-only" aria-live="polite" aria-label="Project filter results">
+            {needle ? `${shown.length} of ${all.length} projects` : ''}
+          </output>
           <section
             className="fr-card coven-access-scroll"
             aria-label="Project access list"
