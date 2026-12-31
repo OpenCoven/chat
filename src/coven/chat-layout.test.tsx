@@ -1594,6 +1594,26 @@ describe('jump to latest', () => {
     );
   });
 
+  it('retains viewport anchoring across an intermediate render before loading starts and counts concurrent arrivals separately from prepended turns', () => {
+    const { props, view, transcript } = readingBack();
+    fireEvent.click(screen.getByRole('button', { name: 'Load earlier turns' }));
+    // An unrelated re-render before loading becomes true must not discard the anchor.
+    view.rerender(<ChatLayout {...props} error="" />);
+    view.rerender(<ChatLayout {...props} loading />);
+    Object.defineProperty(transcript, 'scrollHeight', { configurable: true, value: 1350 });
+    const messages = [
+      { id: '1', role: 'user', text: 'Earlier question' },
+      { id: '2', role: 'assistant', text: 'Earlier answer' },
+      { id: '3', role: 'assistant', text: 'One' },
+      { id: '4', role: 'assistant', text: 'Arrived while loading' },
+    ];
+    view.rerender(<ChatLayout {...props} messages={messages} />);
+    expect(transcript.scrollTop).toBe(450);
+    expect(screen.getByRole('button', { name: /Jump to latest/ })).toHaveTextContent(
+      '1 new message',
+    );
+  });
+
   /** At the end of a chat with one message, then nudged up a little. */
   function nudged(extra: Partial<Parameters<typeof ChatLayout>[0]> = {}) {
     const message = (id: string) => ({ id, role: 'assistant' as const, text: `Message ${id}` });

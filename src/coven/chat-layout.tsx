@@ -99,6 +99,7 @@ import {
 import {
   adjustSeenCountForEviction,
   classifySessionTransition,
+  countPrependedMessages,
   findUniquePassageAnchor,
   isNearBottom,
   type PassageAnchor,
@@ -1715,7 +1716,11 @@ export function ChatLayout(props: ChatLayoutProps) {
     detachedBeforeCommit.current = { far };
   }, []);
   // Distance from the bottom to hold while older turns load above the reader.
-  const keepFromBottom = useRef<{ distance: number; count: number } | null>(null);
+  const keepFromBottom = useRef<{
+    distance: number;
+    messages: readonly ChatMessage[];
+    sawLoading: boolean;
+  } | null>(null);
   // Freeze the baseline only when leaving the bottom. Prepending older
   // messages shifts this baseline without adding unread replies.
   const [seenCount, setSeenCount] = useState<number | null>(null);
@@ -1792,6 +1797,32 @@ export function ChatLayout(props: ChatLayoutProps) {
         }
       }
     }
+    const held = keepFromBottom.current;
+    if (held) {
+      if (props.loading) {
+        held.sawLoading = true;
+        previousSession.current = {
+          familiar: props.familiarId,
+          id: props.sessionId,
+          count: props.messages.length,
+        };
+        return;
+      }
+      if (held.sawLoading || props.messages !== held.messages) {
+        keepFromBottom.current = null;
+        if (transcript) {
+          follower.moveTo(transcript, transcript.scrollHeight - held.distance);
+          const prepended = countPrependedMessages(held.messages, props.messages);
+          if (prepended) setSeenCount((count) => (count === null ? null : count + prepended));
+        }
+        previousSession.current = {
+          familiar: props.familiarId,
+          id: props.sessionId,
+          count: props.messages.length,
+        };
+        return;
+      }
+    }
     // Never move the list over scrolling that hasn't been reported yet.
     if (transcript && follower.following) lookAtEnd(transcript);
     // A saved chat replaces the messages, and Chat puts the passage back itself.
@@ -1802,14 +1833,6 @@ export function ChatLayout(props: ChatLayoutProps) {
       count: props.messages.length,
     };
     if (!transcript) return;
-    const held = keepFromBottom.current;
-    if (held && !props.loading) {
-      follower.moveTo(transcript, transcript.scrollHeight - held.distance);
-      keepFromBottom.current = null;
-      const added = Math.max(0, props.messages.length - held.count);
-      if (added) setSeenCount((count) => (count === null ? null : count + added));
-      return;
-    }
     if (follower.following && !quote.holding)
       // With no messages there is no end to follow; what's wrong comes first.
       follower.moveTo(transcript, props.messages.length ? transcript.scrollHeight : 0);
@@ -2588,7 +2611,8 @@ export function ChatLayout(props: ChatLayoutProps) {
                           if (transcript)
                             keepFromBottom.current = {
                               distance: transcript.scrollHeight - transcript.scrollTop,
-                              count: props.messages.length,
+                              messages: props.messages,
+                              sawLoading: false,
                             };
                           props.onLoadEarlier?.();
                         }}
