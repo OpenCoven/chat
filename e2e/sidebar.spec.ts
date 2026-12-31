@@ -79,6 +79,22 @@ test.describe('a list longer than the window', () => {
 });
 
 test.describe('right to left', () => {
+  test('keeps the folded column on the right, every avatar centred and reachable', async ({
+    page,
+  }) => {
+    await open(page, { rtl: true });
+    const seen = await faces(page);
+    expect(seen).toHaveLength(5);
+    for (const face of seen) {
+      expect(Math.abs(face.x - (1440 - COLUMN / 2))).toBeLessThanOrEqual(1);
+      expect(face.reachable).toBe(true);
+    }
+    expect(await listAt(page, 1440 - COLUMN - 40, seen[1]?.y ?? 0)).toBe(false);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBeLessThanOrEqual(0);
+  });
+
   test('reveals towards the chat, and pins on its own side', async ({ page }) => {
     await open(page, { rtl: true });
     const y = (await faces(page))[1]?.y ?? 0;

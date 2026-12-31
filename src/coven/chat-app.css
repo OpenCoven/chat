@@ -462,7 +462,7 @@
 .coven-chat .fr-conv {
   display: flex;
   flex-direction: column;
-  text-align: left;
+  text-align: start;
 }
 
 .coven-agent-search {
@@ -1041,7 +1041,7 @@
   flex: 1;
 }
 .coven-sidebar-settings {
-  margin-right: 8px;
+  margin-inline-end: 8px;
 }
 /* An update is ready: a dot on the gear, which opens About › Updates (#356). */
 .coven-sidebar-settings--update {
@@ -1051,7 +1051,7 @@
   content: "";
   position: absolute;
   top: 2px;
-  right: 2px;
+  inset-inline-end: 2px;
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -1620,7 +1620,7 @@
 .coven-rail-pin-dot {
   position: absolute;
   top: -4px;
-  right: 11px;
+  inset-inline-end: 11px;
   width: 10px;
   height: 10px;
   border: 2px solid var(--coven-frame-bg);
@@ -1651,8 +1651,9 @@
 
 /* Search: folded, only its glyph shows, centred over the avatars. */
 .coven-chat:not([data-tier="compact"]) .coven-agent-search {
-  margin: 6px 8px 8px 12px;
-  padding-left: 12px;
+  margin-block: 6px 8px;
+  margin-inline: 12px 8px;
+  padding-inline-start: 12px;
   border-color: transparent;
   background: transparent;
   transition:
@@ -1680,7 +1681,8 @@
 /* Rows: each avatar centred on the column, 30px from the window's edge. */
 .coven-chat:not([data-tier="compact"]) .coven-agent-row {
   min-height: 56px;
-  padding: 8px 12px 8px 6px;
+  padding-block: 8px;
+  padding-inline: 6px 12px;
   border-radius: var(--radius-lg);
   box-shadow: none;
   transition: background-color 160ms ease;
@@ -1725,7 +1727,7 @@
 .coven-agent-mark {
   position: absolute;
   top: -1px;
-  right: -1px;
+  inset-inline-end: -1px;
   width: 12px;
   height: 12px;
   border: 2px solid var(--coven-frame-bg);
@@ -1777,7 +1779,7 @@
     .fr-sidebar-empty
   ) {
   opacity: 0;
-  transform: translateX(-6px);
+  transform: translateX(calc(-6px * var(--coven-dir)));
   transition:
     opacity 120ms ease,
     transform 160ms var(--coven-ease-in);

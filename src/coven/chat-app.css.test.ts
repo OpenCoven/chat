@@ -217,7 +217,7 @@ describe('the layered left rail', () => {
     const scroll = declarations(rail, `${OFF} .fr-conv-scroll`);
     const row = declarations(rail, `${OFF} .coven-agent-row`);
     const face = declarations(rail, '.coven-agent-face');
-    const rowLeft = Number(row.get('padding')?.split(' ')[3]?.replace('px', ''));
+    const rowLeft = px(row.get('padding-inline'));
     expect(px(scroll.get('padding-inline')) + rowLeft + px(face.get('width')) / 2).toBe(centre);
     const heading = declarations(rail, `${OFF} .coven-sidebar-heading`);
     const pin = declarations(rail, `${OFF} .coven-rail-pin`);
