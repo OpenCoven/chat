@@ -39,8 +39,19 @@ struct CompanionRoot: View {
     }
     .tint(Palette.accent)
     .modifier(CompanionInactiveCover())
-    .onChange(of: phase) { _, value in if value != .active { model.flushPersistence() } }
+    .onChange(of: phase) { _, value in
+      if value != .active {
+        candidates.removeAll()
+        model.flushPersistence()
+      }
+    }
     .onOpenURL { url in if model.pairing == nil { link = url.absoluteString } }
+    // Probe a new Bonjour result even while the saved address is timing out.
+    // Keep the bounded rotation below for retries after a busy send or a failed probe.
+    .task(id: phase == .active ? candidates.last : nil) {
+      guard phase == .active, let endpoint = candidates.last else { return }
+      await model.tryEndpoint(endpoint)
+    }
     .task(id: "\(phase == .active)-\(model.pairing?.fingerprint ?? "")") {
       discovery.stop()
       guard phase == .active, let pairing = model.pairing else { return }
@@ -49,7 +60,8 @@ struct CompanionRoot: View {
       discovery.start(
         fingerprint: pairing.fingerprint,
         found: { endpoint in
-          if !candidates.contains(endpoint) {
+          if endpoint != model.pairing?.endpoint, endpoint != candidates.last {
+            candidates.removeAll { $0 == endpoint }
             candidates.append(endpoint)
             if candidates.count > 4 { candidates.removeFirst() }
           }
@@ -63,10 +75,10 @@ struct CompanionRoot: View {
           await model.tryEndpoint(candidate)
         }
         try? await Task.sleep(
-          for: .seconds(model.activeRun?.running == true || model.pendingRunId != nil ? 1 : 4))
+          for: .seconds(!model.connected || model.activeRun?.running == true || model.pendingRunId != nil ? 1 : 4))
       }
-      discovery.stop()
     }
+    .onDisappear { discovery.stop() }
   }
 }
 
