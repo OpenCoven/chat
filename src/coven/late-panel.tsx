@@ -1,4 +1,6 @@
 import { type ComponentType, useEffect, useState } from 'react';
+import { FamButton } from '../design/familiars-ui';
+import { InspectorNotice } from '../design/inspector';
 
 /**
  * A panel whose code loads after the chat has started. React holds a `lazy`
@@ -21,19 +23,35 @@ export function latePanel<Props extends object>(load: () => Promise<ComponentTyp
   };
   function LatePanel(props: Props) {
     const [Panel, setPanel] = useState(() => loaded);
-    const [failure, setFailure] = useState<{ error: unknown }>();
+    const [failed, setFailed] = useState(false);
     useEffect(() => {
-      if (Panel) return;
+      if (Panel || failed) return;
       let open = true;
       preload().then(
         (panel) => open && setPanel(() => panel),
-        (error: unknown) => open && setFailure({ error }),
+        () => open && setFailed(true),
       );
       return () => {
         open = false;
       };
-    }, [Panel]);
-    if (failure) throw failure.error;
+    }, [Panel, failed]);
+    if (failed) {
+      return (
+        <InspectorNotice
+          alert
+          tone="danger"
+          title="This panel couldn’t load"
+          action={
+            <FamButton size="sm" onClick={() => setFailed(false)}>
+              Try again
+            </FamButton>
+          }
+        >
+          You can keep writing in this chat. If trying again doesn’t help, save your work before
+          restarting Chat.
+        </InspectorNotice>
+      );
+    }
     return Panel ? <Panel {...props} /> : null;
   }
   return Object.assign(LatePanel, { preload });

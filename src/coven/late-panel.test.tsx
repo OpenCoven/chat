@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { expect, test, vi } from 'vitest';
 import { latePanel } from './late-panel';
@@ -59,5 +59,17 @@ test('a failed background preload does not poison the first visible open', async
   await expect(Panel.preload()).rejects.toThrow('offline');
   render(<Panel name="Robin" />);
   expect(await screen.findByText('Hello Robin')).toBeVisible();
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
+test('keeps failed imports local, retries explicitly and renders the latest props', async () => {
+  const load = vi.fn(async () => Hello).mockRejectedValueOnce(new Error('/private/module.js'));
+  const Panel = latePanel(load);
+  const view = render(<Panel name="Robin" />);
+  expect(await screen.findByRole('alert')).not.toHaveTextContent('/private');
+  view.rerender(<Panel name="Sparrow" />);
+  expect(load).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('Hello Sparrow')).toBeVisible();
   expect(load).toHaveBeenCalledTimes(2);
 });
