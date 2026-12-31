@@ -63,9 +63,38 @@ test('files and formatted replies: drop, send, inspect the tool, table and link,
   const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
   const request = 'Summarize my agenda.';
 
-  await test.step('Drop a file onto the conversation to attach it', async () => {
+  await test.step('Pick a file, navigate its preview by keyboard and remove it before sending', async () => {
     await page.goto('/');
     await expect(composer).toBeEnabled();
+    const choosing = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Attach file', exact: true }).click();
+    await (await choosing).setFiles({
+      name: 'draft.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('note\r\n'.repeat(500).concat('final note')),
+    });
+    const card = page.getByRole('button', { name: 'Preview draft.txt' });
+    await expect(card).toBeVisible();
+    await expect(card).toHaveAccessibleDescription(/501 lines/);
+    await card.press('Space');
+    const preview = page.getByRole('dialog', { name: 'draft.txt' });
+    await expect(preview).toBeVisible();
+    const contents = preview.getByRole('region', { name: 'File contents' });
+    await contents.focus();
+    await contents.press('End');
+    await expect.poll(() => contents.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+    await preview.getByRole('button', { name: 'Next' }).press('Enter');
+    await expect(contents).toBeFocused();
+    await expect(contents).toHaveText('final note');
+    await expect(contents).toHaveJSProperty('scrollTop', 0);
+    await page.keyboard.press('Escape');
+    await expect(card).toBeFocused();
+    await page.getByRole('button', { name: 'Remove draft.txt' }).click();
+    await expect(card).toHaveCount(0);
+    expect(await sends(page)).toHaveLength(0);
+  });
+
+  await test.step('Drop a file onto the conversation to attach it', async () => {
     const transfer = await page.evaluateHandle(() => {
       const data = new DataTransfer();
       data.items.add(new File(['Agenda: ship v1.'], 'agenda.md', { type: 'text/markdown' }));
