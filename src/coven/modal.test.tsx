@@ -55,6 +55,46 @@ describe('openModal and closeModal', () => {
     expect(dismissed).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps a nested close separate from the parent’s queued close', async () => {
+    restore = browserDialogs();
+    const parent = document.createElement('dialog');
+    const child = parent.appendChild(document.createElement('dialog'));
+    const childClosed = vi.fn();
+    const parentClosed = vi.fn();
+    child.addEventListener('close', childClosed);
+    parent.addEventListener('close', parentClosed);
+    openModal(parent);
+    openModal(child);
+    closeModal(child);
+    closeModal(parent);
+    openModal(parent);
+    await new Promise<void>((done) => setTimeout(done));
+    expect(childClosed).toHaveBeenCalledTimes(1);
+    expect(parentClosed).not.toHaveBeenCalled();
+  });
+
+  it('reports each synchronous or fallback dismissal once across reopens', () => {
+    const dialog = document.createElement('dialog');
+    const dismissed = vi.fn();
+    dialog.addEventListener('close', dismissed);
+    Object.defineProperties(dialog, {
+      showModal: { value: undefined },
+      close: { value: undefined, writable: true },
+    });
+    openModal(dialog);
+    closeModal(dialog);
+    expect(dismissed).toHaveBeenCalledTimes(1);
+    dialog.close = () => {
+      dialog.removeAttribute('open');
+      dialog.dispatchEvent(new Event('close'));
+    };
+    openModal(dialog);
+    closeModal(dialog);
+    openModal(dialog);
+    closeModal(dialog);
+    expect(dismissed).toHaveBeenCalledTimes(3);
+  });
+
   it('keep a dialog open when a development build opens it twice, and still report a real close', async () => {
     restore = browserDialogs();
     const onClose = vi.fn();
