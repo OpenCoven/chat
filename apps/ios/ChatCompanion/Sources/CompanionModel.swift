@@ -197,7 +197,7 @@ import Observation
       await readSelection()
     } catch {
       guard generation == expected else { return }
-      handle(error)
+      if !Task.isCancelled { handle(error) }
     }
   }
   func select(_ id: String) async {
@@ -406,7 +406,7 @@ import Observation
   }
   /// Discovery supplies a candidate only; authenticate it before changing the saved address.
   func tryEndpoint(_ endpoint: URL) async {
-    guard !refreshing, !busy, let saved = pairing, endpoint != saved.endpoint,
+    guard !Task.isCancelled, !busy, self.saved != nil, let saved = pairing, endpoint != saved.endpoint,
       Pairing.validEndpoint(endpoint)
     else { return }
     let expected = generation
@@ -414,11 +414,13 @@ import Observation
     let api = makeClient(next)
     do {
       let snapshot = try await api.snapshot()
-      guard generation == expected, pairing == saved, !busy, !refreshing, snapshot.version == 1
+      guard !Task.isCancelled, generation == expected, pairing == saved, !busy, snapshot.version == 1
       else {
         api.invalidate()
         return
       }
+      // A refresh on the previous address may still be waiting. Its generation
+      // checks discard late responses once we adopt the verified client.
       try store.save(next)
       needsPairingCleanup = false
       client?.invalidate()
@@ -698,6 +700,17 @@ import Observation
     "Coven Chat needs Local Network access to reach your Mac. Turn on Coven Chat in Settings › Privacy & Security › Local Network."
   private static func explain(_ error: Error) -> String {
     if let known = error as? CompanionError { return known.localizedDescription }
+    if let network = error as? URLError {
+      switch network.code {
+      case .notConnectedToInternet:
+        return "Check Wi-Fi and connect to the same network as your Mac."
+      case .networkConnectionLost:
+        return "The connection dropped. Check Wi-Fi on both devices."
+      case .timedOut, .cannotConnectToHost:
+        return "Wake your Mac and check that the iPhone companion is on in Chat → Settings → Devices. It turns off when Chat restarts."
+      default: break
+      }
+    }
     return
       "Could not reach your Mac securely. Keep Chat running on the same network, then try again."
   }

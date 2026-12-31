@@ -259,6 +259,37 @@ import XCTest
     XCTAssertNil(store.value)
     XCTAssertTrue(api.invalidated)
   }
+  func testDiscoveryOvertakesStalledRefreshAndIgnoresLateFailure() async {
+    let current = FakeClient()
+    let candidate = FakeClient()
+    let store = MemoryStore()
+    store.value = pairing()
+    let model = CompanionModel(
+      store: store, persistence: TestCompanionPersistence(),
+      installationID: Data(repeating: 7, count: 16),
+      makeClient: { $0.endpoint.port == 8443 ? current : candidate })
+    current.delaySnapshot = true
+    let stalled = Task { await model.refresh() }
+    while current.gate == nil { await Task.yield() }
+    await model.tryEndpoint(URL(string: "https://192.168.1.3:8444")!)
+    XCTAssertTrue(current.invalidated)
+    XCTAssertEqual(store.value?.endpoint.port, 8444)
+    current.gate?.resume(throwing: URLError(.timedOut))
+    await stalled.value
+    XCTAssertTrue(model.connected)
+    XCTAssertTrue(model.error.isEmpty)
+    XCTAssertTrue(candidate.sent.isEmpty)
+  }
+
+  func testTimeoutSuggestsCheckingDesktopListener() async {
+    let api = FakeClient()
+    api.failSnapshot = true
+    let model = model(api)
+    await model.refresh()
+    XCTAssertTrue(model.error.contains("Devices"))
+    XCTAssertNotNil(model.pairing)
+  }
+
   func testDiscoveryCannotInvalidateAnInFlightSend() async {
     let current = FakeClient()
     let candidate = FakeClient()
