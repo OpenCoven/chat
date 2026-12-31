@@ -90,3 +90,34 @@ describe('copyText', () => {
     await expect(copyText('https://example.com/docs')).resolves.toBe(false);
   });
 });
+
+it('returns from legacy copy without scrolling or dropping a transcript selection', async () => {
+  stubClipboard(undefined);
+  const button = document.createElement('button');
+  const message = document.createElement('p');
+  message.textContent = 'Selected text';
+  document.body.append(button, message);
+  button.focus();
+  const focus = vi.spyOn(button, 'focus');
+  const selection = document.getSelection();
+  selection?.selectAllChildren(message);
+  Object.defineProperty(document, 'execCommand', {
+    configurable: true,
+    value: () => {
+      selection?.removeAllRanges();
+      throw Error('clipboard refused');
+    },
+  });
+  try {
+    expect(await copyText('other text')).toBe(false);
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(selection?.toString()).toBe('Selected text');
+    expect(document.activeElement).toBe(button);
+    expect(document.querySelector('textarea')).toBeNull();
+  } finally {
+    selection?.removeAllRanges();
+    button.remove();
+    message.remove();
+    Reflect.deleteProperty(document, 'execCommand');
+  }
+});

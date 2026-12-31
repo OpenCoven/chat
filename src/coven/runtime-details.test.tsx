@@ -1,11 +1,13 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { expect, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { RuntimeDetails } from './runtime-details';
 
-const { invoke, copyText } = vi.hoisted(() => ({ invoke: vi.fn(), copyText: vi.fn() }));
+const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 vi.mock('../lib/desktop-host', () => ({ canUseTauriCommands: () => true }));
-vi.mock('./copy-text', () => ({ copyText }));
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 test('checks on demand and copies only version information', async () => {
   const support = {
@@ -16,7 +18,8 @@ test('checks on demand and copies only version information', async () => {
     matchesLaunchPath: false,
   };
   invoke.mockResolvedValueOnce({ path: '/private/profile/coven', support });
-  copyText.mockResolvedValueOnce(true);
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
   render(<RuntimeDetails />);
   expect(invoke).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Check Coven version' }));
@@ -24,7 +27,7 @@ test('checks on demand and copies only version information', async () => {
   expect(invoke).toHaveBeenCalledWith('setup_check', { diagnosticsOnly: true });
   expect(screen.getByText(/different copy/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Copy Coven version details' }));
-  await waitFor(() => expect(copyText).toHaveBeenCalledWith(JSON.stringify(support)));
+  await waitFor(() => expect(writeText).toHaveBeenCalledExactlyOnceWith(JSON.stringify(support)));
   invoke.mockRejectedValueOnce(new Error('/private/path'));
   fireEvent.click(screen.getByRole('button', { name: 'Check Coven version' }));
   expect(await screen.findByText(/could not check/)).toBeInTheDocument();
