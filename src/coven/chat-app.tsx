@@ -1343,6 +1343,10 @@ export function ChatApp({
     const approvedSession = navigationRef.current.sessionId;
     selecting.current = true;
     setRetryKey('');
+    // Clear the old file notice now. A later success must never dismiss
+    // another conversation's notice or a new history error.
+    setError((previous) => (typeof previous === 'string' ? '' : previous));
+    const life = lifetime.current;
     setAttaching(true);
     try {
       const existing = attachmentRef.current[key] ?? [];
@@ -1351,9 +1355,15 @@ export function ChatApp({
       const added = (await readAttachments(files)).map((file) => ({ ...file, approvedSession }));
       attachmentRef.current = { ...attachmentRef.current, [key]: [...existing, ...added] };
       setAttachments(attachmentRef.current);
-      setError('');
     } catch (failure) {
-      setError(errorText(failure));
+      const here = navigationRef.current;
+      if (
+        life === lifetime.current &&
+        key === draftKey(here) &&
+        approvedSession === here.sessionId
+      ) {
+        setError((previous) => previous || errorText(failure));
+      }
     } finally {
       selecting.current = false;
       setAttaching(false);

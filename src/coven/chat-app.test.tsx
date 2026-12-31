@@ -285,6 +285,14 @@ function click(name: string) {
   fireEvent.click(screen.getByRole('button', { name }));
 }
 
+function startFileRead(name: string) {
+  const read = deferred<ArrayBuffer>();
+  const file = new File([], name);
+  Object.defineProperty(file, 'arrayBuffer', { value: () => read.promise });
+  fireEvent.change(screen.getByLabelText('Attach'), { target: { files: [file] } });
+  return read;
+}
+
 async function attachNote() {
   const file = new File([], 'note.txt');
   Object.defineProperties(file, {
@@ -2012,6 +2020,49 @@ describe('canonical familiar controller', () => {
     expect(screen.queryByRole('button', { name: 'Use files' })).toBeNull();
     click('Try again');
     await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+  });
+
+  it.each(['success', 'failure'])(
+    'keeps Reload chat after a late file %s elsewhere',
+    async (outcome) => {
+      const api = runtime();
+      await ready(api);
+      const read = startFileRead('notes.txt');
+      vi.mocked(api.readSession).mockRejectedValueOnce(new Error('second transcript locked'));
+      click('Other familiar');
+      await screen.findByRole('button', { name: 'Reload chat' });
+      await act(async () => {
+        if (outcome === 'success') read.resolve(new Uint8Array([97]).buffer);
+        else read.reject(new Error('file moved'));
+      });
+      expect(screen.getByRole('alert')).toHaveTextContent('second transcript locked');
+      expect(screen.queryByText('notes.txt')).toBeNull();
+      click('Reload chat');
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+      click('First familiar');
+      if (outcome === 'success') await screen.findByRole('button', { name: 'notes.txt' });
+      else await attachNote();
+    },
+  );
+
+  it('does not report a late file error in another familiar’s empty composer', async () => {
+    await ready(runtime());
+    const read = startFileRead('personal.txt');
+    click('Other familiar');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent('two'));
+    await act(async () => read.reject(new Error('unavailable')));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByTestId('error')).toBeEmptyDOMElement();
+  });
+
+  it('retains a newer notice when a pending file opens in the same chat', async () => {
+    await ready(runtime());
+    const read = startFileRead('notes.txt');
+    click('Open a removed familiar');
+    expect(screen.getByRole('alert')).toHaveTextContent('no longer in Coven');
+    await act(async () => read.resolve(new Uint8Array([97]).buffer));
+    expect(screen.getByRole('alert')).toHaveTextContent('no longer in Coven');
+    expect(screen.getByRole('button', { name: 'notes.txt' })).toBeEnabled();
   });
 
   it('explains blocked attachment attempts during a reply without reading the file', async () => {
