@@ -175,3 +175,31 @@ test('excludes diagnostic launches and send-only metrics on launch rows', () => 
     assert.equal(report.metrics['startup.ms'].baseline.n, 1);
   }
 });
+function measured(side) {
+  const record = run(side);
+  for (const profile of record.profiles) {
+    for (const [turn, row] of profile.rows.slice(1, 10).entries())
+      Object.assign(row, {
+        turn,
+        sendToFixtureMs: 1,
+        fixtureMs: 2,
+        emissionToVisibleMs: row.ms - 3,
+      });
+  }
+  return record;
+}
+test('checks fixture phase sums and turn identity before pairing resumes', () => {
+  for (const change of [
+    { turn: 0 },
+    { fixtureMs: -1 },
+    { fixtureMs: Infinity },
+    { emissionToVisibleMs: undefined },
+    { sendToFixtureMs: 2 },
+  ]) {
+    const b = measured(1);
+    Object.assign(b.profiles[0].rows[2], change);
+    const report = compare(measured(0), b);
+    assert.equal(report.invalid.length, 1);
+    assert.equal(report.metrics['resumed.ms'].baseline.n, 8);
+  }
+});
