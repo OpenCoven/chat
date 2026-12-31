@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { TextInput } from '../design/controls';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '../design/dialog';
 import { Disclosure, FamButton } from '../design/familiars-ui';
@@ -35,7 +35,7 @@ export function CompanionPanel({ client = defaultCompanion }: { client?: Compani
 
 function CompanionDialog({ client, close }: { client: Companion; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const alive = useRef(true);
+  const reading = useRef(false);
   const operation = useRef(0);
   const mutating = useRef(false);
   const [status, setStatus] = useState<CompanionStatus>();
@@ -53,37 +53,39 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
     asked.current = confirmForget;
     (confirmForget ? keep : forget).current?.focus();
   }, [busy, confirmForget]);
-  useEffect(() => {
-    alive.current = true;
-    dialog.current?.showModal?.();
-    void client
-      .status()
-      .then((value) => {
-        if (alive.current) setStatus(value);
-      })
-      .catch((reason: unknown) => {
-        if (alive.current) setError(message(reason));
-      })
-      .finally(() => {
-        if (alive.current) setBusy(false);
-      });
-    const timer = setInterval(() => {
-      if (mutating.current) return;
+  // Poll only when the previous read has settled. A mutation or effect cleanup
+  // invalidates the read, including the initial check during Strict Mode replay.
+  const refresh = useCallback(
+    async (initial: boolean) => {
+      if (mutating.current || reading.current) return;
       const expected = operation.current;
-      void client
-        .status()
-        .then((value) => {
-          if (alive.current && expected === operation.current) setStatus(value);
-        })
-        .catch((reason: unknown) => {
-          if (alive.current && expected === operation.current) setError(message(reason));
-        });
-    }, 5000);
+      reading.current = true;
+      if (initial) setBusy(true);
+      try {
+        const value = await client.status();
+        if (expected === operation.current) setStatus(value);
+      } catch (reason) {
+        if (expected === operation.current) setError(message(reason));
+      } finally {
+        if (expected === operation.current) {
+          reading.current = false;
+          if (initial) setBusy(false);
+        }
+      }
+    },
+    [client],
+  );
+  useEffect(() => {
+    dialog.current?.showModal?.();
+    void refresh(true);
+    const timer = setInterval(() => void refresh(false), 5000);
     return () => {
-      alive.current = false;
+      operation.current += 1;
+      reading.current = false;
+      mutating.current = false;
       clearInterval(timer);
     };
-  }, [client]);
+  }, [refresh]);
   const link = status?.enabled ? status.pairingLink : undefined;
   const tailscale = status?.network === 'tailscale';
   useEffect(() => {
@@ -112,7 +114,8 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
       | { network: CompanionNetwork }
       | { restoreOnLaunch: boolean },
   ) {
-    operation.current += 1;
+    const expected = ++operation.current;
+    reading.current = false;
     mutating.current = true;
     setBusy(true);
     setError('');
@@ -123,15 +126,17 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
           : 'network' in action
             ? await client.setNetwork(action.network)
             : await client.enable(action.restoreOnLaunch);
-      if (alive.current) {
+      if (expected === operation.current) {
         setStatus(value);
         setConfirmForget(false);
       }
     } catch (reason) {
-      if (alive.current) setError(message(reason));
+      if (expected === operation.current) setError(message(reason));
     } finally {
-      mutating.current = false;
-      if (alive.current) setBusy(false);
+      if (expected === operation.current) {
+        mutating.current = false;
+        setBusy(false);
+      }
     }
   }
   return (

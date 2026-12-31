@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Companion } from '../lib/companion';
 import { CompanionPanel } from './companion-panel';
@@ -162,6 +163,58 @@ it('does not restore a stale pairing link from polling after Turn off', async ()
       finish({ enabled: true, pairingLink: link });
     });
     expect(screen.queryByLabelText('Private pairing link')).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+function pendingStatus() {
+  let resolve!: (value: { enabled: boolean }) => void;
+  const promise = new Promise<{ enabled: boolean }>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+it('ignores the first development status read after a newer check and a completed action', async () => {
+  const api = client();
+  const first = pendingStatus();
+  vi.mocked(api.status).mockReturnValueOnce(first.promise);
+  render(
+    <StrictMode>
+      <CompanionPanel client={api} />
+    </StrictMode>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'iPhone companion' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Turn on companion' }));
+  expect(await screen.findByRole('button', { name: 'Turn off' })).toBeEnabled();
+  await act(async () => first.resolve({ enabled: false }));
+  expect(screen.getByRole('button', { name: 'Turn off' })).toBeEnabled();
+});
+
+it('waits for a slow check before polling again and stops on close', async () => {
+  vi.useFakeTimers();
+  try {
+    const api = client();
+    const pending = pendingStatus();
+    vi.mocked(api.status)
+      .mockResolvedValueOnce({ enabled: false })
+      .mockReturnValueOnce(pending.promise);
+    render(<CompanionPanel client={api} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'iPhone companion' }));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15000);
+    });
+    expect(api.status).toHaveBeenCalledTimes(2);
+    await act(async () => pending.resolve({ enabled: true }));
+    expect(screen.getByText('Companion is on')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close companion' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(api.status).toHaveBeenCalledTimes(2);
   } finally {
     vi.useRealTimers();
   }
