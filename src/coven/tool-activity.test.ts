@@ -222,3 +222,23 @@ it('passes through ordinary Markdown exactly and omits whitespace-only replies',
   expect(segmentToolCalls(text)).toEqual([{ kind: 'text', text }]);
   expect(segmentToolCalls(' \r\n\t')).toEqual([]);
 });
+
+it.each([
+  ['a list item', '1. ```text\n   ⚒ Read(sample)\n   ```\n\n'],
+  ['a bullet', '- ~~~\n  ⚒ Read(sample)\n  ~~~\n\n'],
+  ['a nested list', '- a\n  - b\n\n    ~~~\n    ⚒ Read(sample)\n    ~~~\n\n'],
+  ['a quote', '> ~~~\n> ⚒ Read(sample)\n> ~~~\n\n'],
+])('keeps an example inside %s literal and the next call visible', (_, sample) => {
+  expect(segmentToolCalls(`${sample}⚒ Read(real)`)).toEqual([
+    { kind: 'text', text: sample },
+    { kind: 'tool', name: 'Read', args: 'real' },
+  ]);
+  const streaming = sample.slice(0, sample.indexOf(')') + 1);
+  expect(segmentToolCalls(streaming)).toEqual([{ kind: 'text', text: streaming }]);
+});
+
+it('keeps a marker in the middle of unquoted arguments', () => {
+  expect(segmentToolCalls('⚒ Bash(echo ⚒ Read(x))')).toEqual([
+    { kind: 'tool', name: 'Bash', args: 'echo ⚒ Read(x)' },
+  ]);
+});

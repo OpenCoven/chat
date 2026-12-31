@@ -13,16 +13,26 @@ const NEXT_MARKER = new RegExp(MARKER.source, 'uy');
 const HAS_MARKER = /[⚒✶✳]/u;
 // A closing fence uses the opener's character, at least as many times,
 // followed only by spaces or tabs. Leave the line break in the prose.
+// Either can sit inside a list item or a quote; only an opener can share its
+// line with a list marker.
+const FENCE_LINE =
+  /^((?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*)(`{3,}|~{3,})([^\r\n]*)/gmu;
 function* fencedRanges(text: string) {
-  let open: { start: number; delimiter: string } | undefined;
-  for (const line of text.matchAll(/^ {0,3}(`{3,}|~{3,})([^\r\n]*)/gmu)) {
-    const delimiter = line[1];
-    const rest = line[2] ?? '';
+  let open: { start: number; delimiter: string; column: number } | undefined;
+  for (const line of text.matchAll(FENCE_LINE)) {
+    const prefix = line[1] ?? '';
+    const delimiter = line[2];
+    const rest = line[3] ?? '';
     if (!delimiter) continue;
     if (!open) {
       if (delimiter.startsWith('`') && rest.includes('`')) continue;
-      open = { start: line.index, delimiter };
-    } else if (delimiter.startsWith(open.delimiter) && !/[^ \t]/.test(rest)) {
+      open = { start: line.index, delimiter, column: prefix.length };
+    } else if (
+      delimiter.startsWith(open.delimiter) &&
+      !/[^ \t]/.test(rest) &&
+      !/[^ \t>]/.test(prefix) &&
+      prefix.length <= open.column + 3
+    ) {
       yield { start: open.start, end: line.index + line[0].length };
       open = undefined;
     }
@@ -69,9 +79,14 @@ function scanClosingParen(
       else if (char === quote) quote = null;
       continue;
     }
-    // A new unquoted summary ends a truncated one. Avoid rescanning the
-    // rest of a streaming reply for every unfinished call.
-    if (depth === 1 && (char === '⚒' || char === '✶' || char === '✳')) {
+    // A new unquoted summary on its own line ends a truncated one; mid-line it
+    // is argument text. Avoid rescanning the rest of a streaming reply for
+    // every unfinished call.
+    if (
+      depth === 1 &&
+      /[\r\n]/.test(text[index - 1] ?? '') &&
+      (char === '⚒' || char === '✶' || char === '✳')
+    ) {
       NEXT_MARKER.lastIndex = index;
       if (NEXT_MARKER.test(text)) return -1;
     }
