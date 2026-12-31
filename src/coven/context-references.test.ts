@@ -101,3 +101,16 @@ it('matches canonically equivalent Unicode without rewriting the visible identit
   expect(matchContextReferences(refs, '#Café')[0]?.detail).toBe(path);
   expect(matchContextReferences(refs, '#Cafe')).toEqual([]);
 });
+
+it('keeps a space between a reference and a quotation it is not part of', () => {
+  const reference = contextReferences([{ id: 'lune', name: 'Lune' }], 'lune')[0];
+  if (!reference) throw new Error('missing reference');
+  const lune = '@{Lune} (id: "lune")';
+  expect(insertContextReference('He said "yes"', 13, 13, reference).value).toBe(
+    `He said "yes" ${lune} `,
+  );
+  expect(insertContextReference('"yes" is fine', 0, 0, reference).value).toBe(
+    `${lune} "yes" is fine`,
+  );
+  expect(insertContextReference('ask ""', 5, 5, reference).value).toBe(`ask "${lune}"`);
+});

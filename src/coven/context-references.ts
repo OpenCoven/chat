@@ -94,6 +94,9 @@ export function insertContextReference(
   const to = Math.max(from, Math.min(end, draft.length));
   const before = draft.slice(0, from);
   const after = draft.slice(to);
-  const insertion = `${before && !/[\s\p{Ps}\p{Pi}"']$/u.test(before) ? ' ' : ''}${reference.text}${!after || !/^[\s\p{Pe}\p{Pf}"'.,;:!?…]/u.test(after) ? ' ' : ''}`;
+  // A straight quote can open or close. Its other neighbour says which.
+  const opened = /(?:^|[\s\p{Ps}\p{Pi}]|(?:^|[\s\p{Ps}\p{Pi}])["'])$/u.test(before);
+  const closed = /^(?:[\s\p{Pe}\p{Pf}.,;:!?…、。，．！？；：]|["'“](?:$|[\s\p{P}]))/u.test(after);
+  const insertion = `${before && !opened ? ' ' : ''}${reference.text}${closed ? '' : ' '}`;
   return { value: before + insertion + after, caret: before.length + insertion.length };
 }

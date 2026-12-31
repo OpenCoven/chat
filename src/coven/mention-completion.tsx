@@ -43,11 +43,11 @@ function mentionToken(value: string, start: number, end: number) {
   const from = start - marker.length - brace.length - query.length;
   // A finished visible reference is never an autocomplete token, even inside its name.
   if (brace && /^[^{}\n]*\}/u.test(value.slice(start))) return null;
-  // Replace the remainder of a partially typed name, preserving sentence punctuation.
-  const tail = (/^[^\s{}@#]*/u.exec(value.slice(start))?.[0] ?? '').replace(
-    /[\p{Pe}\p{Pf}"'.,;:!?…]+$/u,
-    '',
-  );
+  // Replace only the rest of the name under the caret. Punctuation ends it unless
+  // it sits inside a word, as in O'Brien, v1.2 or /work/chat: Chinese and
+  // Japanese put no space between a closing mark and the words after it.
+  const tail =
+    /^(?:[^\s{}@#\p{P}]|['’._&/-](?=[\p{L}\p{N}]))*/u.exec(value.slice(start))?.[0] ?? '';
   return { start: from, end: start + tail.length, query: `${marker}${query}` };
 }
 

@@ -225,6 +225,11 @@ it.each([
   ['Ask @Astra, please', 7, 'Ask @{Astra Work} (id: "astra-one"), please'],
   ['Use [#chat].', 8, 'Use [#{chat} (path: "/work/chat")].'],
   ['“@Ast”', 5, '“@{Astra Work} (id: "astra-one")”'],
+  ['„@Ast“', 5, '„@{Astra Work} (id: "astra-one")“'],
+  ['（@Ast）に聞いて', 5, '（@{Astra Work} (id: "astra-one")）に聞いて'],
+  ['「@Ast」と話す', 5, '「@{Astra Work} (id: "astra-one")」と話す'],
+  ['@Ast、よろしく', 4, '@{Astra Work} (id: "astra-one")、よろしく'],
+  ['(@Ast);then', 5, '(@{Astra Work} (id: "astra-one"));then'],
 ])('keeps the delimiters around %s intact', (value, caret, expected) => {
   render(<Harness />);
   const field = draft(value, caret);
