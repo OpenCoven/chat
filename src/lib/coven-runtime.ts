@@ -196,6 +196,17 @@ const HANDOFF_STATUSES: readonly string[] = [
 function optionalId(value: unknown): boolean {
   return value === null || (typeof value === 'string' && value.length > 0);
 }
+// The host writes unsigned milliseconds. Keep them in Date's range so
+// rendering a history row with toISOString() cannot throw a RangeError.
+function nativeTimestamp(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= 8_640_000_000_000_000
+  );
+}
+
 function handoff(value: unknown): value is CovenHandoff {
   return (
     record(value) &&
@@ -204,7 +215,7 @@ function handoff(value: unknown): value is CovenHandoff {
     ) &&
     optionalId(value.fromSessionId) &&
     optionalId(value.toSessionId) &&
-    typeof value.startedMs === 'number' &&
+    nativeTimestamp(value.startedMs) &&
     typeof value.status === 'string' &&
     HANDOFF_STATUSES.includes(value.status) &&
     (value.events === undefined || events(value.events)) &&
@@ -311,7 +322,7 @@ const LOG_EVENTS = ['requested', 'allowed', 'declined', 'superseded', 'action', 
 function logEntry(value: unknown): value is PermissionLogEntry {
   return (
     record(value) &&
-    typeof value.at === 'number' &&
+    nativeTimestamp(value.at) &&
     typeof value.event === 'string' &&
     LOG_EVENTS.includes(value.event) &&
     typeof value.approvalId === 'string' &&
