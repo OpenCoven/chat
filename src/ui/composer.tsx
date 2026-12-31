@@ -165,6 +165,7 @@ export function Composer({
       return;
     }
     if (event.key === 'Escape' && stopOnEscape && running && onStop) {
+      if (event.altKey || event.shiftKey || event.metaKey || event.ctrlKey) return;
       event.preventDefault();
       // A held key that closed something else isn't a request to stop.
       if (!event.repeat) onStop();

@@ -64,6 +64,17 @@ describe('Composer', () => {
     expect(props.onSend).toHaveBeenCalledOnce();
   });
 
+  it('reserves modified Escape for the platform while a run is active', () => {
+    const { props } = renderComposer({ running: true, stopOnEscape: true });
+    const field = screen.getByRole('textbox');
+    for (const modifier of ['metaKey', 'shiftKey', 'ctrlKey', 'altKey']) {
+      expect(fireEvent.keyDown(field, { key: 'Escape', [modifier]: true })).toBe(true);
+    }
+    expect(props.onStop).not.toHaveBeenCalled();
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(props.onStop).toHaveBeenCalledOnce();
+  });
+
   it('sends once for one press of Enter, however long it is held', () => {
     const { props } = renderComposer({ value: 'Ready' });
     const field = screen.getByRole('textbox', { name: 'Message Astra' });
