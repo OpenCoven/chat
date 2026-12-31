@@ -298,9 +298,16 @@ function percent(run: Run) {
   return run.total ? Math.min(100, Math.floor(((run.received ?? 0) / run.total) * 100)) : 0;
 }
 
+function signInProvider(step: SetupRunStep) {
+  if (step === 'sign_in_claude') return 'Claude';
+  if (step === 'sign_in_chatgpt') return 'ChatGPT';
+  return null;
+}
+
 function describe(run: Run) {
-  if (run.step === 'sign_in_claude' || run.step === 'sign_in_chatgpt') {
-    return 'Finish signing in in your browser, then come back here.';
+  const provider = signInProvider(run.step);
+  if (provider) {
+    return `Finish signing in with ${provider} in your browser, then come back here.`;
   }
   if (run.step === 'install_engine') return run.line ?? 'Installing the engine…';
   if (run.stage === 'download') return `Downloading Coven… ${percent(run)}%`;
@@ -329,7 +336,7 @@ function RunControls({
   if (active) {
     const measured = active.stage === 'download' && active.total;
     // A sign-in waits on the person, in their browser, so it has no progress to draw.
-    const waiting = step === 'sign_in_claude' || step === 'sign_in_chatgpt';
+    const waiting = signInProvider(step) !== null;
     return (
       <div className="coven-onboarding-run">
         {waiting ? (

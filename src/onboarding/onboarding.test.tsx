@@ -597,7 +597,7 @@ describe('first-run setup', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Sign in with Claude' }));
     });
     expect(run).toHaveBeenCalledWith(expect.any(String), 'sign_in_claude', expect.any(Function));
-    expect(screen.getByText(/Finish signing in in your browser/)).toBeInTheDocument();
+    expect(screen.getByText(/Finish signing in with Claude in your browser/)).toBeInTheDocument();
     // Chat is waiting on the browser and can't measure it, so it draws no bar.
     expect(screen.queryByRole('progressbar')).toBeNull();
     await act(async () => {
@@ -609,6 +609,29 @@ describe('first-run setup', () => {
     await act(async () => {
       finish();
     });
+    expect(screen.getByText('The chat')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Claude', 'sign_in_claude'],
+    ['ChatGPT', 'sign_in_chatgpt'],
+  ] as const)('identifies %s while waiting for browser sign-in', async (provider, route) => {
+    const pending = deferred<void>();
+    const run = vi.fn(() => pending.promise);
+    await renderWith({
+      ...setupReturning(
+        report({ signIn: { ...report().signIn, ok: false, claude: 'signed-out' } }),
+        report(),
+      ),
+      run,
+    });
+    const signIn = within(step('Model sign-in'));
+    fireEvent.click(signIn.getByRole('button', { name: `Sign in with ${provider}` }));
+    expect(run).toHaveBeenCalledWith(expect.any(String), route, expect.any(Function));
+    expect(signIn.getByRole('status')).toHaveTextContent(
+      `Finish signing in with ${provider} in your browser`,
+    );
+    await act(async () => pending.resolve());
     expect(screen.getByText('The chat')).toBeInTheDocument();
   });
 
