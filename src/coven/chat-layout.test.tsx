@@ -1038,6 +1038,33 @@ describe('compact viewports', () => {
     }
   });
 
+  it('clears familiar search before dismissing the drawer on a fresh Escape', () => {
+    const restore = mockViewport(390);
+    try {
+      render(<ChatLayout {...layoutProps()} ready />);
+      screen.getByRole('button', { name: 'Show familiars' }).focus();
+      fireEvent.click(screen.getByRole('button', { name: 'Show familiars' }));
+      const search = screen.getByRole('searchbox', { name: 'Search familiars' });
+      search.focus();
+      fireEvent.change(search, { target: { value: 'ced' } });
+      fireEvent.keyDown(search, { key: 'Escape' });
+      expect(search).toHaveValue('');
+      for (const options of [
+        { repeat: true },
+        { isComposing: true },
+        { keyCode: 229 },
+        { ctrlKey: true },
+      ]) {
+        fireEvent.keyDown(search, { key: 'Escape', ...options });
+        expect(screen.getByRole('searchbox', { name: 'Search familiars' })).toHaveFocus();
+      }
+      fireEvent.keyDown(search, { key: 'Escape' });
+      expect(screen.getByRole('button', { name: 'Show familiars' })).toHaveFocus();
+    } finally {
+      restore();
+    }
+  });
+
   it('turns both rails into closed drawers that open one at a time and dismiss from the scrim or Escape', () => {
     const restore = mockViewport(390);
     try {
@@ -1366,6 +1393,29 @@ describe('familiar list keyboard navigation', () => {
     expect(screen.getByRole('button', { name: 'Birch' })).toHaveFocus();
     fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Home' });
     expect(screen.getByRole('button', { name: 'Alder' })).toHaveFocus();
+  });
+
+  it('leaves familiar search editing and composition keys with the field', () => {
+    const props = renderList();
+    const search = screen.getByRole('searchbox', { name: 'Search familiars' });
+    search.focus();
+    fireEvent.change(search, { target: { value: 'ced' } });
+    for (const options of [
+      { keyCode: 229 },
+      { isComposing: true },
+      { ctrlKey: true },
+      { altKey: true },
+      { metaKey: true },
+      { shiftKey: true },
+      { repeat: true },
+    ]) {
+      for (const key of ['Enter', 'ArrowDown', 'Escape']) {
+        expect(fireEvent.keyDown(search, { key, ...options })).toBe(true);
+      }
+    }
+    expect(search).toHaveFocus();
+    expect(search).toHaveValue('ced');
+    expect(props.onFamiliar).not.toHaveBeenCalled();
   });
 
   it('selects the first match with Enter and clears the filter with Escape', () => {

@@ -505,6 +505,21 @@ export function activityCounts(messages: readonly ChatMessage[]) {
   return { sent, replies, tools, failed, breakdown };
 }
 
+// The search field and its drawer share Escape. Neither owns modified keys
+// or the final input-method event, which can arrive after composition ends.
+function plainNavigationKey(event: KeyboardEvent): boolean {
+  return !(
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.keyCode === 229 ||
+    event.repeat ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    event.shiftKey
+  );
+}
+
 function activeControl(): HTMLElement | null {
   return document.activeElement instanceof HTMLElement ? document.activeElement : null;
 }
@@ -1327,7 +1342,13 @@ export function ChatLayout(props: ChatLayoutProps) {
     if (!scrim) return;
     const onKey = (event: KeyboardEvent) => {
       // A dialog takes its own Escape; the rails behind it stay put.
-      if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+      if (
+        event.key !== 'Escape' ||
+        !plainNavigationKey(event) ||
+        document.querySelector('dialog[open]')
+      )
+        return;
+      event.preventDefault();
       if (drawers) setSidebar(false);
       setInspector(false);
     };
@@ -2267,7 +2288,7 @@ export function ChatLayout(props: ChatLayoutProps) {
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (!plainNavigationKey(event.nativeEvent)) return;
                 if (event.key === 'ArrowDown') {
                   event.preventDefault();
                   rowButtons()[0]?.focus();
@@ -2852,9 +2873,13 @@ export function ChatLayout(props: ChatLayoutProps) {
                     if (!event.defaultPrevented) mentionCompletion.onKeyDown(event);
                     if (event.key !== 'Escape' || event.defaultPrevented) return;
                     // An open drawer takes Escape before the run does; the run keeps going.
-                    if (scrim) event.preventDefault();
+                    if (scrim) {
+                      if (plainNavigationKey(event.nativeEvent)) closeDrawers();
+                      event.preventDefault();
+                      return;
+                    }
                     // So does the find bar, and focus stays in this field.
-                    else if (
+                    if (
                       findOpen &&
                       !event.repeat &&
                       !event.nativeEvent.isComposing &&
