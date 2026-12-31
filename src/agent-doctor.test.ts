@@ -352,11 +352,13 @@ describe('agent doctor path inventory', () => {
     const report = collect(diff);
     expect(report.deployment.status).toBe('blocked');
     expect(report.ci).toMatchObject({ additionalCoverage: { ciFullNeeded: true } });
+    expect(formatDoctor(report)).toContain('Changed paths require ci:full.');
   });
   test('distinguishes the selected PR from local changes', () => {
     const report = collect('staged', [{ filename: 'notes.md' }]);
     expect(report.deployment.status).toBe('observed');
     expect(formatDoctor(report)).toContain('Local deployment: blocked');
+    expect(formatDoctor(report)).toContain('Changed paths do not require ci:full.');
     expect(collect('staged', [renamed]).deployment.status).toBe('blocked');
   });
   test('does not clear a partial, malformed or changing PR inventory', () => {
@@ -370,6 +372,9 @@ describe('agent doctor path inventory', () => {
     ]) {
       expect(report.deployment.status).toBe('unknown');
       expect(report.ci).toMatchObject({ additionalCoverage: { ciFullNeeded: null } });
+      expect(formatDoctor(report)).toContain(
+        'Cannot determine whether changed paths require ci:full.',
+      );
     }
   });
 });

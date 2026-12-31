@@ -714,7 +714,15 @@ export function formatDoctor(report) {
     lines.push(
       `  ${check.required ? 'required' : 'additional'} ${check.name}: ${check.status} (${check.conclusion})`,
     );
-  lines.push(report.ci.additionalCoverage.instruction);
+  const { ciFullNeeded, instruction } = report.ci.additionalCoverage;
+  lines.push(
+    ciFullNeeded === null
+      ? 'Cannot determine whether changed paths require ci:full.'
+      : ciFullNeeded
+        ? 'Changed paths require ci:full.'
+        : 'Changed paths do not require ci:full.',
+    instruction,
+  );
   lines.push(
     `Installer runtime: ${report.runtime.installer.status}; ${report.runtime.installer.detail}`,
   );

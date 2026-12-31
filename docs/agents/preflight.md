@@ -22,7 +22,7 @@ Pass one or more `--require-capability NAME` options when checking a proposed fe
 
 ## Coverage and delivery
 
-Read both check runs and commit statuses on the exact PR head. A superseded success, a skipped required job or a missing REST response cannot establish coverage. `ci:full` requests the Rust, Windows, macOS producer and real-authority jobs; inspect their latest results. A label alone is no proof. Effective branch rules report merge queues; unavailable protection/rules remain unknown rather than absent.
+Read both check runs and commit statuses on the exact PR head. A superseded success, a skipped required job or a missing REST response cannot establish coverage. `ci:full` requests the Rust, Windows, macOS producer and real-authority jobs; inspect their latest results. The changed paths determine whether the label is needed. The CI row reports the label separately. A label alone is no proof. Effective branch rules report merge queues; unavailable protection/rules remain unknown rather than absent.
 
 Issue rows show dated State, the latest unreleased claim, linked open PR references, possible stale or contradictory state, and the recorded next action and owner. These are aids to reading the tracker, not an automatic claim transfer or a natural-language decision engine. Read the latest owner comments yourself, especially when the State block is old. A possible stale claim still requires checking its branch activity and release comments before takeover.
 
