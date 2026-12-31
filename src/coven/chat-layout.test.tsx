@@ -1759,6 +1759,48 @@ describe('jump to latest', () => {
     expect(transcript.scrollTop).toBe(1000);
     expect(transcript).toHaveFocus();
   });
+
+  it('keeps following subsequent updates after Jump to latest and clears stale endFar across jumps and navigation', () => {
+    const { props, view, transcript } = readingBack();
+    expect(transcript).toHaveAttribute('tabindex', '0');
+    fireEvent.click(screen.getByRole('button', { name: /Jump to latest/ }));
+    expect(transcript).toHaveFocus();
+    expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+
+    // Subsequent streaming arrival and verified successor save keep the reader at the end.
+    Object.defineProperty(transcript, 'scrollHeight', { configurable: true, value: 1200 });
+    const nextMessages = [...props.messages, { id: '2', role: 'assistant', text: 'Next reply' }];
+    view.rerender(<ChatLayout {...props} messages={nextMessages} />);
+    expect(transcript.scrollTop).toBe(1200);
+    expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+
+    Object.defineProperty(transcript, 'scrollHeight', { configurable: true, value: 1280 });
+    view.rerender(
+      <ChatLayout {...props} sessionId="saved" verifiedParent="old" messages={nextMessages} />,
+    );
+    expect(transcript.scrollTop).toBe(1280);
+    expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+
+    // A small upward nudge within the near-bottom window must not spuriously re-show Jump to latest.
+    transcript.scrollTop = 975;
+    fireEvent.scroll(transcript);
+    expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+
+    // Scrolling far up, then navigating to another familiar, also clears endFar.
+    transcript.scrollTop = 100;
+    fireEvent.scroll(transcript);
+    expect(screen.getByRole('button', { name: /Jump to latest/ })).toBeVisible();
+    view.rerender(
+      <ChatLayout {...props} familiarId="different" sessionId="other" verifiedParent={undefined} />,
+    );
+    expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+    Object.defineProperty(transcript, 'scrollHeight', { configurable: true, value: 1000 });
+    transcript.scrollTop = 700;
+    fireEvent.scroll(transcript);
+    transcript.scrollTop = 695;
+    fireEvent.scroll(transcript);
+    expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+  });
 });
 
 describe('copying a reply', () => {
