@@ -148,7 +148,7 @@ export function compare(a, b) {
             listed: row.listed,
           });
       }
-      for (const metric of ['ms', 'processes', 'readyMs', 'verifiedMs']) {
+      for (const metric of ['ms', 'processes', 'readyMs', 'verifiedMs', ...phases]) {
         if (x[metric] !== undefined) add(stage + '.' + metric, x[metric], y[metric]);
       }
       if (x.readyMs !== undefined)

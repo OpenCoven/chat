@@ -215,3 +215,10 @@ test('retains complete pairs when verification or fixture coverage differs', () 
     assert.equal(report.metrics['startup.ms'].candidate.n, 1);
   }
 });
+test('summarizes comparable fixture phases separately from overall latency', () => {
+  const report = compare(measured(0), measured(1));
+  assert.equal(report.metrics['fresh.fixtureMs'].candidate.median, 2);
+  assert.equal(report.metrics['resumed.sendToFixtureMs'].baseline.n, 16);
+  assert.equal(report.metrics['resumed.emissionToVisibleMs'].delta.median, -1);
+  assert.equal(compare(run(0), run(1)).metrics['resumed.fixtureMs'], undefined);
+});
