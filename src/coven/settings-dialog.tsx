@@ -690,6 +690,8 @@ function PermissionLog({ onPermissionLog, familiarName }: SettingsDialogProps) {
           className="coven-permission-log"
           // biome-ignore lint/a11y/noRedundantRoles: redundant everywhere but WebKit; see above.
           role="list"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: the permission log scrolls independently.
+          tabIndex={0}
           aria-label="Permission log, newest first"
         >
           {log.entries.map((entry, index) => (

@@ -35,3 +35,23 @@ it('retries a failed history read without leaving Access', async () => {
   expect(read).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole('alert')).toBeNull();
 });
+it('removes earlier history while a replacement reader is pending', async () => {
+  const view = render(access(vi.fn().mockResolvedValue([entry])));
+  expect(await screen.findByRole('list', { name: /Permission log/ })).toBeVisible();
+  view.rerender(access(() => new Promise(() => {})));
+  expect(screen.queryByRole('list', { name: /Permission log/ })).toBeNull();
+  expect(screen.getByText('Reading the log…')).toBeVisible();
+});
+
+const entry: PermissionLogEntry = {
+  at: 1000,
+  event: 'declined',
+  approvalId: 'a',
+  familiarId: 'astra',
+};
+it('puts the scrollable permission history in keyboard order', async () => {
+  render(access(vi.fn().mockResolvedValue([entry])));
+  const list = await screen.findByRole('list', { name: 'Permission log, newest first' });
+  list.focus();
+  expect(list).toHaveFocus();
+});
