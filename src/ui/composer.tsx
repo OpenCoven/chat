@@ -160,6 +160,7 @@ export function Composer({
     !sendBlocked && (value.trim().length > 0 || (allowAttachmentOnly && attachments.length > 0));
 
   function handleKeyDown(event: ReactKeyboardEvent<HTMLTextAreaElement>) {
+    if (disabled) return;
     onKeyDown?.(event);
     if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) {
       return;
@@ -168,7 +169,7 @@ export function Composer({
       if (event.altKey || event.shiftKey || event.metaKey || event.ctrlKey) return;
       event.preventDefault();
       // A held key that closed something else isn't a request to stop.
-      if (!event.repeat) onStop();
+      if (!event.repeat && !stopping) onStop();
       return;
     }
     if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
@@ -296,7 +297,9 @@ export function Composer({
             sendLabel={
               sendBlocked === 'checking' ? 'Send unavailable while checking saved chat' : undefined
             }
-            stopShortcut={stopOnEscape && onStop ? ESCAPE_SHORTCUT : undefined}
+            stopShortcut={
+              stopOnEscape && !disabled && !stopping && onStop ? ESCAPE_SHORTCUT : undefined
+            }
           />
         </div>
       </div>

@@ -75,6 +75,19 @@ describe('Composer', () => {
     expect(props.onStop).toHaveBeenCalledOnce();
   });
 
+  it('does not bypass a disabled send or a pending stop from the keyboard', () => {
+    const { props, rerender } = renderComposer({ disabled: true, value: 'Draft' });
+    const field = screen.getByRole('textbox');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(props.onSend).not.toHaveBeenCalled();
+    rerender(<Composer {...props} disabled={false} running stopping stopOnEscape />);
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(props.onStop).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Stop run' })).not.toHaveAttribute(
+      'aria-keyshortcuts',
+    );
+  });
+
   it('sends once for one press of Enter, however long it is held', () => {
     const { props } = renderComposer({ value: 'Ready' });
     const field = screen.getByRole('textbox', { name: 'Message Astra' });
