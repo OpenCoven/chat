@@ -124,6 +124,8 @@ describe('ChatLifecycleControls and ChatLifecycleActions', () => {
       );
       expect(screen.queryByRole('alert')).toBeNull();
       show(false, 'The history folder is read-only.');
+      expect(screen.getByRole('button', { name: 'Keep chat' })).toHaveFocus();
+      expect(onChange).toHaveBeenCalledOnce();
       expect(screen.getByRole('alert')).toHaveTextContent('This chat wasn’t deleted');
       expect(screen.getByRole('alert')).toHaveTextContent('The history folder is read-only.');
       // Closing the question forgets the attempt.

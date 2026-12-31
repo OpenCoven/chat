@@ -48,6 +48,7 @@ export function ChatLifecycleActions({
 }: LifecycleProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   // Focus goes back to the Delete button once the dialog closes.
+  const keep = useRef<HTMLButtonElement>(null);
   const description = useRef<HTMLParagraphElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [confirming, setConfirming] = useState(false);
@@ -65,6 +66,13 @@ export function ChatLifecycleActions({
     } else if (attempt.current === 'running') {
       attempt.current = 'none';
       setFailure(error);
+      if (
+        error &&
+        dialog.current?.open &&
+        (document.activeElement === description.current || document.activeElement === document.body)
+      ) {
+        keep.current?.focus();
+      }
     }
   }, [pending, error]);
   useEffect(() => {
@@ -147,7 +155,12 @@ export function ChatLifecycleActions({
           ) : null}
         </DialogBody>
         <DialogFooter>
-          <FamButton variant="ghost" disabled={pending} onClick={() => setConfirming(false)}>
+          <FamButton
+            ref={keep}
+            variant="ghost"
+            disabled={pending}
+            onClick={() => setConfirming(false)}
+          >
             Keep chat
           </FamButton>
           <FamButton
