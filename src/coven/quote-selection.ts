@@ -16,10 +16,10 @@ export const QUOTE_SOURCE = 'data-quote-source';
 /**
  * Message chrome that may sit inside a message's text, and is never part of a
  * quote: controls, folded or hidden content, a dialog opened from the message,
- * code bars and tool activity.
+ * code and table bars, and tool activity.
  */
 const CHROME =
-  'button, summary, details, dialog, [hidden], [aria-hidden="true"], .coven-code-bar, .coven-tool-group, .coven-tools';
+  'button, summary, details, dialog, [hidden], [aria-hidden="true"], .coven-code-bar, .coven-table-bar, .coven-tool-group, .coven-tools';
 
 const utf8 = new TextEncoder();
 

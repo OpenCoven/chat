@@ -141,6 +141,10 @@ describe('selectedPassage', () => {
   });
 
   it.each([
+    [
+      'a table notice',
+      '<div class="coven-table-bar"><span class="coven-table-note">dialog text</span></div>',
+    ],
     ['a dialog opened from the message', '<dialog open><p>dialog text</p></dialog>'],
     ['hidden content', '<div hidden><p>dialog text</p></div>'],
     ['content kept from assistive technology', '<span aria-hidden="true">dialog text</span>'],
