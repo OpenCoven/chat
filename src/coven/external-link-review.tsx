@@ -456,7 +456,14 @@ export function ReviewLink({
         if (event.button === 1) event.preventDefault();
       }}
       onKeyDown={(event) => {
-        if (event.key === 'Enter' && !event.nativeEvent.isComposing) activate(event);
+        if (
+          event.key === 'Enter' &&
+          !event.defaultPrevented &&
+          !event.repeat &&
+          !event.nativeEvent.isComposing &&
+          event.keyCode !== 229
+        )
+          activate(event);
       }}
     >
       {children}
