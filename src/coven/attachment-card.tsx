@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog, DialogBody, DialogHeader } from '../design/dialog';
 import { cx, FamButton, FamIconButton, RowButton } from '../design/familiars-ui';
 import { formatAttachmentSize } from './attachments';
@@ -13,9 +13,16 @@ export function attachmentBadge(name: string): string {
   return (ext || 'txt').slice(0, 4).toUpperCase();
 }
 
+function previewLines(text: string) {
+  if (!text) return [];
+  const lines = text.split(/\r\n|[\r\n]/);
+  if (lines.at(-1) === '') lines.pop();
+  return lines;
+}
+
 /** "84 lines": what a reader opening the file is in for. */
 export function lineCount(text: string): string {
-  const lines = text === '' ? 0 : text.replace(/\n$/, '').split('\n').length;
+  const lines = previewLines(text).length;
   return `${lines} ${lines === 1 ? 'line' : 'lines'}`;
 }
 
@@ -125,7 +132,7 @@ function AttachmentPeek({
       if (node) closeModal(node);
     };
   }, []);
-  const lines = text?.replace(/\n$/, '').split('\n');
+  const lines = useMemo(() => (text === undefined ? undefined : previewLines(text)), [text]);
   return (
     // A click on the backdrop closes; Escape is the keyboard path, handled by the native dialog.
     <Dialog
@@ -145,7 +152,7 @@ function AttachmentPeek({
         description={meta}
         actions={
           <>
-            {text !== undefined && <CopyButton text={text} label={`Copy ${name}`} />}
+            {text && <CopyButton text={text} label={`Copy ${name}`} />}
             {onRemove ? (
               <FamButton
                 variant="ghost"
@@ -164,7 +171,9 @@ function AttachmentPeek({
         onClose={() => dialog.current && closeModal(dialog.current)}
       />
       <DialogBody className={cx(lines && 'coven-peek-body')}>
-        {lines ? (
+        {lines?.length === 0 ? (
+          <output className="coven-peek-status">This file is empty.</output>
+        ) : lines ? (
           // The gutter is as wide as the last line's number.
           <ol style={{ '--peek-digits': String(lines.length).length } as CSSProperties}>
             {lines.map((line, index) => (

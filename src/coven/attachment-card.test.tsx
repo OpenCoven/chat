@@ -1,0 +1,37 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { AttachmentCard, lineCount } from './attachment-card';
+
+function openPreview() {
+  fireEvent.click(screen.getByRole('button', { name: 'Preview notes.txt' }));
+  return within(screen.getByRole('dialog', { name: 'notes.txt' }));
+}
+
+describe('attachment preview', () => {
+  it.each([
+    ['', '0 lines'],
+    ['\n', '1 line'],
+    ['a\r\nb\r\n', '2 lines'],
+    ['a\rb\r', '2 lines'],
+    ['a\r\n\r\nb\nc\r', '4 lines'],
+  ])('counts physical lines in %j', (text, expected) => {
+    expect(lineCount(text)).toBe(expected);
+  });
+
+  it('numbers blanks without retaining carriage returns in displayed lines', () => {
+    render(<AttachmentCard name="notes.txt" size={8} text={'a\r\n\r\nb\rc'} />);
+    expect(
+      openPreview()
+        .getAllByRole('listitem')
+        .map((row) => row.textContent),
+    ).toEqual(['a', ' ', 'b', 'c']);
+  });
+
+  it('distinguishes an empty file from one blank line', () => {
+    render(<AttachmentCard name="notes.txt" size={0} text="" />);
+    const preview = openPreview();
+    expect(preview.getByText('This file is empty.')).toBeVisible();
+    expect(preview.queryByRole('listitem')).toBeNull();
+    expect(preview.queryByRole('button', { name: 'Copy notes.txt' })).toBeNull();
+  });
+});
