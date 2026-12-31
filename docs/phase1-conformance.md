@@ -3170,6 +3170,10 @@ The v0.1.6 release preparation landed in [PR #768](https://github.com/OpenCoven/
 
 [PR #1009](https://github.com/OpenCoven/chat/pull/1009) merged at `778e14f60cc7282cd113828e6553ab1084f5e450`, tree `c46303cd96dc70fec1573691089ab821ec6f9759`. All 25 governed harness files match the v0.1.12 authority. Two of the ten production entries changed. The Rust manifest adds the optional mobile transport and snapshot example, and its lockfile resolves the pinned Coven library. The separate Chat reference, SDK, Cave and Coven conformance revisions stay unchanged.
 
+## Coven v0.5.5 runtime qualification authority
+
+[PR #1161](https://github.com/OpenCoven/chat/pull/1161) merged at `5395b83cc74dee457934f1be10926a4f8fba21e8`, tree `1969150e3515bc06296acddce985c98d9a1f58be`. All 25 governed harness files match the v0.1.13 package-version authority. Two of the ten production entries changed: `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` align `coven-threads-core` (`=0.3.0`) to revision `5a4f2321419b079ce97f822b7ed3bf97d7b25017` to match the reviewed Threads classifier in published `OpenCoven/coven` `v0.5.5`. The SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This entry records source identity only.
+
 ## v0.1.13 package-version authority
 
 [PR #1130](https://github.com/OpenCoven/chat/pull/1130) merged at `9f50a334426d7487284113e3f31d2232c01335fb`, tree `e89fcf99e9f21e842134ab02b14c9214a99b876a`. All 25 governed files match the Cave font-fetch recovery authority. Two of the ten production entries changed: the Chat package version in `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` is now 0.1.13. The SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This entry records source identity only.
