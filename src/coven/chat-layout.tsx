@@ -1884,13 +1884,15 @@ export function ChatLayout(props: ChatLayoutProps) {
       (at) => (Math.min(at, matches.length - 1) + direction + matches.length) % matches.length,
     );
   }
+  const hitId = activeMatch?.id;
+  const hitGroup = activeMatch?.group;
   useEffect(() => {
     const transcript = transcriptRef.current;
-    if (!transcript || !activeMatch) return;
+    if (!transcript || hitId === undefined || hitGroup === undefined) return;
     // The call's own row, or its entry when the row is folded out of view.
     const element =
-      transcript.querySelector<HTMLElement>(`[data-find-id="${CSS.escape(activeMatch.id)}"]`) ??
-      transcript.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(activeMatch.group)}"]`);
+      transcript.querySelector<HTMLElement>(`[data-find-id="${CSS.escape(hitId)}"]`) ??
+      transcript.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(hitGroup)}"]`);
     if (!element) return;
     element.dataset.findHit = 'true';
     // A row inside a folded tool group unfolds first, then scrolls once shown.
@@ -1906,7 +1908,7 @@ export function ChatLayout(props: ChatLayoutProps) {
     return () => {
       delete element.dataset.findHit;
     };
-  }, [activeMatch]);
+  }, [hitId, hitGroup]);
   // A different chat starts without a find in progress.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the session id is the trigger.
   useEffect(() => {

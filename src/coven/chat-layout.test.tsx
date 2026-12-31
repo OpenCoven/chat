@@ -3696,6 +3696,24 @@ describe('find in the conversation', () => {
     messages,
   });
 
+  it('does not scroll back to the same message when the reply grows', async () => {
+    const view = render(<ChatLayout {...props()} />);
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true });
+    const find = await screen.findByRole('searchbox', { name: 'Find in conversation' });
+    fireEvent.change(find, { target: { value: 'lint' } });
+    const row = view.container.querySelector<HTMLElement>('[data-block-id="u1"]');
+    if (!row) throw new Error('Missing transcript row');
+    row.scrollIntoView = vi.fn();
+    view.rerender(
+      <ChatLayout
+        {...props()}
+        messages={[...messages, { id: 'a2', role: 'assistant', text: 'More lint output' }]}
+      />,
+    );
+    expect(row).toHaveAttribute('data-find-hit', 'true');
+    expect(row.scrollIntoView).not.toHaveBeenCalled();
+  });
+
   it('matches message text and tool calls, case-insensitively, oldest first', () => {
     const blocks = [
       { kind: 'message' as const, message: messages[0] as (typeof messages)[0] },
