@@ -258,7 +258,8 @@ function LinkReviewDialog({ pending, onDone }: Readonly<{ pending: Pending; onDo
           // Only the topmost flow closes: a dialog behind this one stays open.
           event.preventDefault();
           event.stopPropagation();
-          finish();
+          // A held Escape may have just dismissed a dialog above this one.
+          if (!event.repeat && !event.nativeEvent.isComposing && event.keyCode !== 229) finish();
           return;
         }
         if (event.key !== 'Tab') return;

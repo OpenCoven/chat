@@ -397,6 +397,11 @@ describe('table controls in a message', () => {
     expect(screen.queryByRole('dialog', REVIEW)).toBeNull();
     expect(expanded()).toBeInTheDocument();
     expect(link).toHaveFocus();
+    for (const signal of [{ repeat: true }, { isComposing: true }, { keyCode: 229 }]) {
+      fireEvent.keyDown(link, { key: 'Escape', ...signal });
+      expect(expanded()).toBeInTheDocument();
+      expect(link).toHaveFocus();
+    }
     fireEvent.click(link);
     fireEvent.click(within(screen.getByRole('dialog', REVIEW)).getByRole('link', { name: 'Open' }));
     expect(navigation.opened).toEqual([address]);

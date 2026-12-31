@@ -283,7 +283,8 @@ function ExpandedTable({
           // Only the topmost flow closes: a link review above this stays its own.
           event.preventDefault();
           event.stopPropagation();
-          finish();
+          // A held Escape may have just dismissed a dialog above this one.
+          if (!event.repeat && !event.nativeEvent.isComposing && event.keyCode !== 229) finish();
           return;
         }
         if (event.key !== 'Tab') return;
