@@ -743,4 +743,29 @@ describe('first-run setup', () => {
     await act(async () => pending.resolve(missing));
     expect(chat).toBeInTheDocument();
   });
+
+  it('does not launch an install or create a familiar from a report being refreshed', async () => {
+    const missing = report({ engine: { ok: false }, familiar: { ok: false, count: 0 } });
+    const pending = deferred<SetupReport>();
+    const run = vi.fn();
+    const createFamiliar = vi.fn();
+    await renderWith({
+      check: vi.fn().mockResolvedValueOnce(missing).mockReturnValueOnce(pending.promise),
+      run,
+      createFamiliar,
+    });
+    const input = screen.getByRole('textbox', { name: 'Familiar name' });
+    fireEvent.change(input, { target: { value: 'Astra' } });
+    const install = screen.getByRole('button', { name: 'Install the engine' });
+    const create = screen.getByRole('button', { name: 'Create familiar' });
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(install).toBeDisabled();
+    expect(create).toBeDisabled();
+    fireEvent.submit(create.closest('form') as HTMLFormElement);
+    expect(createFamiliar).not.toHaveBeenCalled();
+    await act(async () => pending.resolve(missing));
+    expect(install).toBeEnabled();
+    expect(create).toBeEnabled();
+    expect(input).toHaveValue('Astra');
+  });
 });

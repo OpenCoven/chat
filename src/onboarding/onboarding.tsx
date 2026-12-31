@@ -45,6 +45,7 @@ type Runner = {
   start: (step: SetupRunStep) => void;
   stop: () => void;
   available: boolean;
+  busy: boolean;
 };
 
 /**
@@ -166,6 +167,7 @@ export function Onboarding({
       if (run && setup.cancel) void setup.cancel(run.id).catch(() => undefined);
     },
     available: Boolean(setup.run),
+    busy: rechecking || run !== null,
   };
 
   if (phase.kind === 'chat') return children;
@@ -208,6 +210,7 @@ export function Onboarding({
                 <FamiliarStep
                   report={phase.report}
                   setup={setup}
+                  busy={runner.busy}
                   place={place(3)}
                   onCreated={() => void check()}
                 />
@@ -381,7 +384,7 @@ function RunControls({
       ) : null}
       <FamButton
         variant={lead ? 'primary' : 'secondary'}
-        disabled={runner.run !== null}
+        disabled={runner.busy}
         onClick={() => runner.start(step)}
       >
         {failure ? 'Try again' : label}
@@ -700,11 +703,13 @@ function SignInStep({ report, runner, place }: StepProps) {
 function FamiliarStep({
   report,
   setup,
+  busy,
   place,
   onCreated,
 }: {
   report: SetupReport;
   setup: Setup;
+  busy: boolean;
   place: Place;
   onCreated: () => void;
 }) {
@@ -738,7 +743,7 @@ function FamiliarStep({
         className="coven-onboarding-familiar"
         onSubmit={(event) => {
           event.preventDefault();
-          if (creating) return;
+          if (busy || creating || !name.trim()) return;
           setCreating(true);
           setFailure('');
           create(name)
@@ -763,7 +768,7 @@ function FamiliarStep({
           variant={place.next ? 'primary' : 'secondary'}
           type="submit"
           busy={creating}
-          disabled={creating || !name.trim()}
+          disabled={busy || creating || !name.trim()}
         >
           {creating ? 'Creating…' : 'Create familiar'}
         </FamButton>
