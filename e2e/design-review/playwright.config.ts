@@ -1,7 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
 
 // Only for the rendered-screen pass in capture.review.ts; see that file.
-const url = 'http://127.0.0.1:4187';
+// Several worktrees may review at once; each picks its own port.
+const port = Number(process.env.COVEN_REVIEW_PORT ?? 4187);
+const url = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
   outputDir: '../../test-results/design-review',
@@ -23,7 +25,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `corepack pnpm build && corepack pnpm exec vite preview --host 127.0.0.1 --port 4187 --strictPort`,
+    command: `corepack pnpm build && corepack pnpm exec vite preview --host 127.0.0.1 --port ${port} --strictPort`,
     cwd: '../..',
     url,
     reuseExistingServer: false,

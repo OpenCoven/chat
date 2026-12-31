@@ -48,6 +48,30 @@ describe('iPhone companion controls', () => {
     expect(screen.queryByLabelText('Private pairing link')).not.toBeInTheDocument();
     expect(api.disable).toHaveBeenCalledOnce();
   });
+  it('puts the forget question in the actions’ place, with focus on Cancel and then back', async () => {
+    const api = client();
+    api.status = vi.fn().mockResolvedValue({ enabled: true, pairingLink: link });
+    api.forget = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('The pairing file is read-only.'))
+      .mockResolvedValue({ enabled: false });
+    render(<CompanionPanel client={api} />);
+    fireEvent.click(screen.getByRole('button', { name: 'iPhone companion' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Forget paired phones' }));
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(cancel).toHaveFocus();
+    expect(cancel).toHaveAccessibleDescription(/^Forget all paired phones\?/);
+    expect(screen.queryByRole('button', { name: 'Turn off' })).toBeNull();
+    fireEvent.click(cancel);
+    expect(screen.getByRole('button', { name: 'Forget paired phones' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Forget paired phones' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Forget all phones' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('read-only');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Forget all phones' }));
+    expect(await screen.findByRole('button', { name: 'Turn on companion' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Forget paired phones' })).toHaveFocus();
+  });
   it('shows failures without claiming the listener is enabled', async () => {
     const api = client();
     api.enable = vi.fn().mockRejectedValue(new Error('No local network is available.'));

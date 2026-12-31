@@ -30,7 +30,7 @@ On Fedora, use the new AppImage directly if the old window could not open. On Ub
 
 This is early `0.x` software. Chat checks for updates and installs one only when you ask it to restart and update (see [Updates](#updates)). Versions through v0.1.2 can't update themselves, so install a newer one from the Releases page by hand. Check the release notes and verify your installer against that release's `SHA256SUMS`. The README describes current source; a published installer may not include changes merged after its tag.
 
-**Access matters:** familiar chats run with full access under your desktop user account. An ordinary message can change files and run commands beyond the familiar's workspace without an approval prompt. Declared project access does not limit the run. Read **Settings → Access** before sending work, including from a paired phone.
+**Access matters:** familiar chats run with full access under your desktop user account. An ordinary message can change files and run commands beyond the familiar's workspace without an approval prompt. The exception is Antigravity, which can change files but can't run commands. Declared project access does not limit the run. Read **Settings → Access** before sending work, including from a paired phone.
 
 ### Your first conversation
 
@@ -172,11 +172,11 @@ permissions. Without a configured registry and grants, Chat assumes no project a
 
 The composer is one framed box: the message field, then a toolbar with attach (**+**, in Coven
 Code chats) and **Add context** on the left and **Send** on the right, then a details row. The details row shows what
-Chat knows about where the message goes: the familiar and its access (**Full access**), the
+Chat knows about where the message goes: the familiar and its access (**Full access**, or **Can't run commands** on Antigravity), the
 harness the chat runs on, or that a new chat will start on, the model from
 **Settings › Model** (**Engine default** when none is set), and the reported chat project, or the
 familiar workspace when no chat project has been reported. This is observed context, not a
-workspace switch or a permission grant. The sliders button at the end of the row opens **Settings
+workspace switch or a permission grant. The arrow beside the model opens **Settings
 › Model**. In a narrow window the row wraps and the path is cut short; hover it for the whole path.
 On modern desktop webviews the reference picker opens above the app, so long paths don't push the
 composer out of view.
@@ -234,9 +234,10 @@ A run belongs to the familiar it was sent to. If you switch to another familiar 
 - that familiar's row in the familiar list reads **Responding…**;
 - the status beside the composer names them and says the composer is free once their run finishes
   or is stopped;
-- the thread you're viewing doesn't claim the run.
+- the thread you're viewing doesn't claim the run;
+- when you go back to them, their conversation is still there, with the reply still arriving.
 
-When the reply ends, the familiar's row reads **Checking…** while Chat checks the saved conversation. Send waits for that check. You can keep typing in an enabled draft. After Stop, Chat waits for the saved chat to reload before returning focus to the editor if you have not moved on.
+When the reply ends, the familiar's row reads **Checking…** while Chat checks the saved conversation. Send waits for that check. You can keep typing in an enabled draft. The same goes after **Stop**: keep typing while the reply stops. If a different saved chat has to load, the editor turns off until it is read, then takes focus back unless you have moved on.
 
 When that run ends, their row reads **New reply** (or **Run failed**) until you open them again. A
 run you stop yourself leaves no marker. While the familiar list is folded, you still see them.
@@ -316,7 +317,7 @@ Settings content scrolls inside its panel. Tab past **Close settings** to focus 
 
 - **Runs on** (Coven Code, Codex, Claude Code, or Antigravity) applies when a familiar's chat starts. A chat
   keeps what it started on, and the inspector's **Runs on** row shows it. Only Coven Code takes
-  attached files, so the composer doesn't offer attaching in a Codex, Claude Code, or Antigravity chat. Antigravity chats require the `agy` adapter in Coven (`coven adapter install agy`) and signing in with `agy login`.
+  attached files, so the composer doesn't offer attaching in a Codex, Claude Code, or Antigravity chat. Antigravity chats require the `agy` adapter in Coven (`coven adapter install agy`) and signing in with `agy login`. With Coven 0.5.3, the version Chat installs, every Antigravity message starts a new conversation, so the familiar doesn't remember earlier ones. It can edit files in its workspace but can't run commands. **Settings › Model** says so when Antigravity is chosen.
 - **Model** saves a separate choice for each engine and passes the current chat's choice to the Coven CLI as `--model`. Switching engines or opening a chat on another engine restores that engine's choice, or **Engine default** when none is saved. Choose **Custom model** to enter an ID for that engine. Chat accepts an ID of up to 200 characters that starts with a letter or digit and uses only letters, digits and `_ . / : + -`, and won't send while the field holds anything else.
 - **Think longer** and **Speed** are passed as `--think` and `--speed`. Coven Code, Claude Code, and Antigravity
   use them (Antigravity maps them to reasoning effort for models without a fixed effort). Codex ignores them, so Chat doesn't send them to a Codex chat.
@@ -335,6 +336,8 @@ Chat looks for updates in one place: the `updater` release on [GitHub](https://g
 ## First-run setup
 
 During setup, Chat asks the selected CLI where the local database lives. It checks the audit schema and references without running a migration. If Chat reports a database problem, keep the database and its companion files together. Let active sessions finish and choose **Check again**. For an unrecognized schema, check for Chat and CLI updates. If the warning persists, share the support code and **Copy Coven version details** with support. Do not delete the database or reinstall over the same data to resolve the warning.
+
+If the database changes while Chat checks it, which can happen while Coven starts, Chat looks again up to twice within one second. It only reads: nothing is installed, created or sent again. If it is still changing, setup shows `WARD_BUSY`. Wait a few seconds, then choose **Check again**. If it keeps happening, let other Coven work finish first.
 
 On a Mac, Chat first tries to clone the active database and its write-ahead log to temporary storage on the same volume. If their combined size exceeds 1 GiB, both clones must succeed for the check to continue. If you see `WARD_SNAPSHOT_LIMIT`, let active work finish, close other Coven apps and choose **Check again**. Keep all database files together.
 
@@ -355,6 +358,8 @@ When everything is in place, you see no setup screen and the chat opens as usual
 2. Before unpacking, it checks the download against a SHA-256 built into Chat.
 3. Chat verifies the staged CLI version and run-budget support in a temporary workspace. It installs the executables under `~/.local/share/opencoven-chat/runtime/<version>` on macOS and Linux or `%LOCALAPPDATA%\Programs\OpenCoven\Chat\runtime\<version>` on Windows.
 4. Chat checks the activated version before continuing to engine setup.
+
+On Windows, another program can have the new files open just after they're unpacked. Chat then moves the files themselves instead of their folder, and keeps trying for up to three seconds. If that fails, the earlier copy stays in use and setup says what Windows reported. The next time you install or update Coven, Chat also removes download folders of its own that earlier attempts left behind, once they're a day old.
 
 If setup offers **Update Coven**, Chat can install or repair its managed copy without replacing your terminal installation. Chat checks the managed folder first. If you see “unsupported ward_audit schema fingerprint” or another audit database compatibility error, keep your data in place and check for updates to both Chat and any other apps that use Coven. Coven 0.5.2 cannot open the audit schema created by 0.5.3. If the error persists, include the support code and both version numbers in your report. Keep local paths and conversation contents private.
 
@@ -422,7 +427,7 @@ assistant replies. When a capability is unavailable, Chat says so instead of sim
 Installing Coven doesn't configure a model provider, so complete any provider setup your CLI needs
 before you start a run.
 
-New chats run on Coven's bundled `coven-code` engine unless **Settings › Model** says Codex, Claude Code, or Antigravity. Familiar chats run with full access under the desktop user's account, including sends from a paired iPhone (including Antigravity runs with `--dangerously-skip-permissions`). Familiars can change files and run commands without per-turn approval. The native runtime supports macOS, Linux, and Windows. Every run's process tree is contained (as a process group on macOS and Linux, and as a kill-on-close job on Windows), so **Stop** ends the Coven CLI together with everything it started.
+New chats run on Coven's bundled `coven-code` engine unless **Settings › Model** says Codex, Claude Code, or Antigravity. Familiar chats run with full access under the desktop user's account, including sends from a paired iPhone. Familiars can change files and run commands without per-turn approval, except on Antigravity, where they can change files but can't run commands. The native runtime supports macOS, Linux, and Windows. Every run's process tree is contained (as a process group on macOS and Linux, and as a kill-on-close job on Windows), so **Stop** ends the Coven CLI together with everything it started.
 
 The frozen SDK artifacts stay pinned. Chat doesn't expand their existing health and conformance
 contracts into undocumented chat methods, and the standalone runtime doesn't fall back to Cave.
@@ -462,7 +467,7 @@ took. It also counts the messages you sent, the replies, and the tool calls (wit
 breakdown by tool) in the loaded transcript. This CLI integration doesn't report tokens, cost, or
 timing.
 
-When Chat holds only the most recent part of a chat's history, a quiet line at the top of the thread says so. Nothing has failed, so it isn't an error notice. **Load earlier turns** reads the chat again with two, three, and then four times the usual budget of sessions and bytes, and keeps the transcript on screen, with your place in it, while it loads. Past that, the line points you to the Coven CLI for the rest. Opening another chat starts again from the usual budget.
+When Chat holds only the most recent part of a chat's history, a quiet line at the top of the thread says so. Nothing has failed, so it isn't an error notice. **Load earlier turns** reads the chat again with two, three, and then four times the usual budget of sessions and bytes, and keeps the transcript on screen, with your place in it, while it loads. Past that, the line points you to the Coven CLI for the rest. Opening another chat starts again from the usual budget, unless you're going back to a familiar that is still replying.
 
 After a successful send from the composer, Chat keeps the history depth you are reading if it can verify the new saved turn directly. If you scrolled up, Chat keeps your place when the visible text passage is still present and unique. **Jump to latest** returns keyboard focus to the conversation. Its new-message count excludes earlier turns you loaded.
 
@@ -470,7 +475,7 @@ Chat and Cave are separate applications. There's no Cave import action or runtim
 and Cave history doesn't appear in Chat. Chat doesn't automatically delete previously saved import
 files or submit them to a model. Only app-owned history can become a familiar's one Chat thread.
 
-Claude Code, Codex, and Antigravity threads continue from the harness's own session store. Coven Code messages require a Coven adapter and engine that declare run-budget v1 support. They resume the actual saved engine transcript, including tool results. If native engine history is missing, stale or mismatched, Chat preserves the saved conversation and reports the failure. A failed or unconfirmed save disables saved continuation. When an older Chat version explicitly carried earlier messages forward by replaying its transcript and has no corresponding engine save, Chat can migrate that conversation once. The first new message carries recent visible messages into a new saved engine session. A notice in the chat records how much was carried forward. Earlier files stay accessible in the conversation, and subsequent messages resume the new engine session. Other older chats use their existing native history. Coven resumes its engine history only without an allowance, so when Coven says so before starting anything, Chat sends that message again without one, once. Those messages run with no model-round limit, and the inspector's **Model rounds** reads **None: this chat started before Coven 0.5.1**.
+Claude Code and Codex threads continue from the harness's own session store. Antigravity threads don't continue yet: with Coven 0.5.3, each message starts a new one. Coven Code messages require a Coven adapter and engine that declare run-budget v1 support. They resume the actual saved engine transcript, including tool results. If native engine history is missing, stale or mismatched, Chat preserves the saved conversation and reports the failure. A failed or unconfirmed save disables saved continuation. When an older Chat version explicitly carried earlier messages forward by replaying its transcript and has no corresponding engine save, Chat can migrate that conversation once. The first new message carries recent visible messages into a new saved engine session. A notice in the chat records how much was carried forward. Earlier files stay accessible in the conversation, and subsequent messages resume the new engine session. Other older chats use their existing native history. Coven resumes its engine history only without an allowance, so when Coven says so before starting anything, Chat sends that message again without one, once. Those messages run with no model-round limit, and the inspector's **Model rounds** reads **None: this chat started before Coven 0.5.1**.
 
 When a Coven Code message exhausts its model-round allowance, Chat keeps partial output and marks the work unfinished. **Continue saved work** appears only after the native runtime settles and confirms saved backing history; it starts another finite allowance on the same engine conversation. Stop, provider and authentication failures remain separate outcomes.
 
@@ -482,6 +487,8 @@ since restoring is what lets you send again. The familiar list shows active chat
 archived chats** in **Settings › Chats** to list archived ones instead. Restoring a chat from that
 list turns the archived view off and keeps the restored familiar selected, ready for a message.
 Archived history is preserved, and archive state survives refreshes and app restarts.
+
+Coven can also archive a session itself, outside Chat. Chat then shows that chat as read-only: you can still read its history and your unsent draft stays, but nothing can be sent to it. If the chat was archived in Chat too, **Restore chat** returns it to the list and it stays read-only.
 
 **Delete chat** asks for confirmation and is strictly app-local. It removes every saved transcript
 the chat is made of (Chat saves one per message you send), the attachments sent in the chat, and
@@ -515,9 +522,8 @@ engine doesn't accept image or PDF input through this transport, so Chat rejects
 
 Unsent attachments stay in the current window. Failed or cancelled sends keep them available to retry or remove. After you send, click the file’s card in history or focus it and press Enter or Space to read Chat’s saved copy. This also works in archived chats. If the saved copy is unavailable, the preview explains how to attach the original again. Native staging is private and bounded to 64 MiB of retained files, and your originals are never modified.
 
-Sending clears the submitted text and attachment cards immediately, so you can compose the next
-message while the familiar responds. A failed or cancelled send restores its attachments, and
-restores its text only if you haven't edited the new draft; later edits are never overwritten.
+Sending clears the submitted text and attachment cards immediately, so you can compose the next message while the familiar responds. A failed or cancelled send restores its attachments. If you edited the new draft during the run, Chat keeps your edits and asks you to choose **Use files** or remove the previous files before sending. It also asks if the familiar’s chat was replaced or deleted since you attached them. Otherwise Chat restores the original text too.
+
 While a failed run's error notice shows and the restored text or attachments are still in the
 composer, the notice offers **Try again**, which sends them once more. What Coven reported about
 the failure stays as the last line of the chat, with its own **Copy** control, so it's still there
@@ -601,7 +607,7 @@ provider reports calls as text only, so those rows carry the one-line summary al
 
 ## Missions
 
-The inspector's **Missions** tab asks a familiar to look into something in a project. The familiar reads only the files and folders you choose, and gets no tools to change files or run commands.
+The inspector's **Missions** tab asks a familiar to look into something in a project. Coven limits model read requests to your chosen paths and offers the model no editing or command tools. Claude Code runs under your Mac account. This mode relies on the approved Claude Code build and provides no OS sandbox for files, processes or network access. Use trusted projects and review the paths before sending.
 
 Missions need all of these:
 
@@ -637,7 +643,8 @@ Before your first mission, the tab lists these steps in short form above the for
 4. The mission then shows Coven's state for it, such as *Waiting to start*, *Running*,
    *Finished* or *Couldn't run*, with the reason in plain words. **Cancel mission** asks Coven to
    stop one that hasn't finished, after you confirm. If Coven doesn't confirm the stop, Chat
-   keeps asking and says so.
+   keeps asking and says so. Once a mission ends, its project, files and usage fold under
+   **Mission details**. Chat shows how it ended and how many reports Coven counts, not the reports.
 
 *Outcome unknown* means Coven can't confirm how a mission ended. With Coven 0.5.3 that follows a
 cancel, a time limit, a failed run or a Coven restart while the mission was running. Coven then
@@ -676,7 +683,7 @@ Open **Screen** in a familiar’s inspector. The desktop app lists **My devices*
 
 Every connection and reconnection starts in **View only**. Clear it to send keyboard and pointer input. Choose **Fit**, **Actual size** or **Expand** to adjust the display. Moving between inspector tabs or hiding the inspector preserves the same familiar’s session. Choosing another familiar, **Close screen** or closing the window ends it. Use **Disconnect** to stay on Screen and **Reconnect** to try again. A familiar cannot see or drive your screen. Engine work is tracked in [OpenCoven/coven-code#647](https://github.com/OpenCoven/coven-code/issues/647) and [OpenCoven/coven#1970](https://github.com/OpenCoven/coven/issues/1970).
 
-Only a selected Tailscale Mac offers **Save sign-in on this computer**. After a successful connection, approve the system prompt to store it in the operating system’s password store. Chat asks again before using it on a verified connection. Use **Forget sign-in** even if the Mac is offline or has left the tailnet. Editing an address clears the sign-in fields. Chat does not write screen addresses, passwords, grants or tokens to browser storage. See the [security boundaries](SECURITY.md).
+Only a selected Tailscale Mac offers **Save sign-in on this computer**. After a successful connection, approve the system prompt to store it in the operating system’s password store. Chat asks again before using it on a verified connection. **Forget sign-in** works even if the Mac is offline. If the Mac is no longer listed, open **Saved sign-ins** and choose **Forget**. Editing an address clears the sign-in fields. Chat does not write screen addresses, passwords, grants or tokens to browser storage. See the [security boundaries](SECURITY.md).
 
 The native relay permits two screens at once, limits sends to 64 KiB and incoming WebSocket messages to 16 MiB, and refuses redirects. Direct Mac access requires an active tunnel, matching local and peer addresses, current Tailscale peer identity and Apple Remote Desktop authentication over RFB 3.7 or later 3.x. The tunnel protects VNC traffic. Socket setup and the initial direct protocol negotiation share a 15-second deadline. The viewer bounds the rest of the handshake to 30 seconds, pausing for user input or consent. Screen needs the desktop app.
 
@@ -695,7 +702,7 @@ file. It recognizes PNG or JPEG content, including JPEG portraits saved with a `
 familiar without a portrait keeps its initial as a fallback, and the webview never receives general
 filesystem access.
 
-The **Add context** picker shows familiar portraits and names on its familiar results. Hover or move to a card with the keyboard to see the reported role and other details. On touch screens, the details are visible and a single tap inserts the reference.
+The **Add context** picker lists familiars as rows with their portrait, name, ID, role and purpose. A click, a tap or **Enter** inserts the reference.
 
 Click the familiar's avatar or name beside an assistant reply to open their portrait in the inspector without leaving the conversation. Hover over the portrait or move focus to its Purpose region to read the familiar's configured role and purpose.
 

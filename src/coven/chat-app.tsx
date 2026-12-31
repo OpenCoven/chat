@@ -48,6 +48,14 @@ type Notice = string | { history: string };
 function clearHistoryError(current: Notice) {
   return typeof current === 'string' ? current : '';
 }
+// A history read can report an archive after discovery. Only a refresh may
+// lift that restriction. Never replace a different head or its local archive.
+function markCliArchive(id: string) {
+  return (heads: CovenSessionHead[]) =>
+    heads.map((head) =>
+      !head.unavailable && head.id === id ? { ...head, cliArchived: true } : head,
+    );
+}
 function errorText(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
@@ -92,7 +100,7 @@ function writeNavigation(navigation: Navigation) {
     JSON.stringify({ familiarId: navigation.familiarId, sessionId: navigation.sessionId }),
   );
 }
-function draftKey(navigation: Navigation) {
+function draftKey(navigation: Pick<Navigation, 'familiarId'>) {
   return JSON.stringify([navigation.familiarId, '']);
 }
 
@@ -142,10 +150,15 @@ export function ChatApp({
   const [familiars, setFamiliars] = useState<CovenFamiliar[]>([]);
   const [sessions, setSessions] = useState<CovenSessionHead[]>([]);
   const selectedSession = sessions.find((session) => session.id === navigation.sessionId);
+  const cliArchived = Boolean(selectedSession?.cliArchived);
   const chatUnavailable = selectedSession?.unavailable === true;
   const [events, setEvents] = useState<CovenRunEvent[]>([]);
+  const eventsRef = useRef(events);
+  eventsRef.current = events;
   // The host holds only the newest part of this chat's history; nothing failed.
   const [partial, setPartial] = useState(false);
+  const partialRef = useRef(partial);
+  partialRef.current = partial;
   // How far back the open chat has been read. Tied to the chat, so opening
   // another one starts from the usual budget again.
   const [history, setHistory] = useState<{ session: string; depth: number; parent?: string }>({
@@ -161,6 +174,9 @@ export function ChatApp({
   >({});
   const [status, setStatus] = useState('Checking local Coven...');
   const [available, setAvailable] = useState(false);
+  // For callbacks that outlive the render that made them, such as the phone's.
+  const availableRef = useRef(available);
+  availableRef.current = available;
   const [setup, setSetup] = useState<CovenSetupStep | undefined>();
   const [loading, setLoading] = useState(true);
   // A reader can leave and return while a reply streams. Replacing the history
@@ -208,13 +224,44 @@ export function ChatApp({
   const readId = useRef(0);
   const readingSession = useRef('');
   const settledSession = useRef<{ id: string; depth: number } | null>(null);
-  const activeRun = useRef<{ id: string; cancelRequested: boolean; settled: boolean } | null>(null);
+  const activeRun = useRef<{
+    id: string;
+    key: string;
+    cancelRequested: boolean;
+    settled: boolean;
+    /** What its chat showed when the reader left it, to show again on return. */
+    left?: { id: string; depth: number; events: CovenRunEvent[]; partial: boolean };
+    /** The chat its reply is going into, once Coven has said so. */
+    session?: string;
+    /** The chat it started from was asked for after that, and refused. */
+    unread?: boolean;
+  } | null>(null);
 
   // Publish the lock with the selection. Waiting for the read effect exposes
   // an editable composer for one commit before the new history is available.
   function navigateForRead(next: Navigation) {
-    if (next.sessionId && next.sessionId !== navigationRef.current.sessionId) setLoading(true);
+    // While Coven is out of reach nothing is read, so nothing would clear the lock.
+    if (
+      availableRef.current &&
+      next.sessionId &&
+      next.sessionId !== navigationRef.current.sessionId
+    )
+      setLoading(true);
     navigate(next);
+  }
+
+  // Files stay approved while the conversation they were added to moves on to its
+  // next saved chat. Any other change of chat asks again.
+  function carryApproval(key: string, from: string, to: string) {
+    const files = attachmentRef.current[key];
+    if (from === to || !files?.some((file) => file.approvedSession === from)) return;
+    attachmentRef.current = {
+      ...attachmentRef.current,
+      [key]: files.map((file) =>
+        file.approvedSession === from ? { ...file, approvedSession: to } : file,
+      ),
+    };
+    setAttachments(attachmentRef.current);
   }
 
   function navigate(next: Navigation, verifiedDepth?: number) {
@@ -223,11 +270,27 @@ export function ChatApp({
       if (verifiedDepth !== undefined && previous.familiarId === next.familiarId) {
         setHistory({ session: next.sessionId, depth: verifiedDepth, parent: previous.sessionId });
       } else {
+        // Coven moves a familiar to its reply's chat as the run starts, and won't
+        // read the earlier one again. So the run holds what that chat showed.
+        const run = activeRun.current;
+        if (run?.key === draftKey(previous) && eventsRef.current.length)
+          run.left = {
+            id: previous.sessionId,
+            depth: depthRef.current,
+            events: eventsRef.current,
+            partial: partialRef.current,
+          };
+        const left =
+          run?.key === draftKey(next) && run.left?.id === next.sessionId ? run.left : undefined;
+        if (left) {
+          settledSession.current = { id: left.id, depth: left.depth };
+          setLoading(false);
+        }
         // Commit the selection and withdrawal of the old transcript together.
         // A delayed or failed read must never expose another familiar's reply.
-        setHistory({ session: next.sessionId, depth: 1 });
-        setEvents([]);
-        setPartial(false);
+        setHistory({ session: next.sessionId, depth: left?.depth ?? 1 });
+        setEvents(left?.events ?? []);
+        setPartial(left?.partial ?? false);
         setError(clearHistoryError);
       }
     }
@@ -263,7 +326,9 @@ export function ChatApp({
     setSetup(undefined);
     setEvents([]);
     setRunOutputs({});
+    setRetryKey('');
     async function start() {
+      let reading = false;
       try {
         const health = await runtime.status({ workspace: true });
         if (lifetime.current !== life) return;
@@ -284,9 +349,15 @@ export function ChatApp({
         setSessions(nextSessions);
         setAvailable(true);
         setStatus(`Coven ${health.version ?? 'CLI'} · local sessions`);
-        navigate(
-          selectCanonical(navigationRef.current, nextFamiliars, nextSessions, archivedRef.current),
+        const next = selectCanonical(
+          navigationRef.current,
+          nextFamiliars,
+          nextSessions,
+          archivedRef.current,
         );
+        navigate(next);
+        // Keep the initial lock until the history effect verifies the listed head.
+        reading = Boolean(next.sessionId);
       } catch (failure) {
         if (lifetime.current === life) {
           setError(errorText(failure));
@@ -295,7 +366,7 @@ export function ChatApp({
           );
         }
       } finally {
-        if (lifetime.current === life) setLoading(false);
+        if (lifetime.current === life && !reading) setLoading(false);
       }
     }
     void start();
@@ -313,6 +384,25 @@ export function ChatApp({
       }
     };
   }, [runtime, refresh]);
+
+  // A listing also replaces background selections. A prior error or partial
+  // reply must not follow a familiar into a different conversation. The active
+  // run checks its own parent and successor separately during reconciliation.
+  function publishListing(next: CovenSessionHead[]) {
+    const running = activeRun.current?.key;
+    setSessions(next);
+    setRunOutputs((previous) => {
+      if (!Object.keys(previous).length) return previous;
+      const heads = new Map(
+        next.map((head) => [draftKey({ familiarId: head.familiarId ?? '' }), head.id]),
+      );
+      return Object.fromEntries(
+        Object.entries(previous).filter(
+          ([key, output]) => key === running || output.sessionId === (heads.get(key) ?? ''),
+        ),
+      );
+    });
+  }
 
   // Phone runs use the same host guard, but belong to the phone: closing this
   // webview must not cancel them. Completion reloads the shared saved history.
@@ -347,28 +437,21 @@ export function ChatApp({
       try {
         const next = await runtime.listSessions();
         if (!alive || lifetime.current !== life) return;
-        setSessions(next);
+        publishListing(next);
         const current = navigationRef.current;
         const head = next.find((item) => item.familiarId === current.familiarId);
-        if (!head) {
-          if (current.sessionId) navigate({ ...current, sessionId: '' });
+        if ((head?.id ?? '') !== current.sessionId) {
+          setRetryKey((key) => (key === draftKey(current) ? '' : key));
+          navigateForRead({ ...current, sessionId: head?.id ?? '' });
           return;
         }
+        if (!head || head.unavailable) return;
         selected = current.familiarId;
-        if (head.id !== current.sessionId) {
-          setRunOutputs((previous) => {
-            const next = { ...previous };
-            delete next[draftKey(current)];
-            return next;
-          });
-          navigate({ ...current, sessionId: head.id });
-          return;
-        }
-        if (head.unavailable) return;
         requestedHead = head.id;
         request = ++readId.current;
         const result = await runtime.readSession(head.id, depthRef.current);
         if (!ownsSync() || activeRun.current) return;
+        if (result.session.cliArchived) setSessions(markCliArchive(result.session.id));
         setEvents(result.events);
         setRunOutputs((previous) => {
           const next = { ...previous };
@@ -488,6 +571,7 @@ export function ChatApp({
     void reading
       .then((result) => {
         if (readId.current !== request) return;
+        if (result.session.cliArchived) setSessions(markCliArchive(result.session.id));
         setEvents(result.events);
         setRunOutputs((previous) =>
           Object.fromEntries(
@@ -503,6 +587,14 @@ export function ChatApp({
       })
       .catch((failure: unknown) => {
         if (readId.current !== request) return;
+        // Coven won't read the chat a running reply has moved on from. The reply is
+        // on screen, and its end reads the chat that holds both.
+        const run = activeRun.current;
+        const here = navigationRef.current;
+        if (run?.key === draftKey(here) && run.session && run.session !== here.sessionId) {
+          run.unread = true;
+          return;
+        }
         const text = errorText(failure);
         setError({ history: text });
       })
@@ -588,6 +680,10 @@ export function ChatApp({
     const session = sessions.find((item) => item.id === current.sessionId);
     if (lifecyclePending.current) return;
     if (session?.unavailable) return;
+    if (session?.cliArchived) {
+      setError('This session is archived in Coven. Choose another familiar.');
+      return;
+    }
     if (session?.archived) {
       setError('Restore this archived chat before sending a message.');
       return;
@@ -612,6 +708,10 @@ export function ChatApp({
     const key = draftKey(current);
     const prompt = current.drafts[key] ?? '';
     const selectedFiles = attachmentRef.current[key] ?? [];
+    if (
+      selectedFiles.some((file) => file.needsReview || file.approvedSession !== current.sessionId)
+    )
+      return;
     if (
       activeRun.current ||
       phoneRunRef.current ||
@@ -677,6 +777,10 @@ export function ChatApp({
       return false;
     }
     const receiverName = receiver.displayName || receiver.name;
+    if (sender?.cliArchived || target?.cliArchived) {
+      setError('A chat in this handoff is archived in Coven. Choose another familiar.');
+      return false;
+    }
     if (archivedRef.current || sender?.archived) {
       setError('Restore this archived chat before handing work off from it.');
       return false;
@@ -761,6 +865,7 @@ export function ChatApp({
       !available ||
       loading ||
       session?.unavailable ||
+      session?.cliArchived ||
       approval.familiarId !== current.familiarId
     ) {
       return;
@@ -802,8 +907,11 @@ export function ChatApp({
     answeredHere.current.add(approval.id);
     try {
       await runtime.decline(approval.id);
-      // The chat now carries a line saying so.
-      setReads((value) => value + 1);
+      // The chat now carries a line saying so. One opened since then doesn't, and
+      // opening this one again reads it. A run started since then reads it at its end.
+      const here = navigationRef.current;
+      if (here.familiarId === approval.familiarId && activeRun.current?.key !== draftKey(here))
+        setReads((value) => value + 1);
     } catch (failure) {
       setError(errorText(failure));
     } finally {
@@ -842,7 +950,12 @@ export function ChatApp({
     const current = navigationRef.current;
     const key = draftKey(current);
     const { prompt, selectedFiles } = turn;
-    const run = { id: crypto.randomUUID(), cancelRequested: false, settled: false };
+    const run: NonNullable<typeof activeRun.current> = {
+      id: crypto.randomUUID(),
+      key,
+      cancelRequested: false,
+      settled: false,
+    };
     activeRun.current = run;
     setRetryKey('');
     const draftVersion = draftVersions.current[key] ?? 0;
@@ -863,6 +976,8 @@ export function ChatApp({
     let acceptingEvents = true;
     let streamedSession = '';
     let successor = '';
+    let targetLost = false;
+    let ownHead = current.sessionId;
     let flush: ReturnType<typeof setTimeout> | null = null;
     let completed = false;
     let providerInterrupted = false;
@@ -905,6 +1020,7 @@ export function ChatApp({
         saved.session.id !== successor ||
         saved.session.familiarId !== current.familiarId ||
         saved.session.archived ||
+        saved.session.cliArchived ||
         saved.session.status !== 'completed' ||
         request !== readId.current ||
         lifetime.current !== life ||
@@ -922,6 +1038,7 @@ export function ChatApp({
         setLoading(false);
         navigate({ ...latest, sessionId: successor }, requestedDepth);
       }
+      carryApproval(key, current.sessionId, successor);
       setSessions((previous) =>
         current.sessionId
           ? previous.map((head) => (head.id === current.sessionId ? saved.session : head))
@@ -934,6 +1051,43 @@ export function ChatApp({
       });
       return true;
     }
+    // The listing says which chat is current. Its own saved message must also name
+    // the chat on screen as its parent before it can inherit the reader's place.
+    async function readInterrupted(head: CovenSessionHead | undefined) {
+      const onScreen = () =>
+        navigationRef.current.familiarId === current.familiarId &&
+        navigationRef.current.sessionId === current.sessionId;
+      if (
+        !head ||
+        head.unavailable ||
+        head.archived ||
+        head.cliArchived ||
+        head.id !== streamedSession ||
+        head.id === current.sessionId ||
+        phoneRunRef.current ||
+        !onScreen()
+      )
+        return null;
+      const request = readId.current;
+      const requestedDepth = depthRef.current;
+      const read = await runtime.readSession(head.id, requestedDepth).catch(() => null);
+      if (
+        !read ||
+        read.session.cliArchived ||
+        request !== readId.current ||
+        lifetime.current !== life ||
+        phoneRunRef.current ||
+        !onScreen() ||
+        !read.events.some(
+          (event) =>
+            event.source === 'chat-input' &&
+            event.session_id === head.id &&
+            (event.parent_session_id ?? '') === current.sessionId,
+        )
+      )
+        return null;
+      return { read, depth: requestedDepth };
+    }
     publish([]);
     try {
       const result = await turn.start(run.id, (event) => {
@@ -944,7 +1098,7 @@ export function ChatApp({
           ((event.type === 'system' && event.subtype === 'init') || event.type === 'result') &&
           typeof event.session_id === 'string'
         )
-          streamedSession = event.session_id;
+          run.session = streamedSession = event.session_id;
         flush ??= setTimeout(() => {
           flush = null;
           publish([], '', nextFrame());
@@ -1015,22 +1169,96 @@ export function ChatApp({
           const nextSessions =
             settled || lifetime.current !== life ? null : await runtime.listSessions();
           if (nextSessions && lifetime.current === life) {
-            setSessions(nextSessions);
-            const latest = navigationRef.current;
-            const selected = selectCanonical(latest, familiars, nextSessions, archivedRef.current);
-            navigateForRead(selected);
+            const head = nextSessions.find((item) => item.familiarId === current.familiarId);
+            // Drafts belong to the familiar. An interrupted reply and permission
+            // to send the same files belong only to the original conversation.
+            targetLost = head
+              ? head.id !== current.sessionId && head.id !== streamedSession
+              : // A first message that failed before its chat was saved leaves the
+                // reader where they were, so it still says why.
+                Boolean(current.sessionId);
+            if (targetLost) {
+              setRunOutputs((previous) => {
+                const remaining = { ...previous };
+                delete remaining[key];
+                return remaining;
+              });
+              setRetryKey('');
+            } else ownHead = head?.id ?? '';
+            // Read a stopped or failed turn's saved chat before showing it, so the
+            // reader keeps the passage and place they had.
+            const saved = await readInterrupted(head);
+            if (lifetime.current === life) publishListing(nextSessions);
+            if (lifetime.current !== life) {
+              // A refresh took over while the saved chat was being read.
+            } else if (!saved) {
+              navigateForRead(
+                selectCanonical(
+                  navigationRef.current,
+                  familiars,
+                  nextSessions,
+                  archivedRef.current,
+                ),
+              );
+              // Refused during the run, yet still the current chat: ask again.
+              const { familiarId, sessionId } = navigationRef.current;
+              if (
+                run.unread &&
+                familiarId === current.familiarId &&
+                sessionId === current.sessionId
+              )
+                setReads((value) => value + 1);
+            } else {
+              const { read, depth: savedDepth } = saved;
+              settledSession.current = { id: read.session.id, depth: savedDepth };
+              setEvents(read.events);
+              setPartial(Boolean(read.hasMore));
+              setError(clearHistoryError);
+              // An older read of the parent can still hold the lock; this one replaces it.
+              setLoading(false);
+              if (turn.keepsDraft) carryApproval(key, current.sessionId, read.session.id);
+              // The saved chat now holds the partial reply. Keep only what went wrong.
+              setRunOutputs((previous) => {
+                const output = previous[key];
+                return output
+                  ? {
+                      ...previous,
+                      [key]: { sessionId: output.sessionId, error: output.error, events: [] },
+                    }
+                  : previous;
+              });
+              navigate({ ...navigationRef.current, sessionId: read.session.id }, savedDepth);
+            }
           }
         } catch (failure) {
           if (lifetime.current === life) {
+            targetLost = true;
+            setRetryKey('');
             setError(
               `Could not reload chats. Refresh local data in the details panel before sending again. ${errorText(failure)}`,
             );
             setAvailable(false);
+            // Going offline drops any chat still being read, and Refresh waits for loading.
+            setLoading(false);
           }
         }
       }
       if (activeRun.current === run) activeRun.current = null;
       if (lifetime.current === life) {
+        // Recheck after the reload. The reader can edit the replacement
+        // draft even while a failed turn is waiting for its session list.
+        if (selectedFiles.length && attachmentRef.current[key] === selectedFiles) {
+          // A failed run can save the next chat in this conversation before it stops. An
+          // untouched retry follows it there; an edited draft or another chat asks again.
+          const review = targetLost || (draftVersions.current[key] ?? 0) !== draftVersion;
+          attachmentRef.current = {
+            ...attachmentRef.current,
+            [key]: selectedFiles.map((file) =>
+              review ? { ...file, needsReview: true } : { ...file, approvedSession: ownHead },
+            ),
+          };
+          setAttachments(attachmentRef.current);
+        }
         setBusy(false);
         setReconciling(false);
         setRunFamiliarId('');
@@ -1089,6 +1317,7 @@ export function ChatApp({
     }
     if (lifecyclePending.current || selecting.current) return;
     const key = draftKey(navigationRef.current);
+    const approvedSession = navigationRef.current.sessionId;
     selecting.current = true;
     setRetryKey('');
     setAttaching(true);
@@ -1096,7 +1325,7 @@ export function ChatApp({
       const existing = attachmentRef.current[key] ?? [];
       if (existing.length + files.length > MAX_ATTACHMENTS)
         throw new Error('Attach at most 4 files per message.');
-      const added = await readAttachments(files);
+      const added = (await readAttachments(files)).map((file) => ({ ...file, approvedSession }));
       attachmentRef.current = { ...attachmentRef.current, [key]: [...existing, ...added] };
       setAttachments(attachmentRef.current);
       setError('');
@@ -1135,7 +1364,7 @@ export function ChatApp({
           : sessions.map((item) =>
               item.id === current.sessionId ? { ...item, archived: next === 'archived' } : item,
             );
-      setSessions(nextSessions);
+      publishListing(nextSessions);
       const latest = navigationRef.current;
       const drafts = { ...latest.drafts };
       const suffix = `,${JSON.stringify(current.sessionId)}]`;
@@ -1214,6 +1443,15 @@ export function ChatApp({
     }
     return byFamiliar;
   }, [familiars, navigation]);
+  const staged = attachments[draftKey(navigation)];
+  // Draft text follows the familiar. Consent to send bytes belongs to one head.
+  const visibleFiles = useMemo(
+    () =>
+      (staged ?? []).map((file) =>
+        file.approvedSession === navigation.sessionId ? file : { ...file, needsReview: true },
+      ),
+    [staged, navigation.sessionId],
+  );
   const live = runOutputs[draftKey(navigation)];
   const projection = useMemo(
     () =>
@@ -1235,6 +1473,7 @@ export function ChatApp({
       phoneRunRef.current ||
       loading ||
       !available ||
+      cliArchived ||
       selectedSession?.archived
     )
       return;
@@ -1283,11 +1522,34 @@ export function ChatApp({
         navigate(selectCanonical(navigationRef.current, familiars, sessions, value));
       }}
       selectedArchived={Boolean(selectedSession?.archived)}
-      readOnly={Boolean(selectedSession?.archived)}
+      cliArchived={cliArchived}
+      readOnly={cliArchived || Boolean(selectedSession?.archived)}
       lifecycleBusy={changingLifecycle}
       lifecycleLocked={!available || chatUnavailable}
       onLifecycle={(next) => void changeLifecycle(next)}
-      attachments={attachments[draftKey(navigation)] ?? []}
+      attachments={visibleFiles}
+      onConfirmFiles={() => {
+        const key = draftKey(navigation);
+        if (
+          key !== draftKey(navigationRef.current) ||
+          navigation.sessionId !== navigationRef.current.sessionId ||
+          activeRun.current ||
+          selecting.current ||
+          lifecyclePending.current
+        )
+          return;
+        const files = attachmentRef.current[key];
+        if (!files || files !== attachments[key]) return;
+        attachmentRef.current = {
+          ...attachmentRef.current,
+          [key]: files.map((file) => ({
+            ...file,
+            needsReview: false,
+            approvedSession: navigation.sessionId,
+          })),
+        };
+        setAttachments(attachmentRef.current);
+      }}
       attaching={attaching}
       onAttach={(files) => void attach(files)}
       onRemoveAttachment={(id) => {
@@ -1312,6 +1574,7 @@ export function ChatApp({
       !loading &&
       available &&
       !chatUnavailable &&
+      !cliArchived &&
       !selectedSession?.archived
         ? { onContinue: (options: RunOptions) => void continueSavedWork(options) }
         : {})}
@@ -1333,6 +1596,7 @@ export function ChatApp({
         Boolean(navigation.familiarId) &&
         !changingLifecycle &&
         !chatUnavailable &&
+        !cliArchived &&
         !selectedSession?.archived
       }
       busy={busy}
@@ -1363,10 +1627,19 @@ export function ChatApp({
       reconciling={reconciling && !phoneRun}
       cancelling={cancelling}
       error={error || unavailableError || runOutputs[draftKey(navigation)]?.error || ''}
+      // Only the run's own report of a Stop, never another error that happens to follow one.
+      stopped={
+        !error &&
+        !unavailableError &&
+        Boolean(runOutputs[draftKey(navigation)]?.error) &&
+        lastRuns[navigation.familiarId]?.outcome === 'stopped'
+      }
       // A failed run restores what it was sent; the notice can send it again.
       {...(runOutputs[draftKey(navigation)]?.error &&
       !busy &&
       !chatUnavailable &&
+      !cliArchived &&
+      !visibleFiles.some((file) => file.needsReview) &&
       retryKey === draftKey(navigation)
         ? { onRetry: (options: RunOptions) => void send(options) }
         : {})}

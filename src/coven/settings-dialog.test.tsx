@@ -7,14 +7,17 @@ import { SettingsDialog } from './settings-dialog';
 function HarnessSettings({
   initial = DEFAULT_PREFERENCES,
   chatHarness,
+  section = 'model',
 }: {
   initial?: Preferences;
   chatHarness?: string;
+  section?: 'model' | 'access';
 }) {
   const [preferences, setPreferences] = useState<Preferences>(initial);
   return (
     <SettingsDialog
-      section="model"
+      section={section}
+      familiar={{ name: 'Astra', projectAccess: [] }}
       onSection={vi.fn()}
       onClose={vi.fn()}
       preferences={preferences}
@@ -62,6 +65,34 @@ describe('Settings › Model with Antigravity', () => {
     expect(picker).toHaveValue('gemini-4-neon-high');
     expect(dialog).toHaveTextContent(/Gemini 4 Neon, Gemini 4 Carbon, and Orchestrator/);
     expect(dialog).toHaveTextContent(/Antigravity maps it to reasoning effort/);
+  });
+
+  // Coven 0.5.3 starts every Antigravity message as a new conversation, and
+  // starts it without permission to run commands (#1127).
+  it.each([
+    ['chosen for new chats', { ...DEFAULT_PREFERENCES, harness: 'agy' as const }, 'coven-code'],
+    ['running the open chat', DEFAULT_PREFERENCES, 'agy'],
+  ])('says what Antigravity can’t do when it is %s', (_when, initial, chatHarness) => {
+    render(<HarnessSettings initial={initial} chatHarness={chatHarness} />);
+    const dialog = screen.getByRole('dialog', { name: 'Settings' });
+    expect(dialog).toHaveTextContent(
+      "On Antigravity, a familiar doesn't remember earlier messages and can't run commands.",
+    );
+  });
+
+  it('gives the exception beside what Settings › Access says about every other engine', () => {
+    const { rerender } = render(<HarnessSettings section="access" chatHarness="agy" />);
+    const exception = "On Antigravity, they can change files but can't run commands.";
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toHaveTextContent(exception);
+    rerender(<HarnessSettings section="access" chatHarness="claude" />);
+    expect(screen.getByRole('dialog', { name: 'Settings' })).not.toHaveTextContent(exception);
+  });
+
+  it('says nothing about Antigravity’s limits to people who use another engine', () => {
+    render(<HarnessSettings chatHarness="claude" />);
+    expect(screen.getByRole('dialog', { name: 'Settings' })).not.toHaveTextContent(
+      'remember earlier messages',
+    );
   });
 
   it('clears custom-editor state on engine switch while keeping saved models per engine', () => {

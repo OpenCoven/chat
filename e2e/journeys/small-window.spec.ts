@@ -91,7 +91,7 @@ for (const { tier, width, height } of [
       await stop.click();
       await expect(stop).toHaveCount(0);
       await expect(otherComposer).toHaveValue('Run for the second familiar');
-      await expect(page.getByRole('alert')).toContainText('cancelled');
+      await expect(page.getByRole('alert')).toContainText('You stopped this run.');
       await fitsWidth(page);
     });
 

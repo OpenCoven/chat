@@ -880,12 +880,13 @@ describe('Phase 1 specification guards', () => {
       ...expected,
     ]);
     const setup = readText('src-tauri/src/setup.rs');
-    // A boolean selects the local version report. No caller-provided paths or commands.
+    // Tauri injects the app handle. The caller can only select the local version report.
     expect(setup).toMatch(
-      /pub\(crate\)\s+async\s+fn\s+setup_check\(diagnostics_only: Option<bool>\)/,
+      /pub\(crate\)\s+async\s+fn\s+setup_check\(\s*app: tauri::AppHandle,\s*diagnostics_only: Option<bool>,?\s*\)/,
     );
-    expect(setup).toContain('if diagnostics_only == Some(true)');
-    expect(setup).toContain('blocking(|| Ok(crate::coven_runtime::cli_selection::diagnostics()))');
+    expect(setup).toMatch(
+      /blocking\(move \|\| \{\s*let state = app\.state::<crate::coven_runtime::CovenRuntimeState>\(\);\s*if diagnostics_only == Some\(true\) \{\s*return Ok\(crate::coven_runtime::cli_selection::diagnostics\(&state\)\);\s*\}\s*check\(&state\)/,
+    );
     expect(setup).toMatch(
       /"install_coven" => Ok\(Self::InstallCoven\),\s*"install_engine" => Ok\(Self::InstallEngine\),\s*"sign_in_claude" => Ok\(Self::SignInClaude\),\s*"sign_in_chatgpt" => Ok\(Self::SignInChatgpt\),\s*_ => Err/,
     );

@@ -289,15 +289,16 @@ describe('table controls in a message', () => {
     // The snapshot holds the table alone, not the prose around it.
     expect(dialog).not.toHaveTextContent('More');
     const close = within(dialog).getByRole('button', { name: 'Close' });
-    expect(close).toHaveFocus();
     const copy = within(dialog).getByRole('button', { name: 'Copy table Markdown' });
-    fireEvent.keyDown(close, { key: 'Tab', shiftKey: true });
-    expect(document.activeElement).not.toBe(close);
+    // Tab follows the order they are drawn in: Copy, then Close.
+    expect(copy).toHaveFocus();
+    expect(copy.compareDocumentPosition(close)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    fireEvent.keyDown(copy, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).not.toBe(copy);
     expect(dialog).toContainElement(document.activeElement as HTMLElement);
     const last = document.activeElement as HTMLElement;
     fireEvent.keyDown(last, { key: 'Tab' });
-    expect(close).toHaveFocus();
-    expect(copy).toBeInTheDocument();
+    expect(copy).toHaveFocus();
     fireEvent.keyDown(close, { key: 'Escape' });
     expect(screen.queryByRole('dialog', EXPANDED)).toBeNull();
     expect(expand).toHaveFocus();
