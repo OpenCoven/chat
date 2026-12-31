@@ -74,7 +74,16 @@ describe('Coven runtime', () => {
     const invoke = vi.fn().mockResolvedValue([request]);
     const runtime = createCovenRuntime({ available: () => true, invoke });
     expect(await runtime.pendingApprovals()).toEqual([request]);
-    for (const bad of [{ ...request, summary: 7 }, { ...request, id: null }, 'x']) {
+    for (const bad of [
+      { ...request, summary: 7 },
+      { ...request, requestedAt: -1 },
+      { ...request, requestedAt: 0.5 },
+      { ...request, requestedAt: 3 },
+      { ...request, expiresAt: 1 },
+      { ...request, expiresAt: Number.POSITIVE_INFINITY },
+      { ...request, id: null },
+      'x',
+    ]) {
       invoke.mockResolvedValue([bad]);
       await expect(runtime.pendingApprovals()).rejects.toThrow('invalid native result');
     }

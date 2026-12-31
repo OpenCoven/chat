@@ -314,8 +314,9 @@ function approval(value: unknown): value is CovenApproval {
     typeof value.summary === 'string' &&
     value.summary.length <= 1024 &&
     optionalText(value.reason) &&
-    typeof value.requestedAt === 'number' &&
-    typeof value.expiresAt === 'number'
+    nativeTimestamp(value.requestedAt) &&
+    nativeTimestamp(value.expiresAt) &&
+    value.expiresAt > value.requestedAt
   );
 }
 const LOG_EVENTS = ['requested', 'allowed', 'declined', 'superseded', 'action', 'finished'];
