@@ -120,6 +120,10 @@ describe('setup bridge', () => {
     expect(setupComplete(outdated)).toBe(false);
     expect(chatReachable(outdated)).toBe(false);
     expect(covenOutdated({ ...complete, coven: { ok: false } })).toBe(false);
+    // Slow to answer says nothing about its version.
+    expect(covenOutdated({ ...complete, coven: { ok: false, installed: true, slow: true } })).toBe(
+      false,
+    );
     expect(covenOutdated(complete)).toBe(false);
   });
 

@@ -161,6 +161,7 @@ fn logged_in(report: &str) -> Option<bool> {
 }
 
 fn json_sign_in(program: Option<Command>, args: &[&str]) -> SignIn {
+    profile_stage!(json_sign_in);
     let Some(program) = program else {
         return SignIn::Missing;
     };
@@ -172,6 +173,7 @@ fn json_sign_in(program: Option<Command>, args: &[&str]) -> SignIn {
 }
 
 fn exit_code_command_sign_in(program: Option<Command>, args: &[&str]) -> SignIn {
+    profile_stage!(exit_code_sign_in);
     let Some(program) = program else {
         return SignIn::Missing;
     };
@@ -250,6 +252,9 @@ fn find_claude(search: &std::ffi::OsStr, home: Option<&Path>) -> Option<PathBuf>
 }
 
 /// Claude Code, if it is installed where Chat can find it.
+///
+/// Looked up each time: a few file checks, and a newer install found earlier on
+/// the search path must win over the one used before it.
 pub(crate) fn claude_path() -> Option<PathBuf> {
     tool_search_path()
         .ok()
@@ -408,6 +413,7 @@ fn engine_status() -> Engine {
 }
 
 fn selected_engine_status(cli: &Path) -> Engine {
+    profile_stage!(selected_engine_status);
     selected_json(
         cli,
         &["engine", "status", "--json"],
@@ -499,63 +505,76 @@ fn check(state: &crate::coven_runtime::CovenRuntimeState) -> Result<Value, Strin
             "familiar": { "ok": false, "count": 0 },
         }));
     }
-    let (claude, antigravity) = std::thread::scope(|scope| {
-        let agy_probe = || {
+    // The Claude Code and Antigravity checks start at once and overlap everything
+    // below. Neither touches Coven's store.
+    std::thread::scope(|scope| {
+        let claude = start_sign_in(scope, || {
+            json_sign_in(
+                claude_path().map(child_env::command),
+                &["auth", "status", "--json"],
+            )
+        });
+        let antigravity = start_sign_in(scope, || {
             exit_code_command_sign_in(agy_path().map(child_env::command), &["login", "--status"])
-        };
-        let agy_worker = std::thread::Builder::new()
-            .spawn_scoped(scope, agy_probe)
-            .ok();
-        let claude = json_sign_in(
-            claude_path().map(child_env::command),
-            &["auth", "status", "--json"],
-        );
-        let antigravity = match agy_worker {
-            Some(handle) => handle.join().unwrap_or(SignIn::Unknown),
-            None => agy_probe(),
-        };
-        (claude, antigravity)
-    });
-    use crate::coven_runtime::cli_selection::{discover, Discovery};
-    if let Err(problem) = crate::coven_runtime::cli_selection::daemon_preflight() {
-        return Ok(json!({
-            "platform": { "ok": true, "os": std::env::consts::OS },
-            "coven": { "ok": false, "daemonProblem": problem },
-            "engine": { "ok": false },
-            "signIn": sign_in_report(SignIn::Missing, claude, SignIn::Missing, antigravity),
-            "familiar": { "ok": false, "count": 0 },
-        }));
-    }
-    let (discovery, pinned) = discover();
-    let (selected, release) = match discovery {
-        Discovery::Ready(path, release) => (path, release),
-        other => {
-            let mut coven = json!({"ok": false, "required": crate::coven_install::COVEN_VERSION});
-            if let Discovery::Unverified(path, version) = other {
-                coven = coven_report(false, Some(&path), None);
-                if let Some(version) = version {
-                    coven["version"] = Value::String(version);
-                }
-            }
+        });
+        let others = || (claude(), antigravity());
+        use crate::coven_runtime::cli_selection::{discover, Discovery};
+        if let Err(problem) = crate::coven_runtime::cli_selection::daemon_preflight() {
+            let (claude, antigravity) = others();
             return Ok(json!({
                 "platform": { "ok": true, "os": std::env::consts::OS },
-                "coven": coven,
+                "coven": { "ok": false, "daemonProblem": problem },
                 "engine": { "ok": false },
                 "signIn": sign_in_report(SignIn::Missing, claude, SignIn::Missing, antigravity),
                 "familiar": { "ok": false, "count": 0 },
             }));
         }
-    };
-    // Keep the audit and all related reads on the same qualified path.
-    // The next setup check starts from discovery again.
-    Ok(check_selected(
-        state,
-        &selected,
-        &release,
-        pinned,
-        claude,
-        antigravity,
-    ))
+        let (discovery, pinned) = discover();
+        let (selected, release) = match discovery {
+            Discovery::Ready(path, release) => (path, release),
+            other => {
+                let (claude, antigravity) = others();
+                let mut coven =
+                    json!({"ok": false, "required": crate::coven_install::COVEN_VERSION});
+                match other {
+                    Discovery::Unverified(path, version) => {
+                        coven = coven_report(false, Some(&path), None);
+                        if let Some(version) = version {
+                            coven["version"] = Value::String(version);
+                        }
+                    }
+                    Discovery::Slow(path) => {
+                        coven = coven_report(false, Some(&path), None);
+                        coven["slow"] = Value::Bool(true);
+                    }
+                    Discovery::Missing | Discovery::Ready(..) => {}
+                }
+                return Ok(json!({
+                    "platform": { "ok": true, "os": std::env::consts::OS },
+                    "coven": coven,
+                    "engine": { "ok": false },
+                    "signIn": sign_in_report(SignIn::Missing, claude, SignIn::Missing, antigravity),
+                    "familiar": { "ok": false, "count": 0 },
+                }));
+            }
+        };
+        // Keep the audit and all related reads on the same qualified path.
+        // The next setup check starts from discovery again.
+        Ok(check_selected(state, &selected, &release, pinned, others))
+    })
+}
+
+/// Runs a sign-in check on its own thread, or when its answer is needed if the
+/// thread can't start. Calling what this returns waits for the answer.
+fn start_sign_in<'scope, 'env>(
+    scope: &'scope std::thread::Scope<'scope, 'env>,
+    probe: impl Fn() -> SignIn + Copy + Send + 'scope,
+) -> impl FnOnce() -> SignIn + 'scope {
+    let job = std::thread::Builder::new().spawn_scoped(scope, probe).ok();
+    move || match job {
+        Some(job) => job.join().unwrap_or(SignIn::Unknown),
+        None => probe(),
+    }
 }
 
 fn check_selected(
@@ -563,15 +582,16 @@ fn check_selected(
     selected: &Path,
     release: &str,
     pinned: Option<crate::coven_runtime::audit_preflight::PinnedCli>,
-    claude: SignIn,
-    antigravity: SignIn,
+    others: impl FnOnce() -> (SignIn, SignIn),
 ) -> Value {
+    profile_stage!(check_selected);
     use crate::coven_runtime::audit_preflight::{check_setup, SetupProblem};
     if let Err(problem) = check_setup(state, selected, release, pinned) {
         let coven = match problem {
             SetupProblem::Database(message) => json!({ "ok": false, "databaseProblem": message }),
             SetupProblem::Daemon(message) => json!({ "ok": false, "daemonProblem": message }),
         };
+        let (claude, antigravity) = others();
         return json!({
             "platform": { "ok": true, "os": std::env::consts::OS },
             "coven": coven,
@@ -583,32 +603,33 @@ fn check_selected(
     let version =
         Some(shown_version(release)).filter(|version| !version.is_empty() && version.len() <= 256);
     let installed_engine = selected_engine_status(selected);
-    // The audit and engine lookup finish before either branch starts. Keep
-    // each executable's probes in order and join both before reporting.
-    let (familiars, takes_budgets, (engine, chatgpt)) = std::thread::scope(|scope| {
-        let sign_in = || {
-            let path = installed_engine.path.as_deref();
-            let engine = json_sign_in(
-                path.map(child_env::managed_engine_command),
+    // The audit and engine lookup finish before any post-engine probe starts.
+    // Run the two independent engine sign-in probes concurrently while keeping
+    // the CLI probes ordered and joining everything before reporting.
+    let (reading, raw_familiars, takes_budgets, engine, chatgpt) = std::thread::scope(|scope| {
+        let engine_path = installed_engine.path.as_deref();
+        let engine = start_sign_in(scope, move || {
+            json_sign_in(
+                engine_path.map(child_env::managed_engine_command),
                 &["auth", "status", "--json"],
-            );
-            (engine, exit_code_sign_in(path, &["codex", "status"]))
-        };
-        let worker = installed_engine.path.as_ref().and_then(|_| {
-            std::thread::Builder::new()
-                .spawn_scoped(scope, sign_in)
-                .ok()
+            )
         });
-        let familiars = selected_json(selected, &["familiars", "--json"], &AtomicBool::new(false))
-            .ok()
-            .and_then(|value| value.as_array().map(Vec::len));
+        let chatgpt = start_sign_in(scope, move || {
+            exit_code_sign_in(engine_path, &["codex", "status"])
+        });
+        let reading = crate::coven_runtime::begin_setup_familiars(selected);
+        let raw_familiars =
+            selected_json(selected, &["familiars", "--json"], &AtomicBool::new(false)).ok();
         let takes_budgets = crate::coven_runtime::selected_cli_takes_run_budgets(selected);
-        let result = match worker {
-            Some(handle) => handle.join().unwrap_or((SignIn::Unknown, SignIn::Unknown)),
-            None => sign_in(),
-        };
-        (familiars, takes_budgets, result)
+        (reading, raw_familiars, takes_budgets, engine(), chatgpt())
     });
+    let (claude, antigravity) = others();
+    let familiars_count = raw_familiars
+        .as_ref()
+        .and_then(|value| value.as_array().map(Vec::len));
+    if let Some(raw_familiars) = raw_familiars {
+        crate::coven_runtime::stash_setup_familiars(reading, raw_familiars);
+    }
     let mut coven = coven_report(takes_budgets, Some(selected), version.as_deref());
     if let Some(version) = version {
         coven["version"] = Value::String(version);
@@ -619,8 +640,8 @@ fn check_selected(
         "engine": installed_engine.report(std::env::consts::OS, std::env::consts::ARCH),
         "signIn": sign_in_report(engine, claude, chatgpt, antigravity),
         "familiar": {
-            "ok": familiars.is_some_and(|count| count > 0),
-            "count": familiars.unwrap_or(0),
+            "ok": familiars_count.is_some_and(|count| count > 0),
+            "count": familiars_count.unwrap_or(0),
         },
     })
 }
@@ -1017,8 +1038,8 @@ case "$*" in
   'engine status --json') echo '{"installed":true,"path":"'"$0"'","version":"0.9.4"}' ;;
   'familiars --json') touch "$0.list"; wait_for "$0.auth"; echo '[{}]' ;;
   'adapter list --json') echo '[{"id":"coven-code","run_budget":{"version":1,"flag":"--max-turns"}}]' ;;
-  'auth status --json') touch "$0.auth"; wait_for "$0.list"; echo '{"loggedIn":true}' ;;
-  'codex status') exit 1 ;;
+  'auth status --json') touch "$0.auth"; wait_for "$0.list"; wait_for "$0.codex"; echo '{"loggedIn":true}' ;;
+  'codex status') touch "$0.codex"; wait_for "$0.auth"; exit 1 ;;
   *) exit 2 ;;
 esac
 "#).unwrap();
@@ -1029,8 +1050,7 @@ esac
             &cli,
             &release,
             crate::coven_runtime::audit_preflight::PinnedCli::open(&cli),
-            SignIn::Unknown,
-            SignIn::Unknown,
+            || (SignIn::Unknown, SignIn::Unknown),
         );
         assert_eq!(report["familiar"]["count"], 1);
         assert_eq!(report["coven"]["ok"], true);
@@ -1067,8 +1087,7 @@ esac
             &cli,
             &release,
             crate::coven_runtime::audit_preflight::PinnedCli::open(&cli),
-            SignIn::Missing,
-            SignIn::Missing,
+            || (SignIn::Missing, SignIn::Missing),
         );
         assert_eq!(report["coven"]["ok"], true);
         assert_eq!(report["familiar"]["count"], 1);
@@ -1084,8 +1103,7 @@ esac
             &cli,
             &release,
             crate::coven_runtime::audit_preflight::PinnedCli::open(&cli),
-            SignIn::Missing,
-            SignIn::Missing,
+            || (SignIn::Missing, SignIn::Missing),
         );
         assert!(report["coven"]["databaseProblem"].is_string());
         assert_eq!(fs::read_to_string(&log).unwrap(), "config paths --json\n");

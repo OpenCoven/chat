@@ -2,7 +2,8 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { canUseTauriCommands, type InvokeCommand } from './desktop-host';
 
 /** The next install step when Coven is not ready: the CLI itself, or its engine. */
-export type CovenSetupStep = 'install-cli' | 'install-engine';
+/** `check-again`: Coven didn't answer in time, so there is nothing to install. */
+export type CovenSetupStep = 'install-cli' | 'install-engine' | 'check-again';
 export type CovenStatus = {
   workspace?: { familiars: CovenFamiliar[]; sessions: CovenSessionHead[] };
   available: boolean;
@@ -58,6 +59,8 @@ export type CovenSessionRead = {
   session: CovenSession;
   events: CovenRunEvent[];
   hasMore?: boolean;
+  /** When returned by `tailOnly: true`, the verified parent session these events append to. */
+  appendedTo?: string;
 };
 export type CovenSendInput = {
   recoveryId?: string;
@@ -145,7 +148,12 @@ export interface CovenRuntime {
   listFamiliars(): Promise<CovenFamiliar[]>;
   listSessions(): Promise<CovenSessionHead[]>;
   /** Depth 2-4 re-reads the chat with that many times the usual history budget. */
-  readSession(id: string, depth?: number, parent?: string): Promise<CovenSessionRead>;
+  readSession(
+    id: string,
+    depth?: number,
+    parent?: string,
+    options?: { tailOnly?: boolean },
+  ): Promise<CovenSessionRead>;
   send(input: CovenSendInput, onEvent?: (event: CovenRunEvent) => void): Promise<CovenRunResult>;
   readAttachment(familiarId: string, source: string, index: number): Promise<string>;
   cancel(runId: string): Promise<void>;
@@ -249,7 +257,7 @@ function status(value: unknown): value is CovenStatus {
     optionalText(value.error, 2048) &&
     oneOf(value.sdkHealth, ['ok', 'unavailable']) &&
     oneOf(value.transport, ['cli']) &&
-    oneOf(value.setup, ['install-cli', 'install-engine'])
+    oneOf(value.setup, ['install-cli', 'install-engine', 'check-again'])
   );
 }
 function familiar(value: unknown): value is CovenFamiliar {
@@ -367,15 +375,20 @@ export function createCovenRuntime(
     async listSessions() {
       return checked(await call('coven_runtime_sessions'), sessionList);
     },
-    async readSession(id, depth = 1, parent) {
+    async readSession(id, depth = 1, parent, options) {
       return checked(
         await call('coven_runtime_read', {
           id,
           ...(depth > 1 ? { depth } : {}),
           ...(parent !== undefined ? { parent } : {}),
+          ...(options?.tailOnly ? { tailOnly: true } : {}),
         }),
         (v): v is CovenSessionRead =>
-          record(v) && session(v.session) && v.session.id === id && events(v.events),
+          record(v) &&
+          session(v.session) &&
+          v.session.id === id &&
+          events(v.events) &&
+          (v.appendedTo === undefined || typeof v.appendedTo === 'string'),
       );
     },
     async readAttachment(familiarId, source, index) {

@@ -948,6 +948,10 @@ export function ChatApp({
     start: (runId: string, onEvent: (event: CovenRunEvent) => void) => Promise<CovenRunResult>;
   }) {
     const current = navigationRef.current;
+    // The phone may have answered it since: that adds a line to the chat this window has not read.
+    const hadRequest = shownApprovals.current.some(
+      (item) => item.familiarId === current.familiarId,
+    );
     const key = draftKey(current);
     const { prompt, selectedFiles } = turn;
     const run: NonNullable<typeof activeRun.current> = {
@@ -1012,9 +1016,21 @@ export function ChatApp({
       // The depth on screen now. The run may have started before the reader left and returned.
       const requestedDepth =
         navigationRef.current.familiarId === current.familiarId ? depthRef.current : 1;
-      const saved = await runtime
-        .readSession(successor, requestedDepth, current.sessionId)
-        .catch(() => null);
+      const canTailAppend =
+        !hadRequest &&
+        // What the reader came back to is a copy from when they left.
+        !run.left &&
+        Boolean(current.sessionId) &&
+        requestedDepth === 1 &&
+        !partialRef.current &&
+        navigationRef.current.familiarId === current.familiarId &&
+        navigationRef.current.sessionId === current.sessionId &&
+        eventsRef.current.length > 0 &&
+        eventsRef.current.length < 2000;
+      const saved = await (canTailAppend
+        ? runtime.readSession(successor, requestedDepth, current.sessionId, { tailOnly: true })
+        : runtime.readSession(successor, requestedDepth, current.sessionId)
+      ).catch(() => null);
       if (
         !saved ||
         saved.session.id !== successor ||
@@ -1022,6 +1038,9 @@ export function ChatApp({
         saved.session.archived ||
         saved.session.cliArchived ||
         saved.session.status !== 'completed' ||
+        // One turn on its own belongs only under the chat it continued.
+        (saved.appendedTo !== undefined &&
+          !(canTailAppend && saved.appendedTo === current.sessionId)) ||
         request !== readId.current ||
         lifetime.current !== life ||
         run.cancelRequested ||
@@ -1031,8 +1050,11 @@ export function ChatApp({
       const latest = navigationRef.current;
       if (latest.familiarId === current.familiarId) {
         if (latest.sessionId !== current.sessionId) return false;
+        const nextEvents = saved.appendedTo
+          ? [...eventsRef.current, ...saved.events]
+          : saved.events;
         settledSession.current = { id: successor, depth: requestedDepth };
-        setEvents(saved.events);
+        setEvents(nextEvents);
         setPartial(Boolean(saved.hasMore));
         setError(clearHistoryError);
         setLoading(false);
@@ -1437,12 +1459,19 @@ export function ChatApp({
   // Rows remind the reader of unsent text; keys are per familiar (see draftKey).
   const drafts = useMemo(() => {
     const byFamiliar: Record<string, string> = {};
-    for (const familiar of familiars) {
-      const text = navigation.drafts[draftKey({ ...navigation, familiarId: familiar.id })];
-      if (text?.trim()) byFamiliar[familiar.id] = text;
+    for (const [key, text] of Object.entries(navigation.drafts)) {
+      if (!text?.trim()) continue;
+      try {
+        const parsed: unknown = JSON.parse(key);
+        if (Array.isArray(parsed) && typeof parsed[0] === 'string' && parsed[1] === '') {
+          byFamiliar[parsed[0]] = text;
+        }
+      } catch {
+        // Ignore non-canonical draft keys.
+      }
     }
     return byFamiliar;
-  }, [familiars, navigation]);
+  }, [navigation.drafts]);
   const staged = attachments[draftKey(navigation)];
   // Draft text follows the familiar. Consent to send bytes belongs to one head.
   const visibleFiles = useMemo(
@@ -1502,6 +1531,11 @@ export function ChatApp({
         ),
     });
   }
+  const continueSavedWorkRef = useRef(continueSavedWork);
+  continueSavedWorkRef.current = continueSavedWork;
+  const handleResumeResearch = useCallback((task: ResearchAction, options: RunOptions) => {
+    void continueSavedWorkRef.current(options, task);
+  }, []);
   const unavailableError =
     available && chatUnavailable
       ? "Coven couldn't load this chat. Refresh local data in the details panel to try again."
@@ -1711,7 +1745,7 @@ export function ChatApp({
         navigate({ ...latest, drafts: { ...latest.drafts, [key]: value } });
         return true;
       }}
-      onResumeResearch={(task, options) => void continueSavedWork(options, task)}
+      onResumeResearch={handleResumeResearch}
       onSend={(options) => void send(options)}
       onHandOff={handOff}
       listHandoffs={listHandoffs}

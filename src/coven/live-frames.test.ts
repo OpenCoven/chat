@@ -45,7 +45,118 @@ const stream = [
   ...interruption,
 ];
 
+// The same sequence for the same seed, so a failure names a stream to replay.
+function random(seed: number) {
+  let state = seed;
+  return (below: number) => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return Math.floor((state / 2 ** 32) * below);
+  };
+}
+const pieces = [
+  'word ',
+  '',
+  ' ',
+  '\n',
+  '`',
+  '``',
+  '```',
+  '```ts\ncode\n```',
+  '```coven',
+  '-permission-request',
+  '```coven-permission-request\n{}\n```',
+  '\n```',
+];
+const names = ['Read', 'Bash'];
+const ids = ['r', 'b', ''];
+
+function randomEvent(pick: (below: number) => number): CovenRunEvent {
+  const session = ['run', 'run', 'run', 'other'][pick(4)];
+  const text = pieces[pick(pieces.length)] as string;
+  const name = names[pick(2)] as string;
+  const id = ids[pick(3)] as string;
+  const failed = pick(4) === 0 ? { is_error: true } : {};
+  switch (pick(16)) {
+    case 0:
+      return {
+        type: 'tool_start',
+        tool_name: name,
+        ...(id && { tool_id: id }),
+        input: { path: text },
+      };
+    case 1:
+      return { type: 'tool_start', tool: name, tool_id: id, session_id: session };
+    case 2:
+      return {
+        type: 'tool_end',
+        tool_name: name,
+        ...(id && { tool_id: id }),
+        result: text,
+        ...failed,
+      };
+    case 3:
+      return { type: 'tool_result', tool_use_id: id, content: text, ...failed };
+    case 4:
+      return pick(3)
+        ? { type: 'tool_end', tool_name: name, result: [{ type: 'text', text }] }
+        : { type: 'result', session_id: session, is_error: false };
+    case 5:
+      return pick(3)
+        ? { type: 'output', text }
+        : { type: 'system', subtype: 'init', session_id: session, model: 'model' };
+    case 6:
+      return pick(2)
+        ? {
+            type: 'assistant',
+            session_id: session,
+            message: {
+              content: [
+                { type: 'text', text },
+                { type: 'tool_use', id, name, input: {} },
+              ],
+            },
+          }
+        : {
+            type: 'user',
+            session_id: session,
+            message: {
+              content: [{ type: 'tool_result', tool_use_id: id, content: text, ...failed }],
+            },
+          };
+    case 7:
+      // A reply cut off by the provider, in the same chat as everything else.
+      return {
+        ...(interruption[
+          pick(2) ? pick(interruption.length) : interruption.length - 2
+        ] as CovenRunEvent),
+        session_id: session,
+      };
+    default:
+      return { type: 'text_delta', session_id: session, text };
+  }
+}
+
 describe('live event frames', () => {
+  it('matches a full projection for any stream, however it is split into frames', () => {
+    for (let seed = 1; seed <= 600; seed += 1) {
+      const pick = random(seed);
+      const prior = Array.from({ length: pick(4) }, () => randomEvent(pick));
+      const input: CovenRunEvent[] = [];
+      const frame = createLiveFrames(history, prior, input);
+      const earlier: { shown: unknown; copy: string }[] = [];
+      for (let step = 0; step < 14; step += 1) {
+        for (let count = pick(5); count > 0; count -= 1) input.push(randomEvent(pick));
+        const shown = frame()(history);
+        expect(shown, `seed ${seed}, step ${step}: ${JSON.stringify([prior, input])}`).toEqual(
+          projectEvents([...history, ...prior, ...input]),
+        );
+        earlier.push({ shown, copy: JSON.stringify(shown) });
+      }
+      // A frame already handed to the window never changes under it.
+      for (const { shown, copy } of earlier) expect(JSON.stringify(shown)).toBe(copy);
+    }
+  });
+
   it.each([1, 2, 3, 7, 32])('matches every saved projection with batches of %i', (size) => {
     const prior = [delta('Prior response')];
     const input: CovenRunEvent[] = [];
@@ -107,6 +218,59 @@ describe('live event frames', () => {
       version: 1,
       limit: { provider_session_id: 'p', notice: 'Limit' },
     });
+    expect(frame()(history)).toEqual(projectEvents([...history, ...input]));
+  });
+
+  it('folds tool_start, tool_end, and tool_result incrementally without re-reading prior history', () => {
+    let historyReads = 0;
+    const trackedHistory: CovenRunEvent[] = [
+      {
+        type: 'user',
+        get message() {
+          historyReads += 1;
+          return { content: 'Saved question' };
+        },
+      },
+    ];
+    const input: CovenRunEvent[] = [];
+    const frame = createLiveFrames(trackedHistory, [], input);
+    frame();
+    const afterInitial = historyReads;
+
+    input.push({ type: 'tool_start', tool_name: 'Read', tool_id: 't1', input: { path: 'a.ts' } });
+    const snap1 = frame()(trackedHistory);
+    input.push({ type: 'tool_end', tool_id: 't1', result: 'ok' });
+    const snap2 = frame()(trackedHistory);
+    input.push({ type: 'tool_start', tool_name: 'Bash', tool_id: 't2', input: { command: 'ls' } });
+    const snap3 = frame()(trackedHistory);
+    input.push({ type: 'tool_result', tool_use_id: 't2', content: 'done', is_error: true });
+    const snap4 = frame()(trackedHistory);
+
+    expect(historyReads).toBe(afterInitial);
+    expect(snap1.messages.at(-1)?.tool?.result).toBeUndefined();
+    expect(snap2.messages.at(-1)?.tool?.result).toBe('ok');
+    expect(snap3.messages.at(-1)?.tool?.result).toBeUndefined();
+    expect(snap4.messages.at(-1)?.tool?.result).toBe('done');
+    expect(snap4.messages.at(-1)?.tool?.isError).toBe(true);
+    expect(snap4).toEqual(projectEvents([...trackedHistory, ...input]));
+  });
+
+  it('avoids rescanning from offset 0 after ordinary code fences arrive', () => {
+    const input: CovenRunEvent[] = [delta('```ts\nconst x = 1;\n```\n')];
+    const frame = createLiveFrames(history, [], input);
+    frame();
+    const search = vi.spyOn(String.prototype, 'lastIndexOf');
+    let scans = 0;
+    try {
+      for (let i = 0; i < 20; i += 1) {
+        input.push(delta('plain prose chunk without backticks '));
+        frame()(history);
+      }
+      scans = search.mock.calls.filter(([needle]) => needle === '```').length;
+    } finally {
+      search.mockRestore();
+    }
+    expect(scans).toBe(0);
     expect(frame()(history)).toEqual(projectEvents([...history, ...input]));
   });
 });

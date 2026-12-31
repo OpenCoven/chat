@@ -67,8 +67,8 @@ describe('Settings › Model with Antigravity', () => {
     expect(dialog).toHaveTextContent(/Antigravity maps it to reasoning effort/);
   });
 
-  // Coven 0.5.3 starts every Antigravity message as a new conversation, and
-  // starts it without permission to run commands (#1127).
+  // Coven starts Antigravity without permission to run commands, and 0.5.3 also
+  // starts every message as a new conversation (#1127).
   it.each([
     ['chosen for new chats', { ...DEFAULT_PREFERENCES, harness: 'agy' as const }, 'coven-code'],
     ['running the open chat', DEFAULT_PREFERENCES, 'agy'],
@@ -76,7 +76,7 @@ describe('Settings › Model with Antigravity', () => {
     render(<HarnessSettings initial={initial} chatHarness={chatHarness} />);
     const dialog = screen.getByRole('dialog', { name: 'Settings' });
     expect(dialog).toHaveTextContent(
-      "On Antigravity, a familiar doesn't remember earlier messages and can't run commands.",
+      "On Antigravity, a familiar can't run commands. With Coven 0.5.3, it also doesn't remember earlier messages.",
     );
   });
 

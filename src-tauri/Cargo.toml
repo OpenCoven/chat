@@ -1,6 +1,6 @@
 [package]
 name = "opencoven-chat"
-version = "0.1.13"
+version = "0.1.14"
 description = "OpenCoven Chat desktop scaffold"
 edition = "2021"
 rust-version = "1.95.0"
@@ -13,6 +13,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [features]
 phase1-conformance = []
 companion-fixture = []
+desktop-profile = []
 mobile-transport = ["dep:coven-mobile-transport", "dep:anyhow", "dep:p256"]
 
 [[bin]]

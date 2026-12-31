@@ -625,14 +625,30 @@ export async function installRuntimeFixture(
                   (head) => head.session.id === args.id,
                 );
                 if (!selected) throw new Error('Unexpected session read.');
+                // After a reply the host can return the new turn alone, once its own
+                // message names the chat on screen as the one it continued.
+                const turn = (selected.events ?? []).filter(
+                  (event) => event.session_id === selected.session.id,
+                );
+                const alone =
+                  args.tailOnly === true &&
+                  (args.depth ?? 1) === 1 &&
+                  Boolean(args.parent) &&
+                  turn.some(
+                    (event) =>
+                      event.source === 'chat-input' && event.parent_session_id === args.parent,
+                  );
+                const answer = alone
+                  ? { ...selected, events: turn, hasMore: false, appendedTo: args.parent }
+                  : selected;
                 // A real read goes through the CLI and takes a moment; the composer
                 // is turned off until it's done.
                 if (window.__fixtureReadDelayMs) {
                   return new Promise((resolve) =>
-                    setTimeout(() => resolve(selected), window.__fixtureReadDelayMs),
+                    setTimeout(() => resolve(answer), window.__fixtureReadDelayMs),
                   );
                 }
-                return selected;
+                return answer;
               }
               case 'coven_runtime_read_attachment': {
                 record(command, args);

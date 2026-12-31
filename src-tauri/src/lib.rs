@@ -1,3 +1,14 @@
+#[cfg(feature = "desktop-profile")]
+mod desktop_profile;
+
+// Identifier-only probes compile away in normal builds.
+macro_rules! profile_stage {
+    ($stage:ident) => {
+        #[cfg(feature = "desktop-profile")]
+        let _profile = crate::desktop_profile::begin(stringify!($stage));
+    };
+}
+
 mod cave;
 mod chat_approvals;
 mod chat_canonical;
@@ -269,6 +280,7 @@ impl NativeConnectionState {
 fn builder() -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
         .setup(|app| {
+            profile_stage!(native_setup);
             context_menu::install(app);
             Ok(())
         })
@@ -350,6 +362,9 @@ fn builder() -> tauri::Builder<tauri::Wry> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    {
+        profile_stage!(native_entry);
+    }
     builder()
         .build(tauri::generate_context!())
         .expect("error while building Coven Chat")

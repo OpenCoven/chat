@@ -18,6 +18,9 @@ const UNVERIFIED: &str = "Chat could not verify the local database. Keep your da
 const INCONSISTENT: &str = "Some records refer to missing audit history. Keep all database files in place and contact support with code WARD_REFERENCES.";
 const LIMIT: &str = "The active database is too large to inspect while its write-ahead log is in use. Finish active sessions and try again after closing other Coven apps. Keep all data in place. Support code WARD_SNAPSHOT_LIMIT.";
 const BUSY: &str = "Coven was still writing to its database while Chat checked it. That can happen while Coven starts. Wait a few seconds, then choose Check again. If it keeps happening, let other Coven work finish first. Chat didn't change anything. Support code WARD_BUSY.";
+/// Internal: a database file with nothing in it, as Coven leaves for a moment
+/// when it creates one. People see [`UNVERIFIED`] if it stays that way.
+const EMPTY: &str = "The local database is empty.";
 const DAMAGED: &str = "The local database appears damaged. Keep the database and its companion files together. Contact support before trying to repair it. Support code WARD_DAMAGED.";
 const JOURNAL: &str = "A database recovery journal is present. Keep it with the database. Let any active work finish and check again. If this continues, contact support with code WARD_JOURNAL.";
 
@@ -206,7 +209,7 @@ fn inspect_with(
         };
     };
     if size == 0 {
-        return Err(UNVERIFIED);
+        return Err(EMPTY);
     }
     let root = parent.canonicalize().map_err(|_| UNVERIFIED)?;
     // SQLite READONLY alone may create sidecars. Use immutable only when no
@@ -332,9 +335,13 @@ fn recover_busy(
     mut retry: impl FnMut(Instant) -> Result<(), SetupProblem>,
 ) -> Result<(), SetupProblem> {
     use SetupProblem::Database;
-    if first != Err(BUSY) {
-        return first.map(|_| ()).map_err(Database);
-    }
+    // Coven creates its database as an empty file and then writes to it behind
+    // a journal, so on a first start either can be there for a moment.
+    let may_pass = |problem| [BUSY, JOURNAL, EMPTY].contains(&problem);
+    let mut problem = match first {
+        Err(problem) if may_pass(problem) => problem,
+        other => return other.map(|_| ()).map_err(Database),
+    };
     let deadline = Instant::now() + window;
     for delay in [Duration::from_millis(50), Duration::from_millis(150)] {
         if deadline.saturating_duration_since(Instant::now()) <= delay {
@@ -345,12 +352,23 @@ fn recover_busy(
             break;
         }
         match retry(deadline) {
+            // Busy also means that this look ran out of time, so it can't
+            // replace what an earlier one found.
             Err(Database(BUSY)) => continue,
+            Err(Database(again)) if may_pass(again) => problem = again,
             Ok(()) if Instant::now() >= deadline => break,
             result => return result,
         }
     }
-    Err(Database(BUSY))
+    Err(lasting(problem))
+}
+
+fn lasting(problem: &'static str) -> SetupProblem {
+    SetupProblem::Database(if problem == EMPTY {
+        UNVERIFIED
+    } else {
+        problem
+    })
 }
 
 // The daemon client has its own, longer timeout. A large snapshot can also
@@ -446,6 +464,7 @@ fn verify_setup(
     first_inspection: impl FnOnce(&Path) -> Result<&'static str, &'static str>,
     daemon: fn() -> Result<(), String>,
 ) -> Result<(), SetupProblem> {
+    profile_stage!(database_audit);
     use super::{cli_selection, CommandBudget::SetupRecheck};
     use SetupProblem::{Daemon, Database};
     if let (Some(cli), Some(current)) = (&pinned, PinnedCli::open(program)) {
@@ -465,7 +484,9 @@ fn verify_setup(
         .or_else(|| open_source(&path).ok())
         .filter(|file| file_id(file).is_ok());
     let (Some(cli), Some(ledger)) = (pinned, ledger) else {
-        return first.map(|_| ()).map_err(Database);
+        return recover_busy(first, Duration::ZERO, |_| {
+            unreachable!("no time to look again")
+        });
     };
     let unchanged = || {
         if !cli.matches(program) {
@@ -768,7 +789,7 @@ esac
             recover_busy(Ok("current"), Duration::from_secs(60), |_| unreachable!()),
             Ok(())
         );
-        for error in [UNKNOWN, UNVERIFIED, DAMAGED, JOURNAL, LIMIT, INCONSISTENT] {
+        for error in [UNKNOWN, UNVERIFIED, DAMAGED, LIMIT, INCONSISTENT] {
             assert_eq!(
                 recover_busy(Err(error), Duration::from_secs(60), |_| unreachable!()),
                 Err(Database(error))
@@ -792,6 +813,51 @@ esac
             ))),
             Err(incompatible)
         );
+    }
+
+    #[test]
+    fn setup_looks_again_while_coven_creates_its_database() {
+        use SetupProblem::Database;
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("coven.sqlite3");
+        let journal = home.path().join("coven.sqlite3-journal");
+        let look = |change: &mut dyn FnMut()| {
+            recover_busy(inspect(&path), Duration::from_secs(60), |_| {
+                change();
+                inspect(&path).map(|_| ()).map_err(Database)
+            })
+        };
+        // Coven opens the file, then writes to it behind a journal.
+        fs::write(&path, []).unwrap();
+        let made = look(&mut || {
+            Connection::open(&path)
+                .unwrap()
+                .execute_batch(WARD_AUDIT_SCHEMA_SQL)
+                .unwrap()
+        });
+        assert_eq!(made, Ok(()));
+        fs::write(&journal, b"pending").unwrap();
+        assert_eq!(look(&mut || fs::remove_file(&journal).unwrap()), Ok(()));
+
+        // Whatever stays is still a problem, with the message it had before.
+        fs::write(&journal, b"pending").unwrap();
+        assert_eq!(look(&mut || {}), Err(Database(JOURNAL)));
+        fs::remove_file(&journal).unwrap();
+        fs::write(&path, []).unwrap();
+        assert_eq!(look(&mut || {}), Err(Database(UNVERIFIED)));
+        // With no time to look again, an empty database still reads as before.
+        let at_once = recover_busy(Err(EMPTY), Duration::ZERO, |_| unreachable!());
+        assert_eq!(at_once, Err(Database(UNVERIFIED)));
+        // Running out of time on a journal doesn't turn it into a busy database.
+        let late = recover_busy(Err(JOURNAL), Duration::from_secs(60), |_| {
+            Err(Database(BUSY))
+        });
+        assert_eq!(late, Err(Database(JOURNAL)));
+        // Damage found behind the journal is reported as damage.
+        let damaged = recover_busy(Err(JOURNAL), Duration::from_secs(60), |_| {
+            Err(Database(DAMAGED))
+        });
+        assert_eq!(damaged, Err(Database(DAMAGED)));
     }
 
     #[test]
@@ -893,7 +959,8 @@ esac
         fs::write(home.path().join("coven.sqlite3-wal"), b"pending").unwrap();
         assert_eq!(inspect(&path), Err(UNVERIFIED));
         fs::write(&path, []).unwrap();
-        assert_eq!(inspect(&path), Err(UNVERIFIED));
+        assert_eq!(inspect(&path), Err(EMPTY));
+        assert_eq!(lasting(EMPTY), SetupProblem::Database(UNVERIFIED));
     }
 
     #[test]

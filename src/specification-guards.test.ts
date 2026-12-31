@@ -343,8 +343,12 @@ describe('Phase 1 specification guards', () => {
     expect(features?.trim().split(/\r?\n/)).toEqual([
       'phase1-conformance = []',
       'companion-fixture = []',
+      'desktop-profile = []',
       'mobile-transport = ["dep:coven-mobile-transport", "dep:anyhow", "dep:p256"]',
     ]);
+    expect(library).toContain('#[cfg(feature = "desktop-profile")]\nmod desktop_profile;');
+    expect(commands).not.toContain('desktop_profile');
+    expect(capability).not.toContain('desktop-profile');
     expect(manifest).toContain(
       'name = "mobile-snapshot"\nrequired-features = ["companion-fixture", "mobile-transport"]',
     );
@@ -834,6 +838,31 @@ describe('Phase 1 specification guards', () => {
     const config = readJson<{ build: { devUrl: string } }>('src-tauri/tauri.conf.json');
 
     expect(config.build.devUrl).toBe('http://127.0.0.1:4173/');
+  });
+
+  it('starts every program through the one place that keeps their pipes apart (#1146)', () => {
+    // A program that starts while another's pipe is being made can inherit it on macOS.
+    // The three files the conformance lock pins are the exception: the app's window
+    // calls none of what they start. A program started there could still inherit a pipe.
+    const allowed = ['child_env.rs', 'cave.rs', 'conformance.rs', 'coven.rs'];
+    const root = resolve('src-tauri/src');
+    const direct = readdirSync(root, { recursive: true, encoding: 'utf8' })
+      .filter(
+        (file) => file.endsWith('.rs') && !file.endsWith('_tests.rs') && !allowed.includes(file),
+      )
+      .filter((file) => {
+        const source = readFileSync(resolve(root, file), 'utf8').split(/\n *mod tests \{/)[0] ?? '';
+        // The lock must be kept in a variable: a bare call lets go of it at once.
+        const held = source.replaceAll(
+          /let _turn = [\w:]*start_turn\(\);\s*command\.spawn\(\)/g,
+          '',
+        );
+        // `response.status()` and `res.status()` read an answer; they start nothing.
+        return /\.(?:spawn|output)\(\)|(?<!\bres(?:ponse)?)\.status\(\)|\bCommand::(?:spawn|output|status)\(|\bio::pipe\(\)/.test(
+          held,
+        );
+      });
+    expect(direct).toEqual([]);
   });
 
   it('registers only narrow non-secret native connection commands', () => {

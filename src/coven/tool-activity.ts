@@ -9,6 +9,7 @@ export type MessageSegment =
   | Readonly<{ kind: 'tool'; name: string; args: string }>;
 
 const MARKER = /[⚒✶✳][\uFE0E\uFE0F]?\s*([A-Za-z][\w.-]*)\(/gu;
+const HAS_MARKER = /[⚒✶✳]/u;
 const FENCE = /```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/gu;
 const INLINE_CODE = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/gu;
 
@@ -55,6 +56,11 @@ function scanClosingParen(
 }
 
 function segmentProse(text: string, into: MessageSegment[]): void {
+  if (!text) return;
+  if (!HAS_MARKER.test(text)) {
+    into.push({ kind: 'text', text });
+    return;
+  }
   let cursor = 0;
   const codeSpans = Array.from(text.matchAll(INLINE_CODE), (match) => ({
     start: match.index,
@@ -158,6 +164,12 @@ const KIND_NAMES: Readonly<Record<Exclude<ToolKind, 'other'>, readonly string[]>
   web: ['webfetch', 'websearch', 'fetch', 'browse', 'browser'],
 };
 
+const KIND_BY_NAME: ReadonlyMap<string, ToolKind> = new Map(
+  (Object.entries(KIND_NAMES) as [Exclude<ToolKind, 'other'>, readonly string[]][]).flatMap(
+    ([kind, names]) => names.map((name) => [name, kind] as const),
+  ),
+);
+
 /**
  * The name a tool row shows. The runtime drops an empty name but can still
  * send one that is only whitespace; such a call reads as "Tool" rather than
@@ -169,11 +181,10 @@ export function toolLabel(name: string): string {
 
 /** Names compare without case, separators or a namespace (`functions.exec_command`). */
 export function toolKind(name: string): ToolKind {
-  const key = (name.split('.').pop() ?? name).toLowerCase().replace(/[^a-z]/g, '');
-  for (const [kind, names] of Object.entries(KIND_NAMES)) {
-    if (names.includes(key)) return kind as ToolKind;
-  }
-  return 'other';
+  const dot = name.lastIndexOf('.');
+  const base = dot >= 0 ? name.slice(dot + 1) : name;
+  const key = base.toLowerCase().replace(/[^a-z]/g, '');
+  return KIND_BY_NAME.get(key) ?? 'other';
 }
 
 const KIND_PHRASE: Readonly<Record<ToolKind, (count: number) => string>> = {
@@ -218,7 +229,10 @@ export function toolGroupSummary(
 
 function summarize(names: readonly string[], phrase: typeof KIND_PHRASE, called: string): string {
   const counts = new Map<ToolKind, number>();
-  for (const name of names) counts.set(toolKind(name), (counts.get(toolKind(name)) ?? 0) + 1);
+  for (const name of names) {
+    const kind = toolKind(name);
+    counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
   if (counts.size === 1 && counts.has('other')) {
     const unique = [...new Set(names)];
     const listed = unique.slice(0, 3).join(', ');

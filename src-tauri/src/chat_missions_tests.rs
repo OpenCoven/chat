@@ -2144,7 +2144,7 @@ fn installed_coven_missions_round_trip() {
         revision_id,
         envelope_digest,
         ..
-    } = prepare(&live, true, &installed_claude, &familiar).unwrap()
+    } = prepare_overlapped(&coven, true, &installed_claude, &familiar).unwrap()
     else {
         panic!("the scratch familiar cannot take a mission");
     };
@@ -2254,4 +2254,162 @@ fn installed_coven_missions_round_trip() {
         &no_pause
     )
     .is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn observed_skips_rewriting_missions_store_when_persisted_fields_are_unchanged() {
+    use std::os::unix::fs::MetadataExt;
+    let data = tempfile::tempdir().unwrap();
+    let missions = Missions::default();
+    missions.open(data.path()).unwrap();
+    let key = "chat-mission:11111111-1111-4111-8111-111111111111";
+    let mission_id = mission_id_for(key);
+    missions
+        .insert(Record {
+            key: key.into(),
+            mission_id: mission_id.clone(),
+            familiar_id: "sage".into(),
+            root_id: ROOT.into(),
+            revision_id: REVISION.into(),
+            principal_id: None,
+            phase: Phase::Sending,
+            observed_revision: None,
+            valid_until: SystemTime::now() + Duration::from_secs(3600),
+            created_at: SystemTime::now(),
+            payload: None,
+            reviewed: None,
+            cancel_key: None,
+        })
+        .unwrap();
+    let make_view = |revision: u64, state: &str, terminal: bool| MissionView {
+        mission_id: mission_id.clone(),
+        familiar_id: "sage".into(),
+        root_id: ROOT.into(),
+        revision_id: REVISION.into(),
+        principal_id: "principal-1".into(),
+        state: state.into(),
+        reason: None,
+        cancellation: None,
+        terminal,
+        revision,
+        statement: "Check".into(),
+        project_cwd: "/tmp/project".into(),
+        envelope_id: ENVELOPE_ID.into(),
+        scopes: None,
+        attempts: 1,
+        submitted_at: "2026-12-22T00:00:00Z".into(),
+        valid_until: "2026-12-22T01:00:00Z".into(),
+        result: None,
+    };
+    // First observation transitions Sending -> Committed + sets principal_id (writes file).
+    assert!(missions.observed(&make_view(1, "running", false)).unwrap());
+    let store_path = data.path().join(STORE_FOLDER).join(STORE_FILE);
+    let first_ino = fs::metadata(&store_path).unwrap().ino();
+    // Repeated polls with same or newer non-terminal revision keep persisted fields unchanged
+    // and must not atomically replace (new inode + double fsync) the store file.
+    assert!(missions.observed(&make_view(1, "running", false)).unwrap());
+    assert!(missions.observed(&make_view(2, "running", false)).unwrap());
+    assert_eq!(fs::metadata(&store_path).unwrap().ino(), first_ino);
+    // Transitioning to Terminal changes persisted `phase` and writes a new atomic file.
+    // A save that failed is tried again, even when the next view changes nothing.
+    fs::remove_file(&store_path).unwrap();
+    fs::create_dir(&store_path).unwrap();
+    assert!(missions.observed(&make_view(3, "completed", true)).unwrap());
+    fs::remove_dir(&store_path).unwrap();
+    assert!(missions.observed(&make_view(3, "completed", true)).unwrap());
+    let saved = fs::read_to_string(&store_path).unwrap();
+    assert!(saved.contains("terminal"), "{saved}");
+    let saved_ino = fs::metadata(&store_path).unwrap().ino();
+    assert!(missions.observed(&make_view(3, "completed", true)).unwrap());
+    assert_eq!(fs::metadata(&store_path).unwrap().ino(), saved_ino);
+}
+
+#[test]
+fn the_last_checks_overlap_and_an_early_answer_stops_them() {
+    // Each of the three waits until all three have started, so a check that
+    // waited its turn would run into the deadline.
+    let started = std::sync::Barrier::new(3);
+    let answer = prepare_overlapped(
+        &|args, _, _| match args[0] {
+            "--version" => printed(0, &json!("coven 0.5.3")),
+            "missions" => printed(0, &envelopes()),
+            "automations" => {
+                started.wait();
+                printed(0, &json!({ "saved": true }))
+            }
+            _ => {
+                started.wait();
+                printed(0, &history(json!([live_root("active")])))
+            }
+        },
+        true,
+        &|_| {
+            started.wait();
+            Claude::Found("2.1.348".into())
+        },
+        "sage",
+    )
+    .unwrap();
+    let MissionPreparation::Ready { claude_found, .. } = answer else {
+        panic!("expected a ready mission");
+    };
+    assert_eq!(claude_found.as_deref(), Some("2.1.348"));
+
+    // No key: the answer is final, so the other two end instead of running on.
+    let running = std::sync::Barrier::new(3);
+    let until_stopped = |cancel: &AtomicBool| {
+        running.wait();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !cancel.load(Ordering::SeqCst) {
+            assert!(Instant::now() < deadline, "the check was never stopped");
+            thread::sleep(Duration::from_millis(1));
+        }
+    };
+    let answer = prepare_overlapped(
+        &|args, _, cancel| match args[0] {
+            "--version" => printed(0, &json!("coven 0.5.3")),
+            "missions" => printed(0, &envelopes()),
+            "automations" => {
+                running.wait();
+                printed(0, &json!({ "saved": false }))
+            }
+            _ => {
+                until_stopped(cancel);
+                Err(RunFailure::Interrupted("stopped".into()))
+            }
+        },
+        true,
+        &|cancel| {
+            until_stopped(cancel);
+            Claude::Unknown
+        },
+        "sage",
+    )
+    .unwrap();
+    assert!(matches!(
+        answer,
+        MissionPreparation::Unavailable {
+            reason: "missing-key",
+            ..
+        }
+    ));
+}
+
+#[test]
+fn watch_wait_wakes_immediately_when_stop_is_requested() {
+    let watch = Arc::new(Watch::default());
+    let stopper = watch.clone();
+    let started = Instant::now();
+    let handle = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(10));
+        stopper.request_stop();
+    });
+    watch.wait_until(Instant::now() + Duration::from_secs(10));
+    handle.join().unwrap();
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "watch did not wake promptly on stop: {:?}",
+        started.elapsed()
+    );
 }

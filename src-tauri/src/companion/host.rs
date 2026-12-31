@@ -168,21 +168,22 @@ impl Host {
         if !cfg!(test) {
             // dns-sd is provided by macOS. It owns the advertisement only;
             // TLS pinning remains the sole server identity check.
-            let child = std::process::Command::new("/usr/bin/dns-sd")
-                .args([
-                    "-R",
-                    "Coven Chat",
-                    "_coven-chat._tcp",
-                    "local",
-                    &port.to_string(),
-                    &format!("fingerprint={}", host.identity.fingerprint()),
-                    &format!("url={}", host.endpoint),
-                ])
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-                .ok();
+            let child = crate::coven_runtime::child_env::start(
+                std::process::Command::new("/usr/bin/dns-sd")
+                    .args([
+                        "-R",
+                        "Coven Chat",
+                        "_coven-chat._tcp",
+                        "local",
+                        &port.to_string(),
+                        &format!("fingerprint={}", host.identity.fingerprint()),
+                        &format!("url={}", host.endpoint),
+                    ])
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null()),
+            )
+            .ok();
             *host.advertisement.lock().unwrap_or_else(|e| e.into_inner()) = child;
         }
         Ok(host)

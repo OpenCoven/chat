@@ -282,14 +282,17 @@ describe('Coven runtime', () => {
     expect(await runtime.status()).toEqual(status);
   });
 
-  it.each(['install-cli', 'install-engine'])('accepts the %s setup step', async (setup) => {
-    const status = { available: false, error: 'Missing.', setup };
-    const runtime = createCovenRuntime({
-      available: () => true,
-      invoke: vi.fn().mockResolvedValue(status),
-    });
-    expect(await runtime.status()).toEqual(status);
-  });
+  it.each(['install-cli', 'install-engine', 'check-again'])(
+    'accepts the %s setup step',
+    async (setup) => {
+      const status = { available: false, error: 'Missing.', setup };
+      const runtime = createCovenRuntime({
+        available: () => true,
+        invoke: vi.fn().mockResolvedValue(status),
+      });
+      expect(await runtime.status()).toEqual(status);
+    },
+  );
 
   it('preserves optional native PNG thumbnails', async () => {
     const familiars = [

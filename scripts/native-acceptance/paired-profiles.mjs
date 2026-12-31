@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { arch, loadavg, release } from 'node:os';
+import { join, resolve } from 'node:path';
+import { compare } from './compare-performance.mjs';
+
+const digest = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
+const query = (cwd, command, ...args) =>
+  execFileSync(command, args, { cwd, encoding: 'utf8' }).trim();
+
+function observerDigest() {
+  const hash = createHash('sha256');
+  const files = readdirSync(import.meta.dirname)
+    .filter((file) => file.endsWith('.mjs'))
+    .sort();
+  for (const file of [...files, 'mac/NativeDriver.swift'])
+    hash.update(file).update(digest(join(import.meta.dirname, file)));
+  return hash.digest('hex');
+}
+
+export async function pairedProfiles({ roots, output, count, cli, engine, target, measure }) {
+  assert(count >= 2 && count <= 1000 && count % 2 === 0, 'Pass an even count from 2 to 1000');
+  assert(roots.length === 2 && output, 'Pass two clean checkouts and a new output directory');
+  mkdirSync(output, { mode: 0o700 });
+  const common = {
+    version: 1,
+    campaign: randomUUID(),
+    planned: count,
+    cli: digest(cli),
+    engine: digest(engine),
+    observer: observerDigest(),
+    environment: {
+      arch: arch(),
+      os: release(),
+      node: process.version,
+      macOS: query('.', 'sw_vers', '-productVersion'),
+      model: query('.', 'sysctl', '-n', 'hw.model'),
+      rust: query('.', 'rustc', '--version'),
+      pnpm: query('.', 'pnpm', '--version'),
+    },
+  };
+  const builds = roots.map((root, i) => {
+    const cwd = resolve(root);
+    const clean = () =>
+      assert(!query(cwd, 'git', 'status', '--porcelain'), 'Build checkout must be clean');
+    clean();
+    const revision = query(cwd, 'git', 'rev-parse', 'HEAD');
+    const dir = join(target, String(i));
+    execFileSync(
+      'corepack',
+      [
+        'pnpm',
+        'app:build',
+        '--no-bundle',
+        '--config',
+        '{"identifier":"ai.opencoven.chat.performance"}',
+      ],
+      { cwd, env: { ...process.env, CARGO_TARGET_DIR: dir }, stdio: 'inherit' },
+    );
+    clean();
+    assert.equal(query(cwd, 'git', 'rev-parse', 'HEAD'), revision);
+    const binary = join(dir, 'release/opencoven-chat');
+    const toolchain = {
+      node: query(cwd, 'node', '--version'),
+      rust: query(cwd, 'rustc', '--version'),
+      pnpm: query(cwd, 'corepack', 'pnpm', '--version'),
+    };
+    const record = { ...common, toolchain, revision, binary: digest(binary), profiles: [] };
+    const file = join(output, i ? 'candidate.json' : 'baseline.json');
+    const save = () => {
+      writeFileSync(file + '.tmp', JSON.stringify(record), { mode: 0o600 });
+      renameSync(file + '.tmp', file);
+    };
+    save();
+    return { record, save, binary };
+  });
+  for (let pair = 0; pair < count; pair++) {
+    for (let order = 0; order < 2; order++) {
+      const { record, save, binary } = builds[(pair + order) % 2];
+      const profile = { order, status: 'interrupted', rows: [], load: loadavg() };
+      record.profiles.push(profile);
+      save();
+      try {
+        assert(
+          digest(binary) === record.binary &&
+            digest(cli) === common.cli &&
+            digest(engine) === common.engine,
+          'Binary changed',
+        );
+        await measure(binary, profile.rows, save);
+        profile.status = 'passed';
+      } catch (error) {
+        profile.status = 'failed';
+        throw error;
+      } finally {
+        save();
+      }
+    }
+  }
+  const report = compare(builds[0].record, builds[1].record);
+  writeFileSync(join(output, 'comparison.json'), JSON.stringify(report, null, 2), { mode: 0o600 });
+  assert(!report.invalid.length && !report.violations.length, 'Invalid paired samples');
+}

@@ -37,6 +37,7 @@ const BASELINE_COVEN = {
   '0.1.10': '0.5.3',
   '0.1.11': '0.5.3',
   '0.1.12': '0.5.3',
+  '0.1.13': '0.5.3',
 };
 assert.ok(Object.hasOwn(BASELINE_COVEN, baseline));
 const { qualified } = JSON.parse(

@@ -134,6 +134,34 @@ describe('empty transcript copy', () => {
     expect(screen.getAllByRole('button', { name: 'Check again' }).length).toBeGreaterThan(0);
   });
 
+  it('asks for another check when Coven was slow, and never to install it (#1141)', () => {
+    const slow =
+      "Coven didn't answer in time. This computer may be busy. Wait a moment, then try again.";
+    render(<ChatLayout {...layoutProps()} ready={false} status={slow} setup="check-again" />);
+    const step = screen.getByRole('region', { name: "Coven didn't answer in time" });
+    expect(within(step).getByText(/choose Check again/)).toBeVisible();
+    expect(screen.getAllByRole('button', { name: 'Check again' }).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/npm install|setup required/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Copy command' })).toBeNull();
+  });
+
+  it('says why a refresh failed when the chat on screen hides the card (#1141)', () => {
+    const slow =
+      "Coven didn't answer in time. This computer may be busy. Wait a moment, then try again.";
+    render(
+      <ChatLayout
+        {...layoutProps()}
+        messages={[{ id: 'm', role: 'assistant', text: 'An earlier reply' }]}
+        ready={false}
+        status={slow}
+        setup="check-again"
+      />,
+    );
+    expect(screen.queryByRole('region', { name: "Coven didn't answer in time" })).toBeNull();
+    expect(screen.getByText(slow)).toBeVisible();
+    expect(screen.queryByText(/setup required/)).toBeNull();
+  });
+
   it('drops the setup step once Coven is connected', () => {
     render(
       <ChatLayout
@@ -1516,6 +1544,78 @@ describe('jump to latest', () => {
     );
   });
 
+  /** At the end of a chat with one message, then nudged up a little. */
+  function nudged(extra: Partial<Parameters<typeof ChatLayout>[0]> = {}) {
+    const message = (id: string) => ({ id, role: 'assistant' as const, text: `Message ${id}` });
+    const props = {
+      ...layoutProps(),
+      connected: true,
+      ready: true,
+      draft: 'Next',
+      messages: [message('1')],
+      ...extra,
+    };
+    const view = render(<ChatLayout {...props} />);
+    const transcript = screen.getByRole('log');
+    const height = (value: number) =>
+      Object.defineProperty(transcript, 'scrollHeight', { configurable: true, value });
+    Object.defineProperty(transcript, 'clientHeight', { configurable: true, value: 300 });
+    height(1000);
+    transcript.scrollTop = 700;
+    fireEvent.scroll(transcript);
+    transcript.scrollTop = 690;
+    fireEvent.scroll(transcript);
+    const show = (count: number, scrollHeight: number) => {
+      height(scrollHeight);
+      const messages = Array.from({ length: count }, (_, at) => message(String(at + 1)));
+      view.rerender(<ChatLayout {...props} messages={messages} />);
+    };
+    return { transcript, show };
+  }
+
+  it('counts every message since the reader left, not since the end went out of sight', () => {
+    const { transcript, show } = nudged();
+    expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+    show(2, 1040);
+    fireEvent.scroll(transcript);
+    show(3, 1300);
+    fireEvent.scroll(transcript);
+    expect(transcript.scrollTop).toBe(690);
+    expect(screen.getByRole('button', { name: /Jump to latest/ })).toHaveTextContent(
+      '2 new messages',
+    );
+  });
+
+  it.each(['Try again', 'Continue saved work'])(
+    'shows what %s sends when the reader had only nudged the list',
+    (name) => {
+      const { transcript, show } = nudged({
+        error: 'The reply stopped.',
+        onRetry: vi.fn(),
+        onContinue: vi.fn(),
+        budget: {
+          consumed: 8,
+          limit: 8,
+          source: 'explicit',
+          unfinished: true,
+          canContinue: true,
+          sessionId: 's',
+        },
+      });
+      fireEvent.click(screen.getByRole('button', { name }));
+      show(2, 1140);
+      expect(transcript.scrollTop).toBe(1140);
+    },
+  );
+
+  it('shows what the reader sends when they had only nudged the list', () => {
+    const { transcript, show } = nudged();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    show(2, 1140);
+    expect(transcript.scrollTop).toBe(1140);
+    expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+  });
+
   it('counts the messages that arrived while the reader was scrolled back', () => {
     const props = { ...layoutProps(), messages: [{ id: '1', role: 'assistant', text: 'One' }] };
     const view = render(<ChatLayout {...props} />);
@@ -1603,7 +1703,7 @@ describe('run attribution', () => {
     ],
   });
 
-  it('refreshes visible timestamps without revisiting undated rows on a run tick', () => {
+  it('isolates 1s run elapsed ticks from sidebar rows and refreshes timestamps on the minute clock', () => {
     vi.useFakeTimers({ now: Date.UTC(2026, 8, 20) });
     try {
       const read = vi.fn();
@@ -1612,6 +1712,7 @@ describe('run attribution', () => {
         <ChatLayout
           {...props}
           busy
+          runStartedAt={Date.now()}
           familiarId="a"
           sessionId="s-a"
           runFamiliarId="a"
@@ -1635,8 +1736,15 @@ describe('run attribution', () => {
       const bram = screen.getByRole('button', { name: 'Bram' });
       expect(bram).toHaveTextContent('now');
       read.mockClear();
+      // 1-second busy ticks update only the isolated ElapsedTime leaf, not sidebar rows.
       act(() => {
         vi.advanceTimersByTime(1000);
+      });
+      expect(screen.getByText(/· 1s/)).toBeInTheDocument();
+      expect(read).not.toHaveBeenCalled();
+      // The 60-second minute clock updates visible relative timestamps without revisiting undated rows.
+      act(() => {
+        vi.advanceTimersByTime(59_000);
       });
       expect(bram).toHaveTextContent('1m');
       expect(read).not.toHaveBeenCalled();
@@ -4030,7 +4138,9 @@ describe('inspector resizing', () => {
       'ResizeObserver',
       class {
         constructor(private callback: (entries: { contentRect: { width: number } }[]) => void) {}
-        observe() {
+        observe(target: Element) {
+          // The message list has a watcher of its own.
+          if (target.closest('[role="log"]')) return;
           report = (width: number) => this.callback([{ contentRect: { width } }]);
         }
         unobserve() {}

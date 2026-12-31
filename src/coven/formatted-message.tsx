@@ -1,12 +1,13 @@
-import { memo, type ReactNode, useEffect, useRef, useState } from 'react';
-import Markdown, { type Components, defaultUrlTransform } from 'react-markdown';
+import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type Components, defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Disclosure, FamButton } from '../design/familiars-ui';
 import { CopyButton } from './copy-button';
-import { LinkReviewScope, ReviewLink } from './external-link-review';
+import { LinkReviewScope, ReviewLink, useLinkReviewHost } from './external-link-review';
 import './formatted-message.css';
-import { MarkdownTable, ProseSourceContext } from './markdown-table';
+import { MarkdownTable } from './markdown-table';
 import { usePreferences } from './preferences';
+import { createStreamedMarkdown } from './streamed-markdown';
 import { segmentToolCalls, toolGroupSummary, toolLabel } from './tool-activity';
 
 /**
@@ -34,7 +35,7 @@ function codeLanguage(code: TreeNode | undefined): string | undefined {
   return list.find((name) => name.startsWith('language-'))?.slice('language-'.length);
 }
 
-function CodeBlock({
+const CodeBlock = memo(function CodeBlock({
   language,
   text,
   children,
@@ -64,7 +65,7 @@ function CodeBlock({
       <pre>{children}</pre>
     </div>
   );
-}
+});
 
 const components: Components = {
   a({ href, children, title }) {
@@ -100,23 +101,21 @@ const components: Components = {
 };
 const plugins = [remarkGfm];
 
-function Prose({ text }: { text: string }) {
-  return (
-    // Tables resolve their source positions against exactly this text.
-    <ProseSourceContext.Provider value={text}>
-      <Markdown
-        remarkPlugins={plugins}
-        components={components}
-        skipHtml
-        urlTransform={(url, key) =>
-          key === 'href' && /^(https?:\/\/|#)/i.test(url) ? defaultUrlTransform(url) : undefined
-        }
-      >
-        {text}
-      </Markdown>
-    </ProseSourceContext.Provider>
-  );
+function markdownUrlTransform(url: string, key: string): string | undefined {
+  return key === 'href' && /^(https?:\/\/|#)/i.test(url) ? defaultUrlTransform(url) : undefined;
 }
+
+const Prose = memo(function Prose({ text }: { text: string }) {
+  const [renderMarkdown] = useState(() =>
+    createStreamedMarkdown({
+      remarkPlugins: plugins,
+      components,
+      skipHtml: true,
+      urlTransform: markdownUrlTransform,
+    }),
+  );
+  return useMemo(() => renderMarkdown(text), [renderMarkdown, text]);
+});
 
 /**
  * One tool call. Prose-derived rows carry only `name` and `args`; rows the
@@ -148,8 +147,12 @@ export function toolFoldLabel(hidden: number, failed: number): string {
 
 /** How much a reported result holds, so a collapsed row says whether it is worth opening. */
 export function resultSize(result: string): string {
-  if (!result.trim()) return 'no output';
-  const lines = result.replace(/\n$/, '').split('\n').length;
+  if (!/\S/.test(result)) return 'no output';
+  const end = result.endsWith('\n') ? result.length - 1 : result.length;
+  let lines = 1;
+  for (let i = 0; i < end; i += 1) {
+    if (result.charCodeAt(i) === 10) lines += 1;
+  }
   return lines === 1 ? '1 line' : `${lines} lines`;
 }
 
@@ -164,19 +167,21 @@ export const TOOL_GROUP_AT = 2;
  * ("Ran 4 commands and read 2 files") or are doing ("Running 1 command"), with a pip per call so a failure or the
  * live call shows without opening it; the line expands to the rows.
  */
-export function ToolActivity({ rows }: { rows: readonly ToolRow[] }) {
+export const ToolActivity = memo(function ToolActivity({ rows }: { rows: readonly ToolRow[] }) {
   const { groupTools } = usePreferences();
   const [open, setOpen] = useState(false);
   const group = useRef<HTMLDivElement>(null);
+  const grouped = groupTools && rows.length >= TOOL_GROUP_AT;
   // Find in the conversation asks a folded group to show the call it landed on.
   useEffect(() => {
+    if (!grouped) return;
     const node = group.current;
     if (!node) return;
     const reveal = () => setOpen(true);
     node.addEventListener(REVEAL_EVENT, reveal);
     return () => node.removeEventListener(REVEAL_EVENT, reveal);
-  });
-  if (!groupTools || rows.length < TOOL_GROUP_AT) return <ToolRows rows={rows} />;
+  }, [grouped]);
+  if (!grouped) return <ToolRows rows={rows} />;
   const failed = rows.filter((row) => row.isError).length;
   const running = rows.find((row) => row.running);
   const names = (live: boolean) =>
@@ -212,9 +217,9 @@ export function ToolActivity({ rows }: { rows: readonly ToolRow[] }) {
       </Disclosure>
     </div>
   );
-}
+});
 
-function ToolRowItem({ row }: { row: ToolRow }) {
+const ToolRowItem = memo(function ToolRowItem({ row }: { row: ToolRow }) {
   const name = toolLabel(row.name);
   return (
     <li
@@ -264,20 +269,21 @@ function ToolRowItem({ row }: { row: ToolRow }) {
       </Disclosure>
     </li>
   );
-}
+});
 
-function ToolRows({ rows }: { rows: readonly ToolRow[] }) {
+const ToolRows = memo(function ToolRows({ rows }: { rows: readonly ToolRow[] }) {
   const [open, setOpen] = useState(false);
   const earlier = useRef<HTMLDivElement>(null);
+  const folds = rows.length > TOOL_FOLD_AT;
   // Find in the conversation asks a folded run to show the call it landed on.
   useEffect(() => {
+    if (!folds) return;
     const node = earlier.current;
     if (!node) return;
     const reveal = () => setOpen(true);
     node.addEventListener(REVEAL_EVENT, reveal);
     return () => node.removeEventListener(REVEAL_EVENT, reveal);
-  });
-  const folds = rows.length > TOOL_FOLD_AT;
+  }, [folds]);
   const first = folds ? rows.length - TOOL_FOLD_KEEP : 0;
   const hiddenFailed = rows.slice(0, first).filter((row) => row.isError).length;
   return (
@@ -305,10 +311,12 @@ function ToolRows({ rows }: { rows: readonly ToolRow[] }) {
       ))}
     </ul>
   );
-}
+});
 
 export const FormattedMessage = memo(function FormattedMessage({ text }: { text: string }) {
-  const segments = segmentToolCalls(text);
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const hasParentScope = useLinkReviewHost(hostRef);
+  const segments = useMemo(() => segmentToolCalls(text), [text]);
   const blocks: ReactNode[] = [];
   let pendingTools: ToolRow[] = [];
   const flushTools = () => {
@@ -326,9 +334,10 @@ export const FormattedMessage = memo(function FormattedMessage({ text }: { text:
     blocks.push(<Prose text={segment.text} key={`prose-${blocks.length}`} />);
   }
   flushTools();
-  return (
-    <LinkReviewScope>
-      <div className="coven-formatted">{blocks}</div>
-    </LinkReviewScope>
+  const content = (
+    <div className="coven-formatted" ref={hostRef}>
+      {blocks}
+    </div>
   );
+  return hasParentScope ? content : <LinkReviewScope>{content}</LinkReviewScope>;
 });

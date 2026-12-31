@@ -221,8 +221,9 @@ Until reply text starts to stream, the end of the thread shows the familiar's av
 run is doing right now: waiting for the familiar, running a named tool, or stopping. The status counts how long the run has been going. After thirty
 seconds without a sign of life, the row says it's still waiting, or still running the tool.
 
-**Jump to latest** returns you to new output after you scroll back, and counts the messages that
-arrived while you were reading.
+Chat follows a reply as it arrives until you scroll up, however little. Scroll back to the end to
+follow again. **Jump to latest** does that for you, and counts the messages that arrived while you
+were reading.
 
 Chat stops a message after 30 minutes, so a stuck run can't block your other familiars. The failure report gives the time limit first, followed by any engine diagnostics, so you can ask for a smaller step and send again.
 
@@ -317,7 +318,7 @@ Settings content scrolls inside its panel. Tab past **Close settings** to focus 
 
 - **Runs on** (Coven Code, Codex, Claude Code, or Antigravity) applies when a familiar's chat starts. A chat
   keeps what it started on, and the inspector's **Runs on** row shows it. Only Coven Code takes
-  attached files, so the composer doesn't offer attaching in a Codex, Claude Code, or Antigravity chat. Antigravity chats require the `agy` adapter in Coven (`coven adapter install agy`) and signing in with `agy login`. With Coven 0.5.3, the version Chat installs, every Antigravity message starts a new conversation, so the familiar doesn't remember earlier ones. It can edit files in its workspace but can't run commands. **Settings › Model** says so when Antigravity is chosen.
+  attached files, so the composer doesn't offer attaching in a Codex, Claude Code, or Antigravity chat. Antigravity chats require the `agy` adapter in Coven (`coven adapter install agy`) and signing in with `agy login`. Coven 0.5.5, the version Chat installs, continues an Antigravity conversation from one message to the next. With Coven 0.5.3, every message starts a new one, so the familiar doesn't remember earlier ones. With either, it can edit files in its workspace but can't run commands. **Settings › Model** says so when Antigravity is chosen.
 - **Model** saves a separate choice for each engine and passes the current chat's choice to the Coven CLI as `--model`. Switching engines or opening a chat on another engine restores that engine's choice, or **Engine default** when none is saved. Choose **Custom model** to enter an ID for that engine. Chat accepts an ID of up to 200 characters that starts with a letter or digit and uses only letters, digits and `_ . / : + -`, and won't send while the field holds anything else.
 - **Think longer** and **Speed** are passed as `--think` and `--speed`. Coven Code, Claude Code, and Antigravity
   use them (Antigravity maps them to reasoning effort for models without a fixed effort). Codex ignores them, so Chat doesn't send them to a Codex chat.
@@ -337,13 +338,13 @@ Chat looks for updates in one place: the `updater` release on [GitHub](https://g
 
 During setup, Chat asks the selected CLI where the local database lives. It checks the audit schema and references without running a migration. If Chat reports a database problem, keep the database and its companion files together. Let active sessions finish and choose **Check again**. For an unrecognized schema, check for Chat and CLI updates. If the warning persists, share the support code and **Copy Coven version details** with support. Do not delete the database or reinstall over the same data to resolve the warning.
 
-If the database changes while Chat checks it, which can happen while Coven starts, Chat looks again up to twice within one second. It only reads: nothing is installed, created or sent again. If it is still changing, setup shows `WARD_BUSY`. Wait a few seconds, then choose **Check again**. If it keeps happening, let other Coven work finish first.
+If Coven is still creating or changing the database while Chat checks it, which can happen while Coven starts, Chat looks again up to twice within one second. It only reads: nothing is installed, created or sent again. If it still can't check the database, setup shows `WARD_BUSY`. If it found a recovery journal it shows `WARD_JOURNAL` instead, and for an empty database `WARD_UNVERIFIED`. Wait a few seconds, then choose **Check again**. If it keeps happening, let other Coven work finish first.
 
 On a Mac, Chat first tries to clone the active database and its write-ahead log to temporary storage on the same volume. If their combined size exceeds 1 GiB, both clones must succeed for the check to continue. If you see `WARD_SNAPSHOT_LIMIT`, let active work finish, close other Coven apps and choose **Check again**. Keep all database files together.
 
 Before the chat opens, Chat checks what it needs:
 
-- **Coven:** Chat checks the CLI version before using it. This build accepts Coven 0.5.3 and 0.5.5 with run-budget support. Chat can use its managed 0.5.3 copy while the 0.5.5 daemon is running. It skips incompatible copies even if they appear first in your terminal.
+- **Coven:** Chat checks the CLI version before using it. This build accepts Coven 0.5.3 and 0.5.5 with run-budget support. Setup installs 0.5.5. A 0.5.3 copy that Chat installed earlier keeps working, even while a 0.5.5 daemon is running. It skips incompatible copies even if they appear first in your terminal. Each copy gets up to three seconds to answer. If none answers with the right version and one didn't answer in time, because the computer is busy, say, Chat asks you to try again. Setup keeps **Repair Coven** under **If this keeps happening**.
 - **Engine:** Chat checks for a stable Coven Code version of 0.9.4 or newer during setup and before each Coven Code message. If the CLI reports a prerelease, a development build or an unreadable version, use the engine update offered by setup. If you set `COVEN_ENGINE_BIN`, update that executable or remove the override first.
 - **Sign-in:** a model provider is signed in, through the engine's own sign-in, a Claude
   subscription in Claude Code, ChatGPT, or Google Antigravity (`agy login`).
@@ -475,7 +476,7 @@ Chat and Cave are separate applications. There's no Cave import action or runtim
 and Cave history doesn't appear in Chat. Chat doesn't automatically delete previously saved import
 files or submit them to a model. Only app-owned history can become a familiar's one Chat thread.
 
-Claude Code and Codex threads continue from the harness's own session store. Antigravity threads don't continue yet: with Coven 0.5.3, each message starts a new one. Coven Code messages require a Coven adapter and engine that declare run-budget v1 support. They resume the actual saved engine transcript, including tool results. If native engine history is missing, stale or mismatched, Chat preserves the saved conversation and reports the failure. A failed or unconfirmed save disables saved continuation. When an older Chat version explicitly carried earlier messages forward by replaying its transcript and has no corresponding engine save, Chat can migrate that conversation once. The first new message carries recent visible messages into a new saved engine session. A notice in the chat records how much was carried forward. Earlier files stay accessible in the conversation, and subsequent messages resume the new engine session. Other older chats use their existing native history. Coven resumes its engine history only without an allowance, so when Coven says so before starting anything, Chat sends that message again without one, once. Those messages run with no model-round limit, and the inspector's **Model rounds** reads **None: this chat started before Coven 0.5.1**.
+Claude Code and Codex threads continue from the harness's own session store. Antigravity threads continue with Coven 0.5.5. With 0.5.3, each message starts a new one. Coven Code messages require a Coven adapter and engine that declare run-budget v1 support. They resume the actual saved engine transcript, including tool results. If native engine history is missing, stale or mismatched, Chat preserves the saved conversation and reports the failure. A failed or unconfirmed save disables saved continuation. When an older Chat version explicitly carried earlier messages forward by replaying its transcript and has no corresponding engine save, Chat can migrate that conversation once. The first new message carries recent visible messages into a new saved engine session. A notice in the chat records how much was carried forward. Earlier files stay accessible in the conversation, and subsequent messages resume the new engine session. Other older chats use their existing native history. Coven resumes its engine history only without an allowance, so when Coven says so before starting anything, Chat sends that message again without one, once. Those messages run with no model-round limit, and the inspector's **Model rounds** reads **None: this chat started before Coven 0.5.1**.
 
 When a Coven Code message exhausts its model-round allowance, Chat keeps partial output and marks the work unfinished. **Continue saved work** appears only after the native runtime settles and confirms saved backing history; it starts another finite allowance on the same engine conversation. Stop, provider and authentication failures remain separate outcomes.
 
@@ -611,14 +612,14 @@ The inspector's **Missions** tab asks a familiar to look into something in a pro
 
 Missions need all of these:
 
-- **Coven 0.5.3**, the version Chat installs. It offers one mission format, `r0-read.2`. Chat sends only that and never falls back to another.
+- **Coven 0.5.5**, the version Chat installs, or 0.5.3. Each offers one mission format, `r0-read.2`. Chat sends only that and never falls back to another.
 - **A Mac with Apple silicon.** On other computers the tab says missions aren't available there.
 - **Claude Code 2.1.305.** Coven can't start a mission with any other version. When Chat finds another one, or none, it shows the command to run. That changes the version for everything on the computer that uses Claude Code.
 - **Your own Anthropic API key**, saved with `pbpaste | coven automations api-key set`. Anthropic bills it, and a Claude subscription doesn't cover missions. What the familiar reads goes to Anthropic.
 
 Coven also won't start a mission on a computer where an organization manages Claude Code's settings, or with a Claude Code 2.1.305 that isn't Anthropic's own build. It doesn't say which check failed, so Chat lists what to try.
 
-Chat v0.1.10 and v0.1.11 ask for the older format, so their tab says read-only missions are unavailable. Update to v0.1.12 or newer. Keep Coven 0.5.3: downgrading can make the local database unreadable.
+Chat v0.1.10 and v0.1.11 ask for the older format, so their tab says read-only missions are unavailable. Update to v0.1.12 or newer. Keep Coven 0.5.3 or newer: downgrading can make the local database unreadable.
 
 We haven't yet seen a mission finish with a report on Coven 0.5.3, because that takes a paid model run. [What was checked](docs/verification/2026-12-16-missions-scoped-read.md)
 

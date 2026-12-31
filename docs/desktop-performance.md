@@ -35,3 +35,44 @@ The final JSON array includes each duration in milliseconds, launch count and, f
 ## Comparing runs
 
 Both checks print median and nearest-rank p95 times. With four launches p95 is the slowest sample. The native clock includes Accessibility polling and fixture work. Compare several alternating batches on the same quiet machine, with the same binaries and sample count. Investigate recurring timing shifts even when counts pass. The checks enforce work budgets because an absolute millisecond limit varies with the host. These measurements cover synthetic local workloads and cannot predict live provider or installed-app latency.
+
+## Checking the saved turn
+
+For each send, `ms` ends at the first matching visible reply and `readyMs` ends when the driver sees the enabled composer, no Stop action and the expected read attempts. The later `verifiedMs` includes an independent check through a read-only connection to the disposable ledger, the benchmark app’s canonical record and the saved transcript. All three durations use the observer’s monotonic clock from the same Send action. The verification timestamp is an upper bound on when committed state became observable. It includes observer overhead and does not measure a storage flush or power-loss resilience.
+
+The check requires exactly one new completed session for Finch, the expected conversation and captured parent, and the same final head after reopening. Run `node --test scripts/native-acceptance/successor.test.mjs` for the isolated WAL and failure cases.
+
+## Alternating fresh profiles on macOS
+
+Prepare two clean, trusted checkouts with frozen dependencies installed and run the following from a clean observer checkout. Choose a new output directory in an ignored evidence folder. Reserve a quiet desktop and record display settings, competing workloads and the measurement window separately. The example builds both revisions once, then runs 20 fresh homes per build in alternating baseline-first and candidate-first order. Use 2 for a smoke run.
+
+```sh
+node scripts/native-acceptance/desktop-performance.mjs "$COVEN_BIN" "$ENGINE_BIN" 20 --paired "$BASELINE_ROOT" "$CANDIDATE_ROOT" "$OUTPUT"
+node scripts/native-acceptance/compare-performance.mjs "$OUTPUT/baseline.json" "$OUTPUT/candidate.json"
+node --test scripts/native-acceptance/compare-performance.test.mjs
+```
+
+The version 1 files contain revision and binary hashes, environment, load averages, profile order and per-operation measurements. Each profile starts marked interrupted. A failure leaves partial observations in the source files. The comparison lists incomplete or invalid pairs, returns a nonzero status if any are present and summarizes only matched complete pairs. Never interpret a partial run as qualification.
+
+Differences are candidate minus baseline in profile and turn order. Negative differences count as improved. Relative change uses the sum of paired observations on each side and is null for a zero baseline. The median averages the middle two values for even counts. Tail percentiles use nearest rank. Each resumed distribution has eight observations per completed pair. They share a home within each profile.
+
+## Observer milestones
+
+The native harness uses Node’s monotonic performance clock for window discovery, textbox discovery and an idle composer. The cumulative fields `windowMs`, `textboxMs` and `composerMs` start just before process spawn. They include Accessibility polling. On reopen the original `ms` also waits for restored replies.
+
+For each synthetic turn, `sendToFixtureMs` includes the Send button action through arrival of the model request headers. `fixtureMs` includes reading and parsing the body and preparing the reply until emission begins. `emissionToVisibleMs` ends at observation of the expected heading. Their sum equals visible latency within floating-point precision. The ordinal `turn` starts at zero in each disposable home. Count-token calls do not count as model replies. A missing or duplicate model call fails the benchmark. Run `node --test scripts/native-acceptance/observer-stages.test.mjs` to exercise both response formats over loopback.
+
+## Diagnostic host stages
+
+On a Mac with the prerequisites above, run one diagnostic home before comparing optimized builds.
+
+```sh
+node --test scripts/native-acceptance/native-stages.test.mjs
+CHAT_DESKTOP_STAGES=1 node scripts/native-acceptance/desktop-performance.mjs "$COVEN_BIN" "$ENGINE_BIN" 1
+```
+
+This builds with the optional Cargo feature `desktop-profile` under a separate target directory. The feature also requires a switch passed by the observer to the disposable child. Normal builds compile out the probes. The observer accepts only fixed stage names and numeric timings. It rejects missing initialization, malformed stage records and saturation at 2,048 spans per process. The diagnostic adds work, so leave the variable unset for before-and-after latency comparisons.
+
+In each version 1 `native` object, `entryObservedMs` is the Node observer's elapsed time from before spawn until receipt of the native entry marker, including pipe scheduling. Rust `offsetUs` and `durationUs` use a process-local monotonic clock starting at the first probe in the application run function. Reopening resets this clock and the synthetic sequence numbers. Never subtract offsets from observer times. After stdout drains, each launch row includes its completed spans. Group by home and launch, then order by sequence. The nine `send_turn_with_history` spans in start order correspond to the fresh turn and eight resumes. Missing or extra completed turns invalidate the diagnostic. Unfinished spans at termination are unavailable. Check stage coverage before drawing conclusions.
+
+Inspect nested intervals instead of summing durations. For example, CLI discovery includes version probes, audit includes configuration lookup, and adapter and engine support checks overlap. `process_spawn` covers the host spawn call. `execute_command_output` includes output collection and supervision. `first_event` marks the first host event callback, which can precede visible text. No span alone establishes durable storage.
