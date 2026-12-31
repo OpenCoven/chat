@@ -33,7 +33,8 @@ export function ContextPicker({
   disabled = false,
 }: ContextPickerProps) {
   const id = useId();
-  const [open, setOpen] = useState(false);
+  const [openedDraft, setOpenedDraft] = useState<string | null>(null);
+  const open = openedDraft === value;
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const selection = useRef({ start: 0, end: 0 });
@@ -56,8 +57,10 @@ export function ContextPicker({
   });
 
   useLayoutEffect(() => {
-    if (disabled) {
-      setOpen(false);
+    // Never reuse offsets captured before another action changed the draft.
+    if (disabled || (openedDraft !== null && !open)) {
+      restoreCaret.current = null;
+      setOpenedDraft(null);
       return;
     }
     if (open) {
@@ -69,10 +72,10 @@ export function ContextPicker({
       textareaRef.current?.setSelectionRange(restoreCaret.current, restoreCaret.current);
       restoreCaret.current = null;
     }
-  }, [open, textareaRef, disabled]);
+  }, [open, openedDraft, textareaRef, disabled]);
 
   function close() {
-    setOpen(false);
+    setOpenedDraft(null);
     textareaRef.current?.focus();
     textareaRef.current?.setSelectionRange(selection.current.start, selection.current.end);
   }
@@ -86,7 +89,7 @@ export function ContextPicker({
     );
     restoreCaret.current = inserted.caret;
     onValueChange(inserted.value);
-    setOpen(false);
+    setOpenedDraft(null);
   }
 
   return (
@@ -110,7 +113,7 @@ export function ContextPicker({
           };
           setQuery('');
           setActive(0);
-          setOpen(true);
+          setOpenedDraft(value);
         }}
       >
         Add context
@@ -123,7 +126,7 @@ export function ContextPicker({
           popover={supportsPopover ? 'auto' : undefined}
           aria-label="Add chat context"
           onToggle={(event) => {
-            if (event.newState === 'closed') setOpen(false);
+            if (event.newState === 'closed') setOpenedDraft(null);
           }}
           onKeyDown={(event) => {
             if (event.key === 'Escape' && !event.nativeEvent.isComposing && event.keyCode !== 229) {

@@ -117,3 +117,13 @@ describe('ContextPicker', () => {
     expect(screen.getByRole('textbox')).toHaveValue('Ask this today #{chat} (path: "/work/chat") ');
   });
 });
+
+it('discards the saved range when the composer receives a replacement draft', () => {
+  render(<Harness />);
+  const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+  field.setSelectionRange(4, 8);
+  fireEvent.click(screen.getByRole('button', { name: 'Add context' }));
+  fireEvent.change(field, { target: { value: 'A replacement draft' } });
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  expect(field).toHaveValue('A replacement draft');
+});
