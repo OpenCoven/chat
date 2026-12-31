@@ -8,6 +8,11 @@ export const SEARCH_SHORTCUT = 'Meta+K Control+K';
 export const STEP_SHORTCUT = 'Meta+[ Meta+] Control+[ Control+]';
 export const SEARCH_HINT = 'Search familiars (Cmd/Ctrl+K)';
 
+// WebKit can clear isComposing before dispatching the final IME key.
+function composing(event: KeyboardEvent) {
+  return event.isComposing || event.keyCode === 229;
+}
+
 /**
  * A modifier chord the shell owns, ignored while composing text or while a
  * dialog, menu or listbox is open: those own the keyboard until they close.
@@ -15,7 +20,7 @@ export const SEARCH_HINT = 'Search familiars (Cmd/Ctrl+K)';
 function shellChord(event: KeyboardEvent, code: string, key: string): boolean {
   return !(
     event.defaultPrevented ||
-    event.isComposing ||
+    composing(event) ||
     event.repeat ||
     event.altKey ||
     !(event.metaKey || event.ctrlKey) ||
@@ -56,7 +61,7 @@ export function useTypeToCompose(compose: (key: string) => boolean) {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
-        event.isComposing ||
+        composing(event) ||
         event.metaKey ||
         event.ctrlKey ||
         event.altKey ||
@@ -97,7 +102,7 @@ export function useWindowEscape(enabled: boolean, act: () => void) {
       if (
         event.key !== 'Escape' ||
         event.defaultPrevented ||
-        event.isComposing ||
+        composing(event) ||
         // A held key that closed something else isn't a second request.
         event.repeat ||
         event.metaKey ||
