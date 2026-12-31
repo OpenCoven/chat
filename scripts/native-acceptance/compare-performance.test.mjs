@@ -222,3 +222,16 @@ test('summarizes comparable fixture phases separately from overall latency', () 
   assert.equal(report.metrics['resumed.emissionToVisibleMs'].delta.median, -1);
   assert.equal(compare(run(0), run(1)).metrics['resumed.fixtureMs'], undefined);
 });
+test('reports matching launch milestones in observer order and rejects invalid sequences', () => {
+  const a = run(0),
+    b = run(1);
+  for (const run of [a, b])
+    for (const profile of run.profiles)
+      for (const row of [profile.rows[0], profile.rows[10]])
+        Object.assign(row, { windowMs: 1, textboxMs: 2, composerMs: 3 });
+  assert.equal(compare(a, b).metrics['reopen.composerMs'].baseline.n, 2);
+  assert.equal(compare(a, run(1)).invalid.length, 2);
+  b.profiles[0].rows[0].windowMs = 4;
+  b.profiles[1].rows[10].composerMs = 90;
+  assert.equal(compare(a, b).invalid.length, 2);
+});

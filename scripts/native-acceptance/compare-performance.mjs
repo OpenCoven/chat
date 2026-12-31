@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const stages = ['startup', 'fresh', ...Array(8).fill('resumed'), 'reopen'];
+const launchMetrics = ['windowMs', 'textboxMs', 'composerMs'];
 const phases = ['sendToFixtureMs', 'fixtureMs', 'emissionToVisibleMs'];
 const limits = { startup: 19, fresh: 14, resumed: 14, reopen: 22 };
 
@@ -47,6 +48,19 @@ function validate(profile, index, side) {
   for (const [i, stage] of stages.entries()) {
     const r = profile.rows[i];
     if (r?.stage !== stage || !Number.isFinite(r.ms) || r.ms < 0) return 'invalid timing or stage';
+    if (launchMetrics.some((key) => r[key] !== undefined)) {
+      if (stage !== 'startup' && stage !== 'reopen') return 'launch data on send';
+      if (
+        !launchMetrics.every((key) => Number.isFinite(r[key])) ||
+        !(
+          0 <= r.windowMs &&
+          r.windowMs <= r.textboxMs &&
+          r.textboxMs <= r.composerMs &&
+          r.composerMs <= r.ms
+        )
+      )
+        return 'invalid launch milestones';
+    }
     if (r.native !== undefined) return 'instrumented launch';
     if (
       (stage === 'startup' || stage === 'reopen') &&
@@ -110,7 +124,7 @@ export function compare(a, b) {
       !baseline &&
       !candidate &&
       left.rows.some((row, j) =>
-        ['verifiedMs', 'turn'].some(
+        ['verifiedMs', 'turn', 'windowMs'].some(
           (key) => (row[key] === undefined) !== (right.rows[j][key] === undefined),
         ),
       )
@@ -148,7 +162,14 @@ export function compare(a, b) {
             listed: row.listed,
           });
       }
-      for (const metric of ['ms', 'processes', 'readyMs', 'verifiedMs', ...phases]) {
+      for (const metric of [
+        'ms',
+        'processes',
+        'readyMs',
+        'verifiedMs',
+        ...phases,
+        ...launchMetrics,
+      ]) {
         if (x[metric] !== undefined) add(stage + '.' + metric, x[metric], y[metric]);
       }
       if (x.readyMs !== undefined)
