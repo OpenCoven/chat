@@ -38,3 +38,56 @@ it('times out if setup waits for someone to update the engine', async () => {
   );
   expect(press).not.toHaveBeenCalled();
 });
+
+it('waits through a focus gap until a different window is the chooser', async () => {
+  const { waitForFileChooser } = await import(setupPath);
+  const xdo = vi
+    .fn()
+    .mockImplementationOnce(() => {
+      throw Object.assign(new Error('no active window'), { status: 1 });
+    })
+    .mockReturnValueOnce('41')
+    .mockReturnValueOnce('42')
+    .mockReturnValueOnce('Open File');
+  await expect(waitForFileChooser(xdo, '41')).resolves.toBe('42');
+  expect(xdo.mock.calls).toEqual([
+    ['getactivewindow'],
+    ['getactivewindow'],
+    ['getactivewindow'],
+    ['getwindowname', '42'],
+  ]);
+});
+
+it('still fails when the chooser never takes focus', async () => {
+  const { waitForFileChooser } = await import(setupPath);
+  vi.useFakeTimers();
+  try {
+    const waiting = waitForFileChooser(() => {
+      throw Object.assign(new Error('focus gap'), { status: 1 });
+    }, '41');
+    const failure = expect(waiting).rejects.toThrow(
+      'Timed out waiting for active GTK file chooser',
+    );
+    await vi.advanceTimersByTimeAsync(20_250);
+    await failure;
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('propagates tool and window title errors immediately', async () => {
+  const { waitForFileChooser } = await import(setupPath);
+  const missing = Object.assign(new Error('missing xdotool'), { code: 'ENOENT' });
+  await expect(
+    waitForFileChooser(() => {
+      throw missing;
+    }, '41'),
+  ).rejects.toBe(missing);
+  const title = Object.assign(new Error('title unavailable'), { status: 1 });
+  await expect(
+    waitForFileChooser((cmd: string) => {
+      if (cmd === 'getactivewindow') return '42';
+      throw title;
+    }, '41'),
+  ).rejects.toBe(title);
+});
