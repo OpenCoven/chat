@@ -271,3 +271,12 @@ describe('Composer', () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 });
+
+it('estimates wrapping per logical line and caps long pasted drafts', () => {
+  expect(rowsFor('a'.repeat(50) + '\n' + 'b'.repeat(50), 1, 8)).toBe(2);
+  expect(rowsFor('a'.repeat(181), 1, 8)).toBe(3);
+  expect(rowsFor('a'.repeat(91) + '\n' + 'b'.repeat(91), 1, 8)).toBe(4);
+  expect(rowsFor('one\rtwo\r\nthree\n', 1, 8)).toBe(4);
+  expect(rowsFor('😀'.repeat(90), 1, 8)).toBe(1);
+  expect(rowsFor('a'.repeat(100000), 1, 8)).toBe(8);
+});
