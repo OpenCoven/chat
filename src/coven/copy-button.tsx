@@ -26,13 +26,23 @@ export function CopyButton({
   const [feedback, setFeedback] = useState<Feedback>();
   const state = feedback?.state ?? 'idle';
   const attempt = useRef(0);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Changing the source invalidates the previous operation without remounting the focused button.
+  const source = useRef({ text, label });
+  // Changing the source ends the previous operation without remounting the
+  // focused button. A reply still being written only adds to its text, so what
+  // was copied from it still gets its outcome.
   useLayoutEffect(() => {
+    const previous = source.current;
+    source.current = { text, label };
+    if (previous.label === label && text.startsWith(previous.text)) return;
+    attempt.current += 1;
     setFeedback(undefined);
-    return () => {
-      attempt.current += 1;
-    };
   }, [text, label]);
+  useEffect(
+    () => () => {
+      attempt.current += 1;
+    },
+    [],
+  );
   useEffect(() => {
     if (!feedback) return;
     const timer = setTimeout(() => setFeedback(undefined), SETTLE_MS);

@@ -143,3 +143,38 @@ it('restarts the feedback interval on repeated success', async () => {
     vi.useRealTimers();
   }
 });
+
+it('still reports a copy of a reply that has grown since', async () => {
+  let done!: () => void;
+  let refuse!: (reason: Error) => void;
+  stub(
+    vi
+      .fn()
+      .mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          done = resolve;
+        }),
+      )
+      .mockReturnValueOnce(
+        new Promise<void>((_, fail) => {
+          refuse = fail;
+        }),
+      ),
+  );
+  Object.defineProperty(document, 'execCommand', { configurable: true, value: () => false });
+  const view = render(<CopyButton text="One" label="Copy reply" />);
+  const button = screen.getByRole('button', { name: 'Copy reply' });
+  fireEvent.click(button);
+  view.rerender(<CopyButton text="One two" label="Copy reply" />);
+  await act(async () => {
+    done();
+  });
+  view.rerender(<CopyButton text="One two three" label="Copy reply" />);
+  expect(button).toHaveAttribute('data-state', 'copied');
+  fireEvent.click(button);
+  view.rerender(<CopyButton text="One two three four" label="Copy reply" />);
+  await act(async () => {
+    refuse(new Error('refused'));
+  });
+  expect(button).toHaveAttribute('data-state', 'failed');
+});
