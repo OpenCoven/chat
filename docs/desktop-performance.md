@@ -56,6 +56,10 @@ The version 1 files contain revision and binary hashes, environment, load averag
 
 Differences are candidate minus baseline in profile and turn order. Negative differences count as improved. Relative change uses the sum of paired observations on each side and is null for a zero baseline. The median averages the middle two values for even counts. Tail percentiles use nearest rank. Each resumed distribution has eight observations per completed pair. They share a home within each profile.
 
+A comparison with unmatched measurements in otherwise compatible input files still writes a JSON report and exits with status 1. Check `invalid` for pair numbers and `violations` for process or listing budgets before reading `metrics`. A pair with a diagnostic native trace or mismatched measurement coverage contributes no observations. A complete pair that exceeds a work budget stays in the distributions so slow work remains visible.
+
+When both inputs include the milestones, `startup` and `reopen` report cumulative window, textbox and idle-composer times. `fresh` and `resumed` report the send, fixture and display durations separately. Compare each metric’s `baseline.n` and `candidate.n` with the expected sample size. Legacy pairs that omit the same optional measurements on both sides contribute only the metrics they recorded.
+
 ## Observer milestones
 
 The native harness uses Node’s monotonic performance clock for window discovery, textbox discovery and an idle composer. The cumulative fields `windowMs`, `textboxMs` and `composerMs` start just before process spawn. They include Accessibility polling. On reopen the original `ms` also waits for restored replies.
