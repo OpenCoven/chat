@@ -97,8 +97,15 @@ export function MissionScopes({ familiarId, name, project, scopes, onChange, mis
     });
   }
   function remove(path: string) {
+    const index = scopes.findIndex((scope) => scope.path === path);
     onChange(scopes.filter((scope) => scope.path !== path));
-    requestAnimationFrame(() => document.getElementById(`${id}-choose`)?.focus());
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return;
+      const next =
+        document.getElementById(`${id}-remove-${index}`) ??
+        document.getElementById(`${id}-remove-${index - 1}`);
+      (next ?? document.getElementById(`${id}-choose`))?.focus();
+    });
   }
   function go(next: string) {
     setLocation({ folder: next });
@@ -121,7 +128,7 @@ export function MissionScopes({ familiarId, name, project, scopes, onChange, mis
       </span>
       {scopes.length ? (
         <ul className="coven-scopes-chosen" aria-label="Files and folders to read">
-          {scopes.map((scope) => (
+          {scopes.map((scope, index) => (
             <li key={scope.path}>
               <Icon name={scope.recursive ? 'folder-open' : 'file-text'} size={14} />
               <span className="coven-scopes-path">
@@ -130,6 +137,7 @@ export function MissionScopes({ familiarId, name, project, scopes, onChange, mis
               <FamIconButton
                 icon="x"
                 size="xs"
+                id={`${id}-remove-${index}`}
                 label={`Remove ${scope.path}`}
                 onClick={() => remove(scope.path)}
               />

@@ -55,3 +55,29 @@ it('explains duplicate manual paths without clearing them or widening access', a
   fireEvent.change(input, { target: { value: 'notes2' } });
   expect(screen.getByRole('button', { name: 'Add file' })).toBeEnabled();
 });
+
+it('keeps removal near the next selected path and respects subsequent focus changes', async () => {
+  const { view, props } = setup();
+  await screen.findByText('Nothing here can be added.');
+  const one = { path: 'one', recursive: false };
+  const two = { path: 'two', recursive: false };
+  view.rerender(<MissionScopes {...props} scopes={[one, two]} />);
+  const first = screen.getByRole('button', { name: 'Remove one' });
+  first.focus();
+  fireEvent.click(first);
+  view.rerender(<MissionScopes {...props} scopes={[two]} />);
+  await new Promise(requestAnimationFrame);
+  const second = screen.getByRole('button', { name: 'Remove two' });
+  expect(second).toHaveFocus();
+  fireEvent.click(second);
+  view.rerender(
+    <>
+      <MissionScopes {...props} />
+      <button type="button">Elsewhere</button>
+    </>,
+  );
+  const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+  elsewhere.focus();
+  await new Promise(requestAnimationFrame);
+  expect(elsewhere).toHaveFocus();
+});
