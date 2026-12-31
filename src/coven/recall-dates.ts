@@ -66,14 +66,15 @@ export function dayTimeLabel(value: string | undefined, now = new Date()): strin
 }
 
 /**
- * The heading a result sits under: Today, Yesterday, This week, Last week,
+ * The heading a result sits under: Future, Today, Yesterday, This week, Last week,
  * then the month. Weeks run Monday to Sunday, as the Last week filter does.
  */
 export function groupLabel(value: string | undefined, now = new Date()): string {
   const date = recallTime(value);
   if (!date) return 'Undated';
   const ago = daysAgo(date, now);
-  if (ago <= 0) return 'Today';
+  if (ago < 0) return 'Future';
+  if (ago === 0) return 'Today';
   if (ago === 1) return 'Yesterday';
   const day = localDate(date);
   const [start, end] = lastWeek(now);

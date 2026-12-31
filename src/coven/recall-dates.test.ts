@@ -208,3 +208,12 @@ describe('calendar input integrity', () => {
     expect(dayLabel('2024-02-29', now)).toBe('Feb 29, 2024');
   });
 });
+
+it('separates later calendar days from results later today', () => {
+  const days = ['2027-01-01', '2026-12-11', new Date(2026, 11, 10, 22).toISOString(), '2026-12-09'];
+  expect(groupByDay(days, (value) => value, now)).toEqual([
+    { label: 'Future', items: days.slice(0, 2) },
+    { label: 'Today', items: days.slice(2, 3) },
+    { label: 'Yesterday', items: days.slice(3) },
+  ]);
+});
