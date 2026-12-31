@@ -2119,6 +2119,31 @@ describe('canonical familiar controller', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('requires confirmation when a background file finishes after its chat was replaced', async () => {
+    const api = runtime();
+    await ready(api);
+    const read = startFileRead('old.txt');
+    click('Other familiar');
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    vi.mocked(api.listSessions).mockResolvedValue([{ ...first, id: 'replacement' }, second]);
+    click('Refresh');
+    await waitFor(() => expect(api.listSessions).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    await act(async () => read.resolve(new Uint8Array([97]).buffer));
+    click('First familiar');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent('replacement'));
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    click('Send');
+    expect(api.send).not.toHaveBeenCalled();
+    click('Use files');
+    click('Send');
+    await waitFor(() => expect(api.send).toHaveBeenCalledOnce());
+    expect(vi.mocked(api.send).mock.calls[0]?.[0]).toMatchObject({
+      sessionId: 'replacement',
+      attachments: [{ name: 'old.txt', bytes: [97] }],
+    });
+  });
+
   it('explains blocked attachment attempts during a reply without reading the file', async () => {
     const api = runtime();
     const pending = deferred<Awaited<ReturnType<CovenRuntime['send']>>>();
