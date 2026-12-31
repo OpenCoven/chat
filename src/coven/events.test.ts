@@ -280,6 +280,18 @@ describe('genuine Coven event projection', () => {
     expect(summarizeToolInput(text).args).toBe('"' + text + '…');
   });
 
+  it('shows the first useful command line and leaves its raw whitespace intact', () => {
+    for (const newline of ['\r\n', '\n', '\r', '\u2028', '\u2029']) {
+      const input = { command: '  ' + newline + '  pwd' + newline + 'ls', path: 'fallback' };
+      expect(summarizeToolInput(input)).toEqual({
+        args: 'pwd',
+        raw: JSON.stringify(input, null, 2),
+      });
+    }
+    expect(summarizeToolInput({ command: '\n ', path: 'fallback' }).args).toBe('fallback');
+    expect(summarizeToolInput(['a', 'b']).args).toBe('["a","b"]');
+  });
+
   it('settles a row from the protocol tool_result frame or a Claude-style user block', () => {
     const messages = projectEvents([
       {

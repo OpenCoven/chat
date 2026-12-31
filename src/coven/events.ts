@@ -140,12 +140,16 @@ function compactArguments(line: string): string {
 export function summarizeToolInput(input: unknown): { args: string; raw: string } {
   const serialized = input === undefined ? '' : JSON.stringify(input, null, 2);
   const raw = inputPreview(serialized);
-  if (!record(input)) return { args: compactArguments(raw), raw };
+  if (!record(input)) {
+    const line = Array.isArray(input) ? JSON.stringify(input) : raw;
+    return { args: compactArguments(line), raw };
+  }
   const preferred = SUMMARY_KEYS.map((key) => input[key]).find(
     (value): value is string => typeof value === 'string' && value.trim() !== '',
   );
   const line =
-    preferred?.split('\n')[0] ?? (Object.keys(input).length ? JSON.stringify(input) : '');
+    preferred?.trimStart().split(/[\r\n\u2028\u2029]/, 1)[0] ??
+    (Object.keys(input).length ? JSON.stringify(input) : '');
   return { args: compactArguments(line), raw };
 }
 
