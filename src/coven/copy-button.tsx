@@ -3,7 +3,7 @@ import { cx, FamIconButton } from '../design/familiars-ui';
 import { copyText } from './copy-text';
 import './copy-button.css';
 
-type CopyState = 'idle' | 'copied' | 'failed';
+type Feedback = { state: 'copied' | 'failed' };
 /** How long the outcome stays on the button before the icon reverts. */
 const SETTLE_MS = 2000;
 
@@ -23,20 +23,21 @@ export function CopyButton({
   label: string;
   className?: string;
 }) {
-  const [state, setState] = useState<CopyState>('idle');
+  const [feedback, setFeedback] = useState<Feedback>();
+  const state = feedback?.state ?? 'idle';
   const attempt = useRef(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Changing the source invalidates the previous operation without remounting the focused button.
   useLayoutEffect(() => {
-    setState('idle');
+    setFeedback(undefined);
     return () => {
       attempt.current += 1;
     };
   }, [text, label]);
   useEffect(() => {
-    if (state === 'idle') return;
-    const timer = setTimeout(() => setState('idle'), SETTLE_MS);
+    if (!feedback) return;
+    const timer = setTimeout(() => setFeedback(undefined), SETTLE_MS);
     return () => clearTimeout(timer);
-  }, [state]);
+  }, [feedback]);
   const outcome = state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : '';
   return (
     <FamIconButton
@@ -48,9 +49,10 @@ export function CopyButton({
       data-state={state}
       onClick={() => {
         const id = ++attempt.current;
+        setFeedback(undefined);
         const current = () => id === attempt.current;
         void copyText(text, current).then((ok) => {
-          if (current()) setState(ok ? 'copied' : 'failed');
+          if (current()) setFeedback({ state: ok ? 'copied' : 'failed' });
         });
       }}
     >

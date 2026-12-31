@@ -115,3 +115,31 @@ it('discards pending and completed feedback when the source changes', async () =
   view.rerender(<CopyButton text="next" label="Copy reply" />);
   expect(button).toHaveAttribute('data-state', 'idle');
 });
+
+it('restarts the feedback interval on repeated success', async () => {
+  vi.useFakeTimers();
+  try {
+    stub(vi.fn().mockResolvedValue(undefined));
+    render(<CopyButton text="same" label="Copy reply" />);
+    const button = screen.getByRole('button', { name: 'Copy reply' });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    act(() => {
+      vi.advanceTimersByTime(1900);
+    });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(button).toHaveAttribute('data-state', 'copied');
+    act(() => {
+      vi.advanceTimersByTime(1850);
+    });
+    expect(button).toHaveAttribute('data-state', 'idle');
+  } finally {
+    vi.useRealTimers();
+  }
+});
