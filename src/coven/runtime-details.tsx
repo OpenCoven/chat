@@ -43,6 +43,12 @@ function databaseAdvice(state: string) {
   }
 }
 
+// The button can be the last visible row of a short window. Reveal the
+// warning when it mounts without moving keyboard focus or scrolling on rerender.
+function revealWarning(node: HTMLParagraphElement | null) {
+  node?.scrollIntoView?.({ block: 'nearest' });
+}
+
 /**
  * Which Coven Chat found, on request. With a label it's a row in Settings;
  * without one it's just the button, for setup, which has said why already.
@@ -81,7 +87,9 @@ export function RuntimeDetails({ label, hint }: Readonly<{ label?: string; hint?
       </FamButton>
       {failed ? (
         <div className="coven-runtime-found">
-          <p className="coven-runtime-failed">Chat could not check Coven. Try again.</p>
+          <p ref={revealWarning} className="coven-runtime-failed">
+            Chat could not check Coven. Try again.
+          </p>
         </div>
       ) : null}
       {info ? (
@@ -95,7 +103,11 @@ export function RuntimeDetails({ label, hint }: Readonly<{ label?: string; hint?
                   ? "Coven didn't answer in time. Wait a moment, then try again."
                   : `Chat could not verify ${info.cli ?? 'this installation'}. Recommended version: ${info.recommended}.`}
           </p>
-          {advice ? <p className="coven-runtime-failed">{advice}</p> : null}
+          {advice ? (
+            <p ref={revealWarning} className="coven-runtime-failed">
+              {advice}
+            </p>
+          ) : null}
           {details.path ? (
             <p>
               <code>{details.path}</code>
