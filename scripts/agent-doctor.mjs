@@ -353,6 +353,25 @@ function inspectHooks(git) {
   }
 }
 
+function inspectSigning(git) {
+  // Request only the setting name, never a key identifier or key path.
+  const key = git('config', '--name-only', '--get-regexp', '^user\\.signingkey$', '[^[:space:]]');
+  const configured = git('config', '--default=openpgp', '--get', 'gpg.format').value;
+  const format = ['ssh', 'openpgp', 'x509'].includes(configured) ? configured : null;
+  const mode = git('config', '--bool', '--default=false', '--get', 'commit.gpgsign').value;
+  const automatic = mode === 'true' ? true : mode === 'false' ? false : null;
+  const detail = [
+    key.ok && key.value ? 'Signing key setting found.' : 'No signing key confirmed.',
+    `Format ${format ?? 'unknown'}, automatic signing ${automatic ?? 'unknown'}.`,
+    automatic ? 'Signing was not tested.' : 'Use git commit -S to sign explicitly.',
+    'Run git verify-commit HEAD before pushing.',
+    format === 'ssh' ? 'SSH verification needs an allowed signers file.' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return { ...result('unknown', detail), automatic, format };
+}
+
 export function collectDoctor({
   root = process.cwd(),
   offline = false,
@@ -452,15 +471,9 @@ export function collectDoctor({
     if (tool.status === 'unknown') unknowns.push(`Tool unavailable: ${tool.name}`);
   const hooks = inspectHooks(git);
   if (hooks.status === 'unknown') unknowns.push(hooks.detail);
-  const signingKey = git('config', '--get', 'user.signingkey');
-  const signingFormat = git('config', '--get', 'gpg.format');
-  const signingRequired = git('config', '--bool', '--get', 'commit.gpgsign');
-  const signing = result(
-    'unknown',
-    signingKey.ok
-      ? `Signing key configured; format ${signingFormat.value ?? 'openpgp'}, automatic signing ${signingRequired.value ?? 'unset'}. Agent/key availability not exercised; verify a signed commit before push.`
-      : 'No configured signing key. Per-command signing may be possible; create and verify a signed commit before push.',
-  );
+  const signing = inspectSigning(git);
+  if (!signing.format || signing.automatic === null)
+    unknowns.push('Signing configuration incomplete');
   const issues = api('repos/OpenCoven/chat/issues?state=open&per_page=100', true);
   const prs = api('repos/OpenCoven/chat/pulls?state=open&per_page=100', true);
   const tracking = (issues ?? [])

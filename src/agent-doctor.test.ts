@@ -407,4 +407,29 @@ describe('agent doctor local evidence', () => {
     expect(inspect(join(process.cwd(), 'package.json'))).toMatchObject({ state: 'not-directory' });
     expect(inspect(null)).toMatchObject({ status: 'unknown' });
   });
+
+  test('explains explicit signing without collecting key values or certifying a signature', () => {
+    const report = local((args) => {
+      if (args.includes('commit.gpgsign')) return 'false';
+      if (args.includes('gpg.format')) return 'ssh';
+      if (args.some((arg) => arg.includes('signingkey')))
+        return args.includes('--name-only') ? 'user.signingkey' : 'private-key-location';
+      return null;
+    });
+    expect(report.signing).toMatchObject({ status: 'unknown', automatic: false, format: 'ssh' });
+    expect(formatDoctor(report)).toContain('git commit -S');
+    expect(formatDoctor(report)).toContain('git verify-commit HEAD');
+    expect(JSON.stringify(report)).not.toContain('private-key-location');
+  });
+  test('does not echo malformed signing settings or claim automatic verification', () => {
+    const report = local((args) => {
+      if (args.includes('commit.gpgsign')) return 'true';
+      if (args.includes('gpg.format')) return 'private-format-value';
+      return null;
+    });
+    expect(report.signing).toMatchObject({ status: 'unknown', automatic: true, format: null });
+    expect(formatDoctor(report)).toContain('git verify-commit HEAD');
+    expect(formatDoctor(report)).not.toContain('private-format-value');
+    expect(JSON.stringify(report)).not.toContain('private-format-value');
+  });
 });

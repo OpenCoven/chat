@@ -8,6 +8,8 @@ The command reads the checkout, toolchain versions, signing configuration, issue
 
 The `hooks` row checks for a custom `core.hooksPath`. If the directory is missing or the path points to a file, check the override before relying on Git hooks. A setting of `/dev/null` disables hooks. Preflight reports directory metadata without printing the custom path, reading hook files or invoking them. An existing directory does not prove that any hook runs.
 
+When automatic signing is off or unknown, use `git commit -S` explicitly. Verify the resulting commit before pushing even if automatic signing is on. For SSH verification, see [Commit signing](working-here.md#commit-signing) for the allowed signers file. The `signing` status stays unknown because preflight does not sign anything.
+
 ## Runtime evidence
 
 The report separates the installer pin, available published Coven and engine releases, explicitly selected published receipts and source candidate receipts. Release availability proves no runtime capability. With no selected receipt, compatibility stays unknown. [#659](https://github.com/OpenCoven/chat/issues/659) owns the published installer-pinned default-send canary. Use its documented command and retain its executable identities and request counts; doctor does not run it or authenticate its output.
