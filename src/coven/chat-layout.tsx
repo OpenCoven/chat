@@ -1122,70 +1122,72 @@ const FamiliarRow = memo(function FamiliarRow({
   const states = [state, draft ? 'unsent draft' : ''].filter(Boolean);
   const previewId = `${rowIdPrefix}-${index}-preview`;
   return (
-    <RowButton
-      className="fr-conv coven-agent-row"
-      style={{ '--coven-row': Math.min(index, 12) } as CSSProperties}
-      aria-label={states.length ? `${item.name} (${states.join(', ')})` : item.name}
-      // The draft itself, or else the last message, as the row shows it.
-      aria-describedby={previewId}
-      // Folded, the name is out of sight, so the tooltip leads with it.
-      title={item.description ? `${item.name}\n${item.description}` : item.name}
-      aria-current={selected || undefined}
-      disabled={disabled}
-      onKeyDown={(event) => actions.current.moveRowFocus(event, index)}
-      onClick={() => actions.current.chooseFamiliar(item.id)}
-    >
-      <span
-        className="coven-agent-face"
-        data-live={live || undefined}
-        data-mark={asks ? 'asks' : done ? done : undefined}
+    <li>
+      <RowButton
+        className="fr-conv coven-agent-row"
+        style={{ '--coven-row': Math.min(index, 12) } as CSSProperties}
+        aria-label={states.length ? `${item.name} (${states.join(', ')})` : item.name}
+        // The draft itself, or else the last message, as the row shows it.
+        aria-describedby={previewId}
+        // Folded, the name is out of sight, so the tooltip leads with it.
+        title={item.description ? `${item.name}\n${item.description}` : item.name}
+        aria-current={selected || undefined}
+        disabled={disabled}
+        onKeyDown={(event) => actions.current.moveRowFocus(event, index)}
+        onClick={() => actions.current.chooseFamiliar(item.id)}
       >
-        <FamiliarAvatar
-          name={item.name}
-          emblemUrl={item.emblemUrl}
-          avatarUrl={item.avatarUrl}
-          size={36}
-        />
-        {asks || done ? <span className="coven-agent-mark" aria-hidden="true" /> : null}
-      </span>
-      <span className="coven-agent-copy">
-        <span className="fr-conv-top">
-          <span className="fr-conv-title">{item.name}</span>
-          {live ? (
-            <span className="fr-conv-time coven-agent-live">
-              {checking ? 'Checking…' : cancelling ? 'Stopping…' : 'Responding…'}
-            </span>
-          ) : asks ? (
-            <span className="fr-conv-time coven-agent-asks">Asks permission</span>
-          ) : done ? (
-            <span
-              className={`fr-conv-time coven-agent-done${done === 'error' ? ' coven-agent-done--error' : ''}`}
-            >
-              {doneLabel}
+        <span
+          className="coven-agent-face"
+          data-live={live || undefined}
+          data-mark={asks ? 'asks' : done ? done : undefined}
+        >
+          <FamiliarAvatar
+            name={item.name}
+            emblemUrl={item.emblemUrl}
+            avatarUrl={item.avatarUrl}
+            size={36}
+          />
+          {asks || done ? <span className="coven-agent-mark" aria-hidden="true" /> : null}
+        </span>
+        <span className="coven-agent-copy">
+          <span className="fr-conv-top">
+            <span className="fr-conv-title">{item.name}</span>
+            {live ? (
+              <span className="fr-conv-time coven-agent-live">
+                {checking ? 'Checking…' : cancelling ? 'Stopping…' : 'Responding…'}
+              </span>
+            ) : asks ? (
+              <span className="fr-conv-time coven-agent-asks">Asks permission</span>
+            ) : done ? (
+              <span
+                className={`fr-conv-time coven-agent-done${done === 'error' ? ' coven-agent-done--error' : ''}`}
+              >
+                {doneLabel}
+              </span>
+            ) : (
+              <FamiliarTime updatedAt={thread?.updatedAt} now={now} />
+            )}
+          </span>
+          {draft ? (
+            <span className="fr-conv-preview">
+              <span className="coven-agent-draft">Draft:</span>
+              <span id={previewId} className="fr-conv-preview-text">
+                {draft}
+              </span>
             </span>
           ) : (
-            <FamiliarTime updatedAt={thread?.updatedAt} now={now} />
+            <span id={previewId} className="fr-conv-preview">
+              {thread?.preview ||
+                (thread
+                  ? 'Continue your conversation'
+                  : live
+                    ? 'Starting your conversation'
+                    : 'Start a conversation')}
+            </span>
           )}
         </span>
-        {draft ? (
-          <span className="fr-conv-preview">
-            <span className="coven-agent-draft">Draft:</span>
-            <span id={previewId} className="fr-conv-preview-text">
-              {draft}
-            </span>
-          </span>
-        ) : (
-          <span id={previewId} className="fr-conv-preview">
-            {thread?.preview ||
-              (thread
-                ? 'Continue your conversation'
-                : live
-                  ? 'Starting your conversation'
-                  : 'Start a conversation')}
-          </span>
-        )}
-      </span>
-    </RowButton>
+      </RowButton>
+    </li>
   );
 });
 
@@ -1951,7 +1953,7 @@ export function ChatLayout(props: ChatLayoutProps) {
     () => listed.filter((item) => matchesFamiliar(item, query)),
     [listed, query],
   );
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const rowIdPrefix = useId();
   // Cmd/Ctrl+[ and ] walk the list as it is shown: same filter, same order.
   useStepShortcut((direction) => {
@@ -2257,34 +2259,39 @@ export function ChatLayout(props: ChatLayoutProps) {
               {query ? `${agents.length} ${agents.length === 1 ? 'familiar' : 'familiars'}` : ''}
             </output>
             <div className="fr-conv-scroll">
-              <div className="fr-conv-list" ref={listRef}>
-                {agents.map((item, index) => {
-                  const live = props.busy && item.id === runFamiliarId;
-                  const thread = heads.get(item.id);
-                  const done = live ? undefined : props.finished?.[item.id];
-                  const asks =
-                    !live && Boolean(props.approvals?.some((a) => a.familiarId === item.id));
-                  return (
-                    <FamiliarRow
-                      key={item.id}
-                      item={item}
-                      index={index}
-                      thread={thread}
-                      live={live}
-                      checking={live && checking}
-                      cancelling={live && props.cancelling}
-                      draft={props.drafts?.[item.id]?.trim() ?? ''}
-                      done={done}
-                      asks={asks}
-                      rowIdPrefix={rowIdPrefix}
-                      selected={item.id === props.familiarId}
-                      disabled={props.lifecycleBusy}
-                      now={!live && !asks && !done && thread?.updatedAt ? now : 0}
-                      actions={rowActions}
-                    />
-                  );
-                })}
-              </div>
+              {agents.length ? (
+                // WebKit drops the list role from a list drawn without bullets.
+                // biome-ignore lint/a11y/useSemanticElements: it is a ul already; the role is for WebKit.
+                // biome-ignore lint/a11y/noRedundantRoles: only redundant outside WebKit.
+                <ul role="list" className="fr-conv-list" aria-label="Familiars" ref={listRef}>
+                  {agents.map((item, index) => {
+                    const live = props.busy && item.id === runFamiliarId;
+                    const thread = heads.get(item.id);
+                    const done = live ? undefined : props.finished?.[item.id];
+                    const asks =
+                      !live && Boolean(props.approvals?.some((a) => a.familiarId === item.id));
+                    return (
+                      <FamiliarRow
+                        key={item.id}
+                        item={item}
+                        index={index}
+                        thread={thread}
+                        live={live}
+                        checking={live && checking}
+                        cancelling={live && props.cancelling}
+                        draft={props.drafts?.[item.id]?.trim() ?? ''}
+                        done={done}
+                        asks={asks}
+                        rowIdPrefix={rowIdPrefix}
+                        selected={item.id === props.familiarId}
+                        disabled={props.lifecycleBusy}
+                        now={!live && !asks && !done && thread?.updatedAt ? now : 0}
+                        actions={rowActions}
+                      />
+                    );
+                  })}
+                </ul>
+              ) : null}
               {!agents.length ? (
                 <div className="fr-sidebar-empty">
                   <span className="fr-empty-glyph">

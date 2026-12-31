@@ -176,4 +176,17 @@ describe('a familiar row', () => {
     );
     expect(screen.getByRole('button', { name: 'Bram' })).toHaveAttribute('title', 'Bram');
   });
+
+  it('sits in a list, so a screen reader says how many there are and where it is', () => {
+    render(<ChatLayout {...props()} />);
+    const list = within(sidebar()).getByRole('list', { name: 'Familiars' });
+    const items = within(list).getAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    for (const item of items) expect(within(item).getAllByRole('button')).toHaveLength(1);
+  });
+
+  it('is not promised by a list when there is none to show', () => {
+    render(<ChatLayout {...props({ familiars: [], familiarId: '' })} />);
+    expect(within(sidebar()).queryByRole('list')).not.toBeInTheDocument();
+  });
 });
