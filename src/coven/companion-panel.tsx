@@ -57,11 +57,11 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
   // Poll only when the previous read has settled. A mutation or effect cleanup
   // invalidates the read, including the initial check during Strict Mode replay.
   const refresh = useCallback(
-    async (initial: boolean) => {
-      if (mutating.current || reading.current) return;
-      const expected = operation.current;
+    async (foreground: boolean) => {
+      if (mutating.current || (!foreground && reading.current)) return;
+      const expected = ++operation.current;
       reading.current = true;
-      if (initial) setBusy(true);
+      if (foreground) setBusy(true);
       try {
         const value = await client.status();
         if (expected === operation.current) {
@@ -74,7 +74,7 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
       } finally {
         if (expected === operation.current) {
           reading.current = false;
-          if (initial) setBusy(false);
+          if (foreground) setBusy(false);
         }
       }
     },
@@ -91,8 +91,11 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
       clearInterval(timer);
     };
   }, [refresh]);
-  const link = status?.enabled ? status.pairingLink : undefined;
-  const tailscale = status?.network === 'tailscale';
+  // Keep Turn off available for a previously enabled companion. Never present
+  // a stale pairing code or offer to turn the listener on from a failed read.
+  const currentStatus = readError ? undefined : status;
+  const link = currentStatus?.enabled ? currentStatus.pairingLink : undefined;
+  const tailscale = currentStatus?.network === 'tailscale';
   useEffect(() => {
     let current = true;
     setQr('');
@@ -163,7 +166,7 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
         onClose={close}
       />
       <DialogBody>
-        {status && (status.tailscaleAvailable || status.network === 'tailscale') && (
+        {(currentStatus?.tailscaleAvailable || tailscale) && (
           <fieldset className="coven-companion-network" disabled={busy}>
             <legend>Connect over</legend>
             <label>
@@ -191,36 +194,45 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
             </p>
           </fieldset>
         )}
-        {status?.enabled && (
+        {currentStatus?.enabled && (
           <label>
             <input
               type="checkbox"
               disabled={busy || !link}
-              checked={status.restoreOnLaunch ?? false}
+              checked={currentStatus.restoreOnLaunch ?? false}
               onChange={(event) => void change({ restoreOnLaunch: event.target.checked })}
             />
             Start the companion when Chat opens
           </label>
         )}
         <output>
-          <StatusPill tone={!busy && status?.enabled ? 'active' : 'neutral'}>
+          <StatusPill tone={!busy && currentStatus?.enabled ? 'active' : 'neutral'}>
             {busy
               ? 'Checking companion…'
-              : status?.enabled
+              : currentStatus?.enabled
                 ? 'Companion is on'
-                : status
+                : currentStatus
                   ? 'Companion is off'
                   : 'Companion unavailable'}
           </StatusPill>
         </output>
         {readError && (
-          <Notice tone="danger" title="Chat couldn't check the companion" alert>
+          <Notice
+            tone="danger"
+            title="Chat couldn't check the companion"
+            alert
+            action={
+              <FamButton disabled={busy} onClick={() => void refresh(true)}>
+                Check again
+              </FamButton>
+            }
+          >
             {readError}
           </Notice>
         )}
-        {(error || (!readError && status?.error)) && (
+        {(error || currentStatus?.error) && (
           <Notice tone="danger" title="The companion needs attention" alert>
-            {error || status?.error}
+            {error || currentStatus?.error}
           </Notice>
         )}
         {link && (
@@ -297,7 +309,7 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
           </FamButton>
           <FamButton
             variant={status.enabled ? 'secondary' : 'primary'}
-            disabled={busy}
+            disabled={busy || (!status.enabled && !!readError)}
             onClick={() => void change(status.enabled ? 'disable' : 'enable')}
           >
             {status.enabled ? 'Turn off' : 'Turn on companion'}

@@ -239,12 +239,44 @@ it('clears a recovered status warning without losing a failed action', async () 
       await vi.advanceTimersByTimeAsync(5000);
     });
     expect(screen.getByText('Check failed')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Turn on companion' })).toBeDisabled();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
     expect(screen.queryByText('Check failed')).not.toBeInTheDocument();
     expect(screen.getByText('Enable failed')).toBeInTheDocument();
     expect(screen.getByText('Companion is off')).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('stops advertising stale pairing details while preserving the option to turn off', async () => {
+  vi.useFakeTimers();
+  try {
+    const api = client();
+    vi.mocked(api.status)
+      .mockResolvedValueOnce({ enabled: true, pairingLink: link, tailscaleAvailable: true })
+      .mockRejectedValueOnce(new Error('Check failed'));
+    render(<CompanionPanel client={api} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'iPhone companion' }));
+    });
+    expect(screen.getByLabelText('Private pairing link')).toHaveValue(link);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(screen.queryByText('Companion is on')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Private pairing link')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Turn off' })).toBeEnabled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    });
+    expect(screen.getByText('Companion is off')).toBeInTheDocument();
+    expect(api.enable).not.toHaveBeenCalled();
+    expect(api.disable).not.toHaveBeenCalled();
+    expect(api.setNetwork).not.toHaveBeenCalled();
+    expect(api.forget).not.toHaveBeenCalled();
   } finally {
     vi.useRealTimers();
   }
