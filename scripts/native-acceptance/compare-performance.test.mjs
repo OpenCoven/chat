@@ -203,3 +203,15 @@ test('checks fixture phase sums and turn identity before pairing resumes', () =>
     assert.equal(report.metrics['resumed.ms'].baseline.n, 8);
   }
 });
+test('retains complete pairs when verification or fixture coverage differs', () => {
+  for (const key of ['verification', 'fixture']) {
+    const a = measured(0),
+      b = measured(1);
+    if (key === 'fixture') b.profiles[0] = run(1).profiles[0];
+    else delete a.profiles[0].rows[6].verifiedMs;
+    const report = compare(a, b);
+    assert.equal(report.invalid[0].pair, 1);
+    assert.equal(report.metrics['resumed.verifiedMs'].baseline.n, 8);
+    assert.equal(report.metrics['startup.ms'].candidate.n, 1);
+  }
+});

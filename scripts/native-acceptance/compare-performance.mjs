@@ -106,6 +106,22 @@ export function compare(a, b) {
       right = b.profiles[i];
     const baseline = validate(left, i, 0),
       candidate = validate(right, i, 1);
+    if (
+      !baseline &&
+      !candidate &&
+      left.rows.some((row, j) =>
+        ['verifiedMs', 'turn'].some(
+          (key) => (row[key] === undefined) !== (right.rows[j][key] === undefined),
+        ),
+      )
+    ) {
+      invalid.push({
+        pair: i + 1,
+        baseline: 'different metric coverage',
+        candidate: 'different metric coverage',
+      });
+      continue;
+    }
     if (baseline || candidate) {
       invalid.push({
         pair: i + 1,
@@ -133,11 +149,6 @@ export function compare(a, b) {
           });
       }
       for (const metric of ['ms', 'processes', 'readyMs', 'verifiedMs']) {
-        assert.equal(
-          x[metric] === undefined,
-          y[metric] === undefined,
-          'Inconsistent metric coverage',
-        );
         if (x[metric] !== undefined) add(stage + '.' + metric, x[metric], y[metric]);
       }
       if (x.readyMs !== undefined)
