@@ -14,7 +14,7 @@ happen. You don't need Cave, a Cave pairing, or a separate demo build.
 
 ### Availability
 
-Download the installers and checksums for the [v0.1.12 prerelease](https://github.com/OpenCoven/chat/releases/tag/v0.1.12). From v0.1.3 or later, save your work and choose **Settings › About › Check for updates**, then **Restart to update**.
+Download the installers and checksums from the newest prerelease on the [Releases page](https://github.com/OpenCoven/chat/releases). From v0.1.3 or later, save your work and choose **Settings › About › Check for updates**, then **Restart to update**.
 
 If you saw “unsupported ward_audit schema fingerprint”, keep your database, familiars and conversations in place. Choose **Update Coven** if prompted. Chat can install its own compatible CLI without replacing your terminal copy. If the error persists, finish any active work, update other apps sharing the same database and choose **Check again**. Share the version report without local paths or messages. Avoid downgrading or deleting any database files.
 
