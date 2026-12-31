@@ -329,6 +329,7 @@ function RunControls({
   lead: boolean;
 }) {
   const active = runner.run?.step === step ? runner.run : null;
+  const provider = signInProvider(step);
   const failure = runner.failure?.step === step ? runner.failure.message : null;
   if (runner.run?.checking) {
     return active ? <output className="coven-onboarding-run-status">Checking setup…</output> : null;
@@ -336,10 +337,9 @@ function RunControls({
   if (active) {
     const measured = active.stage === 'download' && active.total;
     // A sign-in waits on the person, in their browser, so it has no progress to draw.
-    const waiting = signInProvider(step) !== null;
     return (
       <div className="coven-onboarding-run">
-        {waiting ? (
+        {provider ? (
           <ThinkingIndicator label={describe(active)} />
         ) : (
           <>
@@ -378,7 +378,7 @@ function RunControls({
         disabled={runner.run !== null}
         onClick={() => runner.start(step)}
       >
-        {failure ? 'Try again' : label}
+        {failure ? (provider ? `Try again with ${provider}` : 'Try again') : label}
       </FamButton>
     </>
   );

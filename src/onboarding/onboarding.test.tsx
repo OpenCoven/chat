@@ -661,6 +661,36 @@ describe('first-run setup', () => {
     expect(screen.queryByText(url)).toBeNull();
   });
 
+  it.each([
+    ['Claude', 'sign_in_claude', 'You stopped this run.'],
+    ['ChatGPT', 'sign_in_chatgpt', 'Sign-in was interrupted.'],
+  ] as const)(
+    'retries the named %s sign-in without switching routes',
+    async (provider, route, message) => {
+      const run = vi
+        .fn()
+        .mockRejectedValueOnce(new Error(message))
+        .mockResolvedValueOnce(undefined);
+      await renderWith({
+        ...setupReturning(
+          report({ signIn: { ...report().signIn, ok: false, claude: 'signed-out' } }),
+          report(),
+        ),
+        run,
+      });
+      const signIn = within(step('Model sign-in'));
+      await act(async () => {
+        fireEvent.click(signIn.getByRole('button', { name: `Sign in with ${provider}` }));
+      });
+      expect(signIn.getByRole('alert')).toBeInTheDocument();
+      await act(async () => {
+        fireEvent.click(signIn.getByRole('button', { name: `Try again with ${provider}` }));
+      });
+      expect(run.mock.calls.map(([, step]) => step)).toEqual([route, route]);
+      expect(screen.getByText('The chat')).toBeInTheDocument();
+    },
+  );
+
   it('offers ChatGPT sign-in only once the engine is installed', async () => {
     const run = vi.fn(async () => {});
     await renderWith({
