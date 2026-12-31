@@ -17,6 +17,9 @@ describe('ChatLifecycleControls and ChatLifecycleActions', () => {
     );
     const description = document.getElementById('coven-delete-description');
     expect(description).toHaveTextContent(/saved local transcript/i);
+    expect(description?.closest('dialog')).toHaveAccessibleDescription(
+      /First head.*saved local transcript/,
+    );
     expect(description).toHaveTextContent('Coven keeps its own record of the session.');
     expect(description).not.toHaveTextContent(/import/i);
   });
@@ -107,14 +110,23 @@ describe('ChatLifecycleControls and ChatLifecycleActions', () => {
         fireEvent.click(screen.getByRole('button', { name: /^Delete from Chat/ }));
       fireEvent.click(screen.getByRole('button', { name: 'Delete chat' }));
       expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Keep chat' })).toHaveFocus();
       // Pressed, but Chat refused to start: the old error still isn't about this.
       press();
       expect(onChange).toHaveBeenCalledWith('deleted');
       show(false, 'Another unrelated error.');
       expect(screen.queryByRole('alert')).toBeNull();
       show(true, '');
+      expect(screen.getByRole('dialog')).toHaveAttribute('aria-busy', 'true');
+      expect(document.getElementById('coven-delete-description')).toHaveFocus();
+      expect(screen.getByRole('button', { name: 'Deleting…' })).toBeDisabled();
+      expect(fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))).toBe(
+        false,
+      );
       expect(screen.queryByRole('alert')).toBeNull();
       show(false, 'The history folder is read-only.');
+      expect(screen.getByRole('button', { name: 'Keep chat' })).toHaveFocus();
+      expect(onChange).toHaveBeenCalledOnce();
       expect(screen.getByRole('alert')).toHaveTextContent('This chat wasn’t deleted');
       expect(screen.getByRole('alert')).toHaveTextContent('The history folder is read-only.');
       // Closing the question forgets the attempt.
