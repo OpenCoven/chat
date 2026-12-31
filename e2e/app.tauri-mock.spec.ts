@@ -1673,6 +1673,32 @@ test('keeps every avatar in view, opens details from the header and widens the s
   ).toEqual([true, true]);
 });
 
+test('discards a pending inspector resize when the handle becomes a drawer', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await installRuntimeFixture(page);
+  await page.goto('/');
+  const handle = page.getByRole('separator', { name: 'Resize inspector' });
+  const shell = page.locator('.coven-chat');
+  await expect(handle).toHaveAttribute('aria-valuenow', '360');
+  const box = await handle.boundingBox();
+  if (!box) throw Error('Missing inspector handle');
+  const x = box.x + box.width / 2;
+  await page.mouse.move(x, box.y + 300);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(x + 80, box.y + 300);
+    await expect(handle).toHaveAttribute('aria-valuenow', '440');
+    await page.setViewportSize({ width: 480, height: 700 });
+    await expect(handle).toHaveCount(0);
+    await expect(shell).not.toHaveAttribute('data-resizing', /./);
+  } finally {
+    await page.mouse.up();
+  }
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.getByRole('button', { name: 'Show inspector', exact: true }).click();
+  await expect(handle).toHaveAttribute('aria-valuenow', '360');
+});
+
 test('resizes the inspector by pointer and keyboard within the room the window leaves', async ({
   page,
 }) => {

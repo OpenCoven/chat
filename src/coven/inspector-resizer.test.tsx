@@ -42,3 +42,12 @@ it('ignores lost capture from another pointer and finishes the active drag once'
   expect(onPreview).toHaveBeenLastCalledWith(null);
   expect(onCommit).toHaveBeenCalledExactlyOnceWith(460);
 });
+
+it('clears an unfinished preview on unmount without saving it', () => {
+  const { handle, onPreview, onCommit, unmount } = startDrag();
+  fireEvent.pointerMove(handle, { pointerId: 4, clientX: 130 });
+  expect(onPreview).toHaveBeenLastCalledWith(410);
+  unmount();
+  expect(onPreview).toHaveBeenLastCalledWith(null);
+  expect(onCommit).not.toHaveBeenCalled();
+});

@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type PointerEvent, useId, useRef } from 'react';
+import { type KeyboardEvent, type PointerEvent, useId, useLayoutEffect, useRef } from 'react';
 import {
   INSPECTOR_MAX_WIDTH,
   INSPECTOR_MIN_WIDTH,
@@ -53,6 +53,16 @@ export function InspectorResizer({
   onCommit: (width: number) => void;
 }>) {
   const drag = useRef<Drag | null>(null);
+  // If the grid becomes a drawer during capture, there is no handle
+  // left to receive pointerup. Discard the preview in the surviving shell.
+  useLayoutEffect(
+    () => () => {
+      if (!drag.current) return;
+      drag.current = null;
+      onPreview(null);
+    },
+    [onPreview],
+  );
   const describedBy = useId();
   const speaksValue = readerSpeaksSeparatorValue();
   const widest = settleInspectorWidth(INSPECTOR_MAX_WIDTH, room);
