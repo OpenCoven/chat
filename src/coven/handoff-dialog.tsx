@@ -37,7 +37,12 @@ function displayName(familiar: HandoffFamiliar): string {
  * exact text the receiving familiar will get before it is sent. Chat never
  * writes the brief; the one line it adds is shown in the review.
  */
-export function HandoffDialog({
+export function HandoffDialog(props: HandoffDialogProps) {
+  // Never carry a reviewed brief or recipient into a different sender's chat.
+  return <SenderHandoff key={props.from.id} {...props} />;
+}
+
+function SenderHandoff({
   from,
   familiars,
   initialBrief,

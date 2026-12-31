@@ -287,3 +287,15 @@ it('keeps the brief and provides a way back if the selected receiver disappears'
   expect(screen.getByRole('radio', { name: /Sage/ })).toHaveFocus();
   expect(props.onSend).not.toHaveBeenCalled();
 });
+
+it('starts a new choice and brief when the sending familiar changes', () => {
+  const { props, view } = reviewDraft();
+  view.rerender(
+    <HandoffDialog {...props} from={{ id: 'sage', name: 'Sage' }} initialBrief="Sage's draft" />,
+  );
+  expect(screen.queryByRole('button', { name: 'Send handoff' })).toBeNull();
+  expect(screen.getByLabelText('Brief')).toHaveValue("Sage's draft");
+  expect(screen.getByRole('button', { name: 'Review handoff' })).toBeDisabled();
+  expect(screen.getByRole('radio', { name: /Cody/ })).not.toBeChecked();
+  expect(props.onSend).not.toHaveBeenCalled();
+});
