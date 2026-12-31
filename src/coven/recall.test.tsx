@@ -848,6 +848,39 @@ it('opens the first prose for blank searches regardless of later punctuation', (
   expect(sourceRow(rows, 1, 'second')?.id).toBe('1-2');
 });
 
+it('leaves composition keys to the input method in Recall search and Filters', async () => {
+  await showRecall();
+  const search = screen.getByRole('searchbox');
+  const filters = button('Filters');
+  fireEvent.click(filters);
+  search.focus();
+  expect(fireEvent.keyDown(search, { key: 'Enter', keyCode: 229 })).toBe(true);
+  expect(search).toHaveFocus();
+  for (const key of [{ isComposing: true }, { keyCode: 229 }]) {
+    expect(fireEvent.keyDown(search, { key: 'Escape', ...key })).toBe(true);
+    expect(filters).toHaveAttribute('aria-expanded', 'true');
+  }
+  fireEvent.keyDown(search, { key: 'Escape' });
+  expect(filters).toHaveAttribute('aria-expanded', 'false');
+});
+
+it('reserves modified result keys for browser and assistive navigation', async () => {
+  await showRecall(() => ({ hits: rowsOf(3), more: false }));
+  const first = button(/Row 0\./);
+  first.focus();
+  for (const modifier of [
+    { altKey: true },
+    { metaKey: true },
+    { ctrlKey: true },
+    { shiftKey: true },
+  ]) {
+    expect(fireEvent.keyDown(first, { key: 'ArrowDown', ...modifier })).toBe(true);
+    expect(first).toHaveFocus();
+  }
+  fireEvent.keyDown(first, { key: 'ArrowDown' });
+  expect(button(/Row 1\./)).toHaveFocus();
+});
+
 it('keeps filters behind one button, shows each as a removable chip, and closes on Escape', async () => {
   await showRecall(undefined, undefined, undefined, '2026-03-20T12:00:00Z');
   // The instant March 1 starts where the reader is.

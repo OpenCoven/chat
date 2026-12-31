@@ -116,6 +116,16 @@ const RESULT_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End']);
 function moveBetweenResults(event: ReactKeyboardEvent<HTMLElement>) {
   const target = event.target as HTMLElement;
   if (!RESULT_KEYS.has(event.key) || !target.classList.contains('recall-hit')) return;
+  if (
+    event.defaultPrevented ||
+    event.nativeEvent.isComposing ||
+    event.keyCode === 229 ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey
+  )
+    return;
   const hits = [...event.currentTarget.querySelectorAll<HTMLElement>('.recall-hit')];
   const at = hits.indexOf(target);
   if (at === 0 && event.key === 'ArrowUp') {
@@ -574,6 +584,8 @@ export function Recall({
     function onEscape(event: KeyboardEvent) {
       if (event.key !== 'Escape') return;
       event.stopPropagation();
+      // Keep the drawer open too while Escape dismisses an input method.
+      if (event.isComposing || event.keyCode === 229) return;
       const active = document.activeElement;
       const inside = !active || active === document.body || filterPanel.current?.contains(active);
       setFiltersOpen(false);
@@ -906,6 +918,7 @@ export function Recall({
               if (
                 event.key !== 'Enter' ||
                 event.nativeEvent.isComposing ||
+                event.keyCode === 229 ||
                 pending ||
                 invalid ||
                 searchError

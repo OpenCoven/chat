@@ -107,6 +107,8 @@ for (const width of [1440, 900, 480]) {
       await expect(search).toBeFocused();
       // A filter shows as a removable chip; Clear all removes it and the words.
       await page.getByRole('button', { name: 'Filters', exact: true }).click();
+      await search.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
+      await expect(page.getByRole('group', { name: 'Filters', exact: true })).toBeVisible();
       await page.getByRole('button', { name: 'Today', exact: true }).click();
       await expect(page.getByLabel('From', { exact: true })).toHaveValue(/^[0-9]{4}-/);
       await page.screenshot({ path: info.outputPath('today.png') });
