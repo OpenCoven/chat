@@ -505,6 +505,9 @@ mod tests {
         for text in [
             "",
             "coven v0.5.2",
+            "coven v0.5.4",
+            "coven v0.5.5-rc.1",
+            "coven v0.5.5-dirty",
             "coven v0.5.3-dirty",
             "coven v0.5.3-rc.1",
             "coven v9.9.9",

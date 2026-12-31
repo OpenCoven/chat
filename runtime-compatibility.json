@@ -5,7 +5,8 @@
   "recommended": "0.5.3",
   "minimum": "0.5.3",
   "qualified": [
-    "0.5.3"
+    "0.5.3",
+    "0.5.5"
   ],
   "incompatible": [
     "0.5.1",
@@ -81,6 +82,11 @@
       "commit": "f3b069537dcedd410b6b59ac037b50bacc1ba45a",
       "threads": "9484d5b65e1fbac695c293858e10635521fe819f",
       "engineDefault": "0.9.3"
+    },
+    "0.5.5": {
+      "commit": "db1430e981ae210ff166f88afd8193b8d279f748",
+      "threads": "5a4f2321419b079ce97f822b7ed3bf97d7b25017",
+      "engineDefault": "0.9.4"
     }
   }
 }

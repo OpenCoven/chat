@@ -140,6 +140,15 @@ export function verifySource(m, version, { commit, cargo, models, engine, engine
   }
 }
 
+// npm and GitHub publish independently. Selection must cover both channels,
+// while setup must still verify the exact archive it will download.
+export function verifyDistribution(m, channel, version) {
+  assert.ok(
+    m.qualified.includes(version) && !m.incompatible.includes(version),
+    `${channel} distributes unqualified Coven ${version}. Check setup and active conversations with its daemon before releasing Chat.`,
+  );
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const m = JSON.parse(read('runtime-compatibility.json'));
   syncPins(m, process.argv.includes('--write'));
@@ -151,22 +160,18 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         }),
       );
     const latest = release('coven', 'latest');
-    if (latest.tag_name !== `v${m.recommended}`) {
-      console.error(
-        'Review this release before promotion. Verify the migration boundary and packaged conversations on all targets.',
-      );
-      console.error(
-        JSON.stringify(
-          {
-            candidate: latest.tag_name,
-            assets: latest.assets.map(({ name, size, digest }) => ({ name, size, digest })),
-          },
-          null,
-          2,
-        ),
-      );
-    }
-    verifyRelease(m, 'cli', latest);
+    assert.match(latest.tag_name, /^v/);
+    verifyDistribution(m, 'GitHub', latest.tag_name.slice(1));
+    const npm = await fetch('https://registry.npmjs.org/@opencoven%2fcli/latest', {
+      signal: AbortSignal.timeout(30_000),
+    });
+    assert.ok(npm.ok, `npm registry returned ${npm.status}`);
+    const published = await npm.json();
+    assert.equal(published.name, '@opencoven/cli');
+    verifyDistribution(m, 'npm', published.version);
+    const pinned =
+      latest.tag_name === `v${m.recommended}` ? latest : release('coven', `tags/v${m.recommended}`);
+    verifyRelease(m, 'cli', pinned);
     verifyRelease(m, 'engine', release('coven-code', `tags/v${m.engine.chatMinimum}`));
     for (const version of m.qualified) {
       const source = m.reviewedSources[version];

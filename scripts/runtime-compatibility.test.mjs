@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { syncPins, validate, verifyRelease, verifySource } from './runtime-compatibility.mjs';
+import {
+  syncPins,
+  validate,
+  verifyDistribution,
+  verifyRelease,
+  verifySource,
+} from './runtime-compatibility.mjs';
 
 const policy = JSON.parse(readFileSync('runtime-compatibility.json', 'utf8'));
 test('offline policy agrees with both installers', () => syncPins(policy));
@@ -97,5 +103,15 @@ test('only the historical Windows app inherits the managed CLI prefix', async ()
     const old = historicalWindowsEnv(env, 'D:\\Managed Runtime\\coven.exe');
     assert.deepEqual(old, { ...env, [key]: 'D:\\Managed Runtime;C:\\Windows' });
     assert.equal(env[key], 'C:\\Windows');
+  }
+});
+
+test('a newer reviewed npm CLI can coexist with the managed GitHub release', () => {
+  verifyDistribution(policy, 'GitHub', policy.recommended);
+  verifyDistribution(policy, 'npm', '0.5.5');
+  for (const channel of ['npm', 'GitHub']) {
+    for (const version of ['0.5.2', '0.5.5-rc.1', '99.0.0', undefined]) {
+      assert.throws(() => verifyDistribution(policy, channel, version), /unqualified/);
+    }
   }
 });
