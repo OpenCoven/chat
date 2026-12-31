@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScreenChannel, ScreenRelay } from '../lib/screen-relay';
 import {
   activityCounts,
@@ -1383,6 +1383,54 @@ describe('familiar list keyboard navigation', () => {
     fireEvent.change(search, { target: { value: 'zzz' } });
     fireEvent.keyDown(search, { key: 'Enter' });
     expect(props.onFamiliar).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('after a chat is deleted', () => {
+  // jsdom has no modal dialogs.
+  const proto = HTMLDialogElement.prototype as unknown as Record<string, unknown>;
+  beforeEach(() => {
+    proto.showModal = function showModal(this: HTMLDialogElement) {
+      this.open = true;
+    };
+    proto.close = function close(this: HTMLDialogElement) {
+      this.open = false;
+    };
+  });
+  afterEach(() => {
+    delete proto.showModal;
+    delete proto.close;
+  });
+  const chat = () => ({
+    ...layoutProps(),
+    ready: true,
+    connected: true,
+    familiarId: 'nova',
+    familiars: [{ id: 'nova', name: 'Nova' }],
+    sessionId: 'chat',
+    sessions: [{ id: 'chat', title: 'Chat', projectRoot: '/p' }],
+    onLifecycle: vi.fn(),
+  });
+
+  it('moves the keyboard to the composer, not out of the window', () => {
+    const all = chat();
+    const view = render(<ChatLayout {...all} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete from Chat' }));
+    expect(all.onLifecycle).toHaveBeenCalledWith('deleted');
+    view.rerender(<ChatLayout {...all} lifecycleBusy />);
+    view.rerender(<ChatLayout {...all} sessions={[]} sessionId="" messages={[]} />);
+    expect(screen.getByRole('textbox', { name: /^Message / })).toHaveFocus();
+  });
+
+  it('leaves the keyboard in the dialog when Coven refuses', () => {
+    const all = chat();
+    const view = render(<ChatLayout {...all} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete from Chat' }));
+    view.rerender(<ChatLayout {...all} lifecycleBusy />);
+    view.rerender(<ChatLayout {...all} error="Coven is busy." />);
+    expect(screen.getByRole('button', { name: 'Keep chat' })).toHaveFocus();
   });
 });
 

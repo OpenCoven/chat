@@ -1690,6 +1690,18 @@ export function ChatLayout(props: ChatLayoutProps) {
     composerRef.current?.focus();
     setComposerFocus(null);
   }, [composerFocus, props.familiarId, composerDisabled, unavailableReason]);
+  // Deleting removes the dialog and the button that opened it, so the keyboard
+  // needs somewhere to go: the composer, or the panel when it covers the composer.
+  const deleting = useRef('');
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the end of the change counts.
+  useEffect(() => {
+    if (props.lifecycleBusy || !deleting.current) return;
+    const deleted = deleting.current !== props.sessionId;
+    deleting.current = '';
+    if (!deleted) return;
+    if (scrim) inspectorRef.current?.querySelector<HTMLButtonElement>('.fr-tabs button')?.focus();
+    else setComposerFocus({ id: props.familiarId, from: props.familiarId, n: 0 });
+  }, [props.lifecycleBusy]);
   const mentionCompletion = useMentionCompletion({
     familiars: props.familiars,
     familiarId: props.familiarId,
@@ -3267,7 +3279,10 @@ export function ChatLayout(props: ChatLayoutProps) {
                         }
                         pending={Boolean(props.lifecycleBusy)}
                         error={props.error}
-                        onChange={props.onLifecycle}
+                        onChange={(next) => {
+                          deleting.current = next === 'deleted' ? session.id : '';
+                          props.onLifecycle?.(next);
+                        }}
                       />
                     )}
                     <FamButton
