@@ -202,3 +202,17 @@ it.each(['\r\n', '\r', '\n'])('keeps a truncated call out of the next paragraph 
     { kind: 'tool', name: 'Edit', args },
   ]);
 });
+
+it('does not let a later closing parenthesis hide the next standalone activity', () => {
+  expect(segmentToolCalls('⚒ Read(one\n⚒ Read(two)\nLater)')).toEqual([
+    { kind: 'tool', name: 'Read', args: 'one' },
+    { kind: 'tool', name: 'Read', args: 'two' },
+    { kind: 'text', text: '\nLater)' },
+  ]);
+});
+
+it('keeps a run of incomplete summaries separate as a reply streams', () => {
+  const parts = segmentToolCalls('⚒ Read(file\n'.repeat(2000));
+  expect(parts).toHaveLength(2000);
+  expect(parts.at(-1)).toEqual({ kind: 'tool', name: 'Read', args: 'file' });
+});

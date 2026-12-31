@@ -9,6 +9,7 @@ export type MessageSegment =
   | Readonly<{ kind: 'tool'; name: string; args: string }>;
 
 const MARKER = /[⚒✶✳][\uFE0E\uFE0F]?[^\S\r\n]*([A-Za-z][\w.-]*)\(/gu;
+const NEXT_MARKER = new RegExp(MARKER.source, 'uy');
 const HAS_MARKER = /[⚒✶✳]/u;
 // A closing fence uses the opener's character, at least as many times,
 // followed only by spaces or tabs. Leave the line break in the prose.
@@ -67,6 +68,12 @@ function scanClosingParen(
       if (char === '\\' && quote === '"') index += 1;
       else if (char === quote) quote = null;
       continue;
+    }
+    // A new unquoted summary ends a truncated one. Avoid rescanning the
+    // rest of a streaming reply for every unfinished call.
+    if (depth === 1 && (char === '⚒' || char === '✶' || char === '✳')) {
+      NEXT_MARKER.lastIndex = index;
+      if (NEXT_MARKER.test(text)) return -1;
     }
     if (quoting && (char === '"' || char === "'")) quote = char;
     else if (char === '(') depth += 1;
