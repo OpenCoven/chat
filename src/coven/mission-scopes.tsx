@@ -59,7 +59,8 @@ type Props = {
 export function MissionScopes({ familiarId, name, project, scopes, onChange, missions }: Props) {
   const id = useId();
   const [open, setOpen] = useState(false);
-  const [folder, setFolder] = useState('');
+  const [location, setLocation] = useState({ folder: '' });
+  const { folder } = location;
   const [listing, setListing] = useState<ReadableFolder>();
   const [error, setError] = useState('');
   const [typed, setTyped] = useState('');
@@ -72,7 +73,7 @@ export function MissionScopes({ familiarId, name, project, scopes, onChange, mis
     setListing(undefined);
     setError('');
     void missions
-      .readable(familiarId, project, folder)
+      .readable(familiarId, project, location.folder)
       .then((value) => {
         if (alive) setListing(value);
       })
@@ -82,7 +83,7 @@ export function MissionScopes({ familiarId, name, project, scopes, onChange, mis
     return () => {
       alive = false;
     };
-  }, [open, familiarId, project, folder, missions]);
+  }, [open, familiarId, project, location, missions]);
 
   const has = (path: string) => scopes.some((scope) => scope.path === path);
   const full = scopes.length >= SCOPE_LIMIT;
@@ -99,7 +100,7 @@ export function MissionScopes({ familiarId, name, project, scopes, onChange, mis
     requestAnimationFrame(() => document.getElementById(`${id}-choose`)?.focus());
   }
   function go(next: string) {
-    setFolder(next);
+    setLocation({ folder: next });
     browser.current?.focus();
   }
   function addTyped(recursive: boolean) {
@@ -173,7 +174,12 @@ export function MissionScopes({ familiarId, name, project, scopes, onChange, mis
             </span>
           </div>
           {error ? (
-            <output className="fr-field-hint">{error}</output>
+            <div>
+              <output className="fr-field-hint">{error}</output>
+              <FamButton size="sm" onClick={() => go(folder)}>
+                Retry listing
+              </FamButton>
+            </div>
           ) : !listing ? (
             <ThinkingIndicator label="Listing files…" />
           ) : listing.entries.length === 0 ? (
