@@ -148,6 +148,11 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
       }
     }
   }
+  function dismiss() {
+    // Settings is inert until the nested dialog leaves the top layer.
+    dialog.current?.close?.();
+    close();
+  }
   return (
     <Dialog
       ref={dialog}
@@ -155,7 +160,7 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
       aria-labelledby="companion-title"
       onCancel={(event) => {
         event.preventDefault();
-        close();
+        dismiss();
       }}
     >
       <DialogHeader
@@ -163,7 +168,7 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
         titleId="companion-title"
         description="Chat with your familiars from your iPhone. Keep this Mac awake with Chat running, on the same local network or tailnet."
         closeLabel="Close companion"
-        onClose={close}
+        onClose={dismiss}
       />
       <DialogBody>
         {(currentStatus?.tailscaleAvailable || tailscale) && (
