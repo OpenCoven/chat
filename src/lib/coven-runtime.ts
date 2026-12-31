@@ -21,6 +21,8 @@ export type CovenFamiliar = {
   description?: string;
   emoji?: string;
   workspace?: string;
+  order?: string;
+  pronouns?: string;
   avatarUrl?: string;
   projectAccess?: readonly CovenProjectAccess[];
   /** The host could not read the project registry or grants; access is unknown. */
@@ -285,6 +287,8 @@ function familiar(value: unknown): value is CovenFamiliar {
             (project.access === 'read' || project.access === 'write'),
         ))) &&
     (value.projectAccessUnavailable === undefined || value.projectAccessUnavailable === true) &&
+    optionalText(value.order) &&
+    optionalText(value.pronouns) &&
     (value.avatarUrl === undefined ||
       (typeof value.avatarUrl === 'string' &&
         value.avatarUrl.length <= 256 * 1024 &&

@@ -282,7 +282,7 @@ fn require_id(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn normalize_path(value: &str, home: &Path) -> Option<PathBuf> {
+pub(super) fn normalize_path(value: &str, home: &Path) -> Option<PathBuf> {
     // Windows verbatim prefixes require backslashes; converting them to //?/
     // changes their meaning before either metadata or project roots are read.
     #[cfg(windows)]
@@ -449,7 +449,7 @@ fn read_store_with<T: DeserializeOwned>(
 }
 
 #[cfg(unix)]
-fn open_metadata(path: &Path) -> io::Result<File> {
+pub(super) fn open_metadata(path: &Path) -> io::Result<File> {
     use std::{
         ffi::CString,
         os::{
@@ -504,7 +504,7 @@ pub(crate) fn open_metadata(path: &Path) -> io::Result<File> {
 }
 
 #[cfg(not(any(unix, windows)))]
-fn open_metadata(path: &Path) -> io::Result<File> {
+pub(super) fn open_metadata(path: &Path) -> io::Result<File> {
     std::fs::symlink_metadata(path)?;
     Err(io::Error::new(
         io::ErrorKind::Unsupported,

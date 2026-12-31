@@ -53,6 +53,7 @@ jiff = "=0.2.35"
 tempfile = "=3.27.0"
 time = { version = "=0.3.55", features = ["formatting"] }
 tokio-rustls = "=0.26.5"
+toml = "=0.9.12"
 hmac = "=0.12.1"
 hpke = { version = "=0.14.0", default-features = false, features = ["aes", "alloc", "x25519"] }
 image = { version = "=0.25.9", default-features = false, features = ["jpeg", "png"] }
