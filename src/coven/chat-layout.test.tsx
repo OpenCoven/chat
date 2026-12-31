@@ -2489,6 +2489,13 @@ describe('familiar rows for screen readers (#808)', () => {
 });
 
 describe('sidebar filter', () => {
+  it('finds canonical equivalents without dropping meaningful accents', () => {
+    const item = { id: 'a', name: 'Renée', description: 'Cafe\u0301' };
+    expect(matchesFamiliar(item, 'RENE\u0301E')).toBe(true);
+    expect(matchesFamiliar(item, 'CAFÉ')).toBe(true);
+    expect(matchesFamiliar(item, 'Renee')).toBe(false);
+  });
+
   it('matches name, identity, or purpose without regard to case', () => {
     const item = { id: 'fam-astra-01', name: 'Astra', description: 'Reviews pull requests.' };
     expect(matchesFamiliar(item, '')).toBe(true);
