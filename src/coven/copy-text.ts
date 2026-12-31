@@ -28,6 +28,10 @@ export async function copyText(
   host.style.left = '0';
   host.style.opacity = '0';
   const active = document.activeElement;
+  const selection = document.getSelection();
+  const ranges = selection
+    ? Array.from({ length: selection.rangeCount }, (_, i) => selection.getRangeAt(i).cloneRange())
+    : [];
   // An open modal leaves the rest of the page inert, so the copy target joins
   // the dialog the reader is in. The command copies whatever is selected, so
   // unless the target holds focus and all of its text, nothing true was copied.
@@ -46,6 +50,16 @@ export async function copyText(
     return false;
   } finally {
     host.remove();
-    if (active instanceof HTMLElement) active.focus();
+    if (active instanceof HTMLElement && active.isConnected) active.focus({ preventScroll: true });
+    if (
+      selection &&
+      ranges.length &&
+      !(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)
+    ) {
+      selection.removeAllRanges();
+      for (const range of ranges) {
+        if (range.commonAncestorContainer.isConnected) selection.addRange(range);
+      }
+    }
   }
 }
