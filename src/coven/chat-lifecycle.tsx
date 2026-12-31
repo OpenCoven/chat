@@ -94,7 +94,9 @@ export function ChatLifecycleActions({
         ref={dialog}
         className="coven-delete-dialog"
         aria-labelledby="coven-delete-title"
-        aria-describedby="coven-delete-description"
+        aria-describedby={
+          title ? 'coven-delete-chat coven-delete-description' : 'coven-delete-description'
+        }
         onClose={() => {
           setConfirming(false);
           trigger.current?.focus();
@@ -124,6 +126,7 @@ export function ChatLifecycleActions({
           title="Delete chat from this app?"
           titleId="coven-delete-title"
           description={title}
+          descriptionId="coven-delete-chat"
         />
         <DialogBody>
           <p id="coven-delete-description">
