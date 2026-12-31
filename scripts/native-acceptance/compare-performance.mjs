@@ -46,6 +46,20 @@ function validate(profile, index, side) {
   for (const [i, stage] of stages.entries()) {
     const r = profile.rows[i];
     if (r?.stage !== stage || !Number.isFinite(r.ms) || r.ms < 0) return 'invalid timing or stage';
+    if (r.native !== undefined) return 'instrumented launch';
+    if (
+      (stage === 'startup' || stage === 'reopen') &&
+      [
+        'readyMs',
+        'verifiedMs',
+        'listed',
+        'turn',
+        'fixtureMs',
+        'sendToFixtureMs',
+        'emissionToVisibleMs',
+      ].some((key) => r[key] !== undefined)
+    )
+      return 'send data on launch';
     if (!Number.isSafeInteger(r.processes) || r.processes < 1) return 'launch budget';
     if (stage === 'fresh' || stage === 'resumed') {
       if (typeof r.listed !== 'boolean') return 'listing';

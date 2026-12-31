@@ -166,3 +166,12 @@ test(
     assert.equal(left, false);
   },
 );
+test('excludes diagnostic launches and send-only metrics on launch rows', () => {
+  for (const key of ['native', 'readyMs', 'verifiedMs', 'listed', 'turn', 'fixtureMs']) {
+    const b = run(1);
+    b.profiles[0].rows[10][key] = key === 'native' ? { spans: [] } : 0;
+    const report = compare(run(0), b);
+    assert.equal(report.invalid.length, 1);
+    assert.equal(report.metrics['startup.ms'].baseline.n, 1);
+  }
+});
