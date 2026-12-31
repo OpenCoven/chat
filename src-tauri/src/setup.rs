@@ -1117,6 +1117,13 @@ esac
     }
 
     #[test]
+    fn newer_reviewed_cli_still_requires_run_budgets() {
+        let version = Some("coven v0.5.5 (engine coven-code 0.9.4, pinned 0.9.4)");
+        assert_eq!(coven_report(true, None, version)["ok"], true);
+        assert_eq!(coven_report(false, None, version)["ok"], false);
+    }
+
+    #[test]
     fn prior_pin_needs_update_even_when_it_supports_budgets() {
         assert_eq!(coven_report(true, None, Some("coven v0.5.1"))["ok"], false);
         assert_eq!(coven_report(true, None, Some("coven v0.5.2"))["ok"], false);

@@ -3,7 +3,7 @@
 // (#1046). The lane scripts install Chat and start this file in place of run.mjs
 // when LANE_DRIVER names it. The question is what happens to someone who keeps
 // this Chat release after the new Coven comes out: Chat has to go on using its
-// own qualified copy, refuse the newer daemon without losing anything, and open
+// own qualified copy, keep sending through a daemon upgrade, and open
 // a database the newer Coven has already changed.
 //
 //   CANDIDATE_COVEN=<folder with the coven executable> \
@@ -25,6 +25,7 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  renameSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer, request } from 'node:http';
@@ -86,7 +87,7 @@ const FAMILIARS = ['Astra', 'Sage'];
 const TERMINAL = 'Finch';
 const NEW_STORE = 'Lark';
 const FRAME = { x: 40, y: 80, w: 1400, h: 820 };
-const REFUSED = /running Coven daemon is incompatible with Chat/i;
+let acceptsCandidate = false;
 const candidateVersion = new RegExp(CANDIDATE_VERSION.replaceAll('.', '\\.'));
 const EXE = PLATFORM === 'windows' ? 'coven.exe' : 'coven';
 const marker = () => `proof-${randomBytes(12).toString('hex')}`;
@@ -552,7 +553,15 @@ async function setupOffline(row) {
   row.check('the terminal finds the candidate', candidateVersion.test(facts.candidate.version));
   row.expect('Chat has no Coven of its own yet', existsSync(managed()), false);
   await open(offline);
-  const text = await setupScreen(/Chat supports Coven/, 'the unsupported version message');
+  const text = await setupScreen(/Chat supports Coven|Coven executable/, 'the Coven setup result');
+  acceptsCandidate = !text.includes('Chat supports Coven');
+  if (acceptsCandidate) {
+    row.expect('Chat accepts the terminal CLI', await lane.app.count('heading', 'Coven (done)'), 1);
+    row.expect('no CLI repair', await lane.app.count('button', 'Update Coven'), 0);
+    await lane.app.one('button', 'Install the engine');
+    row.check('Chat quit normally', await quit());
+    return;
+  }
   lane.save('setup-offline-tree.txt', outline(await lane.app.snapshot()).join('\n'));
   shot('setup-offline');
   row.check(`setup names Coven ${CANDIDATE_VERSION}`, candidateVersion.test(text), text);
@@ -592,19 +601,31 @@ async function setupOffline(row) {
 }
 
 async function setup(row) {
-  await open();
-  await setupScreen(/Chat supports Coven/, 'the unsupported version message');
-  await lane.app.click(await lane.app.one('button', 'Update Coven'));
-  await until(
-    'Coven, then its engine',
-    async () => {
-      const failed = (await alerts()).find((alert) => /fail|couldn|could not|error/i.test(alert));
-      if (failed) throw new Error(`Setup reported: ${failed}`);
-      return lane.app.count('heading', 'Coven engine (done)');
-    },
-    20 * 60_000,
-    2_000,
-  );
+  // When the published app already accepts the candidate, simulate a clean
+  // installation to exercise the managed CLI alongside it in subsequent rows.
+  const parked = `${candidate}.parked`;
+  if (acceptsCandidate) renameSync(candidate, parked);
+  try {
+    await open();
+    if (acceptsCandidate) {
+      await lane.app.click(await lane.app.one('button', 'Install Coven', { timeout: 90_000 }));
+    } else {
+      await setupScreen(/Chat supports Coven/, 'the unsupported version message');
+      await lane.app.click(await lane.app.one('button', 'Update Coven'));
+    }
+    await until(
+      'Coven, then its engine',
+      async () => {
+        const failed = (await alerts()).find((alert) => /fail|couldn|could not|error/i.test(alert));
+        if (failed) throw new Error(`Setup reported: ${failed}`);
+        return lane.app.count('heading', 'Coven engine (done)');
+      },
+      20 * 60_000,
+      2_000,
+    );
+  } finally {
+    if (acceptsCandidate) renameSync(parked, candidate);
+  }
   const name = await lane.app.one('textbox', 'Familiar name');
   await lane.app.click(name);
   await lane.app.type(FAMILIARS[0]);
@@ -674,44 +695,12 @@ async function migrate(row) {
 
 async function daemon(row) {
   await open();
-  const refusal = async () =>
-    until(
-      'the daemon refusal',
-      async () => (await alerts()).find((alert) => REFUSED.test(alert)),
-      90_000,
-      1_000,
-    );
-  const message = await refusal();
-  lane.save('daemon-refused-tree.txt', outline(await lane.app.snapshot()).join('\n'));
-  shot('daemon-refused');
-  row.note('message', message);
-  row.check('it names the version to use', message.includes(`Coven ${recommended}`));
-  row.check('it says to finish active sessions', /Finish active sessions/.test(message));
-  row.check('it says to keep existing data', /Keep your existing data/.test(message));
-  row.expect('Continue to Chat', await lane.app.count('button', 'Continue to Chat'), 0);
-  row.expect('Install or update buttons', await lane.app.count('button', /^(Install|Update) /), 0);
-  row.expect('message boxes', await composers(), 0);
-  const { text, details } = await versionDetails();
-  row.note('copied version details', details);
-  row.expect('daemon check', details.daemonCheck, 'blocked');
-  row.expect('Chat still selects its own copy', details.source, 'managed');
-  row.check(
-    'it points at the daemon',
-    /Check the running Coven daemon before continuing/.test(text),
-  );
-  await lane.app.click(await lane.app.one('button', 'Check again'));
-  await sleep(3_000);
-  await refusal();
-  row.expect('message boxes after checking again', await composers(), 0);
-  checkStore(row, 'while refused', populated);
-
-  // What the message asks for: the same daemon, restarted by the version Chat supports.
-  row.note('restart', must(managed(), ['daemon', 'restart']).trim());
-  row.note('daemon', await daemonHealth());
-  checkStore(row, `after the ${recommended} daemon returned`, populated);
-  await lane.app.click(await lane.app.one('button', 'Check again'));
   await chatScreen();
-  shot('daemon-recovered');
+  const { details } = await aboutDetails();
+  row.expect('daemon check', details.daemonCheck, 'clear');
+  row.expect('Chat still selects its own copy', details.source, 'managed');
+  checkStore(row, 'while the candidate daemon is running', populated);
+  shot('daemon-ready');
 }
 
 async function continuity(row) {
@@ -747,41 +736,18 @@ async function continuity(row) {
 
 async function openChat(row) {
   const [name] = FAMILIARS;
+  must(managed(), ['daemon', 'restart']);
   await select(name);
+  const before = marker();
+  await remember(name, before);
   must(candidate, ['daemon', 'restart']);
   row.note('daemon', await daemonHealth());
-  const before = logged().length;
+  await recall(name, before);
   const next = marker();
-  const text = `[[remember]] ${next}`;
-  await lane.app.click(await lane.composer(name));
-  await lane.app.type(text);
-  await lane.app.click(await lane.app.one('button', 'Send'));
-  const message = await until(
-    'the refusal in the open chat',
-    async () => (await alerts()).find((alert) => REFUSED.test(alert)),
-    60_000,
-    500,
-  );
-  shot('open-chat-refused');
-  row.note('message', message);
-  row.expect('model requests while refused', logged().length - before, 0);
-  const retry = await lane.app.one('button', 'Check again', { timeout: 30_000 });
-  // Without a usable Coven the message box is named "Message", with no familiar.
-  const locked = await lane.app.one('textbox', 'Message', { timeout: 30_000 });
-  row.expect('the unsent message while refused', String(locked.value ?? ''), text);
-  must(managed(), ['daemon', 'restart']);
-  row.note('daemon', await daemonHealth());
-  // What the message asks for. The message that wasn't sent must still be there to send.
-  await lane.app.click(retry);
-  await lane.idle();
-  row.expect('the unsent message after checking again', await lane.composerValue(name), text);
-  const count = tokens('remember');
-  await lane.app.click(await lane.app.one('button', 'Send'));
-  await until('the resent message', () => tokens('remember') > count, 90_000, 500);
-  await lane.idle();
+  await remember(name, next);
   await recall(name, next);
   row.expect('the same conversation', conversation(name).group, saved[name].group);
-  shot('open-chat-recovered');
+  shot('open-chat-continued');
 }
 
 async function alternate(row) {
@@ -946,7 +912,7 @@ async function drive() {
   const filled = await run('populate', `Chats saved with Coven ${recommended}`, populate);
   if (filled.status !== 'observed') throw new Error('No saved chats; the other rows need them.');
   await run('migrate', 'The newer Coven opens those chats', migrate);
-  await run('daemon', 'Chat refuses the newer daemon, then recovers', daemon);
+  await run('daemon', 'Chat opens with the newer daemon', daemon);
   await run('continuity', 'Chats continue, and again after a restart', continuity);
   await run('open-chat', 'The daemon changes while Chat is open', openChat);
   await run('alternate', 'Both versions write to the same database', alternate);
