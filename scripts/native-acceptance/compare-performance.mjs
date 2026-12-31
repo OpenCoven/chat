@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const stages = ['startup', 'fresh', ...Array(8).fill('resumed'), 'reopen'];
+const launchMetrics = ['windowMs', 'textboxMs', 'composerMs'];
+const phases = ['sendToFixtureMs', 'fixtureMs', 'emissionToVisibleMs'];
 const limits = { startup: 19, fresh: 14, resumed: 14, reopen: 22 };
 
 export function stats(values) {
@@ -46,8 +48,43 @@ function validate(profile, index, side) {
   for (const [i, stage] of stages.entries()) {
     const r = profile.rows[i];
     if (r?.stage !== stage || !Number.isFinite(r.ms) || r.ms < 0) return 'invalid timing or stage';
+    if (launchMetrics.some((key) => r[key] !== undefined)) {
+      if (stage !== 'startup' && stage !== 'reopen') return 'launch data on send';
+      if (
+        !launchMetrics.every((key) => Number.isFinite(r[key])) ||
+        !(
+          0 <= r.windowMs &&
+          r.windowMs <= r.textboxMs &&
+          r.textboxMs <= r.composerMs &&
+          r.composerMs <= r.ms
+        )
+      )
+        return 'invalid launch milestones';
+    }
+    if (r.native !== undefined) return 'instrumented launch';
+    if (
+      (stage === 'startup' || stage === 'reopen') &&
+      [
+        'readyMs',
+        'verifiedMs',
+        'listed',
+        'turn',
+        'fixtureMs',
+        'sendToFixtureMs',
+        'emissionToVisibleMs',
+      ].some((key) => r[key] !== undefined)
+    )
+      return 'send data on launch';
     if (!Number.isSafeInteger(r.processes) || r.processes < 1) return 'launch budget';
     if (stage === 'fresh' || stage === 'resumed') {
+      if (r.turn !== undefined || phases.some((key) => r[key] !== undefined)) {
+        if (r.turn !== i - 1) return 'wrong fixture turn';
+        if (phases.some((key) => !Number.isFinite(r[key]) || r[key] < 0))
+          return 'invalid fixture timing';
+        const total = phases.reduce((sum, key) => sum + r[key], 0);
+        // The observer subtracts fractional monotonic times. Tolerate sub-microsecond rounding.
+        if (Math.abs(total - r.ms) > 0.001) return 'inconsistent fixture total';
+      }
       if (typeof r.listed !== 'boolean') return 'listing';
       if (!Number.isFinite(r.readyMs) || r.readyMs < r.ms) return 'invalid readiness';
       if (
@@ -83,6 +120,22 @@ export function compare(a, b) {
       right = b.profiles[i];
     const baseline = validate(left, i, 0),
       candidate = validate(right, i, 1);
+    if (
+      !baseline &&
+      !candidate &&
+      left.rows.some((row, j) =>
+        ['verifiedMs', 'turn', 'windowMs'].some(
+          (key) => (row[key] === undefined) !== (right.rows[j][key] === undefined),
+        ),
+      )
+    ) {
+      invalid.push({
+        pair: i + 1,
+        baseline: 'different metric coverage',
+        candidate: 'different metric coverage',
+      });
+      continue;
+    }
     if (baseline || candidate) {
       invalid.push({
         pair: i + 1,
@@ -109,12 +162,14 @@ export function compare(a, b) {
             listed: row.listed,
           });
       }
-      for (const metric of ['ms', 'processes', 'readyMs', 'verifiedMs']) {
-        assert.equal(
-          x[metric] === undefined,
-          y[metric] === undefined,
-          'Inconsistent metric coverage',
-        );
+      for (const metric of [
+        'ms',
+        'processes',
+        'readyMs',
+        'verifiedMs',
+        ...phases,
+        ...launchMetrics,
+      ]) {
         if (x[metric] !== undefined) add(stage + '.' + metric, x[metric], y[metric]);
       }
       if (x.readyMs !== undefined)
