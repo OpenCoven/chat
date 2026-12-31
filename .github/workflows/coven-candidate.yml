@@ -122,7 +122,7 @@ jobs:
           done
           cd "$RUNNER_TEMP/coven"
           ./coven --version | tee version.txt
-          grep -F "$COVEN_VERSION" version.txt
+          test "$(awk 'NR == 1 {print $1, $2}' version.txt)" = "coven v$COVEN_VERSION"
           { echo "commit $COVEN_COMMIT"; rustc --version; echo "$ImageOS $ImageVersion"; } | tee build.txt
           if [[ "$RUNNER_OS" == Linux ]]; then
             echo "needs $(objdump -T coven | grep -v ' w ' | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)" | tee -a build.txt
@@ -180,9 +180,15 @@ jobs:
         run: |
           set -euo pipefail
           { echo "CANDIDATE_VERSION=$COVEN_VERSION"; echo "CANDIDATE_COMMIT=$COVEN_COMMIT"; } >> "$GITHUB_ENV"
-          grep -qx "commit $COVEN_COMMIT" coven-candidate/build.txt
+          # Multiple release tags can point at the same source. Also check the
+          # version printed by the actual build before spending time on Chat.
+          for dir in coven-candidate coven-compatible; do
+            if [[ "$dir" == coven-compatible && ! -d "$dir" ]]; then continue; fi
+            grep -Fxq "commit $COVEN_COMMIT" "$dir/build.txt"
+            cat "$dir/version.txt"
+            test "$(awk 'NR == 1 {print $1, $2}' "$dir/version.txt")" = "coven v$COVEN_VERSION"
+          done
           if [[ -d coven-compatible ]]; then
-            grep -qx "commit $COVEN_COMMIT" coven-compatible/build.txt
             echo "CANDIDATE_COMPATIBLE=$PWD/coven-compatible" >> "$GITHUB_ENV"
           fi
           cat coven-candidate/build.txt coven-candidate/SHA256SUMS
