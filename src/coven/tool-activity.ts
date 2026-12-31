@@ -8,7 +8,7 @@ export type MessageSegment =
   | Readonly<{ kind: 'text'; text: string }>
   | Readonly<{ kind: 'tool'; name: string; args: string }>;
 
-const MARKER = /[⚒✶✳][\uFE0E\uFE0F]?\s*([A-Za-z][\w.-]*)\(/gu;
+const MARKER = /[⚒✶✳][\uFE0E\uFE0F]?[^\S\r\n]*([A-Za-z][\w.-]*)\(/gu;
 const HAS_MARKER = /[⚒✶✳]/u;
 // A closing fence uses the opener's character, at least as many times,
 // followed only by spaces or tabs. Leave the line break in the prose.
@@ -54,9 +54,14 @@ function scanClosingParen(
   let quote: '"' | "'" | null = null;
   for (let index = openIndex; index < text.length; index += 1) {
     const char = text[index];
-    if (char === '\n' && (quote || text[index + 1] === '\n')) {
-      // A summary never spans a paragraph break, so any later `)` is prose.
-      return quote ? 'unterminated-quote' : -1;
+    if (char === '\n' || char === '\r') {
+      if (quote) return 'unterminated-quote';
+      if (char === '\r' && text[index + 1] === '\n') index += 1;
+      // Markdown also permits spaces and tabs on an otherwise blank line.
+      let next = index + 1;
+      while (text[next] === ' ' || text[next] === '\t') next += 1;
+      if (text[next] === '\n' || text[next] === '\r') return -1;
+      continue;
     }
     if (quote) {
       if (char === '\\' && quote === '"') index += 1;
@@ -97,7 +102,7 @@ function segmentProse(text: string, into: MessageSegment[]): void {
     if (close === -1) {
       // A truncated summary never closes; end it at the next marker or line
       // and leave that terminator in place for the next pass.
-      const stop = text.slice(open + 1).search(/[⚒✶✳]|\n/u);
+      const stop = text.slice(open + 1).search(/[⚒✶✳\r\n]/u);
       argsEnd = stop === -1 ? text.length : open + 1 + stop;
       resume = argsEnd;
     } else {

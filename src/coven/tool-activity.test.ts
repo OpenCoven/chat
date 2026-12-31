@@ -188,3 +188,17 @@ describe('tool examples inside Markdown', () => {
     ]);
   });
 });
+
+it.each(['\r\n', '\r', '\n'])('keeps a truncated call out of the next paragraph with %j', (eol) => {
+  const paragraph = [eol, ' \t', eol, 'Continue here)'].join('');
+  expect(segmentToolCalls('⚒ Read(file'.concat(paragraph))).toEqual([
+    { kind: 'tool', name: 'Read', args: 'file' },
+    { kind: 'text', text: paragraph },
+  ]);
+  const text = ['✳', '', 'Read(example)'].join(eol);
+  expect(segmentToolCalls(text)).toEqual([{ kind: 'text', text }]);
+  const args = ['before', 'after'].join(eol);
+  expect(segmentToolCalls(['⚒ Edit(', args, ')'].join(''))).toEqual([
+    { kind: 'tool', name: 'Edit', args },
+  ]);
+});
