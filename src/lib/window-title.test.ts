@@ -41,6 +41,37 @@ describe('setWindowTitle', () => {
     error.mockRestore();
   });
 
+  it.each([true, false])(
+    'applies only the latest queued title after a pending write (failure %s)',
+    async (fail) => {
+      Object.defineProperty(window, '__TAURI_INTERNALS__', { configurable: true, value: {} });
+      let resolve!: () => void;
+      let reject!: (error: Error) => void;
+      const promise = new Promise<void>((done, fail) => {
+        resolve = done;
+        reject = fail;
+      });
+      const pending = { resolve, reject, promise };
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        setTitle.mockReturnValueOnce(pending.promise).mockResolvedValue(undefined);
+        setWindowTitle('First');
+        setWindowTitle('Transient');
+        setWindowTitle('Latest');
+        expect(document.title).toBe('Latest');
+        expect(setTitle).toHaveBeenCalledOnce();
+        if (fail) pending.reject(new Error('Unavailable'));
+        else pending.resolve();
+        await vi.waitFor(() => expect(setTitle).toHaveBeenLastCalledWith('Latest'));
+        expect(setTitle).toHaveBeenCalledTimes(2);
+        expect(log).toHaveBeenCalledTimes(fail ? 1 : 0);
+      } finally {
+        pending.resolve();
+        log.mockRestore();
+      }
+    },
+  );
+
   it('never throws when the host has not described the window', () => {
     Object.defineProperty(window, '__TAURI_INTERNALS__', { configurable: true, value: {} });
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});

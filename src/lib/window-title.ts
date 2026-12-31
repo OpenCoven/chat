@@ -20,6 +20,24 @@ export function windowTitle(familiarName: string | undefined, finished: number):
 
 const logFailure = (failure: unknown) => console.error('Could not set the window title:', failure);
 
+// Keep at most one native write outstanding. Intermediate titles are
+// obsolete as soon as the document switches to a newer one.
+let writing = false;
+let queued: string | undefined;
+async function writeNativeTitle(title: string) {
+  writing = true;
+  try {
+    await getCurrentWindow().setTitle(title);
+  } catch (failure) {
+    logFailure(failure);
+  } finally {
+    writing = false;
+    const next = queued;
+    queued = undefined;
+    if (next !== undefined) void writeNativeTitle(next);
+  }
+}
+
 /**
  * Sets the title on the document and, inside the desktop host, on the native
  * window. The title is cosmetic: a host that refuses it is logged, never
@@ -29,9 +47,6 @@ const logFailure = (failure: unknown) => console.error('Could not set the window
 export const setWindowTitle: SetWindowTitle = (title) => {
   if (typeof document !== 'undefined') document.title = title;
   if (!canUseTauriCommands()) return;
-  try {
-    void getCurrentWindow().setTitle(title).catch(logFailure);
-  } catch (failure) {
-    logFailure(failure);
-  }
+  if (writing) queued = title;
+  else void writeNativeTitle(title);
 };
