@@ -171,7 +171,16 @@ export function ChatApp({
   depthRef.current = depth;
   const [reads, setReads] = useState(0);
   const [runOutputs, setRunOutputs] = useState<
-    Record<string, { events: CovenRunEvent[]; frame?: LiveFrame; error: string; sessionId: string }>
+    Record<
+      string,
+      {
+        events: CovenRunEvent[];
+        frame?: LiveFrame;
+        error: string;
+        sessionId: string;
+        retryable?: boolean;
+      }
+    >
   >({});
   const [status, setStatus] = useState('Checking local Coven...');
   const [available, setAvailable] = useState(false);
@@ -206,9 +215,15 @@ export function ChatApp({
   // Runs that ended while another familiar was shown, until that familiar is
   // opened again: the sidebar row says a reply arrived or the run failed.
   const [finished, setFinished] = useState<Record<string, 'reply' | 'error' | 'unfinished'>>({});
-  // The draft key whose failed run's input is exactly what the composer holds
-  // again, so Try again resends that input and nothing else. Any edit clears it.
-  const [retryKey, setRetryKey] = useState('');
+  // A retry belongs to one failed turn. Its eligibility follows the notice
+  // through a history read and disappears with it on chat replacement.
+  function setRetryable(key: string, retryable: boolean) {
+    setRunOutputs((previous) => {
+      const output = previous[key];
+      if (!output?.error || Boolean(output.retryable) === retryable) return previous;
+      return { ...previous, [key]: { ...output, retryable } };
+    });
+  }
   const draftVersions = useRef<Record<string, number>>({});
   const [reconciling, setReconciling] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -336,7 +351,6 @@ export function ChatApp({
     setSetup(undefined);
     setEvents([]);
     setRunOutputs({});
-    setRetryKey('');
     async function start() {
       let reading = false;
       try {
@@ -451,7 +465,7 @@ export function ChatApp({
         const current = navigationRef.current;
         const head = next.find((item) => item.familiarId === current.familiarId);
         if ((head?.id ?? '') !== current.sessionId) {
-          setRetryKey((key) => (key === draftKey(current) ? '' : key));
+          setRetryable(draftKey(current), false);
           navigateForRead({ ...current, sessionId: head?.id ?? '' });
           return;
         }
@@ -588,7 +602,12 @@ export function ChatApp({
             Object.entries(previous).map(([key, output]) => [
               key,
               output.sessionId === result.session.id
-                ? { sessionId: output.sessionId, error: output.error, events: [] }
+                ? {
+                    sessionId: output.sessionId,
+                    error: output.error,
+                    retryable: Boolean(output.retryable),
+                    events: [],
+                  }
                 : output,
             ]),
           ),
@@ -977,7 +996,7 @@ export function ChatApp({
       settled: false,
     };
     activeRun.current = run;
-    setRetryKey('');
+    setRetryable(key, false);
     const draftVersion = draftVersions.current[key] ?? 0;
     if (!turn.keepsDraft) {
       navigate({ ...current, drafts: { ...current.drafts, [key]: '' } });
@@ -1199,7 +1218,7 @@ export function ChatApp({
           attachmentRef.current = { ...attachmentRef.current, [key]: selectedFiles };
           setAttachments(attachmentRef.current);
           // A draft typed during the run is the reader's, not the failed input.
-          setRetryKey(untouched && !providerInterrupted ? key : '');
+          setRetryable(key, untouched);
         }
         try {
           // Initialization persists the canonical sibling even if the run fails or is cancelled.
@@ -1221,7 +1240,6 @@ export function ChatApp({
                 delete remaining[key];
                 return remaining;
               });
-              setRetryKey('');
             } else ownHead = head?.id ?? '';
             // Read a stopped or failed turn's saved chat before showing it, so the
             // reader keeps the passage and place they had.
@@ -1261,7 +1279,12 @@ export function ChatApp({
                 return output
                   ? {
                       ...previous,
-                      [key]: { sessionId: output.sessionId, error: output.error, events: [] },
+                      [key]: {
+                        sessionId: output.sessionId,
+                        error: output.error,
+                        retryable: Boolean(output.retryable),
+                        events: [],
+                      },
                     }
                   : previous;
               });
@@ -1271,7 +1294,7 @@ export function ChatApp({
         } catch (failure) {
           if (lifetime.current === life) {
             targetLost = true;
-            setRetryKey('');
+            setRetryable(key, false);
             setError(
               `Could not reload chats. Refresh local data in the details panel before sending again. ${errorText(failure)}`,
             );
@@ -1357,7 +1380,7 @@ export function ChatApp({
     if (lifecyclePending.current || selecting.current.has(key)) return;
     const approvedSession = navigationRef.current.sessionId;
     markReading(key, true);
-    setRetryKey('');
+    setRetryable(key, false);
     // Clear the old file notice now. A later success must never dismiss
     // another conversation's notice or a new history error.
     setError((previous) => (typeof previous === 'string' ? '' : previous));
@@ -1614,7 +1637,7 @@ export function ChatApp({
       onRemoveAttachment={(id) => {
         const key = draftKey(navigationRef.current);
         if (activeRun.current || selecting.current.has(key) || lifecyclePending.current) return;
-        setRetryKey('');
+        setRetryable(key, false);
         attachmentRef.current = {
           ...attachmentRef.current,
           [key]: (attachmentRef.current[key] ?? []).filter((file) => file.id !== id),
@@ -1699,7 +1722,7 @@ export function ChatApp({
       !chatUnavailable &&
       !cliArchived &&
       !visibleFiles.some((file) => file.needsReview) &&
-      retryKey === draftKey(navigation)
+      live?.retryable
         ? { onRetry: (options: RunOptions) => void send(options) }
         : {})}
       {...(error || !unavailableError
@@ -1749,7 +1772,7 @@ export function ChatApp({
         const latest = navigationRef.current;
         const key = draftKey(latest);
         draftVersions.current[key] = (draftVersions.current[key] ?? 0) + 1;
-        setRetryKey('');
+        setRetryable(key, false);
         navigate({ ...latest, drafts: { ...latest.drafts, [key]: value } });
       }}
       onEditDraft={(chat, edit) => {
@@ -1766,7 +1789,7 @@ export function ChatApp({
         if (value === null) return false;
         // An edit like any other: a failed send restores nothing over it.
         draftVersions.current[key] = (draftVersions.current[key] ?? 0) + 1;
-        setRetryKey('');
+        setRetryable(key, false);
         navigate({ ...latest, drafts: { ...latest.drafts, [key]: value } });
         return true;
       }}
