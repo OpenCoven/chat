@@ -4,7 +4,12 @@ import { Dialog, DialogBody, DialogFooter, DialogHeader } from '../design/dialog
 import { FamButton } from '../design/familiars-ui';
 import { Notice } from '../design/inspector';
 import { FamiliarAvatar } from './familiar-avatar';
-import { briefBytes, HANDOFF_PROMPT_LIMIT_BYTES, handoffPrompt } from './handoff';
+import {
+  briefBytes,
+  HANDOFF_PROMPT_LIMIT_BYTES,
+  handoffPrompt,
+  handoffSenderName,
+} from './handoff';
 import { closeModal, openModal } from './modal';
 import './handoff-dialog.css';
 
@@ -38,7 +43,12 @@ function displayName(familiar: HandoffFamiliar): string {
  * exact text the receiving familiar will get before it is sent. Chat never
  * writes the brief; the one line it adds is shown in the review.
  */
-export function HandoffDialog({
+export function HandoffDialog(props: HandoffDialogProps) {
+  // Never carry a reviewed brief or recipient into a different sender's chat.
+  return <SenderHandoff key={props.from.id} {...props} />;
+}
+
+function SenderHandoff({
   from,
   familiars,
   initialBrief,
@@ -53,9 +63,15 @@ export function HandoffDialog({
   const titleId = useId();
   const briefId = useId();
   const limitId = useId();
+  const sender = handoffSenderName(from.name) || from.id;
   const candidates = familiars.filter((familiar) => familiar.id !== from.id);
   const receiver = candidates.find((familiar) => familiar.id === to);
+  const unavailable =
+    !receiver && step === 'review'
+      ? 'This familiar is no longer available. Go back and choose another recipient.'
+      : undefined;
   const bytes = briefBytes(brief);
+  const nearLimit = bytes >= HANDOFF_PROMPT_LIMIT_BYTES * 0.8;
   const tooLong = bytes > HANDOFF_PROMPT_LIMIT_BYTES;
   const ready = Boolean(receiver) && brief.trim().length > 0 && !tooLong;
 
@@ -99,18 +115,20 @@ export function HandoffDialog({
             if (ready) setStep('review');
             return;
           }
-          if (!receiver || blocked) return;
+          if (!receiver || blocked || !ready) return;
           onSend(receiver.id, brief);
           close();
         }}
       >
         <DialogHeader
-          title={step === 'choose' ? `Hand off from ${from.name}` : 'Review handoff'}
+          title={step === 'choose' ? `Hand off from ${sender}` : 'Review handoff'}
           titleId={titleId}
           description={
             step === 'choose'
               ? 'Choose a familiar and write a brief. Bring their reply back from Handoffs.'
-              : `This is exactly what ${receiver ? displayName(receiver) : 'they'} will get, in their own chat.`
+              : receiver
+                ? `This is exactly what ${displayName(receiver)} will get, in their own chat.`
+                : 'Your brief is still here.'
           }
         />
         {step === 'choose' ? (
@@ -164,13 +182,14 @@ export function HandoffDialog({
                 value={brief}
                 rows={6}
                 aria-invalid={tooLong || undefined}
-                aria-describedby={tooLong ? limitId : undefined}
+                aria-describedby={nearLimit ? limitId : undefined}
                 onChange={(event) => setBrief(event.target.value)}
                 placeholder="What should they do, and what do they need to know?"
               />
-              {!tooLong && bytes >= HANDOFF_PROMPT_LIMIT_BYTES * 0.8 ? (
-                <output className="fr-field-hint">
-                  {(HANDOFF_PROMPT_LIMIT_BYTES - bytes).toLocaleString('en-US')} bytes left
+              {!tooLong && nearLimit ? (
+                <output id={limitId} className="fr-field-hint">
+                  {(HANDOFF_PROMPT_LIMIT_BYTES - bytes).toLocaleString('en-US')}{' '}
+                  {HANDOFF_PROMPT_LIMIT_BYTES - bytes === 1 ? 'byte' : 'bytes'} left
                 </output>
               ) : null}
               {tooLong ? (
@@ -185,13 +204,14 @@ export function HandoffDialog({
           <DialogBody>
             <dl className="coven-handoff-summary">
               <dt>To</dt>
-              <dd>{receiver ? `${displayName(receiver)} (${receiver.id})` : ''}</dd>
+              <dd>{receiver ? `${displayName(receiver)} (${receiver.id})` : to}</dd>
               <dt>From</dt>
-              <dd>{`${from.name}’s chat`}</dd>
+              <dd>{`${sender}’s chat`}</dd>
             </dl>
             <pre className="coven-handoff-preview" data-handoff-focus tabIndex={-1}>
-              {receiver ? handoffPrompt(from.name, from.id, brief) : ''}
+              {handoffPrompt(from.name, from.id, brief)}
             </pre>
+            {unavailable ? <Notice tone="warning" title={unavailable} role="status" /> : null}
             {blocked ? <Notice tone="warning" title={blocked} role="status" /> : null}
           </DialogBody>
         )}
@@ -210,7 +230,7 @@ export function HandoffDialog({
               <FamButton variant="ghost" onClick={() => setStep('choose')}>
                 Back
               </FamButton>
-              <FamButton variant="primary" type="submit" disabled={Boolean(blocked)}>
+              <FamButton variant="primary" type="submit" disabled={!ready || Boolean(blocked)}>
                 Send handoff
               </FamButton>
             </>
