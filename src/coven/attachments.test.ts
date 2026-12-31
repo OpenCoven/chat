@@ -61,3 +61,22 @@ describe('formatAttachmentSize', () => {
     expect(formatAttachmentSize(MAX_ATTACHMENT_BYTES)).toBe('64 KiB');
   });
 });
+
+it('preflights the entire selection before reading any file', async () => {
+  const first = new File(['first'], 'first.txt');
+  let reads = 0;
+  Object.defineProperty(first, 'arrayBuffer', {
+    value: async () => {
+      reads++;
+      return new ArrayBuffer(0);
+    },
+  });
+  for (const invalid of [
+    file('image.png', new Uint8Array()),
+    file('bad:name.txt', new Uint8Array()),
+    file('large.txt', new Uint8Array(MAX_ATTACHMENT_BYTES + 1)),
+  ]) {
+    await expect(readAttachments([first, invalid])).rejects.toThrow(invalid.name);
+    expect(reads).toBe(0);
+  }
+});
