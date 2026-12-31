@@ -3594,14 +3594,26 @@ describe('dropping files onto the thread', () => {
     expect(p.onAttach).toHaveBeenCalledExactlyOnceWith([file]);
   });
 
-  it('keeps nested enters balanced when the leaving drag no longer reports types', () => {
+  it('keeps the prompt between nested elements when the drag no longer reports types', () => {
     const { container } = render(<ChatLayout {...base()} />);
     const thread = container.querySelector('main.fr-thread') as HTMLElement;
+    const child = thread.querySelector('header') as HTMLElement;
     fireEvent.dragEnter(thread, { dataTransfer: transfer([file]) });
-    fireEvent.dragEnter(thread, { dataTransfer: transfer([file]) });
+    fireEvent.dragEnter(child, { dataTransfer: transfer([file]) });
     fireEvent.dragLeave(thread, { dataTransfer: { types: [] } });
     expect(thread).toHaveAttribute('data-dragging', 'true');
-    fireEvent.dragLeave(thread, { dataTransfer: { types: [] } });
+    fireEvent.dragLeave(child, { dataTransfer: { types: [] } });
+    expect(thread).not.toHaveAttribute('data-dragging');
+  });
+
+  it('clears the prompt when the element under the drag was removed before it left', () => {
+    const { container } = render(<ChatLayout {...base()} />);
+    const thread = container.querySelector('main.fr-thread') as HTMLElement;
+    const gone = thread.appendChild(document.createElement('div'));
+    fireEvent.dragEnter(gone, { dataTransfer: transfer([file]) });
+    gone.remove();
+    fireEvent.dragEnter(thread, { dataTransfer: transfer([file]) });
+    fireEvent.dragLeave(thread, { dataTransfer: transfer([file]) });
     expect(thread).not.toHaveAttribute('data-dragging');
   });
 

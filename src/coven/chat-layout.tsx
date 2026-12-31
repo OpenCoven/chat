@@ -1553,8 +1553,10 @@ export function ChatLayout(props: ChatLayoutProps) {
   // objects and go through the same checks as the picker.
   const canRequestAttachment = Boolean(onAttach) && !props.attaching && !composerDisabled;
   const canDrop = canRequestAttachment && !props.busy;
-  const [dragDepth, setDragDepth] = useState(0);
-  const dragging = dragDepth > 0;
+  const [dragging, setDragging] = useState(false);
+  // The element the drag entered last. A counter goes wrong when a reply
+  // replaces the element under the pointer: that element's leave never bubbles.
+  const dragOver = useRef<EventTarget | null>(null);
   // A drop the thread does not take must never navigate the window to the file.
   useEffect(() => {
     const block = (event: DragEvent) => {
@@ -1562,7 +1564,7 @@ export function ChatLayout(props: ChatLayoutProps) {
     };
     // A drop outside the thread, a cancelled drag or loss of the window
     // can end the gesture without a matching leave for each entered node.
-    const clear = () => setDragDepth(0);
+    const clear = () => setDragging(false);
     window.addEventListener('drop', clear, true);
     window.addEventListener('dragend', clear, true);
     window.addEventListener('blur', clear);
@@ -1581,21 +1583,24 @@ export function ChatLayout(props: ChatLayoutProps) {
     onDragEnter: (event: ReactDragEvent) => {
       if (!hasFiles(event)) return;
       event.preventDefault();
-      setDragDepth((depth) => depth + 1);
+      dragOver.current = event.target;
+      setDragging(true);
     },
     onDragOver: (event: ReactDragEvent) => {
       if (!hasFiles(event)) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = canRequestAttachment ? 'copy' : 'none';
     },
-    onDragLeave: () => {
-      // Some webviews clear DataTransfer.types before dispatching dragleave.
-      setDragDepth((depth) => Math.max(0, depth - 1));
+    onDragLeave: (event: ReactDragEvent) => {
+      // Entering the next element comes before leaving the last one, so only
+      // leaving the newest one leaves the thread. Some webviews clear
+      // DataTransfer.types before dispatching dragleave.
+      if (event.target === dragOver.current) setDragging(false);
     },
     onDrop: (event: ReactDragEvent) => {
       if (!hasFiles(event)) return;
       event.preventDefault();
-      setDragDepth(0);
+      setDragging(false);
       const files = Array.from(event.dataTransfer.files);
       // Let the controller report an active-run rejection instead of swallowing the drop.
       if (canRequestAttachment && files.length) onAttach?.(files);
