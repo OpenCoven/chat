@@ -55,3 +55,8 @@ describe('setWindowTitle', () => {
     }
   });
 });
+
+it('keeps the count and app title readable with blank or multiline display names', () => {
+  expect(windowTitle('  \t ', 2)).toBe('(2) Coven Chat');
+  expect(windowTitle('  Nova\r\n(work)\u2028α ', 0)).toBe('Nova (work) α — Coven Chat');
+});

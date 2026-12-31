@@ -14,7 +14,8 @@ export type SetWindowTitle = (title: string) => void;
  */
 export function windowTitle(familiarName: string | undefined, finished: number): string {
   const count = finished > 0 ? `(${finished}) ` : '';
-  return familiarName ? `${count}${familiarName} — ${APP_TITLE}` : `${count}${APP_TITLE}`;
+  const name = familiarName?.trim().replace(/[\r\n\t\u2028\u2029]+/g, ' ');
+  return name ? `${count}${name} — ${APP_TITLE}` : `${count}${APP_TITLE}`;
 }
 
 const logFailure = (failure: unknown) => console.error('Could not set the window title:', failure);
