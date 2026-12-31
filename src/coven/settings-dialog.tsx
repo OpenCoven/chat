@@ -18,6 +18,7 @@ import {
   HARNESSES,
   isValidMaxTurns,
   isValidModel,
+  MAX_TURNS,
   MODEL_MAX,
   modelsByHarness,
   type Preferences,
@@ -521,7 +522,7 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
                 'The most rounds one message or continuation may take. A round may run tools. The default is 50. Time, tokens and cost are separate.'
               ) : (
                 <span id={budgetErrorId} className="coven-settings-row-error">
-                  {/^\d{10}$/.test(budgetText)
+                  {maxTurns > MAX_TURNS
                     ? 'That number is too large. Enter a smaller one before sending.'
                     : 'Enter a whole number, 1 or more, before sending.'}
                 </span>
@@ -533,7 +534,6 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
                 className="coven-model-rounds"
                 type="text"
                 inputMode="numeric"
-                maxLength={10}
                 value={budgetText}
                 aria-invalid={validBudget ? undefined : true}
                 aria-describedby={validBudget ? undefined : budgetErrorId}
