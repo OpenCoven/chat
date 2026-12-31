@@ -219,3 +219,34 @@ describe('useMentionCompletion', () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 });
+
+it.each([
+  ['(@Ast)', 5, '(@{Astra Work} (id: "astra-one"))'],
+  ['Ask @Astra, please', 7, 'Ask @{Astra Work} (id: "astra-one"), please'],
+  ['Use [#chat].', 8, 'Use [#{chat} (path: "/work/chat")].'],
+  ['“@Ast”', 5, '“@{Astra Work} (id: "astra-one")”'],
+])('keeps the delimiters around %s intact', (value, caret, expected) => {
+  render(<Harness />);
+  const field = draft(value, caret);
+  fireEvent.keyDown(field, { key: 'Tab' });
+  expect(field).toHaveValue(expected);
+  expect(field.selectionStart).toBe(expected.indexOf(')') + 1);
+});
+
+it.each([
+  { key: 'Enter', shiftKey: true },
+  { key: 'ArrowDown', shiftKey: true },
+  { key: 'ArrowUp', metaKey: true },
+  { key: 'ArrowDown', altKey: true },
+  { key: 'ArrowDown', ctrlKey: true },
+  { key: 'Tab', shiftKey: true },
+  { key: 'Tab', ctrlKey: true },
+])('leaves $key editing shortcuts to the textarea', (keys) => {
+  const onSend = vi.fn();
+  render(<Harness onSend={onSend} />);
+  const field = draft('@Ast');
+  expect(fireEvent.keyDown(field, keys)).toBe(true);
+  expect(field).toHaveValue('@Ast');
+  expect(onSend).not.toHaveBeenCalled();
+  expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true');
+});

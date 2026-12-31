@@ -2904,3 +2904,25 @@ for (const how of ['Escape', 'the Stop button'])
     await faces.nth(0).click();
     await expect(composer).toHaveValue('Pack the rope too.');
   });
+
+test('edits inline mentions without losing punctuation or sending the draft', async ({ page }) => {
+  await installRuntimeFixture(page, true, undefined, 2);
+  await page.goto('/');
+  const field = page.getByRole('textbox', { name: 'Message Local familiar' });
+  const suggestions = page.getByRole('listbox', { name: 'Context suggestions' });
+  await field.fill('(@Familiar 1)');
+  await field.press('ArrowLeft');
+  await expect(suggestions).toBeVisible();
+  await field.press('Tab');
+  await expect(field).toHaveValue('(@{Familiar 1} (id: "fixture-familiar-1"))');
+  await field.fill('@Familiar 1');
+  await expect(suggestions).toBeVisible();
+  await field.press('Shift+ArrowUp');
+  await expect(suggestions).toHaveCount(0);
+  await field.press('ArrowRight');
+  await expect(suggestions).toBeVisible();
+  await field.press('Shift+Enter');
+  await expect(field).toHaveValue('@Familiar 1\n');
+  await expect(suggestions).toHaveCount(0);
+  expect(await page.evaluate(() => window.__covenFixture.inputs?.length ?? 0)).toBe(0);
+});

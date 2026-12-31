@@ -35,7 +35,7 @@ type MentionCompletionProps = Readonly<{
 function mentionToken(value: string, start: number, end: number) {
   if (start !== end) return null;
   const before = value.slice(0, start);
-  const trigger = /(?:^|[\s([{"'])([@#])(\{?)([^@#{}\n]*)$/u.exec(before);
+  const trigger = /(?:^|[\s\p{Ps}\p{Pi}"'])([@#])(\{?)([^@#{}\n]*)$/u.exec(before);
   if (!trigger || /^\s/u.test(trigger[3] ?? '')) return null;
   const marker = trigger[1] ?? '';
   const brace = trigger[2] ?? '';
@@ -43,7 +43,11 @@ function mentionToken(value: string, start: number, end: number) {
   const from = start - marker.length - brace.length - query.length;
   // A finished visible reference is never an autocomplete token, even inside its name.
   if (brace && /^[^{}\n]*\}/u.test(value.slice(start))) return null;
-  const tail = /^[^\s{}@#]*/u.exec(value.slice(start))?.[0] ?? '';
+  // Replace the remainder of a partially typed name, preserving sentence punctuation.
+  const tail = (/^[^\s{}@#]*/u.exec(value.slice(start))?.[0] ?? '').replace(
+    /[\p{Pe}\p{Pf}"'.,;:!?…]+$/u,
+    '',
+  );
   return { start: from, end: start + tail.length, query: `${marker}${query}` };
 }
 
@@ -259,6 +263,10 @@ export function useMentionCompletion({
     if (composition.current && event.key === 'Enter') event.preventDefault();
     if (composition.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (!open) return;
+    // Shift+Enter inserts a newline. Modified arrows select or navigate text.
+    if (event.key === 'Enter' && event.shiftKey) return;
+    const modified = event.altKey || event.metaKey || event.ctrlKey || event.shiftKey;
+    if (modified && ['ArrowDown', 'ArrowUp', 'Tab'].includes(event.key)) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -269,7 +277,7 @@ export function useMentionCompletion({
         key: navigationKey,
         index: (active + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length,
       });
-    } else if (event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey)) {
+    } else if (event.key === 'Enter' || event.key === 'Tab') {
       event.preventDefault();
       const reference = matches[active];
       if (reference) select(reference);
