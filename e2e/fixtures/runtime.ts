@@ -72,6 +72,7 @@ export type RuntimeFixtureOptions = {
   reply?: string;
   /** How many familiars Coven already knows. Default 1. */
   population?: number;
+  orders?: string[];
   /** When set, these frames replace the single assistant reply. */
   stream?: Record<string, unknown>[];
   observerFailure?: boolean;
@@ -189,6 +190,7 @@ export async function installRuntimeFixture(
       ready,
       reply,
       population,
+      orders,
       stream,
       observerFailure,
       setupComplete,
@@ -581,6 +583,7 @@ export async function installRuntimeFixture(
                     displayName: index
                       ? `Familiar ${index}`
                       : (window.__fixtureFamiliarName ?? 'Local familiar'),
+                    order: orders?.[index],
                     role: index ? 'Research' : 'Design steward',
                     workspace: `/fixture/familiars/${index}/workspace`,
                     projectAccess: index
@@ -1067,6 +1070,7 @@ export async function installRuntimeFixture(
       ready: available,
       reply: options.reply ?? 'Streamed through the Coven boundary.',
       population: options.population ?? 1,
+      orders: options.orders,
       stream: options.stream,
       observerFailure: options.observerFailure ?? false,
       setupComplete: options.setupComplete ?? available,
