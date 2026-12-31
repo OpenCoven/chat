@@ -200,10 +200,18 @@ export function highlight(text: string, query: string): { text: string; match: b
     const first = tokens[i];
     const last = tokens[i + length - 1];
     if (!length || !first || !last) continue;
+    // Another phrase can begin inside the last match and extend past it.
+    if (first.start < at) {
+      const previous = parts.at(-1);
+      if (previous && last.end > at) {
+        previous.text += text.slice(at, last.end);
+        at = last.end;
+      }
+      continue;
+    }
     if (first.start > at) parts.push({ text: text.slice(at, first.start), match: false });
     parts.push({ text: text.slice(first.start, last.end), match: true });
     at = last.end;
-    i += length - 1;
   }
   if (at < text.length) parts.push({ text: text.slice(at), match: false });
   return parts;

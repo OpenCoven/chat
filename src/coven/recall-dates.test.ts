@@ -217,3 +217,14 @@ it('separates later calendar days from results later today', () => {
     { label: 'Yesterday', items: days.slice(3) },
   ]);
 });
+
+it('marks the union of overlapping phrases without duplicating the excerpt', () => {
+  expect(highlight('Ship a-b-c-d now!', 'a-b b-c c-d b')).toEqual([
+    { text: 'Ship ', match: false },
+    { text: 'a-b-c-d', match: true },
+    { text: ' now!', match: false },
+  ]);
+  expect(highlight('Café au lait', 'cafe-au au-lai*')).toEqual([
+    { text: 'Café au lait', match: true },
+  ]);
+});
