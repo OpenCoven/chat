@@ -116,8 +116,9 @@ function SenderHandoff({
             return;
           }
           if (!receiver || blocked || !ready) return;
-          onSend(receiver.id, brief);
+          // Close first: a closing dialog gives focus back to its opener.
           close();
+          onSend(receiver.id, brief);
         }}
       >
         <DialogHeader
