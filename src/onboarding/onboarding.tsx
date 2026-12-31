@@ -94,6 +94,7 @@ export function Onboarding({
   const [failure, setFailure] = useState<Runner['failure']>(null);
   const latest = useRef(0);
   const running = useRef(false);
+  const stopRequested = useRef<string | null>(null);
   const check = useCallback(async (): Promise<SetupReport | null> => {
     const id = ++latest.current;
     setRechecking(true);
@@ -146,9 +147,11 @@ export function Onboarding({
         // step may start automatically, without another user action.
         setRun({ step: current, id, checking: true });
         const report = await check();
-        // Installing Coven continues straight on to its engine.
+        // The installer may finish successfully just as Cancel is pressed.
+        // Check what landed, but never start another step after that request.
         if (
           current === 'install_coven' &&
+          stopRequested.current !== id &&
           report?.coven.ok &&
           !report.engine.ok &&
           !report.engine.override
@@ -173,6 +176,7 @@ export function Onboarding({
               value?.id === run.id && !value.checking ? { ...value, cancellation } : value,
             );
           };
+          stopRequested.current = run.id;
           update('pending');
           void setup.cancel(run.id).catch(() => update('failed'));
         }

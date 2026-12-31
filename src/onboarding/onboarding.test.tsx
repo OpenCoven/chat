@@ -826,4 +826,22 @@ describe('first-run setup', () => {
     await act(async () => install.resolve());
     expect(screen.getByText('The chat')).toBeInTheDocument();
   });
+
+  it('does not start the engine if Coven finishes as the user cancels', async () => {
+    const install = deferred<void>();
+    const run = vi.fn(() => install.promise);
+    await renderWith({
+      ...setupReturning(
+        report({ coven: { ok: false }, engine: { ok: false } }),
+        report({ engine: { ok: false } }),
+      ),
+      run,
+      cancel: vi.fn(async () => {}),
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Install Coven' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await act(async () => install.resolve());
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Install the engine' })).toBeEnabled();
+  });
 });
