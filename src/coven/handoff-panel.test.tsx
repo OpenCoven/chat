@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import type { CovenHandoff } from '../lib/coven-runtime';
+import { type CovenHandoff, DamagedHandoffs } from '../lib/coven-runtime';
 import { HandoffPanel } from './handoff-panel';
 
 const row: CovenHandoff = {
@@ -58,4 +58,18 @@ it('ignores a retry that returns after a newer automatic refresh', async () => {
     await pending;
   });
   expect(screen.getByText('To Bram')).toBeVisible();
+});
+it('marks prior results after a transient failure and clears them on a damaged list', async () => {
+  const data = props();
+  const view = render(<HandoffPanel {...data} />);
+  expect(await screen.findByText('To Bram')).toBeVisible();
+  data.listHandoffs
+    .mockRejectedValueOnce(new Error('Busy'))
+    .mockRejectedValueOnce(new DamagedHandoffs('damage'));
+  view.rerender(<HandoffPanel {...data} refreshKey={2} />);
+  expect(await screen.findByText(/Showing the last available list/)).toBeVisible();
+  expect(screen.getByText('To Bram')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText(/Reset handoff list/)).toBeInTheDocument();
+  expect(screen.queryByText('To Bram')).toBeNull();
 });
