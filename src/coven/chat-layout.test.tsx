@@ -1038,6 +1038,22 @@ describe('compact viewports', () => {
     }
   });
 
+  it('returns from search to the drawer tab when the pointer left no focused opener', () => {
+    const restore = mockViewport(390);
+    try {
+      render(<ChatLayout {...layoutProps()} ready />);
+      const tab = screen.getByRole('button', { name: 'Show familiars' });
+      expect(document.body).toHaveFocus();
+      fireEvent.click(tab);
+      const search = screen.getByRole('searchbox', { name: 'Search familiars' });
+      search.focus();
+      fireEvent.keyDown(search, { key: 'Escape' });
+      expect(tab).toHaveFocus();
+    } finally {
+      restore();
+    }
+  });
+
   it('clears familiar search before dismissing the drawer on a fresh Escape', () => {
     const restore = mockViewport(390);
     try {

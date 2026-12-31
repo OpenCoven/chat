@@ -275,9 +275,10 @@ function useFocusReturn(
     const active = document.activeElement;
     const lost = !active || active === document.body || Boolean(panel.current?.contains(active));
     if (!lost) return;
-    const target = opener.current?.isConnected
-      ? opener.current
-      : shell.current?.querySelector<HTMLElement>(`[data-opens="${rail}"]`);
+    const target =
+      opener.current?.isConnected && opener.current !== document.body
+        ? opener.current
+        : shell.current?.querySelector<HTMLElement>(`[data-opens="${rail}"]`);
     target?.focus();
   }, [rail, open, opener, shell, panel]);
 }
