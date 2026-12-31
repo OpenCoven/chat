@@ -23,4 +23,27 @@ describe('useNow', () => {
     act(() => vi.advanceTimersByTime(5_000));
     expect(result.current).toBe(1_061_000);
   });
+  it('pauses hidden clocks and catches up immediately when the window returns', () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    try {
+      vi.setSystemTime(1000);
+      const { result, unmount } = renderHook(() => useNow(60000));
+      act(() => vi.advanceTimersByTime(90000));
+      expect(result.current).toBe(1000);
+      hidden.mockReturnValue(false);
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(result.current).toBe(91000);
+      hidden.mockReturnValue(true);
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        vi.advanceTimersByTime(90000);
+      });
+      expect(result.current).toBe(91000);
+      unmount();
+    } finally {
+      hidden.mockRestore();
+    }
+  });
 });
