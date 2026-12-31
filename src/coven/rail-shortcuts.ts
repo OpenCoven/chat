@@ -68,6 +68,7 @@ export function useTypeToCompose(compose: (key: string) => boolean) {
         !/^[^\p{C}\p{Z}]$/u.test(event.key)
       )
         return;
+      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
       const active = document.activeElement;
       if (
         active instanceof HTMLElement &&

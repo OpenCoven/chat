@@ -39,3 +39,18 @@ it('accepts a single printable code point, leaving controls and named keys alone
   expect(fireEvent.keyDown(window, { key: '𐐀' })).toBe(false);
   expect(compose).toHaveBeenCalledExactlyOnceWith('𐐀');
 });
+
+it('keeps an open modal in control if its focused action disappears', () => {
+  const { compose } = keyboard();
+  const modal = document.createElement('dialog');
+  modal.open = true;
+  document.body.appendChild(modal);
+  try {
+    expect(fireEvent.keyDown(window, { key: 'x' })).toBe(true);
+    expect(compose).not.toHaveBeenCalled();
+  } finally {
+    modal.remove();
+  }
+  expect(fireEvent.keyDown(window, { key: 'y' })).toBe(false);
+  expect(compose).toHaveBeenCalledExactlyOnceWith('y');
+});
