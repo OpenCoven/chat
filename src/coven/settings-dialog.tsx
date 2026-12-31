@@ -484,9 +484,10 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
                   error={
                     validModel ? null : (
                       <span id={modelErrorId}>
-                        A custom model ID starts with a letter or digit and uses only letters,
-                        digits and _ . / : + -. Messages won't send until you correct it or clear
-                        it.
+                        {model.length > MODEL_MAX
+                          ? `Use at most ${MODEL_MAX} characters for a custom model ID.`
+                          : 'A custom model ID starts with a letter or digit and uses only letters, digits and _ . / : + -.'}{' '}
+                        Messages won't send until you correct it or clear it.
                       </span>
                     )
                   }
@@ -501,7 +502,6 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
                     spellCheck={false}
                     autoComplete="off"
                     autoCapitalize="off"
-                    maxLength={MODEL_MAX}
                     value={model}
                     aria-invalid={validModel ? undefined : true}
                     aria-describedby={validModel ? undefined : modelErrorId}

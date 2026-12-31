@@ -151,3 +151,32 @@ test('legacy and custom model IDs survive Settings and relaunch; Engine default 
     'model',
   );
 });
+
+test('a long custom ID cannot silently select its first 200 characters', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 480, height: 520 });
+  await installRuntimeFixture(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  await dialog.getByRole('button', { name: 'Model', exact: true }).click();
+  await dialog.getByRole('combobox', { name: 'Model', exact: true }).selectOption(':custom');
+  const custom = dialog.getByRole('textbox', { name: 'Custom model ID' });
+  const limit = 'm'.repeat(200);
+  await custom.focus();
+  await page.keyboard.insertText(`${limit}x`);
+  await expect(custom).toHaveValue(`${limit}x`);
+  await expect(custom).toHaveAccessibleDescription(/200 characters/);
+  await expect(custom).toHaveAttribute('aria-invalid', 'true');
+  await page.screenshot({ path: testInfo.outputPath('long-model.png') });
+  await custom.press('Backspace');
+  await expect(custom).toHaveValue(limit);
+  await expect(custom).not.toHaveAttribute('aria-invalid', 'true');
+  await dialog.getByRole('button', { name: 'Close settings' }).click();
+  await page.getByRole('textbox', { name: 'Message Local familiar' }).fill('Use the corrected ID');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.__covenFixture.inputs?.at(-1)))
+    .toMatchObject({ model: limit });
+});
