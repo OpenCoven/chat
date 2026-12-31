@@ -3714,6 +3714,25 @@ describe('find in the conversation', () => {
     expect(row.scrollIntoView).not.toHaveBeenCalled();
   });
 
+  it('tracks a stepped result when earlier matches arrive', async () => {
+    const view = render(<ChatLayout {...props()} />);
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true });
+    const find = await screen.findByRole('searchbox', { name: 'Find in conversation' });
+    fireEvent.change(find, { target: { value: 'lint' } });
+    fireEvent.keyDown(find, { key: 'Enter' });
+    view.rerender(
+      <ChatLayout
+        {...props()}
+        messages={[{ id: 'older', role: 'user', text: 'lint' }, ...messages]}
+      />,
+    );
+    expect(view.container.querySelector('[data-find-id="t1"]')).toHaveAttribute(
+      'data-find-hit',
+      'true',
+    );
+    expect(view.container.querySelector('.coven-find-count')).toHaveTextContent('3 of 4');
+  });
+
   it('matches message text and tool calls, case-insensitively, oldest first', () => {
     const blocks = [
       { kind: 'message' as const, message: messages[0] as (typeof messages)[0] },

@@ -1835,14 +1835,26 @@ export function ChatLayout(props: ChatLayoutProps) {
   // so stepping through them does not re-render the memoised history.
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
-  const [findAt, setFindAt] = useState(0);
+  const [selectedHit, setSelectedHit] = useState<string>();
   const findRef = useRef<HTMLInputElement>(null);
   const matches = useMemo(
     () => (findOpen && findQuery ? findMatches(blocks, findQuery) : EMPTY_FIND_MATCHES),
     [findOpen, blocks, findQuery],
   );
-  const activeMatch =
-    findOpen && matches.length ? matches[Math.min(findAt, matches.length - 1)] : undefined;
+  const findAt = useMemo(
+    () =>
+      Math.max(
+        0,
+        matches.findIndex((hit) => hit.id === selectedHit),
+      ),
+    [matches, selectedHit],
+  );
+  const activeMatch = matches[findAt];
+  // Remember even the automatic first choice if older history arrives.
+  const hitId = activeMatch?.id;
+  useEffect(() => {
+    if (findOpen && hitId !== selectedHit) setSelectedHit(hitId);
+  }, [findOpen, hitId, selectedHit]);
   // Only an archived chat has the Restore row in its header.
   const hasLifecycle = Boolean(session && props.onLifecycle && props.selectedArchived);
   const openFind = useCallback(() => {
@@ -1880,11 +1892,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   useWindowEscape(runHere && !checking && !props.cancelling && !scrim && !findOpen, stopRun);
   function stepFind(direction: 1 | -1) {
     if (!matches.length) return;
-    setFindAt(
-      (at) => (Math.min(at, matches.length - 1) + direction + matches.length) % matches.length,
-    );
+    setSelectedHit(matches[(findAt + direction + matches.length) % matches.length]?.id);
   }
-  const hitId = activeMatch?.id;
   const hitGroup = activeMatch?.group;
   useEffect(() => {
     const transcript = transcriptRef.current;
@@ -1914,7 +1923,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   useEffect(() => {
     setFindOpen(false);
     setFindQuery('');
-    setFindAt(0);
+    setSelectedHit(undefined);
   }, [props.sessionId, props.familiarId]);
   // Streaming prose is its own sign of life; the live row covers every other
   // moment of a run, from the send until the first token or tool.
@@ -2410,7 +2419,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                   value={findQuery}
                   onChange={(event) => {
                     setFindQuery(event.target.value);
-                    setFindAt(0);
+                    setSelectedHit(undefined);
                   }}
                   onKeyDown={(event) => {
                     if (event.nativeEvent.isComposing) return;
@@ -2428,7 +2437,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                         {!findQuery.trim()
                           ? ''
                           : matches.length
-                            ? `${Math.min(findAt, matches.length - 1) + 1} of ${matches.length}`
+                            ? `${findAt + 1} of ${matches.length}`
                             : 'No matches'}
                       </output>
                       <FamIconButton
