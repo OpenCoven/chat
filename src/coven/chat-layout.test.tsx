@@ -2344,6 +2344,17 @@ describe('choosing a familiar', () => {
     expect(screen.getByRole('textbox', { name: 'Message Bram' })).toHaveFocus();
   });
 
+  it('does not replay an old search request when the rail is pinned', () => {
+    render(<ChatLayout {...props()} familiarId="a" sessionId="s-a" />);
+    fireEvent.keyDown(window, { key: 'k', code: 'KeyK', metaKey: true });
+    expect(screen.getByRole('searchbox')).toHaveFocus();
+    const composer = screen.getByRole('textbox', { name: 'Message Astra' });
+    composer.focus();
+    fireEvent.keyDown(composer, { key: '\\', code: 'Backslash', metaKey: true });
+    expect(document.querySelector('.coven-chat')).toHaveAttribute('data-sidebar', 'open');
+    expect(composer).toHaveFocus();
+  });
+
   it('reaches the familiar search with Cmd/Ctrl+K; the folded list reveals for it without pinning', () => {
     const { container } = render(<ChatLayout {...props()} familiarId="a" sessionId="s-a" />);
     const shell = container.querySelector('.coven-chat');

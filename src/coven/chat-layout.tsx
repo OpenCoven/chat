@@ -1296,8 +1296,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   // search box can take focus, so the request is settled after that render.
   const [searchFocus, setSearchFocus] = useState(0);
   useEffect(() => {
-    if (searchFocus && (sidebar || tier !== 'compact')) searchRef.current?.focus();
-  }, [searchFocus, sidebar, tier]);
+    if (searchFocus) searchRef.current?.focus();
+  }, [searchFocus]);
   // Choosing a familiar hands focus to the composer once it can accept it.
   // The request is filed before the host switches, so it waits while the old
   // familiar is still shown and is dropped once a third one is.
