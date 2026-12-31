@@ -42,7 +42,8 @@ export function ScopeText({ scope }: { scope: MissionScope }) {
 }
 
 function message(reason: unknown): string {
-  return reason instanceof Error ? reason.message : String(reason);
+  const detail = reason instanceof Error ? reason.message : String(reason ?? '');
+  return detail.trim() || 'Could not list this folder.';
 }
 
 type Props = {
