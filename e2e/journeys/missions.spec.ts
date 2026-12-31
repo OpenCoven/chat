@@ -241,6 +241,7 @@ test('missions: update Coven, save a key, choose files, review, re-review after 
     await folder.fill('/fixture/discarded');
     await limit.selectOption('60');
     await cancel.click();
+    await expect(add).toBeFocused();
     await add.click();
     await expect(folder).toHaveValue('/fixture/familiars/0/workspace');
     await expect(limit).toHaveValue('10');

@@ -883,6 +883,19 @@ describe('Missions tab errors', () => {
     expect(api.submit).not.toHaveBeenCalled();
   });
 
+  it('does not pull focus back from another control after the draft closes', async () => {
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New mission' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const details = screen.getByRole('button', { name: 'Mission details' });
+    details.focus();
+    await act(async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    expect(details).toHaveFocus();
+  });
+
   it('says what is still missing before Review, and counts the title near its limit', async () => {
     render(<MissionPanel familiar={familiar} name="Sage" missions={client()} />);
     const title = await screen.findByLabelText('Title');

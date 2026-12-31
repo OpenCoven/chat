@@ -935,7 +935,11 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
                   setProject(projects[0]?.path ?? '');
                   setTimeLimit(DEFAULT_TIME_LIMIT);
                   setComposing(false);
-                  requestAnimationFrame(() => document.getElementById(`${id}-new`)?.focus());
+                  requestAnimationFrame(() => {
+                    if (document.activeElement === document.body) {
+                      document.getElementById(`${id}-new`)?.focus();
+                    }
+                  });
                 }}
               >
                 Cancel
