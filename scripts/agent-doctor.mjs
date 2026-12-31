@@ -447,11 +447,16 @@ export function collectDoctor({
         .flatMap((s) => s.split('\0').filter(Boolean)),
     ),
   ];
-  const packageJson = JSON.parse(read('package.json') || '{}');
+  let manager;
+  try {
+    manager = JSON.parse(read('package.json') || '{}')?.packageManager;
+  } catch {
+    unknowns.push('Cannot parse package.json');
+  }
   const rustChannel = read('rust-toolchain.toml').match(/channel\s*=\s*"([^"]+)"/)?.[1];
   const pins = {
     node: read('.node-version').trim(),
-    pnpm: packageJson.packageManager?.split('@').at(-1),
+    pnpm: typeof manager === 'string' ? manager.match(/^pnpm@(\d+\.\d+\.\d+)$/)?.[1] : undefined,
     rust: rustChannel,
   };
   const toolchains = Object.entries({
@@ -467,18 +472,24 @@ export function collectDoctor({
       ['-NoProfile', '-NonInteractive', '-Command', '$PSVersionTable.PSVersion.ToString()'],
       root,
     ),
-  }).map(([name, value]) => ({
-    name,
-    expected: pins[name] ?? 'available',
-    actual: value.value?.split('\n')[0] ?? null,
-    status: !value.ok
-      ? 'unknown'
-      : pins[name] && !value.value.split(/\s+/).some((v) => v.replace(/^v/, '') === pins[name])
-        ? 'blocked'
-        : 'observed',
-  }));
-  for (const tool of toolchains)
-    if (tool.status === 'unknown') unknowns.push(`Tool unavailable: ${tool.name}`);
+  }).map(([name, value]) => {
+    const pin = pins[name];
+    const missingPin = Object.hasOwn(pins, name) && !pin;
+    const actual = value.ok ? value.value?.split('\n')[0] || null : null;
+    if (missingPin) unknowns.push(`Tool pin unavailable: ${name}`);
+    if (!actual) unknowns.push(`Tool unavailable: ${name}`);
+    return {
+      name,
+      expected: missingPin ? 'pin unavailable' : (pin ?? 'available'),
+      actual,
+      status:
+        missingPin || !actual
+          ? 'unknown'
+          : pin && !actual.split(/\s+/).some((v) => v.replace(/^v/, '') === pin)
+            ? 'blocked'
+            : 'observed',
+    };
+  });
   const hooks = inspectHooks(git);
   if (hooks.status === 'unknown') unknowns.push(hooks.detail);
   const signing = inspectSigning(git);

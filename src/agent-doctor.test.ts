@@ -461,4 +461,28 @@ describe('agent doctor local evidence', () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  test.each(['{ incomplete', 'null', '{"packageManager":3}', '{"packageManager":"npm@1.0.0"}'])(
+    'retains independent observations with an unusable package pin (%s)',
+    (manifest) => {
+      const root = mkdtempSync(join(tmpdir(), 'doctor-pin-'));
+      try {
+        writeFileSync(join(root, 'package.json'), manifest);
+        writeFileSync(join(root, '.node-version'), '1.0.0');
+        writeFileSync(join(root, 'rust-toolchain.toml'), '');
+        const report = local(() => null, root);
+        expect(report.toolchains).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ name: 'pnpm', status: 'unknown', actual: '1.0.0' }),
+            expect.objectContaining({ name: 'rust', status: 'unknown', actual: '1.0.0' }),
+            expect.objectContaining({ name: 'node', status: 'observed', actual: '1.0.0' }),
+          ]),
+        );
+        expect(formatDoctor(report)).toContain('Tool pin unavailable: pnpm');
+        expect(formatDoctor(report)).not.toContain('Tool unavailable: pnpm');
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
 });

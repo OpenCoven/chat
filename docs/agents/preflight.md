@@ -10,6 +10,8 @@ The `hooks` row checks for a custom `core.hooksPath`. If the directory is missin
 
 When automatic signing is off or unknown, use `git commit -S` explicitly. Verify the resulting commit before pushing even if automatic signing is on. For SSH verification, see [Commit signing](working-here.md#commit-signing) for the allowed signers file. The `signing` status stays unknown because preflight does not sign anything.
 
+If a tool pin is unavailable, check `.node-version`, the pnpm version in `package.json` or the channel in `rust-toolchain.toml`. The report keeps the observed version visible even when it cannot compare it with the required version. If Git directories become unavailable during collection, verify checkout isolation manually before editing.
+
 ## Runtime evidence
 
 The report separates the installer pin, available published Coven and engine releases, explicitly selected published receipts and source candidate receipts. Release availability proves no runtime capability. With no selected receipt, compatibility stays unknown. [#659](https://github.com/OpenCoven/chat/issues/659) owns the published installer-pinned default-send canary. Use its documented command and retain its executable identities and request counts; doctor does not run it or authenticate its output.
