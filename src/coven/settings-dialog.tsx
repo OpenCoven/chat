@@ -714,6 +714,16 @@ function AccessSection(props: SettingsDialogProps) {
   );
 }
 
+function repeatedLabels(values: string[]) {
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const value of values) {
+    if (seen.has(value)) repeated.add(value);
+    seen.add(value);
+  }
+  return repeated;
+}
+
 function FamiliarAccess({
   familiar,
   onRefresh,
@@ -748,10 +758,17 @@ function FamiliarAccess({
     );
   }
   const all = familiar.projectAccess;
+  // Keep labels stable as the list narrows.
+  const repeatedNames = repeatedLabels(all.map((project) => project.name));
+  const ambiguousPaths = repeatedLabels(all.map((project) => homeRelative(project.path)));
   const writes = all.filter((project) => project.access === 'write').length;
-  const needle = query.trim().toLowerCase();
+  const needle = query.trim().normalize().toLowerCase();
   const shown = needle
-    ? all.filter((project) => `${project.name} ${project.path}`.toLowerCase().includes(needle))
+    ? all.filter((project) =>
+        [project.name, project.path, homeRelative(project.path)].some((field) =>
+          field.normalize().toLowerCase().includes(needle),
+        ),
+      )
     : all;
   return (
     <>
@@ -804,6 +821,9 @@ function FamiliarAccess({
               onChange={(event) => setQuery(event.target.value)}
             />
           ) : null}
+          <output className="coven-sr-only" aria-live="polite" aria-label="Project filter results">
+            {needle ? `${shown.length} of ${all.length} projects` : ''}
+          </output>
           <section
             className="fr-card coven-access-scroll"
             aria-label="Project access list"
@@ -821,12 +841,20 @@ function FamiliarAccess({
                     {project.access === 'write' ? 'Read and write' : 'Read only'}
                   </StatusPill>
                   <span className="coven-access-path" title={project.path}>
-                    <bdi dir="ltr">{homeRelative(project.path)}</bdi>
+                    <bdi dir="ltr">
+                      {ambiguousPaths.has(homeRelative(project.path))
+                        ? project.path
+                        : homeRelative(project.path)}
+                    </bdi>
                   </span>
                   <CopyButton
                     className="coven-access-copy"
                     text={project.path}
-                    label={`Copy ${project.name} path`}
+                    label={
+                      repeatedNames.has(project.name)
+                        ? `Copy ${project.name} path: ${project.path}`
+                        : `Copy ${project.name} path`
+                    }
                   />
                 </li>
               ))}
