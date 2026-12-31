@@ -505,7 +505,11 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
                     value={model}
                     aria-invalid={validModel ? undefined : true}
                     aria-describedby={validModel ? undefined : modelErrorId}
-                    onChange={(event) => chooseModel(event.target.value.trim())}
+                    onChange={(event) => {
+                      // A restored ID can pass through empty or a preset during replacement.
+                      setEditingCustom(true);
+                      chooseModel(event.target.value.trim());
+                    }}
                   />
                 </Field>
               ) : null}

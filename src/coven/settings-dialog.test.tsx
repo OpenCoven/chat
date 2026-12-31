@@ -31,6 +31,20 @@ function HarnessSettings({
   );
 }
 
+it('keeps focus in a restored custom model field through replacement until a preset is selected', () => {
+  render(<HarnessSettings initial={{ ...DEFAULT_PREFERENCES, model: 'provider/saved' }} />);
+  const field = screen.getByRole('textbox', { name: 'Custom model ID' });
+  field.focus();
+  fireEvent.change(field, { target: { value: '' } });
+  expect(field).toHaveFocus();
+  fireEvent.change(field, { target: { value: 'provider/next' } });
+  expect(field).toHaveValue('provider/next');
+  fireEvent.change(screen.getByRole('combobox', { name: 'Model' }), {
+    target: { value: 'claude-opus-5-5' },
+  });
+  expect(field).not.toBeInTheDocument();
+});
+
 describe('Settings › Model with Antigravity', () => {
   it('switches to Antigravity, lists canonical Gemini 4 and Orchestrator presets, and hides Model rounds', () => {
     render(<HarnessSettings />);
