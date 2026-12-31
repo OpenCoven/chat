@@ -213,19 +213,19 @@ jobs:
           set -euo pipefail
           bundle="$INSTALLER"
           ext="$INSTALLER"
-          target=()
           root=src-tauri/target
           case "$RUNNER_OS" in
             Linux)
               bash scripts/ci/ubuntu-apt.sh build-essential libayatana-appindicator3-dev libgtk-3-dev \
                 libssl-dev libwebkit2gtk-4.1-dev librsvg2-dev patchelf libfuse2t64 file
-              target=(--target x86_64-unknown-linux-gnu)
               root="$root/x86_64-unknown-linux-gnu" ;;
             macOS) bundle=dmg; ext=dmg ;;
             Windows) if [[ "$INSTALLER" == exe ]]; then bundle=nsis; fi ;;
           esac
           corepack pnpm install --frozen-lockfile
-          corepack pnpm exec tauri build "${target[@]}" --bundles "$bundle"
+          args=(--bundles "$bundle")
+          if [[ "$RUNNER_OS" == Linux ]]; then args+=(--target x86_64-unknown-linux-gnu); fi
+          corepack pnpm exec tauri build "${args[@]}"
           file="$(find "$root/release/bundle/$bundle" -maxdepth 1 -iname "*.$ext" -print -quit)"
           test -f "$file"
           if [[ "$bundle" == appimage ]]; then bash scripts/ci/check-appimage-wayland.sh "$file"; fi
