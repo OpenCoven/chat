@@ -1,3 +1,4 @@
+import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   canAttach,
@@ -7,10 +8,27 @@ import {
   readPreferences,
   runOptions,
   sendOptions,
+  useStoredPreferences,
 } from './preferences';
 
 describe('stored run preferences', () => {
   beforeEach(() => localStorage.clear());
+
+  it('keeps invalid edits in memory without persisting them in either model field', () => {
+    const { result } = renderHook(useStoredPreferences);
+    const invalid = 'pasted text';
+    act(() =>
+      result.current[1]({ model: invalid, models: { codex: 'gpt-6-astra', claude: invalid } }),
+    );
+    expect(runOptions(result.current[0], 'claude').model).toBe(invalid);
+    expect(localStorage.getItem(PREFERENCES_KEY)).not.toContain(invalid);
+    expect(readPreferences().models).toEqual({ codex: 'gpt-6-astra' });
+    act(() => result.current[1]({ model: 'custom', models: { claude: 'custom', codex: '' } }));
+    expect(readPreferences()).toMatchObject({
+      model: 'custom',
+      models: { claude: 'custom', codex: '' },
+    });
+  });
 
   it('starts every chat on Coven Code with a finite round allowance', () => {
     expect(readPreferences()).toEqual(DEFAULT_PREFERENCES);
