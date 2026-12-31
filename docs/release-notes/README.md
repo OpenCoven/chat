@@ -13,7 +13,7 @@ Newest first. Every release so far is a pre-release, because the major version i
 
 | Release | Published | What changed | Verification record |
 | --- | --- | --- | --- |
-| [v0.1.15](v0.1.15.md) | Not yet published | Connect an iPhone over Tailscale and optionally restore access when Chat opens. | None yet |
+| [v0.1.15](v0.1.15.md) | 2026-12-31 | Connect an iPhone over Tailscale and optionally restore access when Chat opens. | [Published installer verification](../verification/2026-12-31-release-v0.1.15.md) |
 | [v0.1.14](v0.1.14.md) | Not yet published | Long replies arrive more smoothly, Chat keeps following a reply when it should, and it says when Coven is slow instead of asking you to install it. The Linux AppImage takes Japanese input. | None yet |
 | [v0.1.13](v0.1.13.md) | Not yet published | A new look, **Screen** lists the Macs on your Tailscale network, and Chat keeps your place, draft and files when a reply stops or fails. The Mac app menu can install an update. | None yet |
 | [v0.1.12](v0.1.12.md) | 2026-12-17 | One familiar can hand work to another, Missions can be sent to Coven 0.5.3, and Recall filters by your own days. | [Published installer verification](../verification/2026-12-17-release-v0.1.12.md) |
