@@ -844,4 +844,31 @@ describe('first-run setup', () => {
     expect(run).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: 'Install the engine' })).toBeEnabled();
   });
+
+  it('describes the submitted name error only until the name is edited', async () => {
+    const reason = 'You already have a familiar with that name. Choose another name.';
+    const createFamiliar = vi
+      .fn()
+      .mockRejectedValueOnce(new Error(reason))
+      .mockResolvedValue({ id: 'ivy', displayName: 'Ivy' });
+    await renderWith({
+      ...setupReturning(report({ familiar: { ok: false, count: 0 } }), report()),
+      createFamiliar,
+    });
+    const input = screen.getByRole('textbox', { name: 'Familiar name' });
+    fireEvent.change(input, { target: { value: 'Astra' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Create familiar' }));
+    });
+    expect(input).toHaveAccessibleDescription(reason);
+    expect(input).not.toHaveAttribute('readonly');
+    fireEvent.change(input, { target: { value: 'Ivy' } });
+    expect(input).not.toHaveAttribute('aria-describedby');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Create familiar' }));
+    });
+    expect(createFamiliar).toHaveBeenLastCalledWith('Ivy');
+    expect(screen.getByText('The chat')).toBeInTheDocument();
+  });
 });

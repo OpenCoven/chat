@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import chatIconUrl from '../../assets/brand/chat-app-icon-rounded.svg';
 import { CopyButton } from '../coven/copy-button';
 import { RuntimeDetails } from '../coven/runtime-details';
@@ -748,6 +748,7 @@ function FamiliarStep({
   onCreated: () => Promise<SetupReport | null>;
 }) {
   const { count, ok } = report.familiar;
+  const failureId = useId();
   const [name, setName] = useState('');
   const [failure, setFailure] = useState('');
   if (ok) {
@@ -790,12 +791,16 @@ function FamiliarStep({
       >
         <TextInput
           aria-label="Familiar name"
+          aria-describedby={failure ? failureId : undefined}
           readOnly={creating}
           autoComplete="off"
           maxLength={64}
           placeholder="Astra"
           value={name}
-          onChange={(event) => setName(event.target.value)}
+          onChange={(event) => {
+            setName(event.target.value);
+            setFailure('');
+          }}
         />
         <FamButton
           variant={place.next ? 'primary' : 'secondary'}
@@ -807,7 +812,7 @@ function FamiliarStep({
         </FamButton>
       </form>
       {failure ? (
-        <p className="coven-onboarding-failure" role="alert">
+        <p className="coven-onboarding-failure" id={failureId} role="alert">
           {failure}
         </p>
       ) : null}
