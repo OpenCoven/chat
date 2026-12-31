@@ -10,23 +10,23 @@ Run budgets shipped in v0.1.4 and v0.1.5. Published-runtime verification complet
 
 Published Chat v0.1.5 reopened the original attachment on macOS, Windows and Ubuntu, completing [#700](https://github.com/OpenCoven/chat/issues/700). [Cave acceptance record](https://github.com/OpenCoven/coven-cave/issues/4781#issuecomment-7289900541)
 
-## Next: v0.1.14
+## Next
 
-v0.1.13 works with Coven 0.5.3 and 0.5.5 ([#1159](https://github.com/OpenCoven/chat/issues/1159)), and its evidence is on [#1145](https://github.com/OpenCoven/chat/issues/1145). v0.1.14 follows it in [#1153](https://github.com/OpenCoven/chat/pull/1153). Coven's release check needs a record for the newest published Chat, so each Chat release needs a new [qualification](https://github.com/OpenCoven/chat/issues/1046) before Coven publishes again.
+No release is being prepared. [Order avatars](https://github.com/OpenCoven/chat/issues/1142) go in the one after v0.1.14, as Val decided on 2026-12-30. Open desktop work is tracked in [#1020](https://github.com/OpenCoven/chat/issues/1020).
 
-On `main` since v0.1.12: finding Tailscale Macs and subscriber cloud desktops in **Screen** (#1006, #1016, #1018), **Install Update and Restart** in the Mac app menu (#1008), recovery for damaged handoff lists (#1007), wrapped long code and simpler Recall dates (#1010), encrypted chat snapshots for the iPhone companion (#1009), fewer repeated checks when you send a message (#994) or open setup (#1000), and from [#1020](https://github.com/OpenCoven/chat/issues/1020): keeping your place when a reply is saved (#1045, #1067), a **Checking…** state after each reply and a safer late Stop (#1028, #1030), and fewer checks when Chat opens (#1063, #1064, #1065). Open desktop work is tracked in #1020.
+Coven's release check needs a record for the newest published Chat, so Coven's next release needs a [new qualification](https://github.com/OpenCoven/chat/issues/1046) with v0.1.14.
 
-The waiting desktop work is combined, so two merges bring it in:
-
-- **v0.1.13 is [#1130](https://github.com/OpenCoven/chat/pull/1130):** safer drafts, files and archives, the new look, [going back to a replying familiar](https://github.com/OpenCoven/chat/issues/1118), what [Antigravity can't do yet](https://github.com/OpenCoven/chat/issues/1127), and first-run setup that gets past [files in use on Windows](https://github.com/OpenCoven/chat/issues/1121) and [a Coven that's still starting](https://github.com/OpenCoven/chat/issues/1134).
-- **v0.1.14 is [#1153](https://github.com/OpenCoven/chat/pull/1153):** smoother long replies (#1138), [following a reply when it should](https://github.com/OpenCoven/chat/issues/1131), a clear message [when Coven is slow](https://github.com/OpenCoven/chat/issues/1141), a fix for [quick commands that hung on a Mac](https://github.com/OpenCoven/chat/issues/1146), and [Japanese typing in the AppImage](https://github.com/OpenCoven/chat/issues/1150). It needs a conformance repin after it. [What was tested](https://github.com/OpenCoven/chat/issues/1145)
-- **Held:** #1078, #1086 and #1084's virtualized list.
+**Held:** #1078, #1086, #1084's virtualized list, and [following again on some wheel scrolls](https://github.com/OpenCoven/chat/pull/1152).
 
 ## Settled decisions
 
 Val settled these on 2026-12-16: handoff results return only through **Add result to message**, only people start handoffs, one run at a time, and old records stay as they are (#782); Chat doesn't restart a one-message legacy chat on its own (#870); the [design review](https://github.com/OpenCoven/chat/issues/533) values stay.
 
 ## Shipped
+
+GitHub published [v0.1.14](https://github.com/OpenCoven/chat/releases/tag/v0.1.14) on December 31. Setup installs Coven 0.5.5 (#1161). Long replies arrive more smoothly (#1138), Chat [keeps following a reply](https://github.com/OpenCoven/chat/issues/1131), says [when Coven is slow](https://github.com/OpenCoven/chat/issues/1141), no longer [hangs quick commands on a Mac](https://github.com/OpenCoven/chat/issues/1146), and [takes Japanese input in the AppImage](https://github.com/OpenCoven/chat/issues/1150). [Release verification](verification/2026-12-31-release-v0.1.14.md)
+
+GitHub published [v0.1.13](https://github.com/OpenCoven/chat/releases/tag/v0.1.13) on December 31. It brings the new look (#1095), finds Macs on your Tailscale network in **Screen** (#1006), keeps your place, draft and files when a reply stops or fails, updates from the Mac app menu (#1008), and works with [Coven 0.5.5](https://github.com/OpenCoven/chat/issues/1159). Setup gets past [files in use on Windows](https://github.com/OpenCoven/chat/issues/1121) and [a Coven that's still starting](https://github.com/OpenCoven/chat/issues/1134). [Release verification](verification/2026-12-31-release-v0.1.13.md)
 
 GitHub published [v0.1.12](https://github.com/OpenCoven/chat/releases/tag/v0.1.12) on December 17. One familiar can hand work to another (#782), Missions are sent in Coven 0.5.3’s format (#967), Recall filters by your own days and returns to the result you were reading (#944), and typing and streaming repeat less work (#972). It also has three window fixes (#799) and accepts large active databases during setup on a Mac (#992). No mission has been seen to finish with a report yet. [Release verification](verification/2026-12-17-release-v0.1.12.md)
 
