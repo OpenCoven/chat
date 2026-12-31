@@ -821,7 +821,4 @@ checksums, rehearsals, and recovery.
 
 ## iPhone companion
 
-Open **Settings › Devices**, choose **iPhone companion**, then **Turn on companion** to enable
-local pairing. The native iPhone app reads your Chat conversations, sends text, streams replies,
-and stops runs through the same Coven runtime on your Mac. Keep both devices on the same local
-network, with the Mac awake. See [pairing, builds, and verification](docs/iphone-companion.md).
+Open **Settings › Devices**, choose **iPhone companion**, then **Turn on companion**. Keep Chat running on an awake Mac. Use the same local network by default, or choose **Tailscale** when both devices are on the same tailnet. If you switch between these modes, pair again with the new code. The iPhone app reads your Chat conversations, sends text, streams replies and stops runs through the same Coven runtime on your Mac. See [pairing, builds, and verification](docs/iphone-companion.md).
