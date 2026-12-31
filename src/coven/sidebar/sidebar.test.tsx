@@ -166,3 +166,14 @@ describe('a search', () => {
     expect(sidebar()).not.toHaveAttribute('data-filtered');
   });
 });
+
+describe('a familiar row', () => {
+  it('is named by its tooltip, with the purpose after it when there is one', () => {
+    render(<ChatLayout {...props()} />);
+    expect(screen.getByRole('button', { name: 'Astra' })).toHaveAttribute(
+      'title',
+      'Astra\nReviews pull requests.',
+    );
+    expect(screen.getByRole('button', { name: 'Bram' })).toHaveAttribute('title', 'Bram');
+  });
+});

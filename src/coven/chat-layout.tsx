@@ -1128,7 +1128,8 @@ const FamiliarRow = memo(function FamiliarRow({
       aria-label={states.length ? `${item.name} (${states.join(', ')})` : item.name}
       // The draft itself, or else the last message, as the row shows it.
       aria-describedby={previewId}
-      title={item.description}
+      // Folded, the name is out of sight, so the tooltip leads with it.
+      title={item.description ? `${item.name}\n${item.description}` : item.name}
       aria-current={selected || undefined}
       disabled={disabled}
       onKeyDown={(event) => actions.current.moveRowFocus(event, index)}
