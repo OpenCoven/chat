@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { readFileSync, realpathSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { isAbsolute, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseWorktreeList } from './agent-worktrees.mjs';
 import { governedPaths, pathsNeedingCiFull } from './ci-full-check.mjs';
@@ -318,6 +318,41 @@ function command(program, args, cwd) {
   }
 }
 
+// Git resolves relative overrides in the worktree. Inspect directory metadata
+// only. Neither hook contents nor the configured path belong in a report.
+function inspectHooks(git) {
+  const observed = (state, detail) => ({ ...result('observed', detail), state });
+  const unknown = {
+    ...result('unknown', 'Cannot inspect the Git hooks directory.'),
+    state: 'unknown',
+  };
+  const configured = git('config', '--type=path', '--default=', '--get', 'core.hooksPath');
+  if (!configured.ok) return unknown;
+  if (!configured.value) return observed('default', 'No custom hooks directory configured.');
+  if (configured.value === '/dev/null')
+    return observed('disabled', 'core.hooksPath disables hooks.');
+  const path = git('rev-parse', '--path-format=absolute', '--git-path', 'hooks').value;
+  if (!path || !isAbsolute(path)) return unknown;
+  try {
+    if (statSync(path).isDirectory())
+      return observed(
+        'directory',
+        'Custom hooks directory found. Hooks were not inspected or run.',
+      );
+    return observed(
+      'not-directory',
+      'core.hooksPath is not a directory. Check the override before relying on hooks.',
+    );
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR')
+      return observed(
+        'missing',
+        'core.hooksPath points to a missing directory. Check the override before relying on hooks.',
+      );
+    return unknown;
+  }
+}
+
 export function collectDoctor({
   root = process.cwd(),
   offline = false,
@@ -415,6 +450,8 @@ export function collectDoctor({
   }));
   for (const tool of toolchains)
     if (tool.status === 'unknown') unknowns.push(`Tool unavailable: ${tool.name}`);
+  const hooks = inspectHooks(git);
+  if (hooks.status === 'unknown') unknowns.push(hooks.detail);
   const signingKey = git('config', '--get', 'user.signingkey');
   const signingFormat = git('config', '--get', 'gpg.format');
   const signingRequired = git('config', '--bool', '--get', 'commit.gpgsign');
@@ -564,6 +601,7 @@ export function collectDoctor({
     sources: {
       checkout: 'git rev-parse, status, diff, ls-files, worktree list; local origin/main',
       toolchains: '.node-version, package.json, rust-toolchain.toml and local version commands',
+      hooks: 'git config core.hooksPath, git rev-parse --git-path hooks and directory metadata',
       signing: 'git config user.signingkey, gpg.format and commit.gpgsign',
       ci: checkSha ? `https://github.com/OpenCoven/chat/commit/${checkSha}/checks` : null,
       protection: 'https://api.github.com/repos/OpenCoven/chat/branches/main/protection',
@@ -593,6 +631,7 @@ export function collectDoctor({
       worktrees: worktrees.ok ? parseWorktreeList(worktrees.value) : null,
     },
     toolchains,
+    hooks,
     signing,
     tracking:
       issues === null || prs === null
@@ -629,6 +668,7 @@ export function formatDoctor(report) {
     lines.push(
       `Tool ${tool.name}: ${tool.status}; expected ${tool.expected}; actual ${tool.actual ?? 'unavailable'}`,
     );
+  lines.push(`Hooks: ${report.hooks.status}; ${report.hooks.detail}`);
   lines.push(`Signing: ${report.signing.status}; ${report.signing.detail}`);
   lines.push(
     `CI (${report.ci.head}): ${report.ci.status}; ci:full=${report.ci.ciFull ?? 'unknown'}; merge queue=${report.ci.mergeQueue ?? 'unknown'}`,

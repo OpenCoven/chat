@@ -6,6 +6,8 @@ The command reads the checkout, toolchain versions, signing configuration, issue
 
 `unknown` means evidence is absent, denied or unavailable. `blocked` means an observed delivery gate is unsatisfied. `untested` means a job was skipped or neutral. `observed` describes the evidence collected and does not certify a merge or release. The CLI exits 2 when collection is incomplete and 0 when collection finished; exit 0 is not an acceptance gate. Read the individual statuses. Explicit `--pr` results identify that PR's head independently from the local checkout SHA; don't credit a different head's checks to your changes.
 
+The `hooks` row checks for a custom `core.hooksPath`. If the directory is missing or the path points to a file, check the override before relying on Git hooks. A setting of `/dev/null` disables hooks. Preflight reports directory metadata without printing the custom path, reading hook files or invoking them. An existing directory does not prove that any hook runs.
+
 ## Runtime evidence
 
 The report separates the installer pin, available published Coven and engine releases, explicitly selected published receipts and source candidate receipts. Release availability proves no runtime capability. With no selected receipt, compatibility stays unknown. [#659](https://github.com/OpenCoven/chat/issues/659) owns the published installer-pinned default-send canary. Use its documented command and retain its executable identities and request counts; doctor does not run it or authenticate its output.

@@ -373,3 +373,38 @@ describe('agent doctor path inventory', () => {
     }
   });
 });
+
+describe('agent doctor local evidence', () => {
+  function local(git: (args: string[]) => string | null, root = process.cwd()) {
+    return collectDoctor({
+      root,
+      offline: true,
+      run(program, args) {
+        const value = program === 'git' ? git(args) : '1.0.0';
+        return { ok: value !== null, value };
+      },
+    });
+  }
+  test('reports a stale hooks override without exposing the custom directory', () => {
+    const path = join(tmpdir(), 'private-old-checkout', 'hooks');
+    const report = local((args) => {
+      if (args.includes('core.hooksPath') || args.includes('--git-path')) return path;
+      return null;
+    });
+    expect(report.hooks).toMatchObject({ status: 'observed', state: 'missing' });
+    expect(formatDoctor(report)).toContain('core.hooksPath points to a missing directory');
+    expect(JSON.stringify(report)).not.toContain('private-old-checkout');
+  });
+  test('distinguishes default and disabled hooks from missing directories', () => {
+    function inspect(path: string | null) {
+      return local((args) =>
+        args.includes('core.hooksPath') || args.includes('--git-path') ? path : null,
+      ).hooks;
+    }
+    expect(inspect('')).toMatchObject({ state: 'default' });
+    expect(inspect('/dev/null')).toMatchObject({ state: 'disabled' });
+    expect(inspect(tmpdir())).toMatchObject({ state: 'directory' });
+    expect(inspect(join(process.cwd(), 'package.json'))).toMatchObject({ state: 'not-directory' });
+    expect(inspect(null)).toMatchObject({ status: 'unknown' });
+  });
+});
