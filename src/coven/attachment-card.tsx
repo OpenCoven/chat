@@ -118,22 +118,27 @@ function AttachmentPeek({
   const titleId = useId();
   const descriptionId = useId();
   const [text, setText] = useState(initialText);
+  const [request, setRequest] = useState(() => ({ read }));
   const [failed, setFailed] = useState(initialText === undefined && !read);
   useEffect(() => {
-    if (initialText !== undefined || !read) return;
+    const load = request.read;
+    if (initialText !== undefined || !load) return;
     let open = true;
-    read().then(
-      (contents) => {
-        if (open) setText(contents);
-      },
-      () => {
-        if (open) setFailed(true);
-      },
-    );
+    Promise.resolve()
+      .then(() => (open ? load() : undefined))
+      .then(
+        (contents) => {
+          if (open) setText(contents);
+        },
+        () => {
+          if (open) setFailed(true);
+        },
+      );
     return () => {
       open = false;
     };
-  }, [initialText, read]);
+  }, [initialText, request]);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const node = dialog.current;
@@ -182,6 +187,7 @@ function AttachmentPeek({
           </>
         }
         closeLabel="Close preview"
+        closeRef={closeButton}
         onClose={() => dialog.current && closeModal(dialog.current)}
       />
       <DialogBody className={cx(lines && 'coven-peek-body')}>
@@ -197,11 +203,26 @@ function AttachmentPeek({
             ))}
           </ol>
         ) : (
-          <output className="coven-peek-status">
-            {failed
-              ? 'The saved copy isn’t available. Close this preview and attach the original file again in an active chat.'
-              : 'Opening the saved copy…'}
-          </output>
+          <>
+            <output className="coven-peek-status">
+              {failed
+                ? 'The saved copy isn’t available. Close this preview and attach the original file again in an active chat.'
+                : 'Opening the saved copy…'}
+            </output>
+            {failed && read && (
+              <FamButton
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  closeButton.current?.focus({ preventScroll: true });
+                  setFailed(false);
+                  setRequest({ read });
+                }}
+              >
+                Retry preview
+              </FamButton>
+            )}
+          </>
         )}
       </DialogBody>
     </Dialog>

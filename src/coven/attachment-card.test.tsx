@@ -44,3 +44,29 @@ it('describes a saved file before and after its text arrives', async () => {
   await preview.findByText('3 bytes · 2 lines');
   expect(screen.getByRole('dialog')).toHaveAccessibleDescription('3 bytes · 2 lines');
 });
+
+it('retries a failed saved read only on request and keeps focus inside the preview', async () => {
+  let reads = 0;
+  const read = async () => {
+    reads++;
+    if (reads === 1) throw Error('temporary');
+    return 'retrieved';
+  };
+  render(<AttachmentCard name="notes.txt" size={9} onRead={read} />);
+  const preview = openPreview();
+  const retry = await preview.findByRole('button', { name: 'Retry preview' });
+  expect(reads).toBe(1);
+  retry.focus();
+  fireEvent.click(retry);
+  expect(preview.getByRole('button', { name: 'Close preview' })).toHaveFocus();
+  expect(await preview.findByText('retrieved')).toBeVisible();
+  expect(preview.queryByRole('button', { name: 'Retry preview' })).toBeNull();
+  expect(reads).toBe(2);
+});
+
+it('does not offer to retry a historical file with no saved source', () => {
+  render(<AttachmentCard name="notes.txt" size={2} />);
+  const preview = openPreview();
+  expect(preview.getByText(/attach the original file/)).toBeVisible();
+  expect(preview.queryByRole('button', { name: 'Retry preview' })).toBeNull();
+});
