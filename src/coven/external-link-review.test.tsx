@@ -228,6 +228,18 @@ describe('reviewing a link', () => {
     }
   });
 
+  it('stays open while the Enter that opened it is still held', () => {
+    render(<FormattedMessage text="[docs](https://example.com/docs)" />);
+    fireEvent.keyDown(screen.getByRole('link', { name: 'docs' }), { key: 'Enter' });
+    const cancel = within(screen.getByRole('dialog', REVIEW)).getByRole('button', {
+      name: 'Cancel',
+    });
+    expect(cancel).toHaveFocus();
+    // A browser presses a focused button on keydown unless the event is cancelled.
+    expect(fireEvent.keyDown(cancel, { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(cancel, { key: 'Enter' })).toBe(true);
+  });
+
   it('opens from the keyboard with Enter, focuses Cancel, and keeps Tab inside', () => {
     render(<FormattedMessage text="[docs](https://example.com/docs)" />);
     const link = screen.getByRole('link', { name: 'docs' });

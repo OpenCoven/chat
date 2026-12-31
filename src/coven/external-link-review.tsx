@@ -262,6 +262,12 @@ function LinkReviewDialog({ pending, onDone }: Readonly<{ pending: Pending; onDo
           if (!event.repeat && !event.nativeEvent.isComposing && event.keyCode !== 229) finish();
           return;
         }
+        // The Enter that opened this review may still be held: it must not press
+        // the control that just took focus.
+        if (event.key === 'Enter' && event.repeat) {
+          event.preventDefault();
+          return;
+        }
         if (event.key !== 'Tab') return;
         const controls = Array.from(
           event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), a[href]'),
