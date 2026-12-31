@@ -19,6 +19,8 @@ test('the composer follows wrapped draft text through resizing and deletion', as
   const wide = await metrics();
   expect(wide.height).toBeGreaterThan(empty.height);
   await page.setViewportSize({ width: 440, height: 850 });
+  // The media query notification can arrive after the viewport resize.
+  await expect(page.locator('.coven-chat')).toHaveAttribute('data-tier', 'compact');
   const narrow = await metrics();
   if (narrow.native) {
     expect(narrow.height).toBeGreaterThan(wide.height);
