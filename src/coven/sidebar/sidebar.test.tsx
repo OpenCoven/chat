@@ -190,3 +190,21 @@ describe('a familiar row', () => {
     expect(within(sidebar()).queryByRole('list')).not.toBeInTheDocument();
   });
 });
+
+describe('the empty list', () => {
+  const empty = (patch: Partial<ChatLayoutProps>) =>
+    render(<ChatLayout {...props({ familiars: [], familiarId: '', ...patch })} />);
+
+  it('says it is looking while Chat is still connecting, and asks for nothing', () => {
+    empty({ connected: false, ready: false, loading: true, status: 'Checking local Coven...' });
+    expect(within(sidebar()).getByText('Looking for your familiars…')).toBeInTheDocument();
+    expect(sidebar()).not.toHaveTextContent('Connect to your local Coven CLI');
+    expect(within(sidebar()).queryByRole('button', { name: /^Check/ })).not.toBeInTheDocument();
+  });
+
+  it('says to connect only once Coven has not answered', () => {
+    empty({ connected: false, ready: false });
+    expect(sidebar()).toHaveTextContent('Connect to your local Coven CLI to see your familiars.');
+    expect(within(sidebar()).getByRole('button', { name: 'Check again' })).toBeEnabled();
+  });
+});

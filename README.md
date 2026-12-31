@@ -291,7 +291,8 @@ With a connected CLI but no familiars configured, the empty thread and the compo
 of asking you to select from an empty list. The empty thread and the empty familiar list each
 offer **Check for familiars**, which refreshes Coven.
 
-Without a connected CLI, the empty familiar list says to connect rather than to configure a
+While Chat is still connecting, the empty familiar list says it is looking for your familiars.
+Without a connected CLI, it says to connect rather than to configure a
 familiar, and the empty thread and list offer **Check again** instead. When the Coven CLI or its
 engine isn't installed, the empty thread also shows the one command that installs it
 (`npm install -g @opencoven/cli` or `coven engine install`) with a **Copy** control. Chat never

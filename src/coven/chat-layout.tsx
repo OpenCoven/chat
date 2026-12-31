@@ -1465,6 +1465,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   const runHere = props.busy && runFamiliarId === props.familiarId;
   // Coven is set up and took too long to answer, so nothing needs installing.
   const slow = props.setup === 'check-again';
+  // Chat hasn't heard from Coven yet, which is not the same as hearing nothing.
+  const connecting = !props.connected && props.loading;
   const emptyThread =
     !reviewing && !props.messages.length && !props.loading && !runHere && !session?.unavailable;
   const runName =
@@ -2298,15 +2300,17 @@ export function ChatLayout(props: ChatLayoutProps) {
                     <Icon name="chats-circle" size={16} />
                   </span>
                   <span className="fr-empty-text">
-                    {!props.connected
-                      ? 'Connect to your local Coven CLI to see your familiars.'
-                      : query
-                        ? 'No matching familiars.'
-                        : props.archivedFilter
-                          ? 'No archived familiars.'
-                          : 'No active familiars. Create one in Coven, then choose Check for familiars.'}
+                    {connecting
+                      ? 'Looking for your familiars…'
+                      : !props.connected
+                        ? 'Connect to your local Coven CLI to see your familiars.'
+                        : query
+                          ? 'No matching familiars.'
+                          : props.archivedFilter
+                            ? 'No archived familiars.'
+                            : 'No active familiars. Create one in Coven, then choose Check for familiars.'}
                   </span>
-                  {query ? (
+                  {connecting ? null : query ? (
                     <FamButton size="sm" onClick={() => setQuery('')}>
                       Clear search
                     </FamButton>
