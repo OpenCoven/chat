@@ -179,6 +179,21 @@ test('files and formatted replies: drop, send, inspect the tool, table and link,
       await expect(copy).toHaveText(/Copied/);
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(table);
     }
+    const link = sheet.getByRole('link', { name: 'Guide', exact: true });
+    await link.focus();
+    await page.keyboard.press('Enter');
+    const nested = page.getByRole('dialog', { name: 'Open this link?' });
+    await expect(nested).toBeVisible();
+    await page.keyboard.down('Escape');
+    try {
+      await expect(nested).toBeHidden();
+      await expect(link).toBeFocused();
+      await page.keyboard.down('Escape');
+      await expect(sheet).toBeVisible();
+      await expect(link).toBeFocused();
+    } finally {
+      await page.keyboard.up('Escape');
+    }
     await page.keyboard.press('Escape');
     await expect(sheet).toBeHidden();
     await expect(expand).toBeFocused();

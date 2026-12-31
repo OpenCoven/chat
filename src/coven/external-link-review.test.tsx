@@ -219,6 +219,15 @@ describe('reviewing a link', () => {
     expect(navigation.opened).toEqual([]);
   });
 
+  it('does not start another review for held Enter or composition keys', () => {
+    render(<FormattedMessage text="[docs](https://example.com/docs)" />);
+    const link = screen.getByRole('link', { name: 'docs' });
+    for (const signal of [{ repeat: true }, { isComposing: true }, { keyCode: 229 }]) {
+      fireEvent.keyDown(link, { key: 'Enter', ...signal });
+      expect(screen.queryByRole('dialog', REVIEW)).toBeNull();
+    }
+  });
+
   it('opens from the keyboard with Enter, focuses Cancel, and keeps Tab inside', () => {
     render(<FormattedMessage text="[docs](https://example.com/docs)" />);
     const link = screen.getByRole('link', { name: 'docs' });
