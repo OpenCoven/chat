@@ -55,6 +55,15 @@ describe('Composer', () => {
     );
   });
 
+  it('keeps Alt+Enter in the draft while Ctrl+Enter can still send', () => {
+    const { props } = renderComposer({ value: 'Keep editing' });
+    const field = screen.getByRole('textbox');
+    expect(fireEvent.keyDown(field, { key: 'Enter', altKey: true })).toBe(true);
+    expect(props.onSend).not.toHaveBeenCalled();
+    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
+    expect(props.onSend).toHaveBeenCalledOnce();
+  });
+
   it('sends once for one press of Enter, however long it is held', () => {
     const { props } = renderComposer({ value: 'Ready' });
     const field = screen.getByRole('textbox', { name: 'Message Astra' });
