@@ -35,3 +35,12 @@ describe('attachment preview', () => {
     expect(preview.queryByRole('button', { name: 'Copy notes.txt' })).toBeNull();
   });
 });
+
+it('describes a saved file before and after its text arrives', async () => {
+  render(<AttachmentCard name="notes.txt" size={3} onRead={async () => 'a\nb'} />);
+  const button = screen.getByRole('button', { name: 'Preview notes.txt' });
+  expect(button).toHaveAccessibleDescription('3 bytes');
+  const preview = openPreview();
+  await preview.findByText('3 bytes · 2 lines');
+  expect(screen.getByRole('dialog')).toHaveAccessibleDescription('3 bytes · 2 lines');
+});

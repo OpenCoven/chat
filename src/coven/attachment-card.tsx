@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Dialog, DialogBody, DialogHeader } from '../design/dialog';
 import { cx, FamButton, FamIconButton, RowButton } from '../design/familiars-ui';
 import { formatAttachmentSize } from './attachments';
@@ -41,15 +41,21 @@ export type AttachmentCardProps = Readonly<{
 export function AttachmentCard({ name, size, text, onRead, onRemove }: AttachmentCardProps) {
   const [peek, setPeek] = useState<{ read?: (() => Promise<string>) | undefined } | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
-  const meta = [formatAttachmentSize(size), text === undefined ? null : lineCount(text)]
-    .filter(Boolean)
-    .join(' · ');
+  const meta = useMemo(
+    () =>
+      text === undefined
+        ? formatAttachmentSize(size)
+        : `${formatAttachmentSize(size)} · ${lineCount(text)}`,
+    [size, text],
+  );
+  const metaId = useId();
   return (
     <span className="fr-card coven-attachment-card" data-preview={true}>
       <RowButton
         ref={opener}
         className="coven-attachment-face"
         aria-label={`Preview ${name}`}
+        aria-describedby={metaId}
         aria-haspopup="dialog"
         aria-keyshortcuts="Space"
         title="Preview (Space)"
@@ -62,7 +68,9 @@ export function AttachmentCard({ name, size, text, onRead, onRemove }: Attachmen
           <span className="coven-attachment-name" title={name}>
             {name}
           </span>
-          <span className="coven-attachment-meta">{meta}</span>
+          <span id={metaId} className="coven-attachment-meta">
+            {meta}
+          </span>
         </span>
       </RowButton>
       {onRemove ? (
@@ -107,6 +115,8 @@ function AttachmentPeek({
   onRemove?: (() => void) | undefined;
   onClose: () => void;
 }>) {
+  const titleId = useId();
+  const descriptionId = useId();
   const [text, setText] = useState(initialText);
   const [failed, setFailed] = useState(initialText === undefined && !read);
   useEffect(() => {
@@ -138,7 +148,8 @@ function AttachmentPeek({
     <Dialog
       ref={dialog}
       size="lg"
-      aria-labelledby="coven-peek-title"
+      aria-labelledby={titleId}
+      aria-describedby={descriptionId}
       onClose={onClose}
       onClick={(event) => {
         // A click on the backdrop lands on the dialog itself.
@@ -148,8 +159,11 @@ function AttachmentPeek({
       <DialogHeader
         divided
         title={name}
-        titleId="coven-peek-title"
-        description={meta}
+        titleId={titleId}
+        descriptionId={descriptionId}
+        description={
+          initialText === undefined && text !== undefined ? `${meta} · ${lineCount(text)}` : meta
+        }
         actions={
           <>
             {text && <CopyButton text={text} label={`Copy ${name}`} />}
