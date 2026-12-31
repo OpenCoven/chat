@@ -1507,6 +1507,56 @@ describe('jump to latest', () => {
     }
   });
 
+  it('anchors a surviving passage when the reader scrolls up right as a bounded successor saves without onScroll', () => {
+    const passage = { id: '2', role: 'user', text: 'The passage being read' };
+    const props = {
+      ...layoutProps(),
+      sessionId: 'old',
+      messages: [{ id: '1', role: 'assistant', text: 'Oldest' }, passage],
+    };
+    const view = render(<ChatLayout {...props} />);
+    const transcript = screen.getByRole('log');
+    Object.defineProperties(transcript, {
+      scrollHeight: { configurable: true, value: 1000 },
+      clientHeight: { configurable: true, value: 300 },
+    });
+    transcript.scrollTop = 700;
+    fireEvent.scroll(transcript);
+
+    // Reader scrolls up without firing onScroll right before a bounded successor drops the oldest turn.
+    transcript.scrollTop = 100;
+    const geometry = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const top = this.dataset.blockId === '2' ? -10 : -70;
+        if (this === transcript) return { top: 0, bottom: 300 } as DOMRect;
+        return { top, bottom: top + 60 } as DOMRect;
+      });
+    try {
+      view.rerender(
+        <ChatLayout
+          {...props}
+          sessionId="saved"
+          verifiedParent="old"
+          messages={[{ ...passage, id: '1' }]}
+        />,
+      );
+      expect(transcript.scrollTop).toBe(40);
+      expect(screen.getByRole('button', { name: /Jump to latest/ })).toHaveTextContent(
+        /^Jump to latest$/,
+      );
+    } finally {
+      geometry.mockRestore();
+    }
+  });
+
+  it('resets to the end when sessionId changes without a matching verifiedParent', () => {
+    const { props, view, transcript } = readingBack();
+    view.rerender(<ChatLayout {...props} sessionId="unrelated" verifiedParent={undefined} />);
+    expect(transcript.scrollTop).toBe(1000);
+    expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+  });
+
   it('keeps new messages counted when the saved history evicts the oldest passage', () => {
     const { props, view } = readingBack();
     const arriving = [
