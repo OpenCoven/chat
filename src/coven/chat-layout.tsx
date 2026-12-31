@@ -453,10 +453,10 @@ export function matchesFamiliar(
   item: Readonly<{ name: string; id: string; description?: string | undefined }>,
   query: string,
 ): boolean {
-  const needle = query.trim().toLowerCase();
+  const needle = query.trim().normalize().toLowerCase();
   if (!needle) return true;
   return [item.name, item.id, item.description ?? ''].some((field) =>
-    field.toLowerCase().includes(needle),
+    field.normalize().toLowerCase().includes(needle),
   );
 }
 
@@ -924,17 +924,17 @@ export function findMatches(
   blocks: readonly TranscriptBlockData[],
   query: string,
 ): readonly FindMatch[] {
-  const needle = query.trim().toLowerCase();
+  const needle = query.trim().normalize().toLowerCase();
   if (!needle) return [];
   const hits: FindMatch[] = [];
   for (const block of blocks) {
     if (block.kind === 'message') {
-      if (block.message.text.toLowerCase().includes(needle))
+      if (block.message.text.normalize().toLowerCase().includes(needle))
         hits.push({ id: block.message.id, group: block.message.id });
       continue;
     }
     for (const [index, row] of block.rows.entries()) {
-      const text = `${row.name} ${row.args} ${row.result ?? ''}`.toLowerCase();
+      const text = `${row.name} ${row.args} ${row.result ?? ''}`.normalize().toLowerCase();
       if (text.includes(needle))
         hits.push({ id: row.id ?? `${block.id}#${index}`, group: block.id });
     }
@@ -1844,14 +1844,26 @@ export function ChatLayout(props: ChatLayoutProps) {
   // so stepping through them does not re-render the memoised history.
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
-  const [findAt, setFindAt] = useState(0);
+  const [selectedHit, setSelectedHit] = useState<string>();
   const findRef = useRef<HTMLInputElement>(null);
   const matches = useMemo(
     () => (findOpen && findQuery ? findMatches(blocks, findQuery) : EMPTY_FIND_MATCHES),
     [findOpen, blocks, findQuery],
   );
-  const activeMatch =
-    findOpen && matches.length ? matches[Math.min(findAt, matches.length - 1)] : undefined;
+  const findAt = useMemo(
+    () =>
+      Math.max(
+        0,
+        matches.findIndex((hit) => hit.id === selectedHit),
+      ),
+    [matches, selectedHit],
+  );
+  const activeMatch = matches[findAt];
+  // Remember even the automatic first choice if older history arrives.
+  const hitId = activeMatch?.id;
+  useEffect(() => {
+    if (findOpen && hitId !== selectedHit) setSelectedHit(hitId);
+  }, [findOpen, hitId, selectedHit]);
   // Only an archived chat has the Restore row in its header.
   const hasLifecycle = Boolean(session && props.onLifecycle && props.selectedArchived);
   const openFind = useCallback(() => {
@@ -1889,17 +1901,16 @@ export function ChatLayout(props: ChatLayoutProps) {
   useWindowEscape(runHere && !checking && !props.cancelling && !scrim && !findOpen, stopRun);
   function stepFind(direction: 1 | -1) {
     if (!matches.length) return;
-    setFindAt(
-      (at) => (Math.min(at, matches.length - 1) + direction + matches.length) % matches.length,
-    );
+    setSelectedHit(matches[(findAt + direction + matches.length) % matches.length]?.id);
   }
+  const hitGroup = activeMatch?.group;
   useEffect(() => {
     const transcript = transcriptRef.current;
-    if (!transcript || !activeMatch) return;
+    if (!transcript || hitId === undefined || hitGroup === undefined) return;
     // The call's own row, or its entry when the row is folded out of view.
     const element =
-      transcript.querySelector<HTMLElement>(`[data-find-id="${CSS.escape(activeMatch.id)}"]`) ??
-      transcript.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(activeMatch.group)}"]`);
+      transcript.querySelector<HTMLElement>(`[data-find-id="${CSS.escape(hitId)}"]`) ??
+      transcript.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(hitGroup)}"]`);
     if (!element) return;
     element.dataset.findHit = 'true';
     // A row inside a folded tool group unfolds first, then scrolls once shown.
@@ -1915,13 +1926,13 @@ export function ChatLayout(props: ChatLayoutProps) {
     return () => {
       delete element.dataset.findHit;
     };
-  }, [activeMatch]);
+  }, [hitId, hitGroup]);
   // A different chat starts without a find in progress.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the session id is the trigger.
   useEffect(() => {
     setFindOpen(false);
     setFindQuery('');
-    setFindAt(0);
+    setSelectedHit(undefined);
   }, [props.sessionId, props.familiarId]);
   // Streaming prose is its own sign of life; the live row covers every other
   // moment of a run, from the send until the first token or tool.
@@ -2417,10 +2428,15 @@ export function ChatLayout(props: ChatLayoutProps) {
                   value={findQuery}
                   onChange={(event) => {
                     setFindQuery(event.target.value);
-                    setFindAt(0);
+                    setSelectedHit(undefined);
                   }}
                   onKeyDown={(event) => {
-                    if (event.nativeEvent.isComposing) return;
+                    if (event.nativeEvent.isComposing || event.keyCode === 229) {
+                      if (event.key === 'Escape') event.stopPropagation();
+                      return;
+                    }
+                    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey)
+                      return;
                     if (event.key === 'Enter') {
                       event.preventDefault();
                       stepFind(event.shiftKey ? -1 : 1);
@@ -2435,7 +2451,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                         {!findQuery.trim()
                           ? ''
                           : matches.length
-                            ? `${Math.min(findAt, matches.length - 1) + 1} of ${matches.length}`
+                            ? `${findAt + 1} of ${matches.length}`
                             : 'No matches'}
                       </output>
                       <FamIconButton

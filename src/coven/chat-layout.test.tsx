@@ -3721,6 +3721,72 @@ describe('find in the conversation', () => {
     messages,
   });
 
+  it('does not scroll back to the same message when the reply grows', async () => {
+    const view = render(<ChatLayout {...props()} />);
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true });
+    const find = await screen.findByRole('searchbox', { name: 'Find in conversation' });
+    fireEvent.change(find, { target: { value: 'lint' } });
+    const row = view.container.querySelector<HTMLElement>('[data-block-id="u1"]');
+    if (!row) throw new Error('Missing transcript row');
+    row.scrollIntoView = vi.fn();
+    view.rerender(
+      <ChatLayout
+        {...props()}
+        messages={[...messages, { id: 'a2', role: 'assistant', text: 'More lint output' }]}
+      />,
+    );
+    expect(row).toHaveAttribute('data-find-hit', 'true');
+    expect(row.scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('tracks a stepped result when earlier matches arrive', async () => {
+    const view = render(<ChatLayout {...props()} />);
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true });
+    const find = await screen.findByRole('searchbox', { name: 'Find in conversation' });
+    fireEvent.change(find, { target: { value: 'lint' } });
+    fireEvent.keyDown(find, { key: 'Enter' });
+    view.rerender(
+      <ChatLayout
+        {...props()}
+        messages={[{ id: 'older', role: 'user', text: 'lint' }, ...messages]}
+      />,
+    );
+    expect(view.container.querySelector('[data-find-id="t1"]')).toHaveAttribute(
+      'data-find-hit',
+      'true',
+    );
+    expect(view.container.querySelector('.coven-find-count')).toHaveTextContent('3 of 4');
+  });
+
+  it('matches equivalent Unicode forms in the transcript, tool output and familiar filter', () => {
+    const blocks = [
+      { kind: 'message' as const, message: { id: 'x', role: 'user' as const, text: 'café' } },
+      { kind: 'tools' as const, id: 'y', rows: [{ name: 'List', args: '', result: 'CAFÉ' }] },
+    ];
+    expect(findMatches(blocks, 'café').map((hit) => hit.id)).toEqual(['x', 'y#0']);
+    expect(findMatches(blocks, 'café').map((hit) => hit.id)).toEqual(['x', 'y#0']);
+    expect(matchesFamiliar({ id: 'a', name: 'José' }, 'José')).toBe(true);
+  });
+
+  it('leaves composition and modified Enter with the find field', async () => {
+    const view = render(<ChatLayout {...props()} />);
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true });
+    const find = await screen.findByRole('searchbox', { name: 'Find in conversation' });
+    fireEvent.change(find, { target: { value: 'lint' } });
+    for (const signal of [
+      { isComposing: true },
+      { keyCode: 229 },
+      { ctrlKey: true },
+      { metaKey: true },
+      { altKey: true },
+    ]) {
+      fireEvent.keyDown(find, { key: 'Enter', ...signal });
+      expect(view.container.querySelector('.coven-find-count')).toHaveTextContent('1 of 3');
+      fireEvent.keyDown(find, { key: 'Escape', ...signal });
+      expect(find).toBeInTheDocument();
+    }
+  });
+
   it('matches message text and tool calls, case-insensitively, oldest first', () => {
     const blocks = [
       { kind: 'message' as const, message: messages[0] as (typeof messages)[0] },
