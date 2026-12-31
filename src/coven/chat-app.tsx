@@ -1380,7 +1380,6 @@ export function ChatApp({
     if (lifecyclePending.current || selecting.current.has(key)) return;
     const approvedSession = navigationRef.current.sessionId;
     markReading(key, true);
-    setRetryable(key, false);
     // Clear the old file notice now. A later success must never dismiss
     // another conversation's notice or a new history error.
     setError((previous) => (typeof previous === 'string' ? '' : previous));
@@ -1390,6 +1389,7 @@ export function ChatApp({
       if (existing.length + files.length > MAX_ATTACHMENTS)
         throw new Error('Attach at most 4 files per message.');
       const added = (await readAttachments(files)).map((file) => ({ ...file, approvedSession }));
+      setRetryable(key, false);
       attachmentRef.current = { ...attachmentRef.current, [key]: [...existing, ...added] };
       setAttachments(attachmentRef.current);
     } catch (failure) {
@@ -1724,6 +1724,7 @@ export function ChatApp({
       !chatUnavailable &&
       !cliArchived &&
       !visibleFiles.some((file) => file.needsReview) &&
+      !readingFiles.has(draftKey(navigation)) &&
       live?.retryable
         ? { onRetry: (options: RunOptions) => void send(options) }
         : {})}

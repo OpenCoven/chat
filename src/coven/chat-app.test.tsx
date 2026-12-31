@@ -1069,6 +1069,24 @@ describe('canonical familiar controller', () => {
     await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
   });
 
+  it('keeps the original retry after a rejected file pick but withdraws it after a successful pick', async () => {
+    const api = runtime();
+    vi.mocked(api.send).mockRejectedValueOnce(new Error('engine exited'));
+    await ready(api);
+    draft('work');
+    click('Send');
+    await screen.findByRole('button', { name: 'Try again' });
+    const read = startFileRead('lost.txt');
+    expect(screen.queryByText('Try again')).toBeNull();
+    await act(async () => read.reject(new Error('moved')));
+    expect(screen.getByRole('alert')).toHaveTextContent('lost.txt');
+    click('Dismiss');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    await attachNote();
+    expect(screen.queryByText('Try again')).toBeNull();
+    expect(api.send).toHaveBeenCalledOnce();
+  });
+
   it('does not offer Try again once the reader has typed or edited since the failed send', async () => {
     const api = runtime();
     const run = deferred<CovenRunResult>();
