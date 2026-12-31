@@ -3,7 +3,7 @@
 // The model stand-in records each request's model, so the check reads what
 // reached the provider, not only what the window shows.
 
-import { sleep, until, walk } from './driver.mjs';
+import { PLATFORM, sleep, until, walk } from './driver.mjs';
 import { Row, showFamiliars } from './rows.mjs';
 
 export const PRESET = 'Claude Sonnet 5.5';
@@ -70,20 +70,31 @@ async function dropdown(app) {
 
 const shown = async (app) => shownChoice(await dropdown(app));
 
+async function openDropdown(app, delay) {
+  await app.click(await dropdown(app));
+  // On Windows the menu can open upwards under the pointer. A hover there
+  // would replace the keyboard highlight on each step of the fallback.
+  if (PLATFORM === 'windows') await app.move([1, 1]);
+  await sleep(delay);
+}
+
 /**
  * Picks `label` from the keyboard, as a person can on every platform: open the
  * dropdown, type the option's name, press Return. A list that takes no typing
  * (GTK's) is walked one option at a time instead, reading the choice back.
  */
-async function choose(app, row, label) {
-  await app.click(await dropdown(app));
-  await sleep(500);
+async function choose(lane, row, label) {
+  const { app } = lane;
+  await openDropdown(app, 500);
+  if (PLATFORM === 'windows') lane.shot(label === PRESET ? 'model-open' : 'model-reset-open');
   await app.type(label);
   await app.key('return');
   await sleep(500);
-  if ((await shown(app)).includes(label)) {
+  const typed = await shown(app);
+  row.note(`selection after typing "${label}"`, typed);
+  if (typed.includes(label)) {
     row.note(`chose "${label}"`, 'typed its name into the open dropdown');
-    return shown(app);
+    return typed;
   }
   const passed = [];
   for (const direction of ['down', 'up']) {
@@ -92,8 +103,7 @@ async function choose(app, row, label) {
     let stuck = 0;
     for (let step = 0; step < 12 && stuck < 2; step += 1) {
       const before = await shown(app);
-      await app.click(await dropdown(app));
-      await sleep(400);
+      await openDropdown(app, 400);
       await app.key(direction);
       await app.key('return');
       await sleep(400);
@@ -121,7 +131,7 @@ export async function modelRow(lane, familiar, models) {
     await app.chooseFamiliar(familiar);
     await openSettingsAt(app, 'Model');
     row.note('Model dropdown before', await shown(app));
-    const picked = await choose(app, row, PRESET);
+    const picked = await choose(lane, row, PRESET);
     row.check(`the dropdown shows "${PRESET}"`, picked.includes(PRESET), picked);
     lane.shot('model-preset');
     await closeSettings(app);
@@ -137,7 +147,7 @@ export async function modelRow(lane, familiar, models) {
     );
 
     await openSettingsAt(app, 'Model');
-    const reset = await choose(app, row, 'Engine default');
+    const reset = await choose(lane, row, 'Engine default');
     row.check('the dropdown is back on "Engine default"', reset.includes('Engine default'), reset);
     await closeSettings(app);
   });

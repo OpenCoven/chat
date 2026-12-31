@@ -1,0 +1,89 @@
+import { expect, it, vi } from 'vitest';
+
+vi.mock('../scripts/native-acceptance/driver.mjs', async (original) => ({
+  ...(await original<object>()),
+  PLATFORM: 'windows',
+  sleep: async () => {},
+}));
+const modelPath = '../scripts/native-acceptance/model-row.mjs';
+const { modelRow, PRESET, PRESET_MODEL } = await import(modelPath);
+
+function laneFor({ miss = false, stuck = false, sendFails = false, resetFails = false } = {}) {
+  const actions: string[] = [];
+  const models: string[] = [];
+  let value = 'Engine default';
+  let open = false;
+  let clear = false;
+  let pending = '';
+  const app = {
+    all: async (_role: string, name: string) => (name ? [{ name }] : []),
+    one: async (_role: string, name: string) => ({ name }),
+    gone: async () => {},
+    chooseFamiliar: async () => {},
+    snapshot: async () => ({ role: 'combobox', name: 'Model', value, children: [] }),
+    click: async (node: { role?: string }) => {
+      if (node.role === 'combobox') {
+        open = true;
+        clear = false;
+        actions.push('open');
+      }
+    },
+    move: async () => {
+      clear = true;
+      actions.push('park');
+    },
+    type: async (name: string) => {
+      if (name === 'Engine default' && resetFails) throw new Error('reset unavailable');
+      pending = miss && name === PRESET ? 'Custom model' : name;
+      actions.push('type');
+    },
+    key: async (key: string) => {
+      if (key === 'return') {
+        value = pending;
+        open = false;
+      } else if (key === 'down' || key === 'up') {
+        actions.push(clear ? 'clear arrow' : 'covered arrow');
+        pending = clear && !stuck ? PRESET : 'Custom model';
+      }
+    },
+  };
+  const lane = {
+    app,
+    reset: async () => {
+      open = false;
+    },
+    shot: (name: string) => actions.push(open ? 'open screenshot' : name),
+    clearComposer: async () => {},
+    send: async () => {
+      actions.push('send');
+      if (sendFails) throw new Error('send failed');
+      models.push(PRESET_MODEL);
+    },
+    attempt: async (row: { error?: string }, work: () => Promise<void>) => {
+      try {
+        await work();
+      } catch (error) {
+        row.error = String(error);
+      }
+      return row;
+    },
+  };
+  return { run: () => modelRow(lane, 'Astra', () => models), actions, value: () => value };
+}
+
+it('records the Windows typed result and clears the pointer on each open', async () => {
+  const lane = laneFor({ miss: true });
+  const result = await lane.run();
+  expect(lane.actions).toContain('open screenshot');
+  expect(lane.actions).toContain('clear arrow');
+  expect(lane.actions).not.toContain('covered arrow');
+  expect(result.observations).toContainEqual(expect.objectContaining({ value: 'Custom model' }));
+  expect(lane.value()).toBe('Engine default');
+});
+
+it('checks the provider model on the normal route and restores the default', async () => {
+  const lane = laneFor();
+  expect((await lane.run()).status).toBe('observed');
+  expect(lane.actions).toContain('send');
+  expect(lane.value()).toBe('Engine default');
+});
