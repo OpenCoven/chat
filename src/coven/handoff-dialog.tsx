@@ -4,7 +4,12 @@ import { Dialog, DialogBody, DialogFooter, DialogHeader } from '../design/dialog
 import { FamButton } from '../design/familiars-ui';
 import { Notice } from '../design/inspector';
 import { FamiliarAvatar } from './familiar-avatar';
-import { briefBytes, HANDOFF_PROMPT_LIMIT_BYTES, handoffPrompt } from './handoff';
+import {
+  briefBytes,
+  HANDOFF_PROMPT_LIMIT_BYTES,
+  handoffPrompt,
+  handoffSenderName,
+} from './handoff';
 import { closeModal, openModal } from './modal';
 import './handoff-dialog.css';
 
@@ -57,6 +62,7 @@ function SenderHandoff({
   const titleId = useId();
   const briefId = useId();
   const limitId = useId();
+  const sender = handoffSenderName(from.name) || from.id;
   const candidates = familiars.filter((familiar) => familiar.id !== from.id);
   const receiver = candidates.find((familiar) => familiar.id === to);
   const unavailable =
@@ -114,7 +120,7 @@ function SenderHandoff({
         }}
       >
         <DialogHeader
-          title={step === 'choose' ? `Hand off from ${from.name}` : 'Review handoff'}
+          title={step === 'choose' ? `Hand off from ${sender}` : 'Review handoff'}
           titleId={titleId}
           description={
             step === 'choose'
@@ -198,7 +204,7 @@ function SenderHandoff({
               <dt>To</dt>
               <dd>{receiver ? `${displayName(receiver)} (${receiver.id})` : to}</dd>
               <dt>From</dt>
-              <dd>{`${from.name}’s chat`}</dd>
+              <dd>{`${sender}’s chat`}</dd>
             </dl>
             <pre className="coven-handoff-preview" data-handoff-focus tabIndex={-1}>
               {handoffPrompt(from.name, from.id, brief)}

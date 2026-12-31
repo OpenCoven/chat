@@ -312,3 +312,24 @@ it('describes the remaining UTF-8 budget on the brief itself', () => {
   fireEvent.change(field, { target: { value: props.initialBrief } });
   expect(field).not.toHaveAttribute('aria-describedby');
 });
+
+it('shows the same bounded sender name in the review and transmitted line', () => {
+  const shown = '𐐀'.repeat(80);
+  const name = `\n${shown}tail`;
+  render(
+    <HandoffDialog
+      from={{ id: 'astra', name }}
+      familiars={familiars}
+      initialBrief="Brief text"
+      onSend={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole('heading')).toHaveTextContent(`Hand off from ${shown}`);
+  fireEvent.click(screen.getByRole('radio', { name: /Cody/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Review handoff' }));
+  expect(screen.getByText(`${shown}’s chat`)).toBeVisible();
+  expect(document.querySelector('.coven-handoff-preview')?.textContent).toBe(
+    `Handoff from ${shown} (astra):\n\nBrief text`,
+  );
+});
