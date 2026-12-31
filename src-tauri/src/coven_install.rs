@@ -16,9 +16,9 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 /// Generated with the target pins by node scripts/runtime-compatibility.mjs --write.
-pub(crate) const COVEN_VERSION: &str = "0.5.3";
+pub(crate) const COVEN_VERSION: &str = "0.5.5";
 /// Larger than any Coven release asset; a bigger response is refused.
-const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_ARCHIVE_BYTES: u64 = 128 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -40,27 +40,27 @@ pub(crate) fn release_for(os: &str, arch: &str) -> Option<Release> {
     };
     match (os, arch) {
         ("macos", "aarch64") => Some(release(
-            "coven-v0.5.3-macos-aarch64.tar.gz",
-            "6cebbdd6cf25f615b4deddfb8a0ce34a3c6cdc63bf1699bf41774646b2d189b8",
-            19_863_820,
+            "coven-v0.5.5-macos-aarch64.tar.gz",
+            "993a749b3cd1f276b872f9817953b2da197b556228582cc539496b15759bd17b",
+            48_803_899,
             &["coven", "coven-afs-serve"],
         )),
         ("macos", "x86_64") => Some(release(
-            "coven-v0.5.3-macos-x64.tar.gz",
-            "7b702774a00d130bde1c8ca7ac752c005c7b8b0cb4be3e021a39d37967a38c8e",
-            20_632_315,
+            "coven-v0.5.5-macos-x64.tar.gz",
+            "50dcee16db2755ca6f5f5bed23bd5581c9a8e5c8b587cc894ae469a0c435f11f",
+            49_492_072,
             &["coven", "coven-afs-serve"],
         )),
         ("linux", "x86_64") => Some(release(
-            "coven-v0.5.3-linux-x64.tar.gz",
-            "cb2b7ee1abb4cd66c2af9bea9898f8e5d4a707e52122c045106f0177f080e88e",
-            19_595_554,
+            "coven-v0.5.5-linux-x64.tar.gz",
+            "47f2b79e13f31d43a7daa5df90e49778ce6cb9d3b30c7949417a7e1f6cd249be",
+            48_406_674,
             &["coven"],
         )),
         ("windows", "x86_64") => Some(release(
-            "coven-v0.5.3-windows-x64.zip",
-            "7bc9f1cb886f47c8c09ac3f87ca0d1cbcf42d26825353f2cbbf3e11c0bb3a224",
-            51_081_844,
+            "coven-v0.5.5-windows-x64.zip",
+            "ae9b3d24079cbef8c2eb3f74a6144a16f05d6fac97a6e7455e75823eab3c3628",
+            85_356_148,
             &["coven.exe"],
         )),
         _ => None,
