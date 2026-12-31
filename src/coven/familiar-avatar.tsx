@@ -12,6 +12,20 @@ export type FamiliarAvatarProps = {
 const EMBLEM = /^\/familiar-orders\/[a-z-]+\.webp$/;
 const PORTRAIT = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 
+const initials =
+  typeof Intl.Segmenter === 'function'
+    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    : undefined;
+
+function initial(name: string) {
+  const visible = name.replace(/^[\s\p{Cc}\p{Cf}]+/u, '');
+  return (
+    initials?.segment(visible)[Symbol.iterator]().next().value?.segment ??
+    visible[Symbol.iterator]().next().value ??
+    '?'
+  );
+}
+
 /** A familiar's Order emblem, else its own portrait, else its initial, as in Cave. */
 export const FamiliarAvatar = memo(function FamiliarAvatar({
   name,
@@ -45,7 +59,7 @@ export const FamiliarAvatar = memo(function FamiliarAvatar({
         />
       ) : (
         <span role="img" aria-label={`${name} avatar (initial)`}>
-          {name[0] ?? '?'}
+          <bdi>{initial(name)}</bdi>
         </span>
       )}
     </span>

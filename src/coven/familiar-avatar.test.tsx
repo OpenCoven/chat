@@ -60,3 +60,17 @@ describe('FamiliarAvatar', () => {
     expect(screen.getByRole('img', { name: 'Echo avatar (initial)' })).toHaveTextContent('E');
   });
 });
+
+it.each([
+  ['  𐐀lpha', '𐐀'],
+  ['E\u0301toile', 'E\u0301'],
+  ['👩🏽‍💻 Helper', '👩🏽‍💻'],
+  ['  ', '?'],
+  ['\u200bAstra', 'A'],
+])('keeps the first visible grapheme of %j', (name, initial) => {
+  render(<FamiliarAvatar name={name} size={24} />);
+  const tile = screen.getByRole('img');
+  expect(tile.textContent).toBe(initial);
+  expect(tile).toHaveAttribute('aria-label', `${name} avatar (initial)`);
+  expect(tile.querySelector('bdi')).toBeTruthy();
+});
