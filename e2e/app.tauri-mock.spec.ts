@@ -1722,6 +1722,8 @@ test('resizes the inspector by pointer and keyboard within the room the window l
     .click();
   await expect.poll(width).toBe(480);
   await expect(handle).toHaveAttribute('aria-valuemax', '480');
+  // A click without movement must not save the temporarily constrained width.
+  await handle.click();
   await page
     .getByRole('button', { name: 'Unpin familiars', exact: true })
     .locator('.coven-rail-pin-icon')

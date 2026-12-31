@@ -68,7 +68,7 @@ export function InspectorResizer({
     )
       node.releasePointerCapture(event.pointerId);
     onPreview(null);
-    onCommit(current.width);
+    if (current.width !== current.startWidth) onCommit(current.width);
   };
 
   const resolveDirection = () => (typeof direction === 'function' ? direction() : direction);
@@ -135,7 +135,7 @@ export function InspectorResizer({
           if (!current) return;
           drag.current = null;
           onPreview(null);
-          onCommit(current.width);
+          if (current.width !== current.startWidth) onCommit(current.width);
         }}
       />
       {/* WebKitGTK needs a rendered target to expose the relation when Orca first focuses the edge. */}
