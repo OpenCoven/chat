@@ -2021,6 +2021,7 @@ export function ChatLayout(props: ChatLayoutProps) {
       .map(({ item }) => item);
     return { heads, listed };
   }, [props.sessions, props.familiars, props.archivedFilter]);
+  const filtering = Boolean(query.trim());
   const agents = useMemo(
     () => listed.filter((item) => matchesFamiliar(item, query)),
     [listed, query],
@@ -2319,12 +2320,14 @@ export function ChatLayout(props: ChatLayoutProps) {
               }
             />
             <output
-              className={query && agents.length ? 'coven-search-results' : 'coven-sr-only'}
+              className={filtering && agents.length ? 'coven-search-results' : 'coven-sr-only'}
               aria-label="Familiar search results"
               aria-live="polite"
               aria-atomic="true"
             >
-              {query ? `${agents.length} ${agents.length === 1 ? 'familiar' : 'familiars'}` : ''}
+              {filtering
+                ? `${agents.length} ${agents.length === 1 ? 'familiar' : 'familiars'}`
+                : ''}
             </output>
             <div className="fr-conv-scroll">
               <div className="fr-conv-list" ref={listRef}>
@@ -2363,13 +2366,13 @@ export function ChatLayout(props: ChatLayoutProps) {
                   <span className="fr-empty-text">
                     {!props.connected
                       ? 'Connect to your local Coven CLI to see your familiars.'
-                      : query
+                      : filtering
                         ? 'No matching familiars.'
                         : props.archivedFilter
                           ? 'No archived familiars.'
                           : 'No active familiars. Create one in Coven, then choose Check for familiars.'}
                   </span>
-                  {query ? (
+                  {filtering ? (
                     <FamButton size="sm" onClick={clearFamiliarSearch}>
                       Clear search
                     </FamButton>

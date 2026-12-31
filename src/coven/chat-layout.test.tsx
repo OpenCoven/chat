@@ -2162,6 +2162,17 @@ describe('sidebar search', () => {
     expect(props.onFamiliar).not.toHaveBeenCalled();
   });
 
+  it('keeps the empty roster refresh action for a whitespace-only search', () => {
+    render(<ChatLayout {...layoutProps()} connected familiars={[]} />);
+    const search = screen.getByRole('searchbox', { name: 'Search familiars' });
+    fireEvent.change(search, { target: { value: '   ' } });
+    expect(screen.queryByText('No matching familiars.')).not.toBeInTheDocument();
+    const sidebar = within(screen.getByRole('complementary', { name: 'Familiars sidebar' }));
+    expect(sidebar.getByRole('button', { name: 'Check for familiars' })).toBeEnabled();
+    expect(screen.getByLabelText('Familiar search results')).toBeEmptyDOMElement();
+    expect(search).toHaveValue('   ');
+  });
+
   it('offers to clear a search that matches nothing', () => {
     render(<ChatLayout {...layoutProps()} connected familiars={[{ id: 'a', name: 'Astra' }]} />);
     expect(screen.queryByRole('button', { name: 'Clear search' })).not.toBeInTheDocument();
