@@ -169,6 +169,9 @@ test('a long custom ID cannot silently select its first 200 characters', async (
   await expect(custom).toHaveValue(`${limit}x`);
   await expect(custom).toHaveAccessibleDescription(/200 characters/);
   await expect(custom).toHaveAttribute('aria-invalid', 'true');
+  await expect(dialog.getByText(/Use at most 200 characters/)).toBeInViewport({ ratio: 1 });
+  await expect(custom).toBeFocused();
+  await expect(custom).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: testInfo.outputPath('long-model.png') });
   await custom.press('Backspace');
   await expect(custom).toHaveValue(limit);
