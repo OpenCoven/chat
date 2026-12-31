@@ -34,3 +34,11 @@ it('leaves history visible without offering to navigate to a removed familiar', 
   expect(screen.queryByRole('button', { name: /Open .*chat/ })).toBeNull();
   expect(screen.getByText('This familiar is no longer available.')).toBeVisible();
 });
+it('distinguishes two familiar chat buttons with the same display name', async () => {
+  const data = props();
+  data.familiars.push({ id: 'c', name: 'Bram' });
+  data.listHandoffs.mockResolvedValue([row, { ...row, runId: 'other', toFamiliarId: 'c' }]);
+  render(<HandoffPanel {...data} />);
+  expect(await screen.findByRole('button', { name: 'Open Bram (b)’s chat' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Open Bram (c)’s chat' })).toBeEnabled();
+});

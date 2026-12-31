@@ -43,10 +43,16 @@ export function HandoffPanel({
     const timer = window.setTimeout(() => setNotice(null), 5000);
     return () => window.clearTimeout(timer);
   }, [notice]);
-  const name = (id: string) => {
-    const familiar = familiars.find((item) => item.id === id);
-    return familiar ? familiar.name : id;
-  };
+  const labels = new Map<string, string>();
+  const names = new Set<string>();
+  const repeated = new Set<string>();
+  for (const { name } of familiars) {
+    if (names.has(name)) repeated.add(name);
+    names.add(name);
+  }
+  for (const { id, name } of familiars)
+    labels.set(id, repeated.has(name) ? `${name} (${id})` : name);
+  const name = (id: string) => labels.get(id) ?? id;
 
   const cancelRead = useRef(() => {});
   const read = useCallback(
@@ -200,7 +206,7 @@ export function HandoffPanel({
                     Add result to message
                   </FamButton>
                 ) : null}
-                {familiars.some((item) => item.id === other) ? (
+                {labels.has(other) ? (
                   <FamButton
                     size="sm"
                     variant={
