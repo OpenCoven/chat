@@ -469,6 +469,29 @@
   margin: 8px 12px;
 }
 
+/*
+ * A list longer than the window fades at each end with more past it. The
+ * folded column has no scrollbar, so this is the only sign that it scrolls.
+ * A row focused or scrolled to stops clear of the fade.
+ */
+.fr-conv-scroll {
+  --from: 0px;
+  --to: 100%;
+  scroll-padding-block: 32px;
+}
+
+.fr-conv-scroll[data-more] {
+  mask-image: linear-gradient(transparent, black var(--from), black var(--to), transparent);
+}
+
+.fr-conv-scroll:is([data-more="above"], [data-more="both"]) {
+  --from: 32px;
+}
+
+.fr-conv-scroll:is([data-more="below"], [data-more="both"]) {
+  --to: calc(100% - 32px);
+}
+
 .coven-chat .coven-agent-row {
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr);

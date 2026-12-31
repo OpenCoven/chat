@@ -108,6 +108,7 @@ import {
 import { type LoadRfb, ScreenViewer } from './screen-viewer';
 import { isApplePlatform, SettingsDialog, type SettingsSection } from './settings-dialog';
 import { SetupStep } from './setup-step';
+import { useScrollEdges } from './sidebar/scroll-edges';
 import { UpdatesPanel, useUpdateOffered } from './updates-panel';
 import { useNow } from './use-now';
 import { useViewportTier } from './viewport';
@@ -1956,6 +1957,8 @@ export function ChatLayout(props: ChatLayoutProps) {
     [listed, query],
   );
   const listRef = useRef<HTMLUListElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useScrollEdges(scrollRef, agents.length);
   const rowIdPrefix = useId();
   // Cmd/Ctrl+[ and ] walk the list as it is shown: same filter, same order.
   useStepShortcut((direction) => {
@@ -2260,7 +2263,7 @@ export function ChatLayout(props: ChatLayoutProps) {
             >
               {query ? `${agents.length} ${agents.length === 1 ? 'familiar' : 'familiars'}` : ''}
             </output>
-            <div className="fr-conv-scroll">
+            <div className="fr-conv-scroll" ref={scrollRef}>
               {agents.length ? (
                 // WebKit drops the list role from a list drawn without bullets.
                 // biome-ignore lint/a11y/useSemanticElements: it is a ul already; the role is for WebKit.
