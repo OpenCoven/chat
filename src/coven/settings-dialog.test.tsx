@@ -128,3 +128,43 @@ describe('Settings › Model with Antigravity', () => {
     );
   });
 });
+
+function renderAccessProjects() {
+  const projectAccess = [
+    '/Users/alex/work',
+    '/home/lee/work',
+    '/Users/alex/notes',
+    '/src/a',
+    '/src/b',
+    '/src/c',
+    '/src/d',
+  ].map((path, i) => ({
+    path,
+    name: i < 2 ? 'Shared' : i === 2 ? 'Café' : path,
+    access: 'read' as const,
+  }));
+  render(
+    <SettingsDialog
+      section="access"
+      familiar={{ name: 'Astra', projectAccess }}
+      onSection={vi.fn()}
+      onClose={vi.fn()}
+      preferences={DEFAULT_PREFERENCES}
+      onPreferences={vi.fn()}
+      status="Connected"
+      connected
+      onRefresh={vi.fn()}
+      refreshDisabled={false}
+    />,
+  );
+  return screen.getByLabelText('Filter projects');
+}
+
+it('finds projects by their displayed and full paths and equivalent name spellings', () => {
+  const field = renderAccessProjects();
+  for (const value of ['~/notes', '/Users/alex/notes', 'Café']) {
+    fireEvent.change(field, { target: { value } });
+    expect(screen.getByText('Café')).toBeVisible();
+    expect(screen.queryByText('Shared')).not.toBeInTheDocument();
+  }
+});

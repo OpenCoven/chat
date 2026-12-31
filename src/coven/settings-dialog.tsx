@@ -749,9 +749,13 @@ function FamiliarAccess({
   }
   const all = familiar.projectAccess;
   const writes = all.filter((project) => project.access === 'write').length;
-  const needle = query.trim().toLowerCase();
+  const needle = query.trim().normalize().toLowerCase();
   const shown = needle
-    ? all.filter((project) => `${project.name} ${project.path}`.toLowerCase().includes(needle))
+    ? all.filter((project) =>
+        [project.name, project.path, homeRelative(project.path)].some((field) =>
+          field.normalize().toLowerCase().includes(needle),
+        ),
+      )
     : all;
   return (
     <>
