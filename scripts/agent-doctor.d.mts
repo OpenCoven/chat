@@ -37,7 +37,7 @@ export function collectDoctor(options?: {
 }): {
   signing: Assessment & { automatic: boolean | null; format: string | null };
   hooks: Assessment & { state: string };
-  checkout: { dirty: boolean | null };
+  checkout: { isolation: 'unknown' | 'primary' | 'isolated'; dirty: boolean | null };
   tracking: { status: string };
   ci: { status: string; head: string | null };
   deployment: Assessment;

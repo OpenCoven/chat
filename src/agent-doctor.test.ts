@@ -432,4 +432,33 @@ describe('agent doctor local evidence', () => {
     expect(formatDoctor(report)).not.toContain('private-format-value');
     expect(JSON.stringify(report)).not.toContain('private-format-value');
   });
+
+  test('keeps checkout evidence when a Git directory disappears during collection', () => {
+    const report = local((args) => {
+      if (args.includes('--show-toplevel')) return process.cwd();
+      if (args.includes('--git-common-dir') || args.includes('--absolute-git-dir'))
+        return join(tmpdir(), 'missing-common-directory-for-doctor');
+      if (args[0] === 'status') return ' M notes.md';
+      return null;
+    });
+    expect(report.checkout).toMatchObject({ isolation: 'unknown', dirty: true });
+    expect(formatDoctor(report)).toContain('Cannot resolve Git directories');
+  });
+
+  test('does not mistake a separate primary Git directory for a linked checkout', () => {
+    const root = mkdtempSync(join(tmpdir(), 'doctor-separate-'));
+    try {
+      const common = join(root, 'repository');
+      mkdirSync(common);
+      writeFileSync(join(root, '.git'), 'gitdir: repository\n');
+      const report = local((args) => {
+        if (args.includes('--show-toplevel')) return root;
+        if (args.includes('--git-common-dir') || args.includes('--absolute-git-dir')) return common;
+        return null;
+      });
+      expect(report.checkout.isolation).toBe('primary');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

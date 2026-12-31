@@ -415,6 +415,7 @@ export function collectDoctor({
   const head = git('rev-parse', 'HEAD').value;
   const branch = git('branch', '--show-current').value;
   const top = git('rev-parse', '--show-toplevel').value;
+  const gitDir = git('rev-parse', '--absolute-git-dir').value;
   const common = git('rev-parse', '--path-format=absolute', '--git-common-dir').value;
   const status = git('status', '--porcelain=v1', '-z');
   const worktrees = git('worktree', 'list', '--porcelain');
@@ -425,7 +426,16 @@ export function collectDoctor({
   const localChanged = git('diff', '--no-renames', '--name-only', '-z', 'HEAD');
   const untracked = git('ls-files', '--others', '--exclude-standard', '-z');
   const pathsKnown = changed.ok && localChanged.ok && untracked.ok;
-  if (!head || !top || !common || !branch)
+  let isolation = 'unknown';
+  if (top && common && gitDir) {
+    // A primary checkout made with --separate-git-dir also has a .git file.
+    try {
+      isolation = realpathSync(common) === realpathSync(gitDir) ? 'primary' : 'isolated';
+    } catch {
+      unknowns.push('Cannot resolve Git directories. Verify the worktree before editing.');
+    }
+  }
+  if (!head || !top || !common || !gitDir || !branch)
     unknowns.push('Checkout identity unavailable or detached');
   if (!status.ok) unknowns.push('Git status unavailable; local changes unknown');
   if (!worktrees.ok) unknowns.push('Worktree inventory unavailable');
@@ -632,12 +642,7 @@ export function collectDoctor({
       head,
       branch,
       root: top,
-      isolation:
-        !top || !common
-          ? 'unknown'
-          : realpathSync(common) === realpathSync(resolve(top, '.git'))
-            ? 'primary'
-            : 'isolated',
+      isolation,
       dirty: status.ok ? Boolean(status.value) : null,
       changedPaths: pathsKnown ? paths : null,
       base: base.value ?? null,
