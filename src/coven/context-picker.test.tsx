@@ -151,3 +151,16 @@ it('keeps the chosen identity through reordering and waits for a new choice on r
   fireEvent.keyDown(input, { key: 'Enter' });
   expect(props.onValueChange).toHaveBeenCalledWith('text @{One} (id: "a") ');
 });
+
+it('leaves manual scrolling alone until the active row changes', () => {
+  const view = render(<Harness />);
+  fireEvent.click(screen.getByRole('button', { name: 'Add context' }));
+  const [first, second] = screen.getAllByRole('option');
+  if (!first || !second) throw new Error('Missing picker options');
+  first.scrollIntoView = vi.fn();
+  second.scrollIntoView = vi.fn();
+  view.rerender(<Harness />);
+  expect(first.scrollIntoView).not.toHaveBeenCalled();
+  fireEvent.keyDown(screen.getByRole('combobox'), { key: 'ArrowDown' });
+  expect(second.scrollIntoView).toHaveBeenCalledOnce();
+});

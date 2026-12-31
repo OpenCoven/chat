@@ -54,8 +54,8 @@ export function ContextPicker({
   const activeKey = matches[activeIndex]?.key;
 
   useLayoutEffect(() => {
-    if (open) activeOption.current?.scrollIntoView?.({ block: 'nearest' });
-  });
+    if (activeKey && activeIndex >= 0) activeOption.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [activeKey, activeIndex]);
 
   useLayoutEffect(() => {
     // Never reuse offsets captured before another action changed the draft.
