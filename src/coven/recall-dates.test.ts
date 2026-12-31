@@ -228,3 +228,7 @@ it('marks the union of overlapping phrases without duplicating the excerpt', () 
     { text: 'Café au lait', match: true },
   ]);
 });
+
+it('ignores a wildcard with only detached combining marks instead of marking every word', () => {
+  expect(highlight('Café au lait', '\u0301*')).toEqual([{ text: 'Café au lait', match: false }]);
+});

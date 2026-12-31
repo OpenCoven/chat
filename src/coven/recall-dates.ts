@@ -175,7 +175,7 @@ export function highlight(text: string, query: string): { text: string; match: b
     .split(/\s+/)
     .slice(0, 12)
     .map((term) => ({
-      words: (term.match(WORD) ?? []).map(fold),
+      words: (term.match(WORD) ?? []).map(fold).filter(Boolean),
       prefix: term.endsWith('*'),
     }))
     .filter((term) => term.words.length > 0);
