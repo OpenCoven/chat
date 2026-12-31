@@ -3,7 +3,7 @@
 // The model stand-in records each request's model, so the check reads what
 // reached the provider, not only what the window shows.
 
-import { PLATFORM, sleep, until, walk } from './driver.mjs';
+import { outline, PLATFORM, sleep, until, walk } from './driver.mjs';
 import { Row, showFamiliars } from './rows.mjs';
 
 export const PRESET = 'Claude Sonnet 5.5';
@@ -104,6 +104,12 @@ async function choose(lane, row, label) {
     for (let step = 0; step < 12 && stuck < 2; step += 1) {
       const before = await shown(app);
       await openDropdown(app, 400);
+      // Windows can highlight the row under the click before the pointer
+      // leaves, and keeps it. Count from the first option instead.
+      if (PLATFORM === 'windows') {
+        await app.key('home');
+        for (let from = 0; from < step; from += 1) await app.key('down');
+      }
       await app.key(direction);
       await app.key('return');
       await sleep(400);
@@ -118,6 +124,13 @@ async function choose(lane, row, label) {
   }
   row.note(`could not choose "${label}"`, passed);
   return shown(app);
+}
+
+/** What the window showed when a step failed, before anything is put back. */
+async function evidence(lane, row, name) {
+  lane.shot(name);
+  const root = await lane.app.snapshot().catch(() => null);
+  row.note(`${name} tree`, outline(root).slice(0, 160));
 }
 
 export async function modelRow(lane, familiar, models) {
@@ -149,6 +162,9 @@ export async function modelRow(lane, familiar, models) {
         );
       }
       interrupted = false;
+    } catch (error) {
+      await evidence(lane, row, 'model-failure-before-restore');
+      throw error;
     } finally {
       // An exception may leave a popup or the Settings dialog open. Restore
       // a known starting point before reopening Settings for the next row.
@@ -164,6 +180,7 @@ export async function modelRow(lane, familiar, models) {
         await closeSettings(app);
       } catch (error) {
         row.check('restore Engine default', false, String(error));
+        await evidence(lane, row, 'model-restore-failure');
         await lane.reset().catch((failure) => row.note('cleanup failed', String(failure)));
       }
     }
