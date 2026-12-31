@@ -55,6 +55,39 @@ describe('Composer', () => {
     );
   });
 
+  it('keeps Alt+Enter in the draft while Ctrl+Enter can still send', () => {
+    const { props } = renderComposer({ value: 'Keep editing' });
+    const field = screen.getByRole('textbox');
+    expect(fireEvent.keyDown(field, { key: 'Enter', altKey: true })).toBe(true);
+    expect(props.onSend).not.toHaveBeenCalled();
+    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
+    expect(props.onSend).toHaveBeenCalledOnce();
+  });
+
+  it('reserves modified Escape for the platform while a run is active', () => {
+    const { props } = renderComposer({ running: true, stopOnEscape: true });
+    const field = screen.getByRole('textbox');
+    for (const modifier of ['metaKey', 'shiftKey', 'ctrlKey', 'altKey']) {
+      expect(fireEvent.keyDown(field, { key: 'Escape', [modifier]: true })).toBe(true);
+    }
+    expect(props.onStop).not.toHaveBeenCalled();
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(props.onStop).toHaveBeenCalledOnce();
+  });
+
+  it('does not bypass a disabled send or a pending stop from the keyboard', () => {
+    const { props, rerender } = renderComposer({ disabled: true, value: 'Draft' });
+    const field = screen.getByRole('textbox');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(props.onSend).not.toHaveBeenCalled();
+    rerender(<Composer {...props} disabled={false} running stopping stopOnEscape />);
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(props.onStop).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Stop run' })).not.toHaveAttribute(
+      'aria-keyshortcuts',
+    );
+  });
+
   it('sends once for one press of Enter, however long it is held', () => {
     const { props } = renderComposer({ value: 'Ready' });
     const field = screen.getByRole('textbox', { name: 'Message Astra' });
