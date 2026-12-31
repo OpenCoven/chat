@@ -261,6 +261,17 @@ describe('genuine Coven event projection', () => {
     expect(summarizeToolInput('plain').args).toBe('"plain"');
   });
 
+  it('bounds displayed JSON by UTF-8 bytes without clipping a character or warning at the limit', () => {
+    const exact = '界'.repeat((RAW_LIMIT - 4) / 3) + 'ab';
+    expect(summarizeToolInput(exact).raw).toBe(JSON.stringify(exact));
+    const over = summarizeToolInput(exact + '字').raw;
+    expect(over.endsWith(RAW_TRUNCATED)).toBe(true);
+    expect(over.slice(0, -RAW_TRUNCATED.length)).toBe('"' + exact);
+
+    const prefix = 'x'.repeat(RAW_LIMIT - 2);
+    expect(summarizeToolInput(prefix + '🐈').raw === '"' + prefix + RAW_TRUNCATED).toBe(true);
+  });
+
   it('settles a row from the protocol tool_result frame or a Claude-style user block', () => {
     const messages = projectEvents([
       {
