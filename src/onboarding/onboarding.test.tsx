@@ -635,6 +635,32 @@ describe('first-run setup', () => {
     expect(screen.getByText('The chat')).toBeInTheDocument();
   });
 
+  it('keeps a fallback browser link distinct from the terminal command', async () => {
+    const pending = deferred<void>();
+    const url = 'https://example.org/sign-in';
+    await renderWith({
+      ...setupReturning(
+        report({ signIn: { ...report().signIn, ok: false, claude: 'signed-out' } }),
+        report(),
+      ),
+      run: (_id, _step, emit) => {
+        emit({ type: 'link', url });
+        return pending.promise;
+      },
+    });
+    const signIn = within(step('Model sign-in'));
+    fireEvent.click(signIn.getByRole('button', { name: 'Sign in with ChatGPT' }));
+    fireEvent.click(signIn.getByRole('button', { name: 'Sign in in a terminal instead' }));
+    expect(
+      signIn.getByText(url).closest('p')?.parentElement?.querySelector('button'),
+    ).toHaveAccessibleName('Copy sign-in link');
+    expect(
+      signIn.getByText('claude auth login').closest('p')?.parentElement?.querySelector('button'),
+    ).toHaveAccessibleName('Copy command');
+    await act(async () => pending.resolve());
+    expect(screen.queryByText(url)).toBeNull();
+  });
+
   it('offers ChatGPT sign-in only once the engine is installed', async () => {
     const run = vi.fn(async () => {});
     await renderWith({

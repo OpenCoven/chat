@@ -279,7 +279,7 @@ function Step({
   );
 }
 
-function Command({ command }: { command: string }) {
+function Command({ command, copyLabel = 'Copy command' }: { command: string; copyLabel?: string }) {
   return (
     <div className="coven-onboarding-command">
       {/* A paragraph, not a bare inline element: WebKitGTK gave AT-SPI an inline
@@ -289,7 +289,7 @@ function Command({ command }: { command: string }) {
       <p className="coven-onboarding-command-text">
         <code>{command}</code>
       </p>
-      <CopyButton text={command} label="Copy command" />
+      <CopyButton text={command} label={copyLabel} />
     </div>
   );
 }
@@ -358,7 +358,7 @@ function RunControls({
         {active.link ? (
           <div className="coven-onboarding-link">
             <p>If your browser did not open, copy this link into it:</p>
-            <Command command={active.link} />
+            <Command command={active.link} copyLabel="Copy sign-in link" />
           </div>
         ) : null}
       </div>
