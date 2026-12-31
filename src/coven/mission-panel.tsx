@@ -351,7 +351,9 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
     }
   }, [composing]);
   const [sending, setSending] = useState(false);
-  const [notice, setNotice] = useState('');
+  // Only a definitive refusal or failed send belongs to the discarded draft.
+  // Keep warnings about other cards and uncertain outcomes visible.
+  const [notice, setNotice] = useState<string | { draft: string }>('');
   const [attempt, setAttempt] = useState(0);
   // The attempt each load last finished for; behind `attempt` means in flight.
   const [preparedFor, setPreparedFor] = useState(-1);
@@ -593,12 +595,14 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
           break;
         }
         case 'refused':
-          setNotice(refusalText(answer, name));
+          setNotice({ draft: refusalText(answer, name) });
           setReviewing(false);
           if (REVIEW_AGAIN.includes(answer.code)) setAttempt((value) => value + 1);
           break;
         case 'not-sent':
-          setNotice(`The mission wasn’t sent, so nothing changed. ${answer.message}`.trim());
+          setNotice({
+            draft: `The mission wasn’t sent, so nothing changed. ${answer.message}`.trim(),
+          });
           break;
         default:
           setNotice('Coven answered about a different mission, so Chat ignored the answer.');
@@ -934,6 +938,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
                   setScopes([]);
                   setProject(projects[0]?.path ?? '');
                   setTimeLimit(DEFAULT_TIME_LIMIT);
+                  setNotice((current) => (typeof current === 'string' ? current : ''));
                   setComposing(false);
                   requestAnimationFrame(() => {
                     if (document.activeElement === document.body) {
@@ -952,7 +957,12 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
         </form>
       ) : null}
       {notice ? (
-        <InspectorNotice className="coven-missions-notice" tone="warning" alert title={notice} />
+        <InspectorNotice
+          className="coven-missions-notice"
+          tone="warning"
+          alert
+          title={typeof notice === 'string' ? notice : notice.draft}
+        />
       ) : null}
       {tracked.length ? (
         <ul className="coven-missions-list" aria-label="Missions">

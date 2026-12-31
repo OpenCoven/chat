@@ -896,6 +896,30 @@ describe('Missions tab errors', () => {
     expect(details).toHaveFocus();
   });
 
+  it('clears the refusal for a discarded draft without hiding an unrelated mission warning', async () => {
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+      submit: vi
+        .fn()
+        .mockResolvedValue({ kind: 'refused', code: 'VALIDATION_FAILED', message: 'Invalid path' }),
+      remove: vi.fn().mockRejectedValue(new Error('Unable to remove the earlier mission')),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    await screen.findByRole('button', { name: 'New mission' });
+    await compose();
+    fireEvent.click(screen.getByRole('button', { name: 'Send mission' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid path');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'New mission' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove mission' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to remove');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Unable to remove');
+  });
+
   it('says what is still missing before Review, and counts the title near its limit', async () => {
     render(<MissionPanel familiar={familiar} name="Sage" missions={client()} />);
     const title = await screen.findByLabelText('Title');
