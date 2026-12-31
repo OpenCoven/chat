@@ -128,11 +128,12 @@ export function InspectorResizer({
         }}
         onPointerUp={finish}
         onPointerCancel={finish}
-        onLostPointerCapture={() => {
+        onLostPointerCapture={(event) => {
           // Capture can go without an up or cancel (a modal took the window,
           // say): whatever pointer held it, the drag ends where it was.
           const current = drag.current;
-          if (!current) return;
+          if (!current || (event.pointerId != null && event.pointerId !== current.pointerId))
+            return;
           drag.current = null;
           onPreview(null);
           if (current.width !== current.startWidth) onCommit(current.width);

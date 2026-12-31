@@ -30,3 +30,15 @@ it('keeps a wider preference on a click or a drag back to the start', () => {
     unmount();
   }
 });
+
+it('ignores lost capture from another pointer and finishes the active drag once', () => {
+  const { handle, onPreview, onCommit } = startDrag();
+  fireEvent.pointerMove(handle, { pointerId: 4, clientX: 180 });
+  fireEvent.lostPointerCapture(handle, { pointerId: 9 });
+  expect(onCommit).not.toHaveBeenCalled();
+  expect(onPreview).toHaveBeenLastCalledWith(460);
+  fireEvent.lostPointerCapture(handle, { pointerId: 4 });
+  fireEvent.pointerUp(handle, { pointerId: 4 });
+  expect(onPreview).toHaveBeenLastCalledWith(null);
+  expect(onCommit).toHaveBeenCalledExactlyOnceWith(460);
+});
