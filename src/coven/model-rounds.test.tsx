@@ -33,3 +33,12 @@ it('keeps an oversized budget invalid rather than silently accepting a prefix', 
   fireEvent.change(field, { target: { value: String(MAX_TURNS) } });
   expect(field).not.toHaveAttribute('aria-invalid');
 });
+it('reopens an incomplete edit as a blank invalid field instead of displaying NaN', () => {
+  render(<Budget initial={Number.NaN} />);
+  const field = screen.getByLabelText('Model rounds');
+  expect(field).toHaveValue('');
+  expect(field).toHaveAttribute('aria-invalid', 'true');
+  fireEvent.change(field, { target: { value: '24' } });
+  expect(field).toHaveValue('24');
+  expect(field).not.toHaveAttribute('aria-invalid');
+});

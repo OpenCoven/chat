@@ -418,7 +418,7 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
   const budgetId = useId();
   const budgetErrorId = useId();
   const maxTurns = preferences.maxTurns ?? DEFAULT_MAX_TURNS;
-  const [budgetText, setBudgetText] = useState(String(maxTurns));
+  const [budgetText, setBudgetText] = useState(Number.isFinite(maxTurns) ? String(maxTurns) : '');
   const validBudget = isValidMaxTurns(maxTurns);
   const [editingCustom, setEditingCustom] = useState(false);
   const { harness, model } = runOptions(preferences, chatHarness);
