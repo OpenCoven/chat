@@ -98,36 +98,16 @@ fn interfaces() -> Vec<(String, Ipv4Addr)> {
     Vec::new()
 }
 
-/// Every IPv4 interface address, read with `getifaddrs`.
 #[cfg(unix)]
 fn interfaces() -> Vec<(String, Ipv4Addr)> {
-    let mut found = Vec::new();
-    let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
-    // SAFETY: getifaddrs fills `head` with a list we free below; every node
-    // is read only while the list is alive.
-    unsafe {
-        if libc::getifaddrs(&mut head) != 0 {
-            return found;
-        }
-        let mut node = head;
-        while let Some(entry) = node.as_ref() {
-            let is_ipv4 = entry
-                .ifa_addr
-                .as_ref()
-                .is_some_and(|addr| i32::from(addr.sa_family) == libc::AF_INET);
-            if is_ipv4 && !entry.ifa_name.is_null() {
-                let addr = &*(entry.ifa_addr as *const libc::sockaddr_in);
-                let ip = Ipv4Addr::from(u32::from_be(addr.sin_addr.s_addr));
-                let name = std::ffi::CStr::from_ptr(entry.ifa_name)
-                    .to_string_lossy()
-                    .into_owned();
-                found.push((name, ip));
-            }
-            node = entry.ifa_next;
-        }
-        libc::freeifaddrs(head);
-    }
-    found
+    if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|interface| match interface.ip() {
+            std::net::IpAddr::V4(ip) => Some((interface.name, ip)),
+            std::net::IpAddr::V6(_) => None,
+        })
+        .collect()
 }
 
 /// Whether a phone at `peer` may connect to a listener on `host`. A Tailscale
