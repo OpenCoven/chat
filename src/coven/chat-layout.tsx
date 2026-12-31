@@ -96,6 +96,7 @@ import {
   useTypeToCompose,
   useWindowEscape,
 } from './rail-shortcuts';
+import { classifySessionTransition } from './reading-anchor';
 import type { Location } from './recall';
 import { dayLabel } from './recall-dates';
 import {
@@ -1695,7 +1696,12 @@ export function ChatLayout(props: ChatLayoutProps) {
   const showLatest = seenCount !== null && endFar;
   /** Someone who can see the end wants to see what they send. */
   const showSent = () => {
-    if (!showLatest) follower.restart();
+    if (showLatest) return;
+    const transcript = transcriptRef.current;
+    if (transcript) follower.followFrom(transcript);
+    else follower.restart();
+    setSeenCount(null);
+    setEndFar(false);
   };
   const previousSession = useRef({
     familiar: props.familiarId,
@@ -1724,14 +1730,23 @@ export function ChatLayout(props: ChatLayoutProps) {
     return () => observer.disconnect();
   }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: live content changes height; letting go of a quotation is no reason to scroll.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (reviewing) return;
     const previous = previousSession.current;
-    if (previous.familiar !== props.familiarId || previous.id !== props.sessionId) {
+    const transition = classifySessionTransition(
+      { familiarId: previous.familiar, sessionId: previous.id },
+      {
+        familiarId: props.familiarId,
+        sessionId: props.sessionId,
+        verifiedParent: props.verifiedParent,
+      },
+    );
+    if (transition !== 'same-session') {
       keepFromBottom.current = null;
-      if (previous.familiar !== props.familiarId || previous.id !== props.verifiedParent) {
+      if (transition === 'navigation') {
         follower.restart();
         setSeenCount(null);
+        setEndFar(false);
       } else if (!follower.following && props.messages.length < previous.count) {
         // A bounded saved history can drop its oldest rows. Shift the
         // baseline by the same amount, without losing unread arrivals.
@@ -2488,6 +2503,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                       follower.restart();
                       setVisits([]);
                       setSeenCount(null);
+                      setEndFar(false);
                       transcriptRef.current?.focus();
                     }}
                   >
@@ -2691,6 +2707,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                       transcript.focus({ preventScroll: true });
                     }
                     setSeenCount(null);
+                    setEndFar(false);
                   }}
                 >
                   Jump to latest

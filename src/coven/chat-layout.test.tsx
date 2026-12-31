@@ -1616,6 +1616,48 @@ describe('jump to latest', () => {
     expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
   });
 
+  it('does not jump back to the bottom when the reader scrolls up immediately after Send without a scroll event', () => {
+    const { transcript, show } = nudged();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    // Reader scrolls up right after Send before any scroll event or streamed reply arrives.
+    transcript.scrollTop = 180;
+    show(2, 1240);
+    expect(transcript.scrollTop).toBe(180);
+    expect(screen.getByRole('button', { name: /Jump to latest/ })).toHaveTextContent(
+      '1 new message',
+    );
+  });
+
+  it('checks live scroll geometry before auto-scrolling when a streamed update arrives ahead of onScroll', () => {
+    const props = {
+      ...layoutProps(),
+      sessionId: 'old',
+      messages: [{ id: '1', role: 'assistant', text: 'One' }],
+    };
+    const view = render(<ChatLayout {...props} />);
+    const transcript = screen.getByRole('log');
+    Object.defineProperties(transcript, {
+      scrollHeight: { configurable: true, value: 1000 },
+      clientHeight: { configurable: true, value: 300 },
+    });
+    transcript.scrollTop = 700;
+    fireEvent.scroll(transcript);
+
+    // Move scrollTop upward without dispatching onScroll, then deliver a new message.
+    transcript.scrollTop = 120;
+    Object.defineProperty(transcript, 'scrollHeight', { configurable: true, value: 1320 });
+    view.rerender(
+      <ChatLayout
+        {...props}
+        messages={[...props.messages, { id: '2', role: 'assistant', text: 'Arrived' }]}
+      />,
+    );
+    expect(transcript.scrollTop).toBe(120);
+    expect(screen.getByRole('button', { name: /Jump to latest/ })).toHaveTextContent(
+      '1 new message',
+    );
+  });
+
   it('counts the messages that arrived while the reader was scrolled back', () => {
     const props = { ...layoutProps(), messages: [{ id: '1', role: 'assistant', text: 'One' }] };
     const view = render(<ChatLayout {...props} />);
