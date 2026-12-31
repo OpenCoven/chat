@@ -299,3 +299,16 @@ it('starts a new choice and brief when the sending familiar changes', () => {
   expect(screen.getByRole('radio', { name: /Cody/ })).not.toBeChecked();
   expect(props.onSend).not.toHaveBeenCalled();
 });
+
+it('describes the remaining UTF-8 budget on the brief itself', () => {
+  const { props } = reviewDraft();
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  const field = screen.getByLabelText('Brief');
+  const text = 'é'.repeat(16383);
+  fireEvent.change(field, { target: { value: `${text}a` } });
+  expect(field).toHaveAccessibleDescription('1 byte left');
+  fireEvent.change(field, { target: { value: `${text}é` } });
+  expect(field).toHaveAccessibleDescription('0 bytes left');
+  fireEvent.change(field, { target: { value: props.initialBrief } });
+  expect(field).not.toHaveAttribute('aria-describedby');
+});

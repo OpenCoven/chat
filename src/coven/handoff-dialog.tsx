@@ -64,6 +64,7 @@ function SenderHandoff({
       ? 'This familiar is no longer available. Go back and choose another recipient.'
       : undefined;
   const bytes = briefBytes(brief);
+  const nearLimit = bytes >= HANDOFF_PROMPT_LIMIT_BYTES * 0.8;
   const tooLong = bytes > HANDOFF_PROMPT_LIMIT_BYTES;
   const ready = Boolean(receiver) && brief.trim().length > 0 && !tooLong;
 
@@ -173,13 +174,14 @@ function SenderHandoff({
                 value={brief}
                 rows={6}
                 aria-invalid={tooLong || undefined}
-                aria-describedby={tooLong ? limitId : undefined}
+                aria-describedby={nearLimit ? limitId : undefined}
                 onChange={(event) => setBrief(event.target.value)}
                 placeholder="What should they do, and what do they need to know?"
               />
-              {!tooLong && bytes >= HANDOFF_PROMPT_LIMIT_BYTES * 0.8 ? (
-                <output className="fr-field-hint">
-                  {(HANDOFF_PROMPT_LIMIT_BYTES - bytes).toLocaleString('en-US')} bytes left
+              {!tooLong && nearLimit ? (
+                <output id={limitId} className="fr-field-hint">
+                  {(HANDOFF_PROMPT_LIMIT_BYTES - bytes).toLocaleString('en-US')}{' '}
+                  {HANDOFF_PROMPT_LIMIT_BYTES - bytes === 1 ? 'byte' : 'bytes'} left
                 </output>
               ) : null}
               {tooLong ? (
