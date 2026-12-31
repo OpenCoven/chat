@@ -204,4 +204,26 @@ describe('following the end of the message list', () => {
     expect(follower.look(bounced).following).toBe(true);
     expect(follower.look(node).following).toBe(true);
   });
+
+  it('resumes from a nudge with followFrom without swallowing an immediate upward scroll', () => {
+    const { box, node, follower } = atEnd();
+    node.scrollTop -= 10;
+    expect(follower.look(node).following).toBe(false);
+
+    follower.followFrom(node);
+    expect(node.scrollTop).toBe(700);
+    expect(follower.following).toBe(true);
+
+    // Reader immediately scrolls up before any scroll event or new content lands.
+    node.scrollTop = 240;
+    box.content += 400;
+    expect(follower.look(node)).toEqual({ following: false, far: true });
+  });
+
+  it('stops following when the reader scrolls up in the same frame new content arrives', () => {
+    const { box, node, follower } = atEnd();
+    node.scrollTop = 180;
+    box.content += 350;
+    expect(follower.look(node)).toEqual({ following: false, far: true });
+  });
 });
