@@ -52,7 +52,7 @@ export function validate(m) {
       assert.match(row.sha256, /^[a-f0-9]{64}$/);
       assert.ok(Number.isSafeInteger(row.size) && row.size > 0);
     }
-    assert.ok(cli.size <= 64 * 1024 * 1024);
+    assert.ok(cli.size <= 128 * 1024 * 1024);
   }
 }
 

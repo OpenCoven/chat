@@ -1430,7 +1430,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   );
   // Only Coven Code takes attached files; the host refuses them for the others.
   const onAttach = canAttach(run, chatHarness) ? props.onAttach : undefined;
-  // Coven 0.5.3 starts Antigravity without permission to run commands (#1127).
+  // Coven starts Antigravity without permission to run commands (#1127).
   const editsOnly = (chatHarness ?? run.harness) === 'agy';
   const name = familiar?.name ?? 'Coven';
   // A run belongs to the familiar it was sent to, not to whichever is shown.

@@ -2,7 +2,7 @@
   "format": 1,
   "chat": "0.1.14",
   "channel": "stable",
-  "recommended": "0.5.3",
+  "recommended": "0.5.5",
   "minimum": "0.5.3",
   "qualified": [
     "0.5.3",
@@ -30,9 +30,9 @@
   "targets": {
     "macos-aarch64": {
       "cli": {
-        "asset": "coven-v0.5.3-macos-aarch64.tar.gz",
-        "size": 19863820,
-        "sha256": "6cebbdd6cf25f615b4deddfb8a0ce34a3c6cdc63bf1699bf41774646b2d189b8"
+        "asset": "coven-v0.5.5-macos-aarch64.tar.gz",
+        "size": 48803899,
+        "sha256": "993a749b3cd1f276b872f9817953b2da197b556228582cc539496b15759bd17b"
       },
       "engine": {
         "asset": "coven-code-macos-aarch64.tar.gz",
@@ -42,9 +42,9 @@
     },
     "macos-x86_64": {
       "cli": {
-        "asset": "coven-v0.5.3-macos-x64.tar.gz",
-        "size": 20632315,
-        "sha256": "7b702774a00d130bde1c8ca7ac752c005c7b8b0cb4be3e021a39d37967a38c8e"
+        "asset": "coven-v0.5.5-macos-x64.tar.gz",
+        "size": 49492072,
+        "sha256": "50dcee16db2755ca6f5f5bed23bd5581c9a8e5c8b587cc894ae469a0c435f11f"
       },
       "engine": {
         "asset": "coven-code-macos-x86_64.tar.gz",
@@ -54,9 +54,9 @@
     },
     "linux-x86_64": {
       "cli": {
-        "asset": "coven-v0.5.3-linux-x64.tar.gz",
-        "size": 19595554,
-        "sha256": "cb2b7ee1abb4cd66c2af9bea9898f8e5d4a707e52122c045106f0177f080e88e"
+        "asset": "coven-v0.5.5-linux-x64.tar.gz",
+        "size": 48406674,
+        "sha256": "47f2b79e13f31d43a7daa5df90e49778ce6cb9d3b30c7949417a7e1f6cd249be"
       },
       "engine": {
         "asset": "coven-code-linux-x86_64.tar.gz",
@@ -66,9 +66,9 @@
     },
     "windows-x86_64": {
       "cli": {
-        "asset": "coven-v0.5.3-windows-x64.zip",
-        "size": 51081844,
-        "sha256": "7bc9f1cb886f47c8c09ac3f87ca0d1cbcf42d26825353f2cbbf3e11c0bb3a224"
+        "asset": "coven-v0.5.5-windows-x64.zip",
+        "size": 85356148,
+        "sha256": "ae9b3d24079cbef8c2eb3f74a6144a16f05d6fac97a6e7455e75823eab3c3628"
       },
       "engine": {
         "asset": "coven-code-windows-x86_64.zip",
