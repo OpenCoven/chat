@@ -307,6 +307,46 @@ describe('Missions tab', () => {
     ).toBeVisible();
   });
 
+  it('requires a new choice to remove a mission that ended during cancellation', async () => {
+    let push!: (answer: MissionAnswer) => void;
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'committed' }]),
+      get: vi.fn().mockResolvedValue({ kind: 'view', mission: queued() }),
+      watch: (_id, update) => {
+        push = update;
+        return new Promise<void>(() => {});
+      },
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel mission' }));
+    expect(screen.getByRole('button', { name: 'Keep it' })).toHaveFocus();
+    act(() => push({ kind: 'view', mission: view() }));
+    expect(screen.queryByRole('group', { name: 'Remove this mission?' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(screen.getByRole('button', { name: 'Keep' })).toHaveFocus();
+    expect(api.cancel).not.toHaveBeenCalled();
+    expect(api.remove).not.toHaveBeenCalled();
+  });
+
+  it('drops a cancellation question when the watch loses contact and recovers', async () => {
+    let push!: (answer: MissionAnswer) => void;
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'committed' }]),
+      get: vi.fn().mockResolvedValue({ kind: 'view', mission: queued() }),
+      watch: (_id, update) => {
+        push = update;
+        return new Promise<void>(() => {});
+      },
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel mission' }));
+    act(() => push({ kind: 'unreachable', missionId: ID, message: 'Offline' }));
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeVisible();
+    act(() => push({ kind: 'view', mission: queued() }));
+    expect(screen.queryByRole('group', { name: 'Cancel this mission?' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancel mission' })).toBeVisible();
+  });
+
   it('follows open missions, drops answers for another familiar, and cancels', async () => {
     let push: (answer: MissionAnswer) => void = () => {};
     const api = client({
