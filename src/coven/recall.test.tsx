@@ -341,6 +341,31 @@ it('tries a failed Load more again', async () => {
   expect(requests('search').map((q) => q.offset)).toEqual([0, 20, 20]);
 });
 
+it('retries a failed page from the alert without losing earlier results or focus', async () => {
+  let fail = true;
+  await showRecall((q) => {
+    if (q.action !== 'search') return undefined;
+    if (q.offset === 40 && fail) throw Error('Later results unavailable');
+    const first = q.offset ?? 0;
+    return { hits: [{ ...hit, first, excerpt: `Row ${first}.` }], more: first < 40 };
+  });
+  fireEvent.click(loadMore());
+  await settle();
+  fireEvent.click(loadMore());
+  await settle();
+  expect(shownRows()).toEqual(['Row 0.', 'Row 20.']);
+  fail = false;
+  const retry = button('Retry Recall');
+  retry.focus();
+  fireEvent.click(retry);
+  await settle();
+  await settle();
+  expect(requests('search').map((q) => q.offset)).toEqual([0, 20, 40, 40]);
+  expect(shownRows()).toEqual(['Row 0.', 'Row 20.', 'Row 40.']);
+  expect(button(/Row 40\./)).toHaveFocus();
+  expect(requests('step')).toHaveLength(1);
+});
+
 it('settles a note pinned on an earlier batch after Load more', async () => {
   const rows: (typeof hit & { memory?: unknown })[] = rowsOf(30);
   await showRecall((q) => {

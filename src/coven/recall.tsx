@@ -562,7 +562,10 @@ export function Recall({
   const header = useRef<HTMLDivElement>(null);
   // While Load more runs: how many results were shown before it.
   const paging = useRef<number | undefined>(undefined);
-  const [searchError, setSearchError] = useState('');
+  const [searchError, setSearchError] = useState<{
+    message: string;
+    shownBefore?: number | undefined;
+  }>();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [allGroups, setAllGroups] = useState(false);
   const filterButton = useRef<HTMLButtonElement>(null);
@@ -689,7 +692,7 @@ export function Recall({
       void read()
         .then((result) => {
           if (!cancelled && version === writes.current) {
-            setSearchError('');
+            setSearchError(undefined);
             setPending(false);
             replacing.current = false;
             loaded.current = { tick, offset };
@@ -705,7 +708,7 @@ export function Recall({
         })
         .catch((e) => {
           if (cancelled || version !== writes.current) return;
-          setSearchError(String(e));
+          setSearchError({ message: String(e), shownBefore: paging.current });
           setPending(false);
           paging.current = undefined;
           if (replacing.current) setPage(undefined);
@@ -745,7 +748,7 @@ export function Recall({
 
   async function open(hit: Hit) {
     const ticket = ++navigation.current;
-    setSearchError('');
+    setSearchError(undefined);
     try {
       const result = await recall<{ events: CovenRunEvent[]; first: number }>(
         scope,
@@ -761,13 +764,13 @@ export function Recall({
       if (!target) throw Error('This exchange cannot be displayed. Refresh local data.');
       onOpen({ familiar, day: hit.day, first: target.id, messages, result: resultKey(hit) });
     } catch (e) {
-      if (ticket === navigation.current) setSearchError(String(e));
+      if (ticket === navigation.current) setSearchError({ message: String(e) });
     }
   }
   function resetPage(next = 0, shownBefore?: number) {
     navigation.current++;
     paging.current = shownBefore;
-    setSearchError('');
+    setSearchError(undefined);
     setPending(true);
     replacing.current = !next;
     setBatch({ offset: next });
@@ -1264,6 +1267,8 @@ export function Recall({
               size="sm"
               onClick={() => {
                 if (!error && page?.hits.some((row) => row.awaitingMemory)) setTick((x) => x + 1);
+                else if (!error && searchError?.shownBefore !== undefined)
+                  resetPage(batch.offset, searchError.shownBefore);
                 else retryIndex(false);
               }}
             >
@@ -1271,7 +1276,7 @@ export function Recall({
             </FamButton>
           }
         >
-          {plain(error || searchError)}
+          {plain(error || searchError?.message || '')}
         </InspectorNotice>
       )}
       {page?.stale && (
