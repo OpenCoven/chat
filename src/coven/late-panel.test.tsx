@@ -73,3 +73,28 @@ test('keeps failed imports local, retries explicitly and renders the latest prop
   expect(await screen.findByText('Hello Sparrow')).toBeVisible();
   expect(load).toHaveBeenCalledTimes(2);
 });
+
+test('only announces a wait when the module is slow and clears the timer on unmount', async () => {
+  vi.useFakeTimers();
+  try {
+    let arrive!: (panel: typeof Hello) => void;
+    const Panel = latePanel(
+      () =>
+        new Promise<typeof Hello>((done) => {
+          arrive = done;
+        }),
+    );
+    const first = render(<Panel name="Finch" />);
+    expect(screen.queryByText('Loading panel…')).toBeNull();
+    act(() => vi.advanceTimersByTime(300));
+    expect(screen.getByRole('status')).toHaveTextContent('Loading panel…');
+    first.unmount();
+    render(<Panel name="Raven" />);
+    await act(async () => arrive(Hello));
+    expect(screen.getByText('Hello Raven')).toBeVisible();
+    expect(screen.queryByText('Loading panel…')).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});

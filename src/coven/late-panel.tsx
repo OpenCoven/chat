@@ -23,16 +23,19 @@ export function latePanel<Props extends object>(load: () => Promise<ComponentTyp
   };
   function LatePanel(props: Props) {
     const [Panel, setPanel] = useState(() => loaded);
+    const [slow, setSlow] = useState(false);
     const [failed, setFailed] = useState(false);
     useEffect(() => {
       if (Panel || failed) return;
       let open = true;
+      const timer = window.setTimeout(() => setSlow(true), 300);
       preload().then(
         (panel) => open && setPanel(() => panel),
         () => open && setFailed(true),
       );
       return () => {
         open = false;
+        window.clearTimeout(timer);
       };
     }, [Panel, failed]);
     if (failed) {
@@ -42,7 +45,13 @@ export function latePanel<Props extends object>(load: () => Promise<ComponentTyp
           tone="danger"
           title="This panel couldn’t load"
           action={
-            <FamButton size="sm" onClick={() => setFailed(false)}>
+            <FamButton
+              size="sm"
+              onClick={() => {
+                setSlow(false);
+                setFailed(false);
+              }}
+            >
               Try again
             </FamButton>
           }
@@ -52,7 +61,8 @@ export function latePanel<Props extends object>(load: () => Promise<ComponentTyp
         </InspectorNotice>
       );
     }
-    return Panel ? <Panel {...props} /> : null;
+    if (Panel) return <Panel {...props} />;
+    return slow ? <output className="coven-panel-note">Loading panel…</output> : null;
   }
   return Object.assign(LatePanel, { preload });
 }
