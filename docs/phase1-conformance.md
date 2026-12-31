@@ -3170,6 +3170,10 @@ The v0.1.6 release preparation landed in [PR #768](https://github.com/OpenCoven/
 
 [PR #1009](https://github.com/OpenCoven/chat/pull/1009) merged at `778e14f60cc7282cd113828e6553ab1084f5e450`, tree `c46303cd96dc70fec1573691089ab821ec6f9759`. All 25 governed harness files match the v0.1.12 authority. Two of the ten production entries changed. The Rust manifest adds the optional mobile transport and snapshot example, and its lockfile resolves the pinned Coven library. The separate Chat reference, SDK, Cave and Coven conformance revisions stay unchanged.
 
+## Canonical Order avatar authority
+
+[PR #1172](https://github.com/OpenCoven/chat/pull/1172) merged at `62cfdc851fca30f1846142a66d0a6926d581d129`, tree `de3286e019ed28ac291c57c86a344eda8d580901`. The changed production entries are `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock`. Chat now depends directly on the existing TOML parser to read familiar Orders for older CLI versions. The governed harness files, other production entries and external pins are unchanged.
+
 ## v0.1.15 package-version authority
 
 [PR #1168](https://github.com/OpenCoven/chat/pull/1168) merged at `b7301c4d6dd8e3d15ab63208915fa586fc201c66`, tree `0c09e5ea73e19c004d756806cc676a759f3a59cf`. The three changed production entries are `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` for the package version and Unix interface dependency, and `src-tauri/src/lib.rs` for companion startup and network selection. The governed files and external pins remain unchanged.
