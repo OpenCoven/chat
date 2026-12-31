@@ -1,7 +1,7 @@
 {
   "contract": {
     "cli": {
-      "tag": "v0.5.4",
+      "tag": "v0.5.5",
       "commit": "db1430e981ae210ff166f88afd8193b8d279f748",
       "threads": "5a4f2321419b079ce97f822b7ed3bf97d7b25017",
       "daemon": "coven.daemon.v1",
