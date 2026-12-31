@@ -7,9 +7,17 @@ import { type ComponentType, useEffect, useState } from 'react';
  */
 export function latePanel<Props extends object>(load: () => Promise<ComponentType<Props>>) {
   let loaded: ComponentType<Props> | undefined;
+  let pending: Promise<ComponentType<Props>> | undefined;
   const preload = async () => {
-    loaded ??= await load();
-    return loaded;
+    if (loaded) return loaded;
+    if (pending) return pending;
+    pending = load();
+    try {
+      loaded = await pending;
+      return loaded;
+    } finally {
+      pending = undefined;
+    }
   };
   function LatePanel(props: Props) {
     const [Panel, setPanel] = useState(() => loaded);
