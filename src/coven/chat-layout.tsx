@@ -2226,7 +2226,7 @@ export function ChatLayout(props: ChatLayoutProps) {
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing) return;
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                 if (event.key === 'ArrowDown') {
                   event.preventDefault();
                   rowButtons()[0]?.focus();
@@ -2812,7 +2812,12 @@ export function ChatLayout(props: ChatLayoutProps) {
                     // An open drawer takes Escape before the run does; the run keeps going.
                     if (scrim) event.preventDefault();
                     // So does the find bar, and focus stays in this field.
-                    else if (findOpen && !event.repeat && !event.nativeEvent.isComposing) {
+                    else if (
+                      findOpen &&
+                      !event.repeat &&
+                      !event.nativeEvent.isComposing &&
+                      event.keyCode !== 229
+                    ) {
                       event.preventDefault();
                       setFindOpen(false);
                     }

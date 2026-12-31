@@ -1372,6 +1372,9 @@ describe('familiar list keyboard navigation', () => {
     const props = renderList();
     const search = screen.getByRole('searchbox', { name: 'Search familiars' });
     fireEvent.change(search, { target: { value: 'ced' } });
+    // WebKit sends the Enter that accepts a composed word with only its legacy code.
+    fireEvent.keyDown(search, { key: 'Enter', keyCode: 229 });
+    expect(props.onFamiliar).not.toHaveBeenCalled();
     fireEvent.keyDown(search, { key: 'Enter' });
     expect(props.onFamiliar).toHaveBeenCalledWith('c');
     fireEvent.keyDown(search, { key: 'Escape' });
@@ -3766,6 +3769,19 @@ describe('find in the conversation', () => {
     expect(findMatches(blocks, 'café').map((hit) => hit.id)).toEqual(['x', 'y#0']);
     expect(findMatches(blocks, 'café').map((hit) => hit.id)).toEqual(['x', 'y#0']);
     expect(matchesFamiliar({ id: 'a', name: 'José' }, 'José')).toBe(true);
+  });
+
+  it('keeps the find bar when Escape only cancels a composition in the composer', async () => {
+    render(<ChatLayout {...props()} />);
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true });
+    const find = await screen.findByRole('searchbox', { name: 'Find in conversation' });
+    const composer = screen.getByRole('textbox', { name: /^Message / });
+    act(() => composer.focus());
+    // WebKit ends the composition first, then sends the key with only its legacy code.
+    fireEvent.keyDown(composer, { key: 'Escape', keyCode: 229 });
+    expect(find).toBeInTheDocument();
+    fireEvent.keyDown(composer, { key: 'Escape' });
+    expect(find).not.toBeInTheDocument();
   });
 
   it('leaves composition and modified Enter with the find field', async () => {
