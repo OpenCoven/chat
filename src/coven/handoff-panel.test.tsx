@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { CovenHandoff } from '../lib/coven-runtime';
 import { HandoffPanel } from './handoff-panel';
@@ -41,4 +41,21 @@ it('distinguishes two familiar chat buttons with the same display name', async (
   render(<HandoffPanel {...data} />);
   expect(await screen.findByRole('button', { name: 'Open Bram (b)’s chat' })).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Open Bram (c)’s chat' })).toBeEnabled();
+});
+it('ignores a retry that returns after a newer automatic refresh', async () => {
+  const data = props();
+  let resolve!: (rows: CovenHandoff[]) => void;
+  const pending = new Promise<CovenHandoff[]>((done) => {
+    resolve = done;
+  });
+  data.listHandoffs.mockRejectedValueOnce(new Error('Busy')).mockReturnValueOnce(pending);
+  const view = render(<HandoffPanel {...data} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+  view.rerender(<HandoffPanel {...data} refreshKey={2} />);
+  expect(await screen.findByText('To Bram')).toBeVisible();
+  await act(async () => {
+    resolve([]);
+    await pending;
+  });
+  expect(screen.getByText('To Bram')).toBeVisible();
 });

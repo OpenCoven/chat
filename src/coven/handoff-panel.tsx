@@ -76,13 +76,16 @@ export function HandoffPanel({
       cancelRead.current = () => {
         current = false;
       };
-      return cancelRead.current;
     },
     [familiarId, listHandoffs],
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a handoff starting or a run ending is the signal to read again.
-  useEffect(() => read(), [read, refreshKey]);
+  useEffect(() => {
+    read();
+    // A manual retry may have replaced the original request since mount.
+    return () => cancelRead.current();
+  }, [read, refreshKey]);
 
   if (load.kind === 'loading')
     return (
