@@ -1622,6 +1622,14 @@
   display: none;
 }
 
+/* Folded, a filter left on would hide familiars unseen: its glyph is lit. */
+.fr-sidebar[data-filtered] .coven-agent-search > svg {
+  border-radius: var(--radius-xs);
+  background: var(--selected-bg);
+  box-shadow: 0 0 0 6px var(--selected-bg);
+  color: var(--accent-presence);
+}
+
 /* Rows: each avatar centred on the column, 30px from the window's edge. */
 .coven-chat:not([data-tier="compact"]) .coven-agent-row {
   min-height: 56px;

@@ -2116,6 +2116,7 @@ export function ChatLayout(props: ChatLayoutProps) {
           aria-hidden={(drawers && !sidebar) || undefined}
           inert={drawers && !sidebar}
           data-peek={(!drawers && peek) || undefined}
+          data-filtered={Boolean(query.trim()) || undefined}
           onPointerEnter={(event) => {
             if (drawers || event.pointerType !== 'mouse') return;
             armPeek();

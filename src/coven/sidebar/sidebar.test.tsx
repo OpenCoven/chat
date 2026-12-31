@@ -156,4 +156,13 @@ describe('a search', () => {
     fireEvent.keyDown(window, { key: ']', code: 'BracketRight', metaKey: true });
     expect(search()).toHaveValue('a');
   });
+
+  it('still in play is marked on the folded column', () => {
+    render(<ChatLayout {...props()} />);
+    expect(sidebar()).not.toHaveAttribute('data-filtered');
+    type('bra');
+    expect(sidebar()).toHaveAttribute('data-filtered', 'true');
+    type('   ');
+    expect(sidebar()).not.toHaveAttribute('data-filtered');
+  });
 });
