@@ -127,3 +127,27 @@ it('discards the saved range when the composer receives a replacement draft', ()
   expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   expect(field).toHaveValue('A replacement draft');
 });
+
+it('keeps the chosen identity through reordering and waits for a new choice on removal', () => {
+  const one = { name: 'One', id: 'a' };
+  const two = { name: 'Two', id: 'b' };
+  const props = {
+    value: 'text',
+    familiarId: 'a',
+    textareaRef: { current: null },
+    onValueChange: vi.fn(),
+  };
+  const view = render(<ContextPicker {...props} familiars={[one, two]} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Add context' }));
+  const input = screen.getByRole('combobox');
+  fireEvent.keyDown(input, { key: 'ArrowDown' });
+  view.rerender(<ContextPicker {...props} familiars={[two, one]} />);
+  expect(screen.getByRole('option', { name: 'Two b' })).toHaveAttribute('aria-selected', 'true');
+  view.rerender(<ContextPicker {...props} familiars={[one]} />);
+  expect(input).not.toHaveAttribute('aria-activedescendant');
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(props.onValueChange).not.toHaveBeenCalled();
+  fireEvent.keyDown(input, { key: 'ArrowDown' });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(props.onValueChange).toHaveBeenCalledWith('text @{One} (id: "a") ');
+});

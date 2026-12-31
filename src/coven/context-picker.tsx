@@ -36,7 +36,7 @@ export function ContextPicker({
   const [openedDraft, setOpenedDraft] = useState<string | null>(null);
   const open = openedDraft === value;
   const [query, setQuery] = useState('');
-  const [active, setActive] = useState(0);
+  const [active, setActive] = useState<string>();
   const selection = useRef({ start: 0, end: 0 });
   const restoreCaret = useRef<number | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -50,7 +50,8 @@ export function ContextPicker({
     () => (open && !disabled ? matchContextReferences(references, query) : []),
     [open, disabled, references, query],
   );
-  const activeIndex = Math.min(active, Math.max(0, matches.length - 1));
+  const activeIndex = matches.findIndex((item) => item.key === active);
+  const activeKey = matches[activeIndex]?.key;
 
   useLayoutEffect(() => {
     if (open) activeOption.current?.scrollIntoView?.({ block: 'nearest' });
@@ -112,7 +113,7 @@ export function ContextPicker({
             end: field?.selectionEnd ?? value.length,
           };
           setQuery('');
-          setActive(0);
+          setActive(contextReferences(familiars, familiarId)[0]?.key);
           setOpenedDraft(value);
         }}
       >
@@ -161,23 +162,25 @@ export function ContextPicker({
             aria-expanded="true"
             aria-controls={`${id}-options`}
             aria-autocomplete="list"
-            aria-activedescendant={matches.length ? `${id}-option-${activeIndex}` : undefined}
+            aria-activedescendant={activeKey ? `${id}-option-${activeIndex}` : undefined}
             placeholder="Search name, ID or path; @ familiars, # projects"
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
-              setActive(0);
+              setActive(matchContextReferences(references, event.target.value)[0]?.key);
             }}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing || event.keyCode === 229) return;
               if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 event.preventDefault();
-                setActive(
-                  matches.length
-                    ? (activeIndex + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) %
-                        matches.length
-                    : 0,
-                );
+                const down = event.key === 'ArrowDown';
+                const next =
+                  activeIndex < 0
+                    ? down
+                      ? 0
+                      : matches.length - 1
+                    : (activeIndex + (down ? 1 : -1) + matches.length) % matches.length;
+                setActive(matches[next]?.key);
               } else if (event.key === 'Enter') {
                 event.preventDefault();
                 event.stopPropagation();
