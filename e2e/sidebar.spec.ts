@@ -9,6 +9,7 @@ import { installRuntimeFixture, restPointerClear } from './fixtures/runtime';
 
 const COLUMN = 60;
 const REVEAL = 272;
+const DRAWER = 340;
 
 async function open(page: Page, { width = 1440, height = 900, familiars = 5, rtl = false } = {}) {
   await page.setViewportSize({ width, height });
@@ -90,5 +91,31 @@ test.describe('right to left', () => {
     await expect.poll(async () => (await sidebar(page).boundingBox())?.width).toBe(REVEAL);
     await expect.poll(async () => (await sidebar(page).boundingBox())?.x).toBe(1440 - REVEAL);
     for (const face of await faces(page)) expect(face.reachable).toBe(true);
+  });
+
+  test('slides the compact drawer in from the right', async ({ page }) => {
+    await open(page, { width: 480, height: 520, rtl: true });
+    await page.getByRole('button', { name: 'Show familiars', exact: true }).click();
+    await expect
+      .poll(async () => Math.round((await sidebar(page).boundingBox())?.x ?? -1))
+      .toBe(480 - DRAWER);
+  });
+
+  test('opens the details on the other side from the familiars', async ({ page }) => {
+    const details = page.locator('.fr-inspector');
+    const show = page.getByRole('button', { name: 'Show inspector', exact: true }).first();
+    await open(page, { width: 480, height: 520, rtl: true });
+    await show.click();
+    await expect.poll(async () => Math.round((await details.boundingBox())?.x ?? -1)).toBe(0);
+    await page.keyboard.press('Escape');
+    // Beside the avatars, as in a left-to-right window, and never over them.
+    await page.setViewportSize({ width: 960, height: 700 });
+    await show.click();
+    await expect
+      .poll(async () => {
+        const box = await details.boundingBox();
+        return box ? Math.round(box.x + box.width) : -1;
+      })
+      .toBe(960 - COLUMN - 8);
   });
 });

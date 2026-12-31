@@ -294,8 +294,7 @@ describe('the layered left rail', () => {
 
   it('opens the medium details drawer beside the avatars instead of over them', () => {
     const drawer = declarations(rail, '.coven-chat[data-tier="medium"] .fr-inspector');
-    expect(drawer.get('left')).toBe('calc(var(--fr-sidebar-w) + var(--coven-inset))');
-    expect(drawer.get('right')).toBe('auto');
+    expect(drawer.get('inset-inline')).toBe('calc(var(--fr-sidebar-w) + var(--coven-inset)) auto');
     expect(drawer.get('width')).toBe(
       'min(360px, calc(100% - var(--fr-sidebar-w) - 2 * var(--coven-inset)))',
     );
