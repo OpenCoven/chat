@@ -218,8 +218,17 @@ export function ChatApp({
   const lifecyclePending = useRef<symbol | null>(null);
   const [attachments, setAttachments] = useState<Record<string, ChatAttachment[]>>({});
   const attachmentRef = useRef(attachments);
-  const [attaching, setAttaching] = useState(false);
-  const selecting = useRef(false);
+  // File reads can outlive navigation. The synchronous guard and the
+  // rendered busy state must agree even when two reads finish together.
+  const [readingFiles, setReadingFiles] = useState<ReadonlySet<string>>(() => new Set());
+  const selecting = useRef(readingFiles);
+  function markReading(key: string, pending: boolean) {
+    const next = new Set(selecting.current);
+    if (pending) next.add(key);
+    else next.delete(key);
+    selecting.current = next;
+    setReadingFiles(next);
+  }
   const [refresh, setRefresh] = useState(0);
   const lifetime = useRef(0);
   const readId = useRef(0);
@@ -716,7 +725,7 @@ export function ChatApp({
     if (
       activeRun.current ||
       phoneRunRef.current ||
-      selecting.current ||
+      selecting.current.has(draftKey(current)) ||
       !available ||
       loading ||
       (!prompt.trim() && !selectedFiles.length)
@@ -763,7 +772,13 @@ export function ChatApp({
     const sender = sessions.find((item) => item.id === current.sessionId);
     const receiver = familiars.find((item) => item.id === toFamiliarId);
     const target = sessions.find((item) => item.familiarId === toFamiliarId);
-    if (lifecyclePending.current || selecting.current || !available || loading) {
+    if (
+      lifecyclePending.current ||
+      selecting.current.has(draftKey(current)) ||
+      selecting.current.has(draftKey({ familiarId: toFamiliarId })) ||
+      !available ||
+      loading
+    ) {
       setError(
         'Chat was still loading, so the handoff wasn’t sent. Choose Hand off… to try again.',
       );
@@ -862,7 +877,7 @@ export function ChatApp({
       lifecyclePending.current ||
       activeRun.current ||
       phoneRunRef.current ||
-      selecting.current ||
+      selecting.current.has(draftKey(current)) ||
       !available ||
       loading ||
       session?.unavailable ||
@@ -1338,16 +1353,15 @@ export function ChatApp({
       );
       return;
     }
-    if (lifecyclePending.current || selecting.current) return;
     const key = draftKey(navigationRef.current);
+    if (lifecyclePending.current || selecting.current.has(key)) return;
     const approvedSession = navigationRef.current.sessionId;
-    selecting.current = true;
+    markReading(key, true);
     setRetryKey('');
     // Clear the old file notice now. A later success must never dismiss
     // another conversation's notice or a new history error.
     setError((previous) => (typeof previous === 'string' ? '' : previous));
     const life = lifetime.current;
-    setAttaching(true);
     try {
       const existing = attachmentRef.current[key] ?? [];
       if (existing.length + files.length > MAX_ATTACHMENTS)
@@ -1365,8 +1379,7 @@ export function ChatApp({
         setError((previous) => previous || errorText(failure));
       }
     } finally {
-      selecting.current = false;
-      setAttaching(false);
+      markReading(key, false);
     }
   }
 
@@ -1378,7 +1391,7 @@ export function ChatApp({
       !current.sessionId ||
       lifecyclePending.current ||
       activeRun.current ||
-      selecting.current ||
+      selecting.current.has(draftKey(current)) ||
       loading
     )
       return;
@@ -1508,7 +1521,7 @@ export function ChatApp({
       (!task && (!budget?.canContinue || budget.sessionId !== current.sessionId)) ||
       !current.sessionId ||
       !current.familiarId ||
-      selecting.current ||
+      selecting.current.has(draftKey(current)) ||
       lifecyclePending.current ||
       activeRun.current ||
       phoneRunRef.current ||
@@ -1580,7 +1593,7 @@ export function ChatApp({
           key !== draftKey(navigationRef.current) ||
           navigation.sessionId !== navigationRef.current.sessionId ||
           activeRun.current ||
-          selecting.current ||
+          selecting.current.has(key) ||
           lifecyclePending.current
         )
           return;
@@ -1596,11 +1609,11 @@ export function ChatApp({
         };
         setAttachments(attachmentRef.current);
       }}
-      attaching={attaching}
+      attaching={readingFiles.has(draftKey(navigation))}
       onAttach={(files) => void attach(files)}
       onRemoveAttachment={(id) => {
-        if (activeRun.current || selecting.current || lifecyclePending.current) return;
         const key = draftKey(navigationRef.current);
+        if (activeRun.current || selecting.current.has(key) || lifecyclePending.current) return;
         setRetryKey('');
         attachmentRef.current = {
           ...attachmentRef.current,

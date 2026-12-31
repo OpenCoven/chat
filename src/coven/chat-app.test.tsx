@@ -72,6 +72,7 @@ function MockLayout(props: ChatLayoutProps) {
       </output>
       <output data-testid="familiar">{props.familiarId}</output>
       <output data-testid="run-familiar">{props.busy ? props.runFamiliarId : 'idle'}</output>
+      <output data-testid="attaching">{String(props.attaching)}</output>
       <output data-testid="checking">{String(props.reconciling)}</output>
       <output data-testid="drafts">{JSON.stringify(props.drafts ?? {})}</output>
       <output data-testid="finished">{JSON.stringify(props.finished ?? {})}</output>
@@ -2063,6 +2064,59 @@ describe('canonical familiar controller', () => {
     await act(async () => read.resolve(new Uint8Array([97]).buffer));
     expect(screen.getByRole('alert')).toHaveTextContent('no longer in Coven');
     expect(screen.getByRole('button', { name: 'notes.txt' })).toBeEnabled();
+  });
+
+  it('tracks pending files separately and never sends another draft’s bytes', async () => {
+    const api = runtime();
+    await ready(api);
+    draft('First draft');
+    const firstRead = startFileRead('first.txt');
+    expect(screen.getByTestId('attaching')).toHaveTextContent('true');
+    click('Send');
+    expect(api.send).not.toHaveBeenCalled();
+    click('Other familiar');
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    expect(screen.getByTestId('attaching')).toHaveTextContent('false');
+    const otherRead = startFileRead('other.txt');
+    expect(screen.getByTestId('attaching')).toHaveTextContent('true');
+    await act(async () => otherRead.resolve(new Uint8Array([98]).buffer));
+    expect(screen.getByTestId('attaching')).toHaveTextContent('false');
+    click('Send');
+    await waitFor(() => expect(api.send).toHaveBeenCalledOnce());
+    expect(vi.mocked(api.send).mock.calls[0]?.[0]).toMatchObject({
+      familiarId: 'g',
+      attachments: [{ name: 'other.txt', bytes: [98] }],
+    });
+    await waitFor(() => expect(screen.getByTestId('run-familiar')).toHaveTextContent('idle'));
+    click('First familiar');
+    await waitFor(() => expect(screen.getByTestId('attaching')).toHaveTextContent('true'));
+    await act(async () => firstRead.resolve(new Uint8Array([97]).buffer));
+    expect(screen.getByTestId('attaching')).toHaveTextContent('false');
+    expect(screen.getByRole('textbox')).toHaveValue('First draft');
+    expect(screen.getByRole('button', { name: 'first.txt' })).toBeEnabled();
+    expect(screen.queryByText('other.txt')).toBeNull();
+  });
+
+  it('does not let an earlier read unlock another draft while its file is pending', async () => {
+    const api = runtime();
+    await ready(api);
+    const firstRead = startFileRead('first.txt');
+    click('Other familiar');
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    draft('Other draft');
+    const otherRead = startFileRead('other.txt');
+    await act(async () => firstRead.resolve(new Uint8Array([97]).buffer));
+    expect(screen.getByTestId('attaching')).toHaveTextContent('true');
+    click('Send');
+    click('Confirmed delete');
+    expect(api.send).not.toHaveBeenCalled();
+    expect(api.changeChatLifecycle).not.toHaveBeenCalled();
+    await act(async () => otherRead.reject(new Error('moved')));
+    expect(screen.getByRole('alert')).toHaveTextContent('other.txt');
+    expect(screen.getByTestId('attaching')).toHaveTextContent('false');
+    expect(screen.getByRole('textbox')).toHaveValue('Other draft');
+    await attachNote();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('explains blocked attachment attempts during a reply without reading the file', async () => {
