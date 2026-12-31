@@ -129,6 +129,12 @@ const env = {
   ANTHROPIC_BASE_URL: `http://127.0.0.1:${fixture.port}`,
   ANTHROPIC_API_KEY: 'sk-ant-native-acceptance-fixture',
 };
+// The Windows installers open the updated Chat with the account's own settings,
+// not this process's, so the model address is saved for the account, as a
+// person's would be.
+if (PLATFORM === 'windows')
+  for (const name of ['ANTHROPIC_BASE_URL', 'ANTHROPIC_API_KEY'])
+    powershell(`[Environment]::SetEnvironmentVariable('${name}', '${env[name]}', 'User')`);
 const native =
   PLATFORM === 'mac'
     ? new Native(options.helper ?? join(here, 'native-mac'), [])
@@ -350,16 +356,6 @@ async function drive() {
   });
 
   await row('update-5', 'Both chats go on after the update', async (seen) => {
-    if (PLATFORM === 'windows') {
-      // The installer starts Chat without this lane's model address, so the
-      // lane opens the updated copy itself before it sends.
-      await lane.app.activate();
-      await lane.app.key('f4', ['alt']);
-      await until('the updated copy to close', () => !running().length, 45_000, 1_000);
-      child = launch('app-relaunched.log');
-      lane.app = await attach(child.pid);
-      seen.note('relaunch', 'closed and opened again with the model address');
-    }
     for (const [index, name] of FAMILIARS.entries()) {
       await choose(name);
       await lane.send(name, '[[recall]]', 'heading', `Recalled ${proofs[index]}`);
