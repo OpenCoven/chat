@@ -47,6 +47,24 @@ describe('stored run preferences', () => {
   });
 });
 
+describe('the familiar list pin', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('starts unpinned, and keeps only a real yes or no', () => {
+    expect(readPreferences().sidebarPinned).toBe(false);
+    for (const [stored, read] of [
+      [true, true],
+      [false, false],
+      ['true', false],
+      [1, false],
+      [null, false],
+    ]) {
+      localStorage.setItem(PREFERENCES_KEY, JSON.stringify({ sidebarPinned: stored }));
+      expect(readPreferences().sidebarPinned, String(stored)).toBe(read);
+    }
+  });
+});
+
 describe('model ids', () => {
   it('accepts empty and provider-qualified ids only', () => {
     for (const ok of [

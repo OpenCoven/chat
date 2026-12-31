@@ -20,6 +20,8 @@ export type Preferences = Readonly<{
   groupTools: boolean;
   /** The inspector rail's preferred width in CSS pixels, a number and nothing more. */
   inspectorWidth: number;
+  /** Whether the familiar list is pinned open. A narrow window's drawer never changes it. */
+  sidebarPinned: boolean;
   /** The harness a familiar's chat starts on. An existing chat keeps its own. */
   harness: Harness;
   /** Last chosen ID, retained for settings saved before per-engine choices. */
@@ -97,6 +99,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   textSize: 'default',
   groupTools: true,
   inspectorWidth: INSPECTOR_DEFAULT_WIDTH,
+  sidebarPinned: false,
   harness: 'coven-code',
   model: '',
   think: false,
@@ -121,6 +124,10 @@ export function readPreferences(): Preferences {
       groupTools:
         typeof record.groupTools === 'boolean' ? record.groupTools : DEFAULT_PREFERENCES.groupTools,
       inspectorWidth: preferredInspectorWidth(record.inspectorWidth),
+      sidebarPinned:
+        typeof record.sidebarPinned === 'boolean'
+          ? record.sidebarPinned
+          : DEFAULT_PREFERENCES.sidebarPinned,
       harness: HARNESSES.includes(record.harness as Harness)
         ? (record.harness as Harness)
         : DEFAULT_PREFERENCES.harness,

@@ -4264,6 +4264,7 @@ describe('inspector resizing', () => {
     expect(inspectorWidth(container)).toBe('280px');
     expect(separator).toHaveFocus();
     expect(stored()).toEqual({
+      sidebarPinned: false,
       maxTurns: 50,
       textSize: 'default',
       groupTools: true,
