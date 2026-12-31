@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { expect, test, vi } from 'vitest';
 import { latePanel } from './late-panel';
@@ -62,16 +62,17 @@ test('a failed background preload does not poison the first visible open', async
   expect(load).toHaveBeenCalledTimes(2);
 });
 
-test('keeps failed imports local, retries explicitly and renders the latest props', async () => {
+test('keeps a failed import in its panel and offers only what can work', async () => {
   const load = vi.fn(async () => Hello).mockRejectedValueOnce(new Error('/private/module.js'));
   const Panel = latePanel(load);
   const view = render(<Panel name="Robin" />);
-  expect(await screen.findByRole('alert')).not.toHaveTextContent('/private');
+  const notice = await screen.findByRole('alert');
+  expect(notice).not.toHaveTextContent('/private');
+  expect(notice).toHaveTextContent('copy your draft, then quit Chat and open it again');
+  // A browser remembers a failed import, so asking again can't succeed: no button says it can.
+  expect(screen.queryByRole('button')).toBeNull();
   view.rerender(<Panel name="Sparrow" />);
   expect(load).toHaveBeenCalledOnce();
-  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-  expect(await screen.findByText('Hello Sparrow')).toBeVisible();
-  expect(load).toHaveBeenCalledTimes(2);
 });
 
 test('only announces a wait when the module is slow and clears the timer on unmount', async () => {

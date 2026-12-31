@@ -1,5 +1,4 @@
 import { type ComponentType, useEffect, useState } from 'react';
-import { FamButton } from '../design/familiars-ui';
 import { InspectorNotice } from '../design/inspector';
 
 /**
@@ -40,24 +39,11 @@ export function latePanel<Props extends object>(load: () => Promise<ComponentTyp
     }, [Panel, failed]);
     if (failed) {
       return (
-        <InspectorNotice
-          alert
-          tone="danger"
-          title="This panel couldn’t load"
-          action={
-            <FamButton
-              size="sm"
-              onClick={() => {
-                setSlow(false);
-                setFailed(false);
-              }}
-            >
-              Try again
-            </FamButton>
-          }
-        >
-          You can keep writing in this chat. If trying again doesn’t help, save your work before
-          restarting Chat.
+        // The browser remembers a failed import and won't fetch it again in this
+        // window, so there is no "Try again" here.
+        <InspectorNotice alert tone="danger" title="This panel couldn’t load">
+          You can keep writing in this chat. To open this panel, copy your draft, then quit Chat and
+          open it again.
         </InspectorNotice>
       );
     }

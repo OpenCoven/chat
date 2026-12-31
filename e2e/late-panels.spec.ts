@@ -42,8 +42,9 @@ test('a missing Recall module leaves the draft editable and other panels availab
   await expect(page.getByRole('alert')).toContainText('This panel couldn’t load');
   await expect(composer).toHaveValue('Still composing');
   await composer.fill('Draft after failure');
-  await page.getByRole('button', { name: 'Try again', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('This panel couldn’t load');
+  // Nothing in this window can load it again, so the notice says what can.
+  await expect(page.getByRole('alert')).toContainText('copy your draft, then quit Chat');
+  await expect(page.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Handoffs', exact: true }).click();
   await expect(page.getByText('No handoffs yet')).toBeVisible();
   await expect(composer).toHaveValue('Draft after failure');
