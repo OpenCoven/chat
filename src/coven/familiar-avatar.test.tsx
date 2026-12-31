@@ -74,3 +74,24 @@ it.each([
   expect(tile).toHaveAttribute('aria-label', `${name} avatar (initial)`);
   expect(tile.querySelector('bdi')).toBeTruthy();
 });
+
+it('retries a returning source only after that input changes', () => {
+  const emblem = '/familiar-orders/muse.webp';
+  const tile = (emblemUrl?: string, avatarUrl?: string) => (
+    <FamiliarAvatar name="Iris" size={24} emblemUrl={emblemUrl} avatarUrl={avatarUrl} />
+  );
+  const view = render(tile(emblem, png));
+  const image = () => screen.getByRole('img');
+  fireEvent.error(image());
+  expect(image()).toHaveAttribute('src', png);
+  fireEvent.error(image());
+  view.rerender(tile(emblem, png));
+  expect(image()).toHaveTextContent('I');
+  view.rerender(tile(emblem));
+  expect(image()).toHaveTextContent('I');
+  view.rerender(tile(emblem, png));
+  expect(image()).toHaveAttribute('src', png);
+  view.rerender(tile(undefined, png));
+  view.rerender(tile(emblem, png));
+  expect(image()).toHaveAttribute('src', emblem);
+});

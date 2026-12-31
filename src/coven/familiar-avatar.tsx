@@ -1,4 +1,4 @@
-import { type CSSProperties, memo, useState } from 'react';
+import { type CSSProperties, memo, useEffect, useState } from 'react';
 import { cx } from '../design/familiars-ui';
 
 export type FamiliarAvatarProps = {
@@ -36,6 +36,14 @@ export const FamiliarAvatar = memo(function FamiliarAvatar({
 }: FamiliarAvatarProps) {
   const [failedEmblem, setFailedEmblem] = useState<string>();
   const [failedPortrait, setFailedPortrait] = useState<string>();
+  // A failed source stays suppressed until that input changes. A new
+  // portrait must not cause repeated attempts at the same missing emblem.
+  useEffect(() => {
+    if (failedEmblem && failedEmblem !== emblemUrl) setFailedEmblem(undefined);
+  }, [failedEmblem, emblemUrl]);
+  useEffect(() => {
+    if (failedPortrait && failedPortrait !== avatarUrl) setFailedPortrait(undefined);
+  }, [failedPortrait, avatarUrl]);
   const emblem =
     emblemUrl && emblemUrl !== failedEmblem && EMBLEM.test(emblemUrl) ? emblemUrl : undefined;
   const source =
