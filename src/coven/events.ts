@@ -121,6 +121,18 @@ function inputPreview(serialized: string): string {
   return read === serialized.length ? serialized : serialized.slice(0, read) + RAW_TRUNCATED;
 }
 
+function compactArguments(line: string): string {
+  if (line.length <= SUMMARY_LIMIT) return line;
+  let end = 0;
+  let count = 0;
+  for (const character of line) {
+    if (count === SUMMARY_LIMIT) return line.slice(0, end) + '…';
+    end += character.length;
+    count++;
+  }
+  return line;
+}
+
 /**
  * The one-line argument summary uses the same key preference as the engine's
  * own `⚒ Name(arg)` notice, so a structured call reads like a prose one.
@@ -128,15 +140,13 @@ function inputPreview(serialized: string): string {
 export function summarizeToolInput(input: unknown): { args: string; raw: string } {
   const serialized = input === undefined ? '' : JSON.stringify(input, null, 2);
   const raw = inputPreview(serialized);
-  if (!record(input))
-    return { args: raw.length > SUMMARY_LIMIT ? `${raw.slice(0, SUMMARY_LIMIT)}…` : raw, raw };
+  if (!record(input)) return { args: compactArguments(raw), raw };
   const preferred = SUMMARY_KEYS.map((key) => input[key]).find(
     (value): value is string => typeof value === 'string' && value.trim() !== '',
   );
   const line =
     preferred?.split('\n')[0] ?? (Object.keys(input).length ? JSON.stringify(input) : '');
-  const args = line.length > SUMMARY_LIMIT ? `${line.slice(0, SUMMARY_LIMIT)}…` : line;
-  return { args, raw };
+  return { args: compactArguments(line), raw };
 }
 
 /**

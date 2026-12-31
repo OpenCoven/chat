@@ -272,6 +272,14 @@ describe('genuine Coven event projection', () => {
     expect(summarizeToolInput(prefix + '🐈').raw === '"' + prefix + RAW_TRUNCATED).toBe(true);
   });
 
+  it('counts whole characters in compact tool summaries including the fallback', () => {
+    const command = 'c'.repeat(79) + '🐈';
+    expect(summarizeToolInput({ command }).args).toBe(command);
+    expect(summarizeToolInput({ command: command + 'x' }).args).toBe(command + '…');
+    const text = '猫'.repeat(78) + '🐈';
+    expect(summarizeToolInput(text).args).toBe('"' + text + '…');
+  });
+
   it('settles a row from the protocol tool_result frame or a Claude-style user block', () => {
     const messages = projectEvents([
       {
