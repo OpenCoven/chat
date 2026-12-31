@@ -86,6 +86,7 @@ export function MissionScopes({ familiarId, name, project, scopes, onChange, mis
   }, [open, familiarId, project, location, missions]);
 
   const has = (path: string) => scopes.some((scope) => scope.path === path);
+  const duplicate = has(typed.trim());
   const full = scopes.length >= SCOPE_LIMIT;
   function add(path: string, recursive: boolean) {
     if (!path || full || has(path)) return;
@@ -105,7 +106,7 @@ export function MissionScopes({ familiarId, name, project, scopes, onChange, mis
   }
   function addTyped(recursive: boolean) {
     const path = typed.trim();
-    if (!path) return;
+    if (!path || full || duplicate) return;
     add(path, recursive);
     setTyped('');
     document.getElementById(`${id}-typed`)?.focus();
@@ -244,17 +245,20 @@ export function MissionScopes({ familiarId, name, project, scopes, onChange, mis
                   }}
                 />
               </Field>
+              {duplicate ? (
+                <output className="fr-field-hint">This path is already selected.</output>
+              ) : null}
               <div className="coven-missions-actions">
                 <FamButton
                   size="sm"
-                  disabled={!typed.trim() || full}
+                  disabled={!typed.trim() || full || duplicate}
                   onClick={() => addTyped(false)}
                 >
                   Add file
                 </FamButton>
                 <FamButton
                   size="sm"
-                  disabled={!typed.trim() || full}
+                  disabled={!typed.trim() || full || duplicate}
                   onClick={() => addTyped(true)}
                 >
                   Add folder

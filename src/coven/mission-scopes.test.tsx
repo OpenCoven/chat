@@ -41,3 +41,17 @@ it('retries a failed nested folder in place without adding any paths', async () 
   expect(props.onChange).not.toHaveBeenCalled();
   expect(screen.getByRole('group', { name: 'Files in docs' })).toHaveFocus();
 });
+
+it('explains duplicate manual paths without clearing them or widening access', async () => {
+  const { props, view } = setup(vi.fn().mockResolvedValue({ ...empty, more: true }));
+  view.rerender(<MissionScopes {...props} scopes={[{ path: 'notes', recursive: false }]} />);
+  const input = await screen.findByLabelText('Path inside the project');
+  fireEvent.change(input, { target: { value: ' notes ' } });
+  expect(screen.getByText('This path is already selected.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Add folder' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Add file' })).toBeDisabled();
+  expect(input).toHaveValue(' notes ');
+  expect(props.onChange).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: 'notes2' } });
+  expect(screen.getByRole('button', { name: 'Add file' })).toBeEnabled();
+});
