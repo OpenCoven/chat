@@ -10,7 +10,25 @@ export type MessageSegment =
 
 const MARKER = /[⚒✶✳][\uFE0E\uFE0F]?\s*([A-Za-z][\w.-]*)\(/gu;
 const HAS_MARKER = /[⚒✶✳]/u;
-const FENCE = /```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/gu;
+// A closing fence uses the opener's character, at least as many times,
+// followed only by spaces or tabs. Leave the line break in the prose.
+function* fencedRanges(text: string) {
+  let open: { start: number; delimiter: string } | undefined;
+  for (const line of text.matchAll(/^ {0,3}(`{3,}|~{3,})([^\r\n]*)/gmu)) {
+    const delimiter = line[1];
+    const rest = line[2] ?? '';
+    if (!delimiter) continue;
+    if (!open) {
+      if (delimiter.startsWith('`') && rest.includes('`')) continue;
+      open = { start: line.index, delimiter };
+    } else if (delimiter.startsWith(open.delimiter) && !/[^ \t]/.test(rest)) {
+      yield { start: open.start, end: line.index + line[0].length };
+      open = undefined;
+    }
+  }
+  if (open) yield { start: open.start, end: text.length };
+}
+
 const INLINE_CODE = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/gu;
 
 /**
@@ -101,11 +119,10 @@ function segmentProse(text: string, into: MessageSegment[]): void {
 export function segmentToolCalls(text: string): readonly MessageSegment[] {
   const segments: MessageSegment[] = [];
   let cursor = 0;
-  FENCE.lastIndex = 0;
-  for (let fence = FENCE.exec(text); fence; fence = FENCE.exec(text)) {
-    segmentProse(text.slice(cursor, fence.index), segments);
-    segments.push({ kind: 'text', text: fence[0] });
-    cursor = fence.index + fence[0].length;
+  for (const { start, end } of fencedRanges(text)) {
+    segmentProse(text.slice(cursor, start), segments);
+    segments.push({ kind: 'text', text: text.slice(start, end) });
+    cursor = end;
   }
   segmentProse(text.slice(cursor), segments);
 

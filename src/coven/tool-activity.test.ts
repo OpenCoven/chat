@@ -162,3 +162,29 @@ describe('tool group summaries', () => {
     expect(toolGroupSummary(['A', 'B', 'C', 'D', 'E'])).toBe('Called A, B, C and 2 more');
   });
 });
+
+describe('tool examples inside Markdown', () => {
+  it.each(['`', '~'])('matches %s fences by line, character and length', (char) => {
+    const fence = char.repeat(4);
+    const sample = [
+      `   ${fence}text`,
+      char.repeat(3),
+      '⚒ Read(sample)',
+      `${fence} still code`,
+      '✳ Edit(example)',
+      `  ${char.repeat(5)}  `,
+      '',
+    ].join('\r\n');
+    expect(segmentToolCalls(`${sample}⚒ Read(real)`)).toEqual([
+      { kind: 'text', text: sample },
+      { kind: 'tool', name: 'Read', args: 'real' },
+    ]);
+  });
+
+  it.each(['notes ~~~ ', 'literal ``` here ', '```js`bad\n'])('keeps activity after %s', (text) => {
+    expect(segmentToolCalls(`${text}⚒ Read(real)`)).toEqual([
+      { kind: 'text', text },
+      { kind: 'tool', name: 'Read', args: 'real' },
+    ]);
+  });
+});
