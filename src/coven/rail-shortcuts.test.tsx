@@ -30,3 +30,12 @@ it.each([{ isComposing: true }, { keyCode: 229 }])(
     expect(onEscape).toHaveBeenCalledOnce();
   },
 );
+
+it('accepts a single printable code point, leaving controls and named keys alone', () => {
+  const { compose } = keyboard();
+  for (const key of ['ArrowRight', 'Dead', ' ', '\t', '\u0000', '\ud83d', '\u200d']) {
+    expect(fireEvent.keyDown(window, { key })).toBe(true);
+  }
+  expect(fireEvent.keyDown(window, { key: '𐐀' })).toBe(false);
+  expect(compose).toHaveBeenCalledExactlyOnceWith('𐐀');
+});

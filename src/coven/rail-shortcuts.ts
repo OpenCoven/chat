@@ -65,8 +65,7 @@ export function useTypeToCompose(compose: (key: string) => boolean) {
         event.metaKey ||
         event.ctrlKey ||
         event.altKey ||
-        event.key.length !== 1 ||
-        event.key === ' '
+        !/^[^\p{C}\p{Z}]$/u.test(event.key)
       )
         return;
       const active = document.activeElement;
