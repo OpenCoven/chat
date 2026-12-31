@@ -81,6 +81,27 @@ it('records the Windows typed result and clears the pointer on each open', async
   expect(lane.value()).toBe('Engine default');
 });
 
+it('keeps a wrong model failure and never sends with that selection', async () => {
+  const lane = laneFor({ miss: true, stuck: true });
+  const result = await lane.run();
+  expect(result.status).toBe('failed');
+  expect(lane.actions).not.toContain('send');
+  expect(lane.value()).toBe('Engine default');
+});
+
+it('restores the engine default even after a send exception', async () => {
+  const lane = laneFor({ sendFails: true });
+  expect((await lane.run()).error).toContain('send failed');
+  expect(lane.value()).toBe('Engine default');
+});
+
+it('retains the original failure when cleanup also fails', async () => {
+  const lane = laneFor({ sendFails: true, resetFails: true });
+  const result = await lane.run();
+  expect(result.error).toContain('send failed');
+  expect(JSON.stringify(result.observations)).toContain('reset unavailable');
+});
+
 it('checks the provider model on the normal route and restores the default', async () => {
   const lane = laneFor();
   expect((await lane.run()).status).toBe('observed');

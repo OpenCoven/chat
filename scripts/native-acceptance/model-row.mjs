@@ -131,24 +131,41 @@ export async function modelRow(lane, familiar, models) {
     await app.chooseFamiliar(familiar);
     await openSettingsAt(app, 'Model');
     row.note('Model dropdown before', await shown(app));
-    const picked = await choose(lane, row, PRESET);
-    row.check(`the dropdown shows "${PRESET}"`, picked.includes(PRESET), picked);
-    lane.shot('model-preset');
-    await closeSettings(app);
-
-    const before = models().length;
-    await lane.clearComposer(familiar);
-    await lane.send(familiar, '[[table]] Show me the table.', 'button', 'Expand table');
-    const requested = requestedSince(models(), before);
-    row.check(
-      `the engine asked the provider for ${PRESET_MODEL}`,
-      requested.includes(PRESET_MODEL),
-      requested,
-    );
-
-    await openSettingsAt(app, 'Model');
-    const reset = await choose(lane, row, 'Engine default');
-    row.check('the dropdown is back on "Engine default"', reset.includes('Engine default'), reset);
-    await closeSettings(app);
+    let interrupted = true;
+    try {
+      const picked = await choose(lane, row, PRESET);
+      const correct = row.check(`the dropdown shows "${PRESET}"`, picked.includes(PRESET), picked);
+      lane.shot('model-preset');
+      await closeSettings(app);
+      if (correct) {
+        const before = models().length;
+        await lane.clearComposer(familiar);
+        await lane.send(familiar, '[[table]] Show me the table.', 'button', 'Expand table');
+        const requested = requestedSince(models(), before);
+        row.check(
+          `the engine asked the provider for ${PRESET_MODEL}`,
+          requested.includes(PRESET_MODEL),
+          requested,
+        );
+      }
+      interrupted = false;
+    } finally {
+      // An exception may leave a popup or the Settings dialog open. Restore
+      // a known starting point before reopening Settings for the next row.
+      try {
+        if (interrupted) await lane.reset();
+        await openSettingsAt(app, 'Model');
+        const reset = await choose(lane, row, 'Engine default');
+        row.check(
+          'the dropdown is back on "Engine default"',
+          reset.includes('Engine default'),
+          reset,
+        );
+        await closeSettings(app);
+      } catch (error) {
+        row.check('restore Engine default', false, String(error));
+        await lane.reset().catch((failure) => row.note('cleanup failed', String(failure)));
+      }
+    }
   });
 }
