@@ -73,3 +73,15 @@ it('marks prior results after a transient failure and clears them on a damaged l
   expect(await screen.findByText(/Reset handoff list/)).toBeInTheDocument();
   expect(screen.queryByText('To Bram')).toBeNull();
 });
+it('does not say to open the chat of a familiar that is gone', async () => {
+  const data = props();
+  data.listHandoffs.mockResolvedValue([
+    { ...row, tooLarge: true },
+    { ...row, runId: 'other', unreadable: true },
+  ]);
+  const view = render(<HandoffPanel {...data} />);
+  expect(await screen.findAllByText(/Open Bram’s chat to read it/)).toHaveLength(2);
+  view.rerender(<HandoffPanel {...data} familiars={data.familiars.slice(0, 1)} />);
+  expect(screen.queryByText(/chat to read it/)).toBeNull();
+  expect(screen.getByText(/This turn is too long to show here/)).toBeVisible();
+});

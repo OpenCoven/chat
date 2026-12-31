@@ -216,13 +216,16 @@ export function HandoffPanel({
               ) : null}
               {handoff.tooLarge ? (
                 <p className="coven-handoff-item-hint">
-                  This turn is too long to show here with the other replies. Open {receiver}’s chat
-                  to read it.
+                  This turn is too long to show here with the other replies.
+                  {labels.has(handoff.toFamiliarId) ? ` Open ${receiver}’s chat to read it.` : ''}
                 </p>
               ) : null}
               {handoff.unreadable ? (
                 <p className="coven-handoff-item-hint">
-                  Chat couldn't read this turn. Open {receiver}’s chat to read it there.
+                  Chat couldn't read this turn.
+                  {labels.has(handoff.toFamiliarId)
+                    ? ` Open ${receiver}’s chat to read it there.`
+                    : ''}
                 </p>
               ) : null}
               <div className="coven-handoff-item-actions">
