@@ -2415,6 +2415,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "if-addrs"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0a05c691e1fae256cf7013d99dad472dc52d5543322761f83ec8d47eab40d2b"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "image"
 version = "0.25.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3293,7 +3303,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "opencoven-chat"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "anyhow",
  "apple-native-keyring-store",
@@ -3308,6 +3318,7 @@ dependencies = [
  "hmac 0.12.1",
  "hpke",
  "httparse",
+ "if-addrs",
  "image",
  "jiff",
  "jsonwebtoken",

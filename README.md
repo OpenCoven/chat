@@ -25,7 +25,7 @@ On Fedora, use the new AppImage directly if the old window could not open. On Ub
 | macOS, Apple silicon or Intel | `.dmg` for your processor | Signed and notarized |
 | Windows, x64 | `.exe` or `.msi` | Both installers are Authenticode-signed and timestamped. See the release notes for installation instructions. |
 | Linux, x64 | `.deb` or `.AppImage` | Unsigned. Needs glibc 2.39 or newer (Ubuntu 24.04 or later, for example), the ALSA library (`libasound2t64` on Ubuntu), and for AppImage the system Wayland client (`libwayland-client0` on Ubuntu, `libwayland-client` on Fedora), even under X11; on older systems such as Ubuntu 22.04 or Debian 12, setup can't finish |
-| iPhone companion | Distributed separately through TestFlight | Requires a paired, awake Mac on the same local network; [companion guide](docs/iphone-companion.md) |
+| iPhone companion | Distributed separately through TestFlight | Requires a paired, awake Mac on the same local network or tailnet; [companion guide](docs/iphone-companion.md) |
 | Browser preview | Developer UI preview only | Cannot reach Coven or run chats; use the desktop app |
 
 This is early `0.x` software. Chat checks for updates and installs one only when you ask it to restart and update (see [Updates](#updates)). Versions through v0.1.2 can't update themselves, so install a newer one from the Releases page by hand. Check the release notes and verify your installer against that release's `SHA256SUMS`. The README describes current source; a published installer may not include changes merged after its tag.
