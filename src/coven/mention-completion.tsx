@@ -262,6 +262,10 @@ export function useMentionCompletion({
     if (composition.current && event.key === 'Enter') event.preventDefault();
     if (composition.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (!open) return;
+    // Shift+Enter inserts a newline. Modified arrows select or navigate text.
+    if (event.key === 'Enter' && event.shiftKey) return;
+    const modified = event.altKey || event.metaKey || event.ctrlKey || event.shiftKey;
+    if (modified && ['ArrowDown', 'ArrowUp', 'Tab'].includes(event.key)) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -272,7 +276,7 @@ export function useMentionCompletion({
         key: navigationKey,
         index: (active + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length,
       });
-    } else if (event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey)) {
+    } else if (event.key === 'Enter' || event.key === 'Tab') {
       event.preventDefault();
       const reference = matches[active];
       if (reference) select(reference);
