@@ -48,6 +48,7 @@ export function ChatLifecycleActions({
 }: LifecycleProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   // Focus goes back to the Delete button once the dialog closes.
+  const description = useRef<HTMLParagraphElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [confirming, setConfirming] = useState(false);
   // `error` is the whole window's, so it counts as this deletion's only when it
@@ -56,7 +57,11 @@ export function ChatLifecycleActions({
   const [failure, setFailure] = useState('');
   useEffect(() => {
     if (pending) {
-      if (attempt.current === 'pressed') attempt.current = 'running';
+      if (attempt.current === 'pressed') {
+        attempt.current = 'running';
+        // Both footer buttons are disabled until the host settles.
+        description.current?.focus();
+      }
     } else if (attempt.current === 'running') {
       attempt.current = 'none';
       setFailure(error);
@@ -93,6 +98,7 @@ export function ChatLifecycleActions({
       <Dialog
         ref={dialog}
         className="coven-delete-dialog"
+        aria-busy={pending}
         aria-labelledby="coven-delete-title"
         aria-describedby={
           title ? 'coven-delete-chat coven-delete-description' : 'coven-delete-description'
@@ -129,7 +135,7 @@ export function ChatLifecycleActions({
           descriptionId="coven-delete-chat"
         />
         <DialogBody>
-          <p id="coven-delete-description">
+          <p id="coven-delete-description" ref={description} tabIndex={-1}>
             This permanently removes this chat and its saved local transcript from Chat. It cannot
             be restored. Coven keeps its own record of the session. This does not cancel a running
             agent.
@@ -146,7 +152,7 @@ export function ChatLifecycleActions({
           </FamButton>
           <FamButton
             variant="danger"
-            disabled={disabled}
+            disabled={disabled || pending}
             onClick={() => {
               attempt.current = 'pressed';
               setFailure('');

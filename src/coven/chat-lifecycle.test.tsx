@@ -116,6 +116,12 @@ describe('ChatLifecycleControls and ChatLifecycleActions', () => {
       show(false, 'Another unrelated error.');
       expect(screen.queryByRole('alert')).toBeNull();
       show(true, '');
+      expect(screen.getByRole('dialog')).toHaveAttribute('aria-busy', 'true');
+      expect(document.getElementById('coven-delete-description')).toHaveFocus();
+      expect(screen.getByRole('button', { name: 'Deleting…' })).toBeDisabled();
+      expect(fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))).toBe(
+        false,
+      );
       expect(screen.queryByRole('alert')).toBeNull();
       show(false, 'The history folder is read-only.');
       expect(screen.getByRole('alert')).toHaveTextContent('This chat wasn’t deleted');
