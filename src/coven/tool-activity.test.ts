@@ -216,3 +216,9 @@ it('keeps a run of incomplete summaries separate as a reply streams', () => {
   expect(parts).toHaveLength(2000);
   expect(parts.at(-1)).toEqual({ kind: 'tool', name: 'Read', args: 'file' });
 });
+
+it('passes through ordinary Markdown exactly and omits whitespace-only replies', () => {
+  const text = '  Intro\n\n~~~ts\nlet a = 1;\n~~~\n'.repeat(100);
+  expect(segmentToolCalls(text)).toEqual([{ kind: 'text', text }]);
+  expect(segmentToolCalls(' \r\n\t')).toEqual([]);
+});

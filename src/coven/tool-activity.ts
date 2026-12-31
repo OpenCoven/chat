@@ -129,6 +129,9 @@ function segmentProse(text: string, into: MessageSegment[]): void {
 }
 
 export function segmentToolCalls(text: string): readonly MessageSegment[] {
+  // Most replies contain no activity. Leave their Markdown as a single
+  // source string without walking every code block during streaming.
+  if (!HAS_MARKER.test(text)) return text.trim() ? [{ kind: 'text', text }] : [];
   const segments: MessageSegment[] = [];
   let cursor = 0;
   for (const { start, end } of fencedRanges(text)) {
