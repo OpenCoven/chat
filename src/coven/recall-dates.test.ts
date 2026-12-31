@@ -187,3 +187,24 @@ describe('dayBounds', () => {
     expect(sunday >= after.slice(0, 19) && sunday < before.slice(0, 19)).toBe(true);
   });
 });
+
+describe('calendar input integrity', () => {
+  it('keeps the year in an early calendar date aligned with the selected filter', () => {
+    expect(recallTime('0020-12-07')?.getFullYear()).toBe(20);
+    expect(rangeLabel('0020-12-07', '', now)).toBe('From Dec 7, 20');
+  });
+
+  it.each(['2026-02-29', '2026-04-31', '2026-13-01', '2026-00-03', '2026-01-00'])(
+    'does not roll %s into another month',
+    (value) => {
+      expect(recallTime(value)).toBeUndefined();
+      expect(dayLabel(value, now)).toBe(value);
+      expect(groupByDay([value], (item) => item, now)).toBeUndefined();
+      expect(dayBounds(value, value)).toEqual({ after: value, before: value });
+    },
+  );
+
+  it('accepts a valid leap day', () => {
+    expect(dayLabel('2024-02-29', now)).toBe('Feb 29, 2024');
+  });
+});
