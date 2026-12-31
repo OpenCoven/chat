@@ -66,9 +66,17 @@ export function matchContextReferences(
     : query.trim().startsWith('#')
       ? 'workspace'
       : undefined;
-  const tokens = query.trim().replace(/^[@#]/, '').toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const tokens = query
+    .trim()
+    .replace(/^[@#]/, '')
+    .normalize('NFC')
+    .toLocaleLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
   return references.filter((reference) => {
-    const searchable = `${reference.label} ${reference.detail}`.toLocaleLowerCase();
+    const searchable = `${reference.label} ${reference.detail}`
+      .normalize('NFC')
+      .toLocaleLowerCase();
     return (
       (!kind || reference.kind === kind) && tokens.every((token) => searchable.includes(token))
     );
