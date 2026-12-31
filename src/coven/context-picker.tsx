@@ -171,6 +171,14 @@ export function ContextPicker({
             }}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+              if (
+                event.defaultPrevented ||
+                event.altKey ||
+                event.metaKey ||
+                event.shiftKey ||
+                event.ctrlKey
+              )
+                return;
               if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 event.preventDefault();
                 const down = event.key === 'ArrowDown';

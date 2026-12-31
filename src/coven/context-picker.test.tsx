@@ -164,3 +164,17 @@ it('leaves manual scrolling alone until the active row changes', () => {
   fireEvent.keyDown(screen.getByRole('combobox'), { key: 'ArrowDown' });
   expect(second.scrollIntoView).toHaveBeenCalledOnce();
 });
+
+it('reserves modified navigation and Enter for editing', () => {
+  render(<Harness />);
+  fireEvent.click(screen.getByRole('button', { name: 'Add context' }));
+  const search = screen.getByRole('combobox');
+  const initial = search.getAttribute('aria-activedescendant');
+  for (const key of ['ArrowDown', 'ArrowUp', 'Enter']) {
+    for (const modifier of ['ctrlKey', 'shiftKey', 'metaKey', 'altKey']) {
+      expect(fireEvent.keyDown(search, { key, [modifier]: true })).toBe(true);
+      expect(search).toHaveAttribute('aria-activedescendant', initial);
+      expect(search).toHaveFocus();
+    }
+  }
+});
