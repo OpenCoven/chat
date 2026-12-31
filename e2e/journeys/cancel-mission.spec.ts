@@ -143,6 +143,26 @@ test('cancelling a mission: stop one, keep the other, and a cancel that comes to
     await expect(card(firstTitle)).toContainText('Waiting to start');
   });
 
+  await test.step('A lost connection closes Cancel and keeps focus with the changed mission', async () => {
+    const second = card(secondTitle);
+    await second.getByRole('button', { name: 'Cancel mission' }).click();
+    await expect(second.getByRole('button', { name: 'Keep it' })).toBeFocused();
+    await page.evaluate((answer) => window.__covenFixture.pushMission?.(answer), {
+      kind: 'unreachable',
+      missionId: SECOND,
+      message: 'Offline',
+    });
+    await expect(second.getByRole('button', { name: 'Check again' })).toBeVisible();
+    await expect(second).toBeFocused();
+    await page.evaluate((answer) => window.__covenFixture.pushMission?.(answer), {
+      kind: 'view',
+      mission: view(SECOND, secondTitle, 3, 'running'),
+    });
+    await expect(second.getByRole('button', { name: 'Cancel mission' })).toBeVisible();
+    await expect(second.getByRole('group', { name: 'Cancel this mission?' })).toHaveCount(0);
+    expect(await requests('mission_cancel')).toEqual([]);
+  });
+
   await test.step('Cancel mission stops only that mission', async () => {
     await cancel(card(firstTitle));
     await expect(card(firstTitle)).toContainText('Stopping');

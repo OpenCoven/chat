@@ -322,6 +322,7 @@ describe('Missions tab', () => {
     expect(screen.getByRole('button', { name: 'Keep it' })).toHaveFocus();
     act(() => push({ kind: 'view', mission: view() }));
     expect(screen.queryByRole('group', { name: 'Remove this mission?' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove' }).closest('li')).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     expect(screen.getByRole('button', { name: 'Keep' })).toHaveFocus();
     expect(api.cancel).not.toHaveBeenCalled();
@@ -340,7 +341,10 @@ describe('Missions tab', () => {
     });
     render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel mission' }));
+    const elsewhere = screen.getByRole('button', { name: 'New mission' });
+    elsewhere.focus();
     act(() => push({ kind: 'unreachable', missionId: ID, message: 'Offline' }));
+    expect(elsewhere).toHaveFocus();
     expect(screen.getByRole('button', { name: 'Check again' })).toBeVisible();
     act(() => push({ kind: 'view', mission: queued() }));
     expect(screen.queryByRole('group', { name: 'Cancel this mission?' })).toBeNull();

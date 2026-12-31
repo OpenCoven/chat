@@ -1136,6 +1136,14 @@ function MissionConfirmation({
   const trigger = useRef<HTMLButtonElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
   const asked = useRef(false);
+  // A watch can retire the control under the keyboard. Focus the card before
+  // React detaches the control, so the next key cannot activate its replacement.
+  useLayoutEffect(() => {
+    return () => {
+      const actions = (keep.current ?? trigger.current)?.parentElement;
+      if (actions?.contains(document.activeElement)) actions.closest('li')?.focus();
+    };
+  }, []);
   const cancel = action === 'cancel';
   useLayoutEffect(() => {
     if (confirming) keep.current?.focus();
@@ -1219,7 +1227,7 @@ function MissionCard({
                 ? 'Chat kept this mission, but its original owner could not be verified after restart.'
                 : 'Restore the original Coven setup to view this mission.';
     return (
-      <li className="coven-mission fr-card" data-kind={answer.kind}>
+      <li tabIndex={-1} className="coven-mission fr-card" data-kind={answer.kind}>
         <div className="coven-mission-head">
           <StatusPill tone={tone}>{pill}</StatusPill>
         </div>
@@ -1319,7 +1327,7 @@ function MissionCard({
     </div>
   );
   return (
-    <li className="coven-mission fr-card" data-state={view.state}>
+    <li tabIndex={-1} className="coven-mission fr-card" data-state={view.state}>
       <div className="coven-mission-head">
         <span className="coven-mission-title" title={view.statement}>
           {view.statement}
