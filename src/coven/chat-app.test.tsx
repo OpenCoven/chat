@@ -1053,6 +1053,22 @@ describe('canonical familiar controller', () => {
     },
   );
 
+  it('does not lend a failed send’s retry to a navigation error', async () => {
+    const api = runtime();
+    vi.mocked(api.send).mockRejectedValueOnce(new Error('engine exited'));
+    await ready(api);
+    draft('work');
+    click('Send');
+    await screen.findByRole('button', { name: 'Try again' });
+    click('Open a removed familiar');
+    expect(screen.getByRole('alert')).toHaveTextContent('no longer in Coven');
+    expect(screen.queryByText('Try again')).toBeNull();
+    click('Dismiss');
+    expect(screen.getByRole('alert')).toHaveTextContent('engine exited');
+    click('Try again');
+    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+  });
+
   it('does not offer Try again once the reader has typed or edited since the failed send', async () => {
     const api = runtime();
     const run = deferred<CovenRunResult>();

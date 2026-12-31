@@ -1717,7 +1717,9 @@ export function ChatApp({
         lastRuns[navigation.familiarId]?.outcome === 'stopped'
       }
       // A failed run restores what it was sent; the notice can send it again.
-      {...(runOutputs[draftKey(navigation)]?.error &&
+      {...(!error &&
+      !unavailableError &&
+      live?.error &&
       !busy &&
       !chatUnavailable &&
       !cliArchived &&
@@ -1728,7 +1730,10 @@ export function ChatApp({
       {...(error || !unavailableError
         ? {
             onDismissError: () => {
-              setError('');
+              if (error) {
+                setError('');
+                return;
+              }
               const key = draftKey(navigationRef.current);
               setRunOutputs((previous) => {
                 const output = previous[key];
