@@ -1,5 +1,5 @@
 import { type CSSProperties, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Dialog, DialogBody, DialogHeader } from '../design/dialog';
+import { Dialog, DialogFooter, DialogHeader } from '../design/dialog';
 import { cx, FamButton, FamIconButton, RowButton } from '../design/familiars-ui';
 import { formatAttachmentSize } from './attachments';
 import { CopyButton } from './copy-button';
@@ -12,6 +12,8 @@ export function attachmentBadge(name: string): string {
   const ext = dot > 0 ? name.slice(dot + 1) : '';
   return (ext || 'txt').slice(0, 4).toUpperCase();
 }
+
+const PAGE_SIZE = 500;
 
 function previewLines(text: string) {
   if (!text) return [];
@@ -148,6 +150,17 @@ function AttachmentPeek({
     };
   }, []);
   const lines = useMemo(() => (text === undefined ? undefined : previewLines(text)), [text]);
+  const body = useRef<HTMLElement>(null);
+  const [offset, setOffset] = useState(0);
+  const total = lines?.length ?? 0;
+  const end = Math.min(total, offset + PAGE_SIZE);
+  function changePage(start: number) {
+    setOffset(start);
+    if (body.current) {
+      body.current.scrollTop = 0;
+      body.current.focus({ preventScroll: true });
+    }
+  }
   return (
     // A click on the backdrop closes; Escape is the keyboard path, handled by the native dialog.
     <Dialog
@@ -190,13 +203,23 @@ function AttachmentPeek({
         closeRef={closeButton}
         onClose={() => dialog.current && closeModal(dialog.current)}
       />
-      <DialogBody className={cx(lines && 'coven-peek-body')}>
+      <section
+        ref={body}
+        aria-label="File contents"
+        className={cx('fr-dialog-body', lines && 'coven-peek-body')}
+        tabIndex={total ? 0 : undefined}
+      >
         {lines?.length === 0 ? (
           <output className="coven-peek-status">This file is empty.</output>
         ) : lines ? (
           // The gutter is as wide as the last line's number.
-          <ol style={{ '--peek-digits': String(lines.length).length } as CSSProperties}>
-            {lines.map((line, index) => (
+          <ol
+            start={offset + 1}
+            style={
+              { '--peek-start': offset, '--peek-digits': String(total).length } as CSSProperties
+            }
+          >
+            {lines.slice(offset, end).map((line, index) => (
               // Lines are positional; the file does not change while shown.
               // biome-ignore lint/suspicious/noArrayIndexKey: positional lines
               <li key={index}>{line || ' '}</li>
@@ -224,7 +247,34 @@ function AttachmentPeek({
             )}
           </>
         )}
-      </DialogBody>
+      </section>
+      {total > PAGE_SIZE && (
+        <DialogFooter
+          divided
+          note={
+            <output>
+              Lines {offset + 1}–{end} of {total}
+            </output>
+          }
+        >
+          <FamButton
+            variant="ghost"
+            size="sm"
+            disabled={offset === 0}
+            onClick={() => changePage(offset - PAGE_SIZE)}
+          >
+            Previous
+          </FamButton>
+          <FamButton
+            variant="ghost"
+            size="sm"
+            disabled={end === total}
+            onClick={() => changePage(end)}
+          >
+            Next
+          </FamButton>
+        </DialogFooter>
+      )}
     </Dialog>
   );
 }

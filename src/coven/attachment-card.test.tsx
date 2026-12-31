@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { AttachmentCard, lineCount } from './attachment-card';
 
 function openPreview() {
@@ -69,4 +69,27 @@ it('does not offer to retry a historical file with no saved source', () => {
   const preview = openPreview();
   expect(preview.getByText(/attach the original file/)).toBeVisible();
   expect(preview.queryByRole('button', { name: 'Retry preview' })).toBeNull();
+});
+
+it('bounds a long preview, numbers the final page and copies the original file', async () => {
+  const text = `${'row\r\n'.repeat(500)}last`;
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  try {
+    render(<AttachmentCard name="notes.txt" size={text.length} text={text} />);
+    const preview = openPreview();
+    expect(preview.getByRole('list').children).toHaveLength(500);
+    const next = preview.getByRole('button', { name: 'Next' });
+    fireEvent.click(next);
+    expect(preview.getByRole('list')).toHaveAttribute('start', '501');
+    expect(preview.getByRole('listitem')).toHaveTextContent('last');
+    expect(next).toBeDisabled();
+    fireEvent.click(preview.getByRole('button', { name: 'Copy notes.txt' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(text));
+    fireEvent.click(preview.getByRole('button', { name: 'Previous' }));
+    expect(preview.getByRole('list')).toHaveAttribute('start', '1');
+    expect(preview.queryByText('last')).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
