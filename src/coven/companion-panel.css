@@ -82,8 +82,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px 16px;
-  border: 1px solid var(--border-subtle, GrayText);
-  border-radius: 12px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
   padding: 8px 12px 12px;
   margin: 0 0 12px;
 }
