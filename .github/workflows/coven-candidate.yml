@@ -25,7 +25,7 @@ on:
         required: true
         type: string
       release:
-        description: Published Chat tag to drive, for example v0.1.12.
+        description: Published Chat tag, or candidate for an unsigned build of this ref.
         required: true
         type: string
       builds_from:
@@ -56,7 +56,7 @@ jobs:
         run: |
           [[ "$COVEN_COMMIT" =~ ^[0-9a-f]{40}$ ]]
           [[ "$COVEN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          [[ "$RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$RELEASE" == candidate || "$RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: OpenCoven/coven
@@ -192,13 +192,53 @@ jobs:
         run: |
           echo 'Acquire::ForceIPv4 "true";' | sudo tee /etc/apt/apt.conf.d/99-native-ipv4
           bash scripts/ci/ubuntu-apt.sh --select-only xvfb openbox xdotool orca speech-dispatcher
-      - name: Drive the published app (macOS)
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        if: inputs.release == 'candidate'
+        with:
+          version: 10.34.0
+          run_install: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        if: inputs.release == 'candidate'
+        with:
+          toolchain: 1.95.0
+      - name: Prepare verified AppImage tools
+        if: inputs.release == 'candidate' && matrix.installer == 'appimage'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/prepare-bundler-tools.mjs
+      - name: Build unsigned Chat for pre-release compatibility testing
+        if: inputs.release == 'candidate'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle="$INSTALLER"
+          ext="$INSTALLER"
+          target=()
+          root=src-tauri/target
+          case "$RUNNER_OS" in
+            Linux)
+              bash scripts/ci/ubuntu-apt.sh build-essential libayatana-appindicator3-dev libgtk-3-dev \
+                libssl-dev libwebkit2gtk-4.1-dev librsvg2-dev patchelf libfuse2t64 file
+              target=(--target x86_64-unknown-linux-gnu)
+              root="$root/x86_64-unknown-linux-gnu" ;;
+            macOS) bundle=dmg; ext=dmg ;;
+            Windows) if [[ "$INSTALLER" == exe ]]; then bundle=nsis; fi ;;
+          esac
+          corepack pnpm install --frozen-lockfile
+          corepack pnpm exec tauri build "${target[@]}" --bundles "$bundle"
+          file="$(find "$root/release/bundle/$bundle" -maxdepth 1 -iname "*.$ext" -print -quit)"
+          test -f "$file"
+          if [[ "$bundle" == appimage ]]; then bash scripts/ci/check-appimage-wayland.sh "$file"; fi
+          file="$PWD/$file"
+          if [[ "$RUNNER_OS" == Windows ]]; then file="$(cygpath -w "$file")"; fi
+          echo "CANDIDATE_INSTALLER=$file" >> "$GITHUB_ENV"
+      - name: Drive the installed app (macOS)
         if: runner.os == 'macOS'
         run: bash scripts/native-acceptance/lane-mac.sh "$RELEASE" "$RUNNER_TEMP/native" "${INSTALLER%-dmg}"
-      - name: Drive the published app (Linux)
+      - name: Drive the installed app (Linux)
         if: runner.os == 'Linux'
         run: bash scripts/native-acceptance/lane-linux.sh "$RELEASE" "$RUNNER_TEMP/native" "$INSTALLER"
-      - name: Drive the published app (Windows)
+      - name: Drive the installed app (Windows)
         if: runner.os == 'Windows'
         shell: powershell
         run: scripts/native-acceptance/lane-windows.ps1 -Release $env:RELEASE -Out "$env:RUNNER_TEMP\native" -Installer $env:INSTALLER
