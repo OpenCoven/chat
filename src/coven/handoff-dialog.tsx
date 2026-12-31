@@ -13,6 +13,7 @@ export type HandoffFamiliar = Readonly<{
   id: string;
   name: string;
   role?: string | undefined;
+  emblemUrl?: string | undefined;
   avatarUrl?: string | undefined;
 }>;
 
@@ -132,6 +133,7 @@ export function HandoffDialog({
                       <span aria-hidden="true">
                         <FamiliarAvatar
                           name={displayName(familiar)}
+                          emblemUrl={familiar.emblemUrl}
                           avatarUrl={familiar.avatarUrl}
                           size={24}
                         />

@@ -31,6 +31,25 @@ describe('FamiliarAvatar', () => {
     );
   });
 
+  it('shows the Order emblem first, then the portrait, then the initial', () => {
+    const emblem = '/familiar-orders/builder.webp';
+    render(<FamiliarAvatar name="Cody" emblemUrl={emblem} avatarUrl={png} size={24} />);
+    const image = () => screen.getByRole('img', { name: 'Cody avatar' });
+    expect(image()).toHaveAttribute('src', emblem);
+    fireEvent.error(image());
+    expect(image()).toHaveAttribute('src', png);
+    fireEvent.error(image());
+    expect(screen.getByRole('img', { name: 'Cody avatar (initial)' })).toHaveTextContent('C');
+  });
+
+  it.each(['https://example.com/familiar-orders/muse.webp', '/familiar-orders/../secret.webp'])(
+    'ignores an emblem that is not a bundled tile: %s',
+    (emblemUrl) => {
+      render(<FamiliarAvatar name="Echo" emblemUrl={emblemUrl} avatarUrl={png} size={24} />);
+      expect(screen.getByRole('img', { name: 'Echo avatar' })).toHaveAttribute('src', png);
+    },
+  );
+
   it.each([
     'file:///private/avatar.png',
     'https://example.com/avatar.png',

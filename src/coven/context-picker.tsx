@@ -225,6 +225,7 @@ export function ContextPicker({
                           {familiar ? (
                             <FamiliarAvatar
                               name={reference.label}
+                              emblemUrl={familiar.emblemUrl}
                               avatarUrl={familiar.avatarUrl}
                               size={32}
                             />

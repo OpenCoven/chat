@@ -226,6 +226,8 @@ describe('Coven runtime', () => {
     { description: {} },
     { emoji: ['🔮'] },
     { workspace: 42 },
+    { order: {} },
+    { pronouns: ['they'] },
     { description: 'x'.repeat(4097) },
   ])('rejects non-string or oversized optional familiar metadata', async (extra) => {
     const runtime = createCovenRuntime({
@@ -294,12 +296,14 @@ describe('Coven runtime', () => {
     },
   );
 
-  it('preserves optional native PNG thumbnails', async () => {
+  it('preserves Order metadata alongside native PNG thumbnails', async () => {
     const familiars = [
       {
         id: 'sage',
         name: 'sage',
         displayName: 'Sage',
+        order: 'weaver',
+        pronouns: 'they/them',
         avatarUrl: 'data:image/png;base64,iVBORw0KGgo=',
       },
       { id: 'nova', name: 'nova', displayName: 'Nova' },

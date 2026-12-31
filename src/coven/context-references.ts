@@ -5,6 +5,7 @@ export type ContextFamiliar = Readonly<{
   name: string;
   role?: string | undefined;
   description?: string | undefined;
+  emblemUrl?: string | undefined;
   avatarUrl?: string | undefined;
   workspace?: string | undefined;
   projectAccess?: readonly CovenProjectAccess[] | undefined;
