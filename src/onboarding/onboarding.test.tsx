@@ -731,4 +731,16 @@ describe('first-run setup', () => {
     expect(step('Coven engine')).toHaveTextContent('COVEN_ENGINE_BIN');
     expect(screen.getByRole('button', { name: 'Check again' })).toBeEnabled();
   });
+
+  it('keeps Chat open when a manual check returns after Continue to Chat', async () => {
+    const missing = report({ familiar: { ok: false, count: 0 } });
+    const pending = deferred<SetupReport>();
+    const check = vi.fn().mockResolvedValueOnce(missing).mockReturnValueOnce(pending.promise);
+    await renderWith({ check });
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to Chat' }));
+    const chat = screen.getByText('The chat');
+    await act(async () => pending.resolve(missing));
+    expect(chat).toBeInTheDocument();
+  });
 });

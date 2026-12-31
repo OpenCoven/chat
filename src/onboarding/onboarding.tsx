@@ -229,7 +229,15 @@ export function Onboarding({
               {rechecking ? 'Checking…' : 'Check again'}
             </FamButton>
             {run === null && (phase.kind === 'failed' || chatReachable(phase.report)) ? (
-              <FamButton onClick={() => setPhase({ kind: 'chat' })}>Continue to Chat</FamButton>
+              <FamButton
+                onClick={() => {
+                  // A manual check may still be pending. It must never unmount an open chat.
+                  latest.current++;
+                  setPhase({ kind: 'chat' });
+                }}
+              >
+                Continue to Chat
+              </FamButton>
             ) : null}
           </footer>
         )}
