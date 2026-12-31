@@ -3344,6 +3344,9 @@ export function ChatLayout(props: ChatLayoutProps) {
                 }
               : {})}
             onSend={(to, brief) => {
+              // Sending can switch familiars before the native close event arrives.
+              // End the dialog here so it cannot reopen in the receiving chat.
+              setHandoffOpen(false);
               unsentBriefs.current.set(familiar.id, brief);
               void props.onHandOff?.(to, brief, run).then((started) => {
                 if (started) unsentBriefs.current.delete(familiar.id);
