@@ -1,3 +1,5 @@
+import type { ChatMessage } from './events';
+
 /**
  * Scroll-geometry types and pure helpers for transcript reading-position preservation.
  */
@@ -60,4 +62,101 @@ export function distanceFromBottom(geometry: ScrollGeometry): number {
 /** Whether the live scroll geometry sits within `threshold` pixels of the end. */
 export function isNearBottom(geometry: ScrollGeometry, threshold = NEAR_BOTTOM_PX): boolean {
   return distanceFromBottom(geometry) <= threshold;
+}
+
+/**
+ * Distinguishes an in-place update or host-verified successor from navigation
+ * to another familiar or unverified conversation.
+ */
+export function classifySessionTransition(
+  previous: SessionIdentity,
+  next: SessionIdentity & Readonly<{ verifiedParent?: string | undefined }>,
+): SuccessorTransition {
+  if (previous.familiarId === next.familiarId && previous.sessionId === next.sessionId) {
+    return 'same-session';
+  }
+  if (
+    previous.familiarId === next.familiarId &&
+    next.verifiedParent !== undefined &&
+    previous.sessionId === next.verifiedParent
+  ) {
+    return 'verified-successor';
+  }
+  return 'navigation';
+}
+
+/**
+ * Matches a single surviving, unambiguous text passage across a renumbered
+ * successor history. Repeated or missing passages return null so the caller
+ * retains the existing scroll offset without guessing.
+ */
+export function findUniquePassageAnchor(
+  previousMessages: readonly ChatMessage[],
+  nextMessages: readonly ChatMessage[],
+  visibleBlockId: string | undefined,
+  offset: number,
+): PassageAnchor | null {
+  if (!visibleBlockId) return null;
+  const old = previousMessages.find((message) => message.id === visibleBlockId);
+  if (!old?.text || old.tool) return null;
+  const same = (message: ChatMessage) => message.role === old.role && message.text === old.text;
+  const match = nextMessages.find(same);
+  if (
+    !match ||
+    nextMessages.findLast(same) !== match ||
+    previousMessages.find(same) !== old ||
+    previousMessages.findLast(same) !== old
+  ) {
+    return null;
+  }
+  return { id: match.id, offset };
+}
+
+/**
+ * Adjusts the unread baseline when a bounded successor drops oldest messages.
+ * Also initializes the baseline when the reader scrolled up right before the
+ * update committed (before `onScroll` fired).
+ */
+export function adjustSeenCountForEviction(
+  seenCount: number | null,
+  previousCount: number,
+  nextCount: number,
+): number {
+  const removed = Math.max(0, previousCount - nextCount);
+  const base = seenCount ?? previousCount;
+  return Math.max(0, base - removed);
+}
+
+function sameMessageContent(a: ChatMessage, b: ChatMessage): boolean {
+  return (
+    a.role === b.role && a.text === b.text && a.notice === b.notice && a.tool?.name === b.tool?.name
+  );
+}
+
+/**
+ * Counts how many older messages were prepended ahead of `previousMessages`.
+ * Matches the preserved slice by content so renumbered IDs still align and any
+ * newly appended replies remain counted as unread.
+ */
+export function countPrependedMessages(
+  previousMessages: readonly ChatMessage[],
+  nextMessages: readonly ChatMessage[],
+): number {
+  const prevLen = previousMessages.length;
+  const nextLen = nextMessages.length;
+  if (nextLen <= prevLen) return 0;
+  if (prevLen === 0) return nextLen;
+  for (let start = nextLen - prevLen; start >= 0; start -= 1) {
+    let matched = true;
+    for (let index = 0; index < prevLen; index += 1) {
+      const prev = previousMessages[index];
+      const next = nextMessages[start + index];
+      if (!prev || !next || !sameMessageContent(prev, next)) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) return start;
+  }
+  return nextLen - prevLen;
 }
