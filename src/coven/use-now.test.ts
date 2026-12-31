@@ -46,4 +46,23 @@ describe('useNow', () => {
       hidden.mockRestore();
     }
   });
+  it('resumes a cached page once even if visibility did not change', () => {
+    vi.setSystemTime(5000);
+    const before = vi.getTimerCount();
+    const { result, unmount } = renderHook(() => useNow(60000));
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    expect(vi.getTimerCount()).toBe(before);
+    vi.setSystemTime(450000);
+    act(() => {
+      window.dispatchEvent(new Event('pageshow'));
+      window.dispatchEvent(new Event('pageshow'));
+    });
+    expect(result.current).toBe(450000);
+    expect(vi.getTimerCount()).toBe(before + 1);
+    unmount();
+    window.dispatchEvent(new Event('pageshow'));
+    expect(vi.getTimerCount()).toBe(before);
+  });
 });

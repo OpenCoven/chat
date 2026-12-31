@@ -10,16 +10,21 @@ export function useNow(intervalMs: number): number {
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | undefined;
     const tick = () => setNow(Date.now());
+    const pause = () => clearInterval(timer);
     const sync = () => {
-      clearInterval(timer);
+      pause();
       if (document.hidden) return;
       tick();
       timer = setInterval(tick, intervalMs);
     };
     sync();
+    window.addEventListener('pagehide', pause);
+    window.addEventListener('pageshow', sync);
     document.addEventListener('visibilitychange', sync);
     return () => {
-      clearInterval(timer);
+      pause();
+      window.removeEventListener('pagehide', pause);
+      window.removeEventListener('pageshow', sync);
       document.removeEventListener('visibilitychange', sync);
     };
   }, [intervalMs]);
