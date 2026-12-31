@@ -32,6 +32,7 @@ type Run = {
   step: SetupRunStep;
   id: string;
   checking?: boolean;
+  cancellation?: 'pending' | 'failed';
   stage?: 'download' | 'install';
   received?: number;
   total?: number;
@@ -43,7 +44,7 @@ type Runner = {
   run: Run | null;
   failure: { step: SetupRunStep; message: string } | null;
   start: (step: SetupRunStep) => void;
-  stop: () => void;
+  stop: (() => void) | undefined;
   available: boolean;
   busy: boolean;
 };
@@ -164,9 +165,18 @@ export function Onboarding({
     run,
     failure,
     start: (step) => void start(step),
-    stop: () => {
-      if (run && setup.cancel) void setup.cancel(run.id).catch(() => undefined);
-    },
+    stop: setup.cancel
+      ? () => {
+          if (!run || run.cancellation === 'pending' || !setup.cancel) return;
+          const update = (cancellation: NonNullable<Run['cancellation']>) => {
+            setRun((value) =>
+              value?.id === run.id && !value.checking ? { ...value, cancellation } : value,
+            );
+          };
+          update('pending');
+          void setup.cancel(run.id).catch(() => update('failed'));
+        }
+      : undefined,
     available: Boolean(setup.run),
     busy: rechecking || creating || run !== null,
   };
@@ -366,9 +376,20 @@ function RunControls({
             <output className="coven-onboarding-run-status">{describe(active)}</output>
           </>
         )}
-        <FamButton size="sm" onClick={runner.stop}>
-          Cancel
-        </FamButton>
+        {runner.stop ? (
+          <FamButton
+            size="sm"
+            aria-disabled={active.cancellation === 'pending' || undefined}
+            onClick={runner.stop}
+          >
+            {active.cancellation === 'pending' ? 'Stopping…' : 'Cancel'}
+          </FamButton>
+        ) : null}
+        {active.cancellation === 'failed' ? (
+          <p className="coven-onboarding-failure" role="alert">
+            Chat could not stop this step. Try Cancel again or wait for it to finish.
+          </p>
+        ) : null}
         {active.link ? (
           <div className="coven-onboarding-link">
             <p>If your browser did not open, copy this link into it:</p>

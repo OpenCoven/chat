@@ -796,4 +796,34 @@ describe('first-run setup', () => {
     await act(async () => checked.resolve(report()));
     expect(screen.getByText('The chat')).toBeInTheDocument();
   });
+
+  it('lets a failed cancellation be retried without starting another install', async () => {
+    const install = deferred<void>();
+    const run = vi.fn(() => install.promise);
+    const cancel = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Unavailable'))
+      .mockResolvedValue(undefined);
+    await renderWith({
+      ...setupReturning(report({ engine: { ok: false } }), report()),
+      run,
+      cancel,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Install the engine' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('Try Cancel again');
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    const stopping = screen.getByRole('button', { name: 'Stopping…' });
+    expect(stopping).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(stopping);
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(cancel.mock.calls[1]).toEqual(cancel.mock.calls[0]);
+    expect(run).toHaveBeenCalledTimes(1);
+    await act(async () => install.resolve());
+    expect(screen.getByText('The chat')).toBeInTheDocument();
+  });
 });
