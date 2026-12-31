@@ -34,6 +34,27 @@ describe('openModal and closeModal', () => {
   let restore = () => {};
   afterEach(() => restore());
 
+  it('ignores earlier closes after a microtask reopen and reports the final dismissal once', async () => {
+    restore = browserDialogs();
+    const node = document.createElement('dialog');
+    const dismissed = vi.fn();
+    node.addEventListener('close', dismissed);
+    const flush = () => new Promise<void>((done) => setTimeout(done));
+    openModal(node);
+    closeModal(node);
+    await Promise.resolve();
+    openModal(node);
+    await flush();
+    expect(dismissed).not.toHaveBeenCalled();
+
+    closeModal(node);
+    await Promise.resolve();
+    openModal(node);
+    closeModal(node);
+    await flush();
+    expect(dismissed).toHaveBeenCalledTimes(1);
+  });
+
   it('keep a dialog open when a development build opens it twice, and still report a real close', async () => {
     restore = browserDialogs();
     const onClose = vi.fn();
