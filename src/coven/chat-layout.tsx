@@ -1287,6 +1287,10 @@ export function ChatLayout(props: ChatLayoutProps) {
     return () => clearTimeout(timer);
   }, []);
   const searchRef = useRef<HTMLInputElement>(null);
+  function clearFamiliarSearch() {
+    setQuery('');
+    searchRef.current?.focus();
+  }
   // Cmd/Ctrl+K: the sidebar must be open (and no longer inert) before the
   // search box can take focus, so the request is settled after that render.
   const [searchFocus, setSearchFocus] = useState(0);
@@ -2308,10 +2312,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                     icon="x"
                     size="xs"
                     label="Clear familiar search"
-                    onClick={() => {
-                      setQuery('');
-                      searchRef.current?.focus();
-                    }}
+                    onClick={clearFamiliarSearch}
                   />
                 ) : null
               }
@@ -2368,7 +2369,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                           : 'No active familiars. Create one in Coven, then choose Check for familiars.'}
                   </span>
                   {query ? (
-                    <FamButton size="sm" onClick={() => setQuery('')}>
+                    <FamButton size="sm" onClick={clearFamiliarSearch}>
                       Clear search
                     </FamButton>
                   ) : !props.archivedFilter && (props.connected || !props.setup) ? (
