@@ -78,8 +78,11 @@ export function ChatLifecycleActions({
   useEffect(() => {
     attempt.current = 'none';
     setFailure('');
-    if (confirming) dialog.current?.showModal();
-    else if (dialog.current?.open) dialog.current.close();
+    if (confirming) {
+      dialog.current?.showModal();
+      // The focusable description precedes the safe action in DOM order.
+      keep.current?.focus();
+    } else if (dialog.current?.open) dialog.current.close();
   }, [confirming]);
   // A navigation change must never transfer confirmation to another conversation.
   useEffect(() => {

@@ -110,6 +110,7 @@ describe('ChatLifecycleControls and ChatLifecycleActions', () => {
         fireEvent.click(screen.getByRole('button', { name: /^Delete from Chat/ }));
       fireEvent.click(screen.getByRole('button', { name: 'Delete chat' }));
       expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Keep chat' })).toHaveFocus();
       // Pressed, but Chat refused to start: the old error still isn't about this.
       press();
       expect(onChange).toHaveBeenCalledWith('deleted');
