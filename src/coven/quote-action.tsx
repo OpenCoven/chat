@@ -117,6 +117,18 @@ export function useQuoteSelection({
         lastInput.current = 'pointer';
     };
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) {
+        // Keep the IME's Escape out of the window-level stop shortcut.
+        if (
+          event.key === 'Escape' &&
+          showing.current &&
+          (actionRef.current?.contains(document.activeElement) ||
+            transcriptRef.current?.contains(document.activeElement))
+        ) {
+          event.stopPropagation();
+        }
+        return;
+      }
       lastInput.current = 'key';
       // The action takes its own Escape, and a dialog such as a link review
       // closes on its own; in the conversation itself, Escape lets go. Letting go
@@ -284,7 +296,12 @@ export function useQuoteSelection({
             onMouseDown={(event) => event.preventDefault()}
             onClick={quote}
             onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              if (event.key === 'Enter') {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) {
+                  // A focused button also generates a native click on Enter.
+                  event.preventDefault();
+                  return;
+                }
                 event.preventDefault();
                 enterHeld.current = true;
                 quote();
