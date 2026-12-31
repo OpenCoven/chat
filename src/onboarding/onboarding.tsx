@@ -88,6 +88,7 @@ export function Onboarding({
 }) {
   const [phase, setPhase] = useState<Phase>({ kind: 'checking' });
   const [rechecking, setRechecking] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [run, setRun] = useState<Run | null>(null);
   const [failure, setFailure] = useState<Runner['failure']>(null);
   const latest = useRef(0);
@@ -167,7 +168,7 @@ export function Onboarding({
       if (run && setup.cancel) void setup.cancel(run.id).catch(() => undefined);
     },
     available: Boolean(setup.run),
-    busy: rechecking || run !== null,
+    busy: rechecking || creating || run !== null,
   };
 
   if (phase.kind === 'chat') return children;
@@ -209,10 +210,12 @@ export function Onboarding({
                 <SignInStep report={phase.report} runner={runner} place={place(2)} />
                 <FamiliarStep
                   report={phase.report}
-                  setup={setup}
+                  create={setup.createFamiliar}
+                  creating={creating}
+                  setCreating={setCreating}
                   busy={runner.busy}
                   place={place(3)}
-                  onCreated={() => void check()}
+                  onCreated={check}
                 />
               </>
             )}
@@ -222,7 +225,7 @@ export function Onboarding({
           <footer className="coven-onboarding-actions">
             <FamButton
               variant={onlyCheck ? 'primary' : 'secondary'}
-              disabled={run !== null}
+              disabled={creating || run !== null}
               aria-disabled={rechecking || undefined}
               onClick={() => {
                 // Native disabling drops keyboard focus during a manual recheck.
@@ -231,7 +234,9 @@ export function Onboarding({
             >
               {rechecking ? 'Checking…' : 'Check again'}
             </FamButton>
-            {run === null && (phase.kind === 'failed' || chatReachable(phase.report)) ? (
+            {!creating &&
+            run === null &&
+            (phase.kind === 'failed' || chatReachable(phase.report)) ? (
               <FamButton
                 onClick={() => {
                   // A manual check may still be pending. It must never unmount an open chat.
@@ -702,20 +707,23 @@ function SignInStep({ report, runner, place }: StepProps) {
 
 function FamiliarStep({
   report,
-  setup,
+  create,
+  creating,
+  setCreating,
   busy,
   place,
   onCreated,
 }: {
   report: SetupReport;
-  setup: Setup;
+  create: Setup['createFamiliar'];
+  creating: boolean;
+  setCreating: (creating: boolean) => void;
   busy: boolean;
   place: Place;
-  onCreated: () => void;
+  onCreated: () => Promise<SetupReport | null>;
 }) {
   const { count, ok } = report.familiar;
   const [name, setName] = useState('');
-  const [creating, setCreating] = useState(false);
   const [failure, setFailure] = useState('');
   if (ok) {
     return (
@@ -724,7 +732,7 @@ function FamiliarStep({
       </Step>
     );
   }
-  if (!setup.createFamiliar || !report.coven.ok) {
+  if (!create || !report.coven.ok) {
     return (
       <Step title="A familiar" place={place}>
         <p>
@@ -735,7 +743,6 @@ function FamiliarStep({
       </Step>
     );
   }
-  const create = setup.createFamiliar;
   return (
     <Step title="A familiar" place={place}>
       <p>A familiar is who you chat with. Give your first one a name.</p>
@@ -743,7 +750,7 @@ function FamiliarStep({
         className="coven-onboarding-familiar"
         onSubmit={(event) => {
           event.preventDefault();
-          if (busy || creating || !name.trim()) return;
+          if (busy || !name.trim()) return;
           setCreating(true);
           setFailure('');
           create(name)
@@ -758,6 +765,7 @@ function FamiliarStep({
       >
         <TextInput
           aria-label="Familiar name"
+          readOnly={creating}
           autoComplete="off"
           maxLength={64}
           placeholder="Astra"
@@ -768,7 +776,7 @@ function FamiliarStep({
           variant={place.next ? 'primary' : 'secondary'}
           type="submit"
           busy={creating}
-          disabled={busy || creating || !name.trim()}
+          disabled={busy || !name.trim()}
         >
           {creating ? 'Creating…' : 'Create familiar'}
         </FamButton>

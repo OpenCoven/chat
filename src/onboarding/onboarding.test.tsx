@@ -768,4 +768,32 @@ describe('first-run setup', () => {
     expect(create).toBeEnabled();
     expect(input).toHaveValue('Astra');
   });
+
+  it('keeps creation exclusive until the new familiar has been checked', async () => {
+    const missing = report({
+      familiar: { ok: false, count: 0 },
+      signIn: { ...report().signIn, ok: false, claude: 'signed-out' },
+    });
+    const created = deferred<{ id: string; displayName: string }>();
+    const checked = deferred<SetupReport>();
+    const createFamiliar = vi.fn(() => created.promise);
+    await renderWith({
+      check: vi.fn().mockResolvedValueOnce(missing).mockReturnValueOnce(checked.promise),
+      run: vi.fn(),
+      createFamiliar,
+    });
+    const input = screen.getByRole('textbox', { name: 'Familiar name' });
+    fireEvent.change(input, { target: { value: 'Astra' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create familiar' }));
+    expect(input).toHaveAttribute('readonly');
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Sign in with Claude' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Continue to Chat' })).toBeNull();
+    await act(async () => created.resolve({ id: 'astra', displayName: 'Astra' }));
+    expect(screen.getByRole('button', { name: 'Creating…' })).toBeDisabled();
+    fireEvent.submit(input.closest('form') as HTMLFormElement);
+    expect(createFamiliar).toHaveBeenCalledTimes(1);
+    await act(async () => checked.resolve(report()));
+    expect(screen.getByText('The chat')).toBeInTheDocument();
+  });
 });
