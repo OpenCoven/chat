@@ -95,3 +95,15 @@ it('accepts every picker suffix on drop and refuses names without a matching fin
     await expect(readAttachments([file(name, new Uint8Array())])).rejects.toThrow('only UTF-8');
   }
 });
+
+it('identifies a synchronous read failure without exposing the host error', async () => {
+  const unreadable = new File([], 'offline.md');
+  Object.defineProperty(unreadable, 'arrayBuffer', {
+    value: () => {
+      throw Error('private path');
+    },
+  });
+  await expect(readAttachments([unreadable])).rejects.toThrow(
+    /^offline\.md: the file couldn't be read\..*attach it again\.$/,
+  );
+});

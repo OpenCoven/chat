@@ -53,15 +53,14 @@ export async function readAttachments(files: readonly File[]): Promise<ChatAttac
   }
   return Promise.all(
     files.map(async (file) => {
-      const bytes = await file.arrayBuffer().then(
-        (buffer) => new Uint8Array(buffer),
-        () => {
-          // The browser's own reason names no file and offers no next step.
-          throw new Error(
-            `${file.name}: the file couldn't be read. Check that it still exists and that you can open it, then attach it again.`,
-          );
-        },
-      );
+      let bytes: Uint8Array;
+      try {
+        bytes = new Uint8Array(await file.arrayBuffer());
+      } catch {
+        throw new Error(
+          `${file.name}: the file couldn't be read. Check that it still exists and that you can open it, then attach it again.`,
+        );
+      }
       if (bytes.length > MAX_ATTACHMENT_BYTES)
         throw new Error(`${file.name}: maximum attachment size is 64 KiB.`);
       try {
