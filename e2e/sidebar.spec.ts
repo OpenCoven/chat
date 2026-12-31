@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { installRuntimeFixture } from './fixtures/runtime';
+import { installRuntimeFixture, restPointerClear } from './fixtures/runtime';
 
 /**
  * The familiar sidebar (#1238), where only a real engine can answer: what the
@@ -7,15 +7,48 @@ import { installRuntimeFixture } from './fixtures/runtime';
  * window reads right to left. The folding itself is in layered-rail.spec.ts.
  */
 
-async function open(page: Page, { width = 1440, height = 900, familiars = 5 } = {}) {
+const COLUMN = 60;
+const REVEAL = 272;
+
+async function open(page: Page, { width = 1440, height = 900, familiars = 5, rtl = false } = {}) {
   await page.setViewportSize({ width, height });
   await installRuntimeFixture(page, { population: familiars });
   await page.goto('/');
+  // Once the page is parsed: an element marked before that is thrown away.
+  if (rtl) await page.evaluate(() => document.documentElement.setAttribute('dir', 'rtl'));
   await expect(page.locator('button.coven-agent-row')).toHaveCount(familiars);
   await page.evaluate(() => document.fonts.ready);
+  if (rtl) await restPointerClear(page);
 }
 
+const sidebar = (page: Page) => page.locator('.fr-sidebar');
 const scroller = (page: Page) => page.locator('.fr-conv-scroll');
+
+/** Where each avatar in view is, and whether a click there would reach its row. */
+const faces = (page: Page) =>
+  page.evaluate(() => {
+    const view = document.querySelector('.fr-conv-scroll')?.getBoundingClientRect();
+    return [...document.querySelectorAll('.coven-agent-face')]
+      .map((face) => {
+        const rect = face.getBoundingClientRect();
+        const x = rect.x + rect.width / 2;
+        const y = rect.y + rect.height / 2;
+        const hit = document.elementFromPoint(x, y);
+        return {
+          x,
+          y,
+          inView: Boolean(view && rect.top >= view.top && rect.bottom <= view.bottom),
+          reachable: Boolean(hit && face.closest('button')?.contains(hit)),
+        };
+      })
+      .filter((face) => face.inView);
+  });
+
+const listAt = (page: Page, x: number, y: number) =>
+  page.evaluate(([px, py]) => Boolean(document.elementFromPoint(px, py)?.closest('.fr-sidebar')), [
+    x,
+    y,
+  ] as const);
 
 test.describe('a list longer than the window', () => {
   test('fades at each end that has more to scroll to, folded or not', async ({ page }) => {
@@ -41,5 +74,21 @@ test.describe('a list longer than the window', () => {
     await expect(list).not.toHaveAttribute('data-more');
     await page.getByRole('searchbox').fill('');
     await expect(list).toHaveAttribute('data-more', 'below');
+  });
+});
+
+test.describe('right to left', () => {
+  test('reveals towards the chat, and pins on its own side', async ({ page }) => {
+    await open(page, { rtl: true });
+    const y = (await faces(page))[1]?.y ?? 0;
+    await page.mouse.move(1440 - COLUMN / 2, y);
+    await expect(sidebar(page)).toHaveAttribute('data-peek', 'true');
+    await expect(page.locator('.coven-agent-copy').nth(1)).toHaveCSS('opacity', '1');
+    await expect.poll(() => listAt(page, 1440 - COLUMN - 40, y)).toBe(true);
+    await page.getByRole('button', { name: 'Pin familiars', exact: true }).click();
+    await restPointerClear(page);
+    await expect.poll(async () => (await sidebar(page).boundingBox())?.width).toBe(REVEAL);
+    await expect.poll(async () => (await sidebar(page).boundingBox())?.x).toBe(1440 - REVEAL);
+    for (const face of await faces(page)) expect(face.reachable).toBe(true);
   });
 });

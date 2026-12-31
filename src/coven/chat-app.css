@@ -61,7 +61,8 @@
   --coven-card-bg: var(--bg-panel);
   --coven-card-shadow: var(--shadow-raised);
   box-sizing: border-box;
-  padding: var(--coven-inset) var(--coven-inset) var(--coven-inset) 0;
+  padding-block: var(--coven-inset);
+  padding-inline: 0 var(--coven-inset);
   background: var(--coven-frame-bg);
 }
 
@@ -73,7 +74,7 @@
 }
 
 .coven-chat:not([data-tier="compact"]) .fr-sidebar {
-  border-right: 0;
+  border-inline-end: 0;
   background: transparent;
   box-shadow: none;
 }
@@ -1500,13 +1501,22 @@
 .coven-chat {
   --coven-reveal-w: 272px;
   --coven-layer-bg: var(--bg-sunken);
-  --coven-layer-shadow: 1px 0 0 var(--border-hairline), var(--shadow-floating);
+  /* 1, or -1 where the window reads right to left: for transforms and shadows,
+     which have no logical form. Written as an attribute because the build
+     turns :dir() into a list of languages. */
+  --coven-dir: 1;
+  --coven-layer-shadow:
+    calc(1px * var(--coven-dir)) 0 0 var(--border-hairline), var(--shadow-floating);
   --coven-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --coven-ease-in: cubic-bezier(0.5, 0, 0.75, 0);
   --coven-ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
   --coven-dur-open: 340ms;
   --coven-dur-close: 200ms;
   --coven-dur-layout: 380ms;
+}
+
+[dir="rtl"] .coven-chat {
+  --coven-dir: -1;
 }
 
 @media (prefers-color-scheme: light) {
@@ -1528,8 +1538,13 @@
   height: auto;
   margin-block: calc(-1 * var(--coven-inset));
   overflow: visible;
-  clip-path: inset(0 calc(var(--coven-reveal-w) - var(--coven-avatar-rail-w)) 0 0);
+  --coven-folded: calc(var(--coven-reveal-w) - var(--coven-avatar-rail-w));
+  clip-path: inset(0 var(--coven-folded) 0 0);
   transition: clip-path var(--coven-dur-close) var(--coven-ease-in) 60ms;
+}
+
+[dir="rtl"] .coven-chat:not([data-tier="compact"]) .fr-sidebar {
+  clip-path: inset(0 0 0 var(--coven-folded));
 }
 
 /* The revealed surface: painted under the list, faded rather than resized. */
@@ -1538,7 +1553,8 @@
   position: absolute;
   inset: var(--coven-inset) 0;
   z-index: -1;
-  border-radius: 0 var(--coven-card-radius) var(--coven-card-radius) 0;
+  border-start-end-radius: var(--coven-card-radius);
+  border-end-end-radius: var(--coven-card-radius);
   background: var(--coven-layer-bg);
   box-shadow: var(--coven-layer-shadow);
   opacity: 0;
@@ -1558,13 +1574,19 @@
   transition: clip-path var(--coven-dur-open) var(--coven-ease-out);
 }
 
+[dir="rtl"]
+  .coven-chat:not([data-tier="compact"])
+  .fr-sidebar:is([data-peek], :has(:focus-visible)) {
+  clip-path: inset(0 0 0 -56px);
+}
+
 .coven-chat:not([data-tier="compact"]) .fr-sidebar:is([data-peek], :has(:focus-visible))::before {
   opacity: 1;
   transition: opacity var(--coven-dur-open) var(--coven-ease-out);
 }
 
 /* Pinned: the list owns its track on the frame, so nothing is covered. */
-.coven-chat:not([data-tier="compact"])[data-sidebar="open"] .fr-sidebar {
+.coven-chat:not([data-tier="compact"])[data-sidebar="open"] .fr-sidebar.fr-sidebar {
   width: 100%;
   clip-path: inset(0);
 }
