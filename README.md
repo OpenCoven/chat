@@ -76,7 +76,7 @@ The window title names the familiar you're viewing, such as `Astra — Coven Cha
 have ended in other chats you haven't opened yet, the title leads with a count, so a window in the
 background shows that a reply is waiting.
 
-Every familiar's portrait stays on screen. On the wide and medium tiers, the familiar list folds
+Every familiar's avatar stays on screen. On the wide and medium tiers, the familiar list folds
 to a 60px column of avatars on the left, one round avatar per familiar. Choose an avatar to switch
 to that familiar. The selected familiar's avatar has a ring, the familiar answering now has a
 softly pulsing ring, and an avatar carries a dot for a finished run you haven't opened yet (red
@@ -693,6 +693,8 @@ under `src/vendor/novnc` (MPL-2.0); see its `README.md` for provenance.
 
 ## Familiar avatars
 
+Chat shows the emblem of each familiar’s Order throughout the window. For the Supreme, Chat uses the lioness by default and the lion for explicitly masculine pronouns. If Coven omits the Order, Chat looks it up by familiar ID in the local `familiars.toml`. If the Order is unknown or the emblem cannot load, Chat falls back to the familiar’s portrait, then its initial.
+
 Your familiar's portrait lives at
 `~/.coven/workspaces/familiars/<familiarName>/avatars/<familiarName>.png`.
 The verified directory is `avatars`, not `assets`. Chat resolves it from the workspace Coven
@@ -703,7 +705,7 @@ file. It recognizes PNG or JPEG content, including JPEG portraits saved with a `
 familiar without a portrait keeps its initial as a fallback, and the webview never receives general
 filesystem access.
 
-The **Add context** picker lists familiars as rows with their portrait, name, ID, role and purpose. A click, a tap or **Enter** inserts the reference.
+The **Add context** picker lists familiars as rows with their avatar, name, ID, role and purpose. A click, a tap or **Enter** inserts the reference.
 
 Click the familiar's avatar or name beside an assistant reply to open their portrait in the inspector without leaving the conversation. Hover over the portrait or move focus to its Purpose region to read the familiar's configured role and purpose.
 

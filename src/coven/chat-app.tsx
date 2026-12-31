@@ -25,6 +25,7 @@ import {
 } from './attachments';
 import { ChatLayout } from './chat-layout';
 import { createLiveFrames, type LiveFrame, projectEvents, type ResearchAction } from './events';
+import { orderEmblem } from './order-emblem';
 import {
   DEFAULT_MAX_TURNS,
   isValidMaxTurns,
@@ -1450,6 +1451,7 @@ export function ChatApp({
         workspace: item.workspace,
         projectAccess: item.projectAccess,
         projectAccessUnavailable: item.projectAccessUnavailable,
+        emblemUrl: orderEmblem(item.order, item.pronouns),
         avatarUrl:
           'avatarUrl' in item && typeof item.avatarUrl === 'string' ? item.avatarUrl : undefined,
       })),

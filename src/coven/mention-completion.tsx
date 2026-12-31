@@ -144,6 +144,7 @@ function MentionPanel({
               ) : (
                 <FamiliarAvatar
                   name={reference.label}
+                  emblemUrl={reference.familiar.emblemUrl}
                   avatarUrl={reference.familiar.avatarUrl}
                   size={24}
                 />

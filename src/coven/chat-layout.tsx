@@ -136,6 +136,7 @@ export type ChatLayoutProps = Readonly<{
     workspace?: string | undefined;
     projectAccess?: readonly CovenProjectAccess[] | undefined;
     projectAccessUnavailable?: boolean | undefined;
+    emblemUrl?: string | undefined;
     avatarUrl?: string | undefined;
   }[];
   sessions: readonly {
@@ -516,6 +517,7 @@ type TranscriptBlockProps = Readonly<{
   onReadAttachment?: ChatLayoutProps['onReadAttachment'];
   block: TranscriptBlockData;
   name: string;
+  emblemUrl: string | undefined;
   avatarUrl: string | undefined;
   withCard: boolean;
   cardOpen: boolean;
@@ -559,12 +561,14 @@ const ElapsedTime = memo(function ElapsedTime({ startedAt }: Readonly<{ startedA
 /** Isolated live-row indicator that switches to the long-wait copy once after LONG_WAIT_MS. */
 const LiveRowIndicator = memo(function LiveRowIndicator({
   name,
+  emblemUrl,
   avatarUrl,
   cancelling,
   runningTool,
   runStartedAt,
 }: Readonly<{
   name: string;
+  emblemUrl: string | undefined;
   avatarUrl: string | undefined;
   cancelling: boolean | undefined;
   runningTool: string | undefined;
@@ -590,7 +594,7 @@ const LiveRowIndicator = memo(function LiveRowIndicator({
   const label = liveRowText(name, Boolean(cancelling), runningTool, longWait);
   return (
     <div className="fr-thinking-row coven-live-row">
-      <FamiliarAvatar name={name} avatarUrl={avatarUrl} size={24} />
+      <FamiliarAvatar name={name} emblemUrl={emblemUrl} avatarUrl={avatarUrl} size={24} />
       <ThinkingIndicator label={label} />
     </div>
   );
@@ -701,6 +705,7 @@ const TranscriptBlock = memo(
     block,
     onReadAttachment,
     name,
+    emblemUrl,
     avatarUrl,
     withCard,
     cardOpen,
@@ -713,7 +718,7 @@ const TranscriptBlock = memo(
     const blockId = block.kind === 'tools' ? block.id : block.message.id;
     return block.kind === 'tools' ? (
       <div className="fr-familiar fr-msg coven-tool-turn" data-block-id={blockId}>
-        <FamiliarAvatar name={name} avatarUrl={avatarUrl} size={24} />
+        <FamiliarAvatar name={name} emblemUrl={emblemUrl} avatarUrl={avatarUrl} size={24} />
         <div className="fr-familiar-body">
           <span className="fr-familiar-meta">
             <span className="fr-familiar-name">Tool activity</span>
@@ -849,10 +854,10 @@ const TranscriptBlock = memo(
             aria-expanded={cardOpen}
             onClick={onShowCard}
           >
-            <FamiliarAvatar name={name} avatarUrl={avatarUrl} size={24} />
+            <FamiliarAvatar name={name} emblemUrl={emblemUrl} avatarUrl={avatarUrl} size={24} />
           </RowButton>
         ) : (
-          <FamiliarAvatar name={name} avatarUrl={avatarUrl} size={24} />
+          <FamiliarAvatar name={name} emblemUrl={emblemUrl} avatarUrl={avatarUrl} size={24} />
         )}
         <div className="fr-familiar-body">
           <span className="fr-familiar-meta">
@@ -895,6 +900,7 @@ const TranscriptBlock = memo(
   },
   (previous, next) =>
     previous.name === next.name &&
+    previous.emblemUrl === next.emblemUrl &&
     previous.avatarUrl === next.avatarUrl &&
     previous.withCard === next.withCard &&
     previous.cardOpen === next.cardOpen &&
@@ -1133,7 +1139,12 @@ const FamiliarRow = memo(function FamiliarRow({
         data-live={live || undefined}
         data-mark={asks ? 'asks' : done ? done : undefined}
       >
-        <FamiliarAvatar name={item.name} avatarUrl={item.avatarUrl} size={36} />
+        <FamiliarAvatar
+          name={item.name}
+          emblemUrl={item.emblemUrl}
+          avatarUrl={item.avatarUrl}
+          size={36}
+        />
         {asks || done ? <span className="coven-agent-mark" aria-hidden="true" /> : null}
       </span>
       <span className="coven-agent-copy">
@@ -2327,7 +2338,12 @@ export function ChatLayout(props: ChatLayoutProps) {
                 />
               ) : null}
               {familiar ? (
-                <FamiliarAvatar name={name} avatarUrl={familiar.avatarUrl} size={24} />
+                <FamiliarAvatar
+                  name={name}
+                  emblemUrl={familiar.emblemUrl}
+                  avatarUrl={familiar.avatarUrl}
+                  size={24}
+                />
               ) : null}
               <RowButton
                 className="fr-thread-title coven-familiar-card-trigger"
@@ -2561,6 +2577,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                     onReadAttachment={props.onReadAttachment}
                     blocks={blocks}
                     name={name}
+                    emblemUrl={familiar?.emblemUrl}
                     avatarUrl={familiar?.avatarUrl}
                     withCard={Boolean(familiar)}
                     cardOpen={inspector && tab === 'overview'}
@@ -2608,6 +2625,7 @@ export function ChatLayout(props: ChatLayoutProps) {
               {!reviewing && showLiveRow ? (
                 <LiveRowIndicator
                   name={name}
+                  emblemUrl={familiar?.emblemUrl}
                   avatarUrl={familiar?.avatarUrl}
                   cancelling={props.cancelling}
                   runningTool={runningTool}
@@ -2619,7 +2637,12 @@ export function ChatLayout(props: ChatLayoutProps) {
               {emptyThread ? (
                 <div className="fr-thread-empty">
                   {familiar ? (
-                    <FamiliarAvatar name={name} avatarUrl={familiar.avatarUrl} size={56} />
+                    <FamiliarAvatar
+                      name={name}
+                      emblemUrl={familiar.emblemUrl}
+                      avatarUrl={familiar.avatarUrl}
+                      size={56}
+                    />
                   ) : null}
                   <span className="fr-thread-empty-title">
                     {familiar
@@ -2858,7 +2881,12 @@ export function ChatLayout(props: ChatLayoutProps) {
                           }
                         >
                           <span className="coven-composer-meta-avatar" aria-hidden="true">
-                            <FamiliarAvatar name={name} avatarUrl={familiar.avatarUrl} size={18} />
+                            <FamiliarAvatar
+                              name={name}
+                              emblemUrl={familiar.emblemUrl}
+                              avatarUrl={familiar.avatarUrl}
+                              size={18}
+                            />
                           </span>
                           <span className="coven-composer-meta-text">{name}</span>
                           <span
@@ -2988,7 +3016,12 @@ export function ChatLayout(props: ChatLayoutProps) {
               title={RIGHT_RAIL_HINT}
             >
               {familiar ? (
-                <FamiliarAvatar name={name} avatarUrl={familiar.avatarUrl} size={24} />
+                <FamiliarAvatar
+                  name={name}
+                  emblemUrl={familiar.emblemUrl}
+                  avatarUrl={familiar.avatarUrl}
+                  size={24}
+                />
               ) : (
                 // .fr-inspector-head is a 3-column grid whose first column is the
                 // avatar's. Leaving the element out would shift the name into it.
@@ -3037,7 +3070,11 @@ export function ChatLayout(props: ChatLayoutProps) {
               {tab === 'overview' ? (
                 <div className="fr-stack">
                   {familiar ? (
-                    <FamiliarPortrait name={name} avatarUrl={familiar.avatarUrl}>
+                    <FamiliarPortrait
+                      name={name}
+                      emblemUrl={familiar.emblemUrl}
+                      avatarUrl={familiar.avatarUrl}
+                    >
                       <section
                         className="familiar-portrait-panel"
                         aria-label="Purpose"
@@ -3373,6 +3410,7 @@ export function ChatLayout(props: ChatLayoutProps) {
               familiar
                 ? {
                     name,
+                    emblemUrl: familiar.emblemUrl,
                     avatarUrl: familiar.avatarUrl,
                     projectAccess,
                     projectAccessUnavailable: familiar.projectAccessUnavailable,

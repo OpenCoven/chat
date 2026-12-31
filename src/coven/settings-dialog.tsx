@@ -109,6 +109,7 @@ export function homeRelative(path: string): string {
 
 export type SettingsFamiliar = Readonly<{
   name: string;
+  emblemUrl?: string | undefined;
   avatarUrl?: string | undefined;
   projectAccess: readonly CovenProjectAccess[];
   projectAccessUnavailable?: boolean | undefined;
@@ -755,7 +756,12 @@ function FamiliarAccess({
   return (
     <>
       <div className="coven-access-hero">
-        <FamiliarAvatar name={familiar.name} avatarUrl={familiar.avatarUrl} size={36} />
+        <FamiliarAvatar
+          name={familiar.name}
+          emblemUrl={familiar.emblemUrl}
+          avatarUrl={familiar.avatarUrl}
+          size={36}
+        />
         <div className="fr-row-copy">
           <p className="coven-settings-row-label">{familiar.name}</p>
           <p className="coven-settings-row-hint">Declared in Coven's project registry and grants</p>
