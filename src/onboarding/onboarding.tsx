@@ -144,7 +144,12 @@ export function Onboarding({
         setRun({ step: current, id, checking: true });
         const report = await check();
         // Installing Coven continues straight on to its engine.
-        if (current === 'install_coven' && report?.coven.ok && !report.engine.ok) {
+        if (
+          current === 'install_coven' &&
+          report?.coven.ok &&
+          !report.engine.ok &&
+          !report.engine.override
+        ) {
           next = 'install_engine';
         }
       }

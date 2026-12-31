@@ -714,4 +714,21 @@ describe('first-run setup', () => {
     expect(signedOutStep).toHaveTextContent(/Gemini 4 Neon, Gemini 4 Carbon, and Orchestrator/);
     expect(signedOutStep.textContent).not.toContain('one.google.com');
   });
+
+  it('does not start an unused engine install when the Coven check finds an override', async () => {
+    const run = vi.fn(async () => {});
+    await renderWith({
+      ...setupReturning(
+        report({ coven: { ok: false }, engine: { ok: false } }),
+        report({ engine: { ok: false, installed: true, override: true } }),
+      ),
+      run,
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Install Coven' }));
+    });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(step('Coven engine')).toHaveTextContent('COVEN_ENGINE_BIN');
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeEnabled();
+  });
 });
