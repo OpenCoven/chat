@@ -81,6 +81,22 @@ export function isApplePlatform(): boolean {
   return /Mac|iPhone|iPad/i.test(nav?.platform || nav?.userAgent || '');
 }
 
+const KEY_NAMES: Readonly<Record<string, string>> = {
+  '⌘': 'Command',
+  Ctrl: 'Control',
+  '⇧': 'Shift',
+  Esc: 'Escape',
+  '\\': 'Backslash',
+  '[': 'Left bracket',
+  ']': 'Right bracket',
+  ',': 'Comma',
+};
+
+function keyName(key: string, apple: boolean) {
+  if (key === '⏎') return apple ? 'Return' : 'Enter';
+  return KEY_NAMES[key] ?? key;
+}
+
 /** The window's shortcuts, spelled for the reader's platform. */
 export function shortcutList(
   apple: boolean,
@@ -877,12 +893,18 @@ function DevicesSection({ companion }: SettingsDialogProps) {
 }
 
 function ShortcutsSection() {
+  const apple = isApplePlatform();
   return (
     <Group>
-      {shortcutList(isApplePlatform()).map((shortcut) => (
+      {shortcutList(apple).map((shortcut) => (
         <div className="coven-settings-row coven-shortcut" key={shortcut.label}>
-          <p>{shortcut.label}</p>
-          <span className="coven-shortcut-keys">
+          <p>
+            {shortcut.label}
+            <span className="coven-sr-only">
+              . Press {shortcut.keys.map((key) => keyName(key, apple)).join(' plus ')}.
+            </span>
+          </p>
+          <span className="coven-shortcut-keys" aria-hidden="true">
             {shortcut.keys.map((key) => (
               <Kbd key={key}>{key}</Kbd>
             ))}
