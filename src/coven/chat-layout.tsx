@@ -1845,6 +1845,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
   const [selectedHit, setSelectedHit] = useState<string>();
+  // Counts deliberate steps, so Enter brings back a lone match the reader scrolled away from.
+  const [findStep, setFindStep] = useState(0);
   const findRef = useRef<HTMLInputElement>(null);
   const matches = useMemo(
     () => (findOpen && findQuery ? findMatches(blocks, findQuery) : EMPTY_FIND_MATCHES),
@@ -1901,32 +1903,54 @@ export function ChatLayout(props: ChatLayoutProps) {
   useWindowEscape(runHere && !checking && !props.cancelling && !scrim && !findOpen, stopRun);
   function stepFind(direction: 1 | -1) {
     if (!matches.length) return;
+    setFindStep((step) => step + 1);
     setSelectedHit(matches[(findAt + direction + matches.length) % matches.length]?.id);
   }
   const hitGroup = activeMatch?.group;
+  /** The hit last brought into view, and the element that carried it. */
+  const shownHit = useRef<{ id: string; step: number; element: HTMLElement } | null>(null);
+  /** The hit's place counted from the end while earlier turns load: they renumber every row. */
+  const findFromEnd = useRef(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: new blocks can replace the marked row.
   useEffect(() => {
     const transcript = transcriptRef.current;
-    if (!transcript || hitId === undefined || hitGroup === undefined) return;
+    if (findFromEnd.current) {
+      if (props.loading) return;
+      const kept = matches[matches.length - findFromEnd.current]?.id;
+      findFromEnd.current = 0;
+      if (kept !== undefined && shownHit.current) shownHit.current.id = kept;
+      if (kept !== undefined && kept !== hitId) {
+        setSelectedHit(kept);
+        return;
+      }
+    }
+    if (!transcript || hitId === undefined || hitGroup === undefined) {
+      shownHit.current = null;
+      return;
+    }
     // The call's own row, or its entry when the row is folded out of view.
     const element =
       transcript.querySelector<HTMLElement>(`[data-find-id="${CSS.escape(hitId)}"]`) ??
       transcript.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(hitGroup)}"]`);
     if (!element) return;
+    const shown = shownHit.current;
+    const scroll = shown?.id !== hitId || shown.step !== findStep;
+    const replaced = shown?.element !== element;
+    shownHit.current = { id: hitId, step: findStep, element };
     element.dataset.findHit = 'true';
+    let frame = 0;
     // A row inside a folded tool group unfolds first, then scrolls once shown.
-    if (element.closest('[hidden]')) {
+    // New text alone neither unfolds a group the reader folded nor scrolls.
+    if ((scroll || replaced) && element.closest('[hidden]')) {
       element.dispatchEvent(new Event(REVEAL_EVENT, { bubbles: true }));
-      const frame = requestAnimationFrame(() => element.scrollIntoView?.({ block: 'center' }));
-      return () => {
-        cancelAnimationFrame(frame);
-        delete element.dataset.findHit;
-      };
-    }
-    element.scrollIntoView?.({ block: 'center' });
+      if (scroll)
+        frame = requestAnimationFrame(() => element.scrollIntoView?.({ block: 'center' }));
+    } else if (scroll) element.scrollIntoView?.({ block: 'center' });
     return () => {
+      cancelAnimationFrame(frame);
       delete element.dataset.findHit;
     };
-  }, [hitId, hitGroup]);
+  }, [hitId, hitGroup, findStep, blocks, props.loading]);
   // A different chat starts without a find in progress.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the session id is the trigger.
   useEffect(() => {
@@ -2562,6 +2586,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                               distance: transcript.scrollHeight - transcript.scrollTop,
                               count: props.messages.length,
                             };
+                          if (matches.length) findFromEnd.current = matches.length - findAt;
                           props.onLoadEarlier?.();
                         }}
                       >

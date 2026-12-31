@@ -3803,6 +3803,65 @@ describe('find in the conversation', () => {
     }
   });
 
+  it('keeps a call marked and in view when the next call folds them into one group', async () => {
+    const call = (id: string, args: string) => ({
+      id,
+      role: 'tool',
+      text: 'Bash',
+      tool: { name: 'Bash', args },
+    });
+    const one = [call('1', 'pnpm lint')];
+    const view = render(<ChatLayout {...props()} messages={one} />);
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true });
+    const find = await screen.findByRole('searchbox', { name: 'Find in conversation' });
+    fireEvent.change(find, { target: { value: 'lint' } });
+    view.rerender(<ChatLayout {...props()} messages={[...one, call('2', 'ls')]} />);
+    const row = view.container.querySelector('[data-find-id="1"]');
+    expect(row).toHaveAttribute('data-find-hit', 'true');
+    expect(row?.closest('[hidden]')).toBeNull();
+  });
+
+  it('keeps the selected message when earlier turns renumber every row', async () => {
+    // Row ids are positions in the event list (events.ts), so earlier turns shift them all.
+    const rows = (...texts: string[]) =>
+      texts.map((text, id) => ({ id: String(id), role: 'user', text }));
+    const all = { ...props(), partialHistory: true, onLoadEarlier: vi.fn() };
+    const near = rows('lint one', 'lint two');
+    const far = rows('lint older', 'lint oldish', 'lint one', 'lint two');
+    const view = render(<ChatLayout {...all} messages={near} />);
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true });
+    const find = await screen.findByRole('searchbox', { name: 'Find in conversation' });
+    fireEvent.change(find, { target: { value: 'lint' } });
+    fireEvent.keyDown(find, { key: 'Enter' });
+    const scrolled = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrolled;
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Load earlier turns' }));
+      view.rerender(<ChatLayout {...all} messages={near} loading />);
+      view.rerender(<ChatLayout {...all} messages={far} loading />);
+      view.rerender(<ChatLayout {...all} messages={far} />);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+    expect(view.container.querySelectorAll('[data-find-hit]')).toHaveLength(1);
+    expect(view.container.querySelector('[data-find-hit]')).toHaveTextContent('lint two');
+    expect(view.container.querySelector('.coven-find-count')).toHaveTextContent('4 of 4');
+    expect(scrolled).not.toHaveBeenCalled();
+  });
+
+  it('brings a lone match back into view when the reader asks for it again', async () => {
+    const view = render(<ChatLayout {...props()} />);
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true });
+    const find = await screen.findByRole('searchbox', { name: 'Find in conversation' });
+    fireEvent.change(find, { target: { value: 'thanks' } });
+    const row = view.container.querySelector<HTMLElement>('[data-block-id="u2"]');
+    if (!row) throw new Error('Missing transcript row');
+    row.scrollIntoView = vi.fn();
+    fireEvent.keyDown(find, { key: 'Enter' });
+    expect(row.scrollIntoView).toHaveBeenCalledOnce();
+  });
+
   it('matches message text and tool calls, case-insensitively, oldest first', () => {
     const blocks = [
       { kind: 'message' as const, message: messages[0] as (typeof messages)[0] },
