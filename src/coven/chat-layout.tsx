@@ -2422,7 +2422,12 @@ export function ChatLayout(props: ChatLayoutProps) {
                     setSelectedHit(undefined);
                   }}
                   onKeyDown={(event) => {
-                    if (event.nativeEvent.isComposing) return;
+                    if (event.nativeEvent.isComposing || event.keyCode === 229) {
+                      if (event.key === 'Escape') event.stopPropagation();
+                      return;
+                    }
+                    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey)
+                      return;
                     if (event.key === 'Enter') {
                       event.preventDefault();
                       stepFind(event.shiftKey ? -1 : 1);

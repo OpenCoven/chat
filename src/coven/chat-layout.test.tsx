@@ -3743,6 +3743,25 @@ describe('find in the conversation', () => {
     expect(matchesFamiliar({ id: 'a', name: 'José' }, 'José')).toBe(true);
   });
 
+  it('leaves composition and modified Enter with the find field', async () => {
+    const view = render(<ChatLayout {...props()} />);
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true });
+    const find = await screen.findByRole('searchbox', { name: 'Find in conversation' });
+    fireEvent.change(find, { target: { value: 'lint' } });
+    for (const signal of [
+      { isComposing: true },
+      { keyCode: 229 },
+      { ctrlKey: true },
+      { metaKey: true },
+      { altKey: true },
+    ]) {
+      fireEvent.keyDown(find, { key: 'Enter', ...signal });
+      expect(view.container.querySelector('.coven-find-count')).toHaveTextContent('1 of 3');
+      fireEvent.keyDown(find, { key: 'Escape', ...signal });
+      expect(find).toBeInTheDocument();
+    }
+  });
+
   it('matches message text and tool calls, case-insensitively, oldest first', () => {
     const blocks = [
       { kind: 'message' as const, message: messages[0] as (typeof messages)[0] },
