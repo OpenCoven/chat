@@ -300,14 +300,18 @@ test('a long draft fits narrow and wide windows, and the reader keeps their plac
   expect(wide).toBeGreaterThan(empty);
   for (const width of [480, 1440, 760]) {
     await page.setViewportSize({ width, height: 700 });
-    await frames(page);
     // Every word shows, or the field has reached its cap and scrolls inside.
-    const { box, hidden } = await composer.evaluate((field) => ({
-      box: field.getBoundingClientRect(),
-      hidden: field.scrollHeight - field.clientHeight,
-    }));
-    expect(hidden <= 1 || box.height >= 24 * 8).toBe(true);
-    expect(box.x >= 0 && box.x + box.width <= width).toBe(true);
+    await expect
+      .poll(() =>
+        composer.evaluate((field) => {
+          const box = field.getBoundingClientRect();
+          return {
+            readable: field.scrollHeight - field.clientHeight <= 1 || box.height >= 24 * 8,
+            inWindow: box.left >= 0 && box.right <= innerWidth,
+          };
+        }),
+      )
+      .toEqual({ readable: true, inWindow: true });
     await expect(send(page)).toBeInViewport({ ratio: 1 });
   }
   await composer.fill('');
@@ -366,7 +370,11 @@ test('a handoff survives a familiar leaving and reaches the one that was chosen'
     familiarId: 'fixture-familiar-2',
     prompt: 'Check the budget.',
   });
+  // The cursor waits where the conversation went, during the reply and after it.
+  await expect(composerOf(page, 'Familiar 2')).toBeFocused();
   await finish(page);
+  await expect(stop(page)).toHaveCount(0);
+  await expect(composerOf(page, 'Familiar 2')).toBeFocused();
   // Nothing reopens in the chat that received it.
   await frames(page);
   await expect(dialog).toHaveCount(0);
@@ -406,4 +414,60 @@ test('each Settings page says what failed, offers a retry, and gives focus back'
   await composerOf(page).fill('Still works');
   await composerOf(page).press('Enter');
   await expect.poll(() => sends(page)).toHaveLength(1);
+});
+
+test('two projects whose home folders differ show the part that differs', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 700 });
+  await installRuntimeFixture(page);
+  const tail = 'Documents/clients/northwind/2026/quarterly-planning/app/checkout';
+  await page.addInitScript((end) => {
+    type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
+    const host = (window as unknown as { __TAURI_INTERNALS__: { invoke: Invoke } })
+      .__TAURI_INTERNALS__;
+    const invoke = host.invoke.bind(host);
+    host.invoke = async (command, args) => {
+      const answer = await invoke(command, args);
+      if (command !== 'coven_runtime_familiars') return answer;
+      const projectAccess = ['/Users/alex', '/home/lee'].map((home) => ({
+        name: 'checkout',
+        path: `${home}/${end}`,
+        access: 'read',
+      }));
+      return (answer as object[]).map((familiar) => ({ ...familiar, projectAccess }));
+    };
+  }, tail);
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Open settings/ }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await settings.getByRole('button', { name: 'Access', exact: true }).click();
+  for (const home of ['/Users/alex', '/home/lee']) {
+    const path = settings.locator(`.coven-access-path[title="${home}/${tail}"]`);
+    await expect(path).toBeVisible();
+    expect(await path.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(
+      1,
+    );
+  }
+});
+
+test('a refused handoff says why, and its brief waits with the sender', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await installRuntimeFixture(page, { population: 2 });
+  await failable(page);
+  await page.goto('/');
+  await composerOf(page).fill('Check the budget.');
+  await page.getByRole('button', { name: 'Hand off…', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('radio', { name: /Familiar 1/ }).check();
+  await dialog.getByRole('button', { name: 'Review handoff' }).click();
+  await failing(page, { coven_runtime_send: 'Coven could not start this run.' });
+  await dialog.getByRole('button', { name: 'Send handoff' }).click();
+  await expect(page.getByRole('alert')).toContainText('Coven could not start this run.');
+  await expect(dialog).toHaveCount(0);
+  await expect(composerOf(page, 'Familiar 1')).toHaveValue('');
+  await page
+    .locator('.coven-agent-row', { hasText: 'Local familiar' })
+    .locator('.coven-agent-face')
+    .click();
+  await page.getByRole('button', { name: 'Hand off…', exact: true }).click();
+  await expect(dialog.getByRole('textbox', { name: 'Brief' })).toHaveValue('Check the budget.');
 });
