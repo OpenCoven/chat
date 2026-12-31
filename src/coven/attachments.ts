@@ -2,6 +2,7 @@ export const MAX_ATTACHMENT_BYTES = 64 * 1024;
 export const MAX_ATTACHMENTS = 4;
 export const ATTACHMENT_ACCEPT =
   '.txt,.md,.csv,.json,.yaml,.yml,.xml,.html,.css,.js,.ts,.tsx,.jsx,.py,.rs,.go,.sh,.log,.toml';
+const SUPPORTED_EXTENSIONS = new Set(ATTACHMENT_ACCEPT.split(','));
 export type ChatAttachment = {
   id: string;
   name: string;
@@ -42,7 +43,8 @@ export async function readAttachments(files: readonly File[]): Promise<ChatAttac
         `${shownName(file.name)}: attachment names must be at most 180 UTF-8 bytes without path separators or control characters.`,
       );
     }
-    if (!/\.(txt|md|csv|json|ya?ml|xml|html|css|[jt]sx?|py|rs|go|sh|log|toml)$/i.test(file.name))
+    const dot = file.name.lastIndexOf('.');
+    if (dot < 0 || !SUPPORTED_EXTENSIONS.has(file.name.slice(dot).toLowerCase()))
       throw new Error(
         `${file.name}: only UTF-8 text/code files are supported. Images, PDFs and other binary files are not supported by this Coven engine.`,
       );

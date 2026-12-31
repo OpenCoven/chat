@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { formatAttachmentSize, MAX_ATTACHMENT_BYTES, readAttachments } from './attachments';
+import {
+  ATTACHMENT_ACCEPT,
+  formatAttachmentSize,
+  MAX_ATTACHMENT_BYTES,
+  readAttachments,
+} from './attachments';
 
 function file(name: string, bytes: Uint8Array) {
   const selected = new File([], name);
@@ -78,5 +83,15 @@ it('preflights the entire selection before reading any file', async () => {
   ]) {
     await expect(readAttachments([first, invalid])).rejects.toThrow(invalid.name);
     expect(reads).toBe(0);
+  }
+});
+
+it('accepts every picker suffix on drop and refuses names without a matching final extension', async () => {
+  for (const ext of ATTACHMENT_ACCEPT.split(',')) {
+    const name = `file.part${ext.toUpperCase()}`;
+    expect((await readAttachments([file(name, new Uint8Array())]))[0]?.name).toBe(name);
+  }
+  for (const name of ['txt', 'notes.txt.png', 'notes.', 'test.jsx.']) {
+    await expect(readAttachments([file(name, new Uint8Array())])).rejects.toThrow('only UTF-8');
   }
 });
