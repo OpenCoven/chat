@@ -98,7 +98,7 @@ export function analyzeTableSlice(slice: string, shape: TableShape): TableSource
     slice.length !== end - start
   )
     return { kind: 'unavailable' };
-  const lines = slice.split('\n');
+  const lines = slice.split(/\r\n?|\n/);
   if (!columns || lines.length !== rows + 2) return { kind: 'unavailable' };
   if (!lines[0]?.trim() || delimiterColumns(lines[1] ?? '') !== columns)
     return { kind: 'unavailable' };
