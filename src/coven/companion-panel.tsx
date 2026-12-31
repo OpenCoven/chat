@@ -41,6 +41,7 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
   const [status, setStatus] = useState<CompanionStatus>();
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
+  const [readError, setReadError] = useState('');
   const [qr, setQr] = useState('');
   const [confirmForget, setConfirmForget] = useState(false);
   const forget = useRef<HTMLButtonElement>(null);
@@ -63,9 +64,13 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
       if (initial) setBusy(true);
       try {
         const value = await client.status();
-        if (expected === operation.current) setStatus(value);
+        if (expected === operation.current) {
+          setStatus(value);
+          setReadError('');
+        }
       } catch (reason) {
-        if (expected === operation.current) setError(message(reason));
+        if (expected === operation.current)
+          setReadError(message(reason) || 'The status check failed.');
       } finally {
         if (expected === operation.current) {
           reading.current = false;
@@ -128,6 +133,7 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
             : await client.enable(action.restoreOnLaunch);
       if (expected === operation.current) {
         setStatus(value);
+        setReadError('');
         setConfirmForget(false);
       }
     } catch (reason) {
@@ -207,7 +213,12 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
                   : 'Companion unavailable'}
           </StatusPill>
         </output>
-        {(error || status?.error) && (
+        {readError && (
+          <Notice tone="danger" title="Chat couldn't check the companion" alert>
+            {readError}
+          </Notice>
+        )}
+        {(error || (!readError && status?.error)) && (
           <Notice tone="danger" title="The companion needs attention" alert>
             {error || status?.error}
           </Notice>

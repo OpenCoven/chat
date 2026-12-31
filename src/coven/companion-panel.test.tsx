@@ -219,3 +219,33 @@ it('waits for a slow check before polling again and stops on close', async () =>
     vi.useRealTimers();
   }
 });
+
+it('clears a recovered status warning without losing a failed action', async () => {
+  vi.useFakeTimers();
+  try {
+    const api = client();
+    vi.mocked(api.status)
+      .mockResolvedValueOnce({ enabled: false })
+      .mockRejectedValueOnce(new Error('Check failed'));
+    vi.mocked(api.enable).mockRejectedValue(new Error('Enable failed'));
+    render(<CompanionPanel client={api} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'iPhone companion' }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Turn on companion' }));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(screen.getByText('Check failed')).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(screen.queryByText('Check failed')).not.toBeInTheDocument();
+    expect(screen.getByText('Enable failed')).toBeInTheDocument();
+    expect(screen.getByText('Companion is off')).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
