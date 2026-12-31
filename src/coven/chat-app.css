@@ -1652,8 +1652,9 @@
 /* Search: folded, only its glyph shows, centred over the avatars. */
 .coven-chat:not([data-tier="compact"]) .coven-agent-search {
   margin-block: 6px 8px;
-  margin-inline: 12px 8px;
-  padding-inline-start: 12px;
+  /* The rows' own inset, so the box and the rows share both edges when revealed. */
+  margin-inline: 6px;
+  padding-inline-start: 16px;
   border-color: transparent;
   background: transparent;
   transition:

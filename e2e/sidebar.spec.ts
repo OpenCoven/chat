@@ -78,6 +78,20 @@ test.describe('a list longer than the window', () => {
   });
 });
 
+for (const rtl of [false, true]) {
+  test(`lines the pin and search glyphs up with the avatars, ${rtl ? 'right to left' : 'left to right'}`, async ({
+    page,
+  }) => {
+    await open(page, { rtl });
+    const centre = (await faces(page))[0]?.x ?? 0;
+    for (const glyph of ['.coven-rail-pin-icon svg', '.coven-agent-search > svg']) {
+      const box = await page.locator(glyph).first().boundingBox();
+      if (!box) throw new Error(`No ${glyph}`);
+      expect(Math.abs(box.x + box.width / 2 - centre), glyph).toBeLessThanOrEqual(1);
+    }
+  });
+}
+
 test.describe('right to left', () => {
   test('keeps the folded column on the right, every avatar centred and reachable', async ({
     page,

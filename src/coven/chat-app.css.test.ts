@@ -223,6 +223,13 @@ describe('the layered left rail', () => {
     const pin = declarations(rail, `${OFF} .coven-rail-pin`);
     const pinColumn = px(pin.get('grid-template-columns'));
     expect(px(heading.get('padding-inline')) + pinColumn / 2).toBe(centre);
+    // A 1px border and half the 14px glyph.
+    const search = declarations(rail, `${OFF} .coven-agent-search`);
+    expect(px(search.get('margin-inline')) + 1 + px(search.get('padding-inline-start')) + 7).toBe(
+      centre,
+    );
+    // The box shares the rows' edges once revealed.
+    expect(search.get('margin-inline')).toBe(scroll.get('padding-inline'));
   });
 
   it('animates only what the compositor can, with no layout property in a transition', () => {
