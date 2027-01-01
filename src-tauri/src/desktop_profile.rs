@@ -9,9 +9,9 @@ use std::{
     time::Instant,
 };
 
-static EPOCH: OnceLock<Instant> = OnceLock::new();
-static NEXT: AtomicUsize = AtomicUsize::new(0);
+static GLOBAL_RECORDER: OnceLock<StageRecorder<fn(&str)>> = OnceLock::new();
 pub(crate) const LIMIT: usize = 2048;
+pub(crate) const OVERFLOW_MARKER: &str = "chat-stage overflow";
 
 /// Closed set of host stage names permitted in disposable synthetic profiles.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -55,6 +55,7 @@ pub(crate) enum Stage {
 }
 
 impl Stage {
+    #[cfg(test)]
     pub(crate) const ALL: &'static [Self] = &[
         Self::SdkHealth,
         Self::EngineStatus,
@@ -192,60 +193,127 @@ impl Stage {
     }
 }
 
-pub(crate) struct Span {
+pub(crate) fn format_span_line(
+    sequence: usize,
+    stage: Stage,
+    offset_us: u128,
+    duration_us: u128,
+) -> String {
+    format!(
+        "chat-stage {} {} {} {}",
+        sequence,
+        stage.as_str(),
+        offset_us,
+        duration_us
+    )
+}
+
+pub(crate) struct StageRecorder<F> {
+    enabled: bool,
+    limit: usize,
+    epoch: OnceLock<Instant>,
+    next: AtomicUsize,
+    emit: F,
+}
+
+impl<F: Fn(&str)> StageRecorder<F> {
+    pub(crate) fn new(enabled: bool, limit: usize, emit: F) -> Self {
+        Self {
+            enabled,
+            limit,
+            epoch: OnceLock::new(),
+            next: AtomicUsize::new(0),
+            emit,
+        }
+    }
+
+    pub(crate) fn begin(&self, stage: Stage) -> Option<RecordedSpan<'_, F>> {
+        if !self.enabled || self.limit == 0 {
+            return None;
+        }
+        self.epoch.get_or_init(Instant::now);
+        let sequence = self
+            .next
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                (n < self.limit).then_some(n + 1)
+            })
+            .ok()?;
+        if sequence == self.limit - 1 {
+            (self.emit)(OVERFLOW_MARKER);
+            return None;
+        }
+        Some(RecordedSpan {
+            recorder: self,
+            stage,
+            start: Instant::now(),
+            sequence,
+        })
+    }
+
+    pub(crate) fn begin_named(&self, name: &str) -> Option<RecordedSpan<'_, F>> {
+        self.begin(Stage::from_name(name)?)
+    }
+}
+
+pub(crate) struct RecordedSpan<'a, F: Fn(&str)> {
+    recorder: &'a StageRecorder<F>,
     stage: Stage,
     start: Instant,
     sequence: usize,
 }
 
-pub(crate) fn begin(stage: &'static str) -> Option<Span> {
-    begin_stage(Stage::from_name(stage)?)
-}
-
-pub(crate) fn begin_stage(stage: Stage) -> Option<Span> {
-    static ENABLED: OnceLock<bool> = OnceLock::new();
-    if !*ENABLED.get_or_init(|| std::env::var("CHAT_SYNTHETIC_PROFILE").as_deref() == Ok("1")) {
-        return None;
-    }
-    EPOCH.get_or_init(Instant::now);
-    let sequence = NEXT
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
-            (n < LIMIT).then_some(n + 1)
-        })
-        .ok()?;
-    if sequence == LIMIT - 1 {
-        let _ = writeln!(io::stdout().lock(), "chat-stage overflow");
-        return None;
-    }
-    Some(Span {
-        stage,
-        start: Instant::now(),
-        sequence,
-    })
-}
-
-impl Drop for Span {
+impl<F: Fn(&str)> Drop for RecordedSpan<'_, F> {
     fn drop(&mut self) {
         let elapsed = self.start.elapsed().as_micros();
         let offset = self
             .start
-            .saturating_duration_since(*EPOCH.get_or_init(Instant::now))
+            .saturating_duration_since(*self.recorder.epoch.get_or_init(Instant::now))
             .as_micros();
-        let _ = writeln!(
-            io::stdout().lock(),
-            "chat-stage {} {} {} {}",
-            self.sequence,
-            self.stage.as_str(),
-            offset,
-            elapsed
-        );
+        let line = format_span_line(self.sequence, self.stage, offset, elapsed);
+        (self.recorder.emit)(&line);
     }
+}
+
+pub(crate) type Span = RecordedSpan<'static, fn(&str)>;
+
+fn emit_stdout(line: &str) {
+    let _ = writeln!(io::stdout().lock(), "{line}");
+}
+
+fn global() -> &'static StageRecorder<fn(&str)> {
+    GLOBAL_RECORDER.get_or_init(|| {
+        let enabled = std::env::var("CHAT_SYNTHETIC_PROFILE").as_deref() == Ok("1");
+        StageRecorder::new(enabled, LIMIT, emit_stdout)
+    })
+}
+
+pub(crate) fn begin(stage: &'static str) -> Option<Span> {
+    global().begin_named(stage)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Stage;
-    use std::collections::HashSet;
+    use super::{format_span_line, Stage, StageRecorder, LIMIT, OVERFLOW_MARKER};
+    use std::{
+        collections::HashSet,
+        sync::{Arc, Mutex},
+        thread,
+    };
+
+    fn captured_recorder(
+        enabled: bool,
+        limit: usize,
+    ) -> (
+        Arc<StageRecorder<impl Fn(&str) + Send + Sync>>,
+        Arc<Mutex<Vec<String>>>,
+    ) {
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&lines);
+        let recorder = Arc::new(StageRecorder::new(enabled, limit, move |line: &str| {
+            sink.lock().expect("lock lines").push(line.to_owned());
+        }));
+        (recorder, lines)
+    }
 
     #[test]
     fn stage_names_round_trip_and_are_unique_snake_case() {
@@ -266,7 +334,7 @@ mod tests {
     fn arbitrary_labels_and_payloads_are_rejected() {
         for invalid in [
             "",
-            "secret",
+            "custom_unregistered",
             "native-entry",
             "NativeEntry",
             "native_entry extra",
@@ -297,7 +365,7 @@ mod tests {
             Stage::FamiliarList
         );
         assert_eq!(
-            Stage::for_cli_query(&["sessions", "show", "sess-secret-123", "--json"]),
+            Stage::for_cli_query(&["sessions", "show", "sess-opaque-123", "--json"]),
             Stage::SessionShow
         );
         assert_eq!(
@@ -309,9 +377,137 @@ mod tests {
             Stage::ConfigPaths
         );
         assert_eq!(
-            Stage::for_cli_query(&["unknown", "--token", "sk-secret"]),
+            Stage::for_cli_query(&["unknown", "--flag", "value-redacted"]),
             Stage::OtherQuery
         );
         assert_eq!(Stage::for_cli_query(&[]), Stage::OtherQuery);
+    }
+
+    #[test]
+    fn disabled_recorder_emits_nothing_and_consumes_no_sequences() {
+        let (recorder, lines) = captured_recorder(false, LIMIT);
+        assert!(recorder.begin(Stage::NativeEntry).is_none());
+        assert!(recorder.begin_named("native_setup").is_none());
+        assert!(lines.lock().expect("lock lines").is_empty());
+    }
+
+    #[test]
+    fn enabled_recorder_emits_monotonic_sequence_and_well_formed_lines() {
+        let (recorder, lines) = captured_recorder(true, 16);
+        {
+            let _entry = recorder.begin(Stage::NativeEntry).expect("entry span");
+        }
+        {
+            let _setup = recorder.begin_named("native_setup").expect("setup span");
+        }
+        let recorded = lines.lock().expect("lock lines").clone();
+        assert_eq!(recorded.len(), 2);
+
+        let first: Vec<&str> = recorded[0].split(' ').collect();
+        let second: Vec<&str> = recorded[1].split(' ').collect();
+        assert_eq!(first.len(), 5);
+        assert_eq!(second.len(), 5);
+        assert_eq!(first[0], "chat-stage");
+        assert_eq!(first[1], "0");
+        assert_eq!(first[2], "native_entry");
+        assert_eq!(second[0], "chat-stage");
+        assert_eq!(second[1], "1");
+        assert_eq!(second[2], "native_setup");
+
+        let offset0: u128 = first[3].parse().expect("offset0");
+        let offset1: u128 = second[3].parse().expect("offset1");
+        let _dur0: u128 = first[4].parse().expect("dur0");
+        let _dur1: u128 = second[4].parse().expect("dur1");
+        assert!(offset1 >= offset0, "offsets must be monotonic");
+    }
+
+    #[test]
+    fn begin_named_rejects_arbitrary_labels_without_consuming_budget() {
+        let (recorder, lines) = captured_recorder(true, 3);
+        assert!(recorder.begin_named("arbitrary_label").is_none());
+        assert!(recorder.begin_named("/tmp/path").is_none());
+        {
+            let _entry = recorder.begin(Stage::NativeEntry).expect("entry span");
+        }
+        let recorded = lines.lock().expect("lock lines").clone();
+        assert_eq!(recorded.len(), 1);
+        assert!(recorded[0].starts_with("chat-stage 0 native_entry "));
+    }
+
+    #[test]
+    fn recorder_saturates_cleanly_at_small_limit_with_single_overflow_marker() {
+        let (recorder, lines) = captured_recorder(true, 4);
+        for _ in 0..10 {
+            let _span = recorder.begin(Stage::CliVersion);
+        }
+        let recorded = lines.lock().expect("lock lines").clone();
+        assert_eq!(recorded.len(), 4);
+        assert!(recorded[0].starts_with("chat-stage 0 cli_version "));
+        assert!(recorded[1].starts_with("chat-stage 1 cli_version "));
+        assert!(recorded[2].starts_with("chat-stage 2 cli_version "));
+        assert_eq!(recorded[3], OVERFLOW_MARKER);
+    }
+
+    #[test]
+    fn recorder_enforces_production_limit_of_2048_spans() {
+        let (recorder, lines) = captured_recorder(true, LIMIT);
+        for _ in 0..(LIMIT + 32) {
+            let _span = recorder.begin(Stage::CliVersion);
+        }
+        let recorded = lines.lock().expect("lock lines").clone();
+        assert_eq!(recorded.len(), LIMIT);
+        assert!(recorded[0].starts_with("chat-stage 0 cli_version "));
+        assert!(recorded[LIMIT - 2].starts_with("chat-stage 2046 cli_version "));
+        assert_eq!(recorded[LIMIT - 1], OVERFLOW_MARKER);
+        assert_eq!(
+            recorded
+                .iter()
+                .filter(|l| l.as_str() == OVERFLOW_MARKER)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn concurrent_threads_receive_unique_sequences_and_single_overflow() {
+        let (recorder, lines) = captured_recorder(true, 32);
+        let mut handles = Vec::new();
+        for _ in 0..4 {
+            let rec = Arc::clone(&recorder);
+            handles.push(thread::spawn(move || {
+                for _ in 0..20 {
+                    let _span = rec.begin(Stage::DatabaseAudit);
+                }
+            }));
+        }
+        for handle in handles {
+            handle.join().expect("join thread");
+        }
+        let recorded = lines.lock().expect("lock lines").clone();
+        assert_eq!(recorded.len(), 32);
+        let overflow_count = recorded
+            .iter()
+            .filter(|line| line.as_str() == OVERFLOW_MARKER)
+            .count();
+        assert_eq!(overflow_count, 1);
+
+        let mut sequences = HashSet::new();
+        for line in recorded
+            .iter()
+            .filter(|line| line.as_str() != OVERFLOW_MARKER)
+        {
+            let parts: Vec<&str> = line.split(' ').collect();
+            assert_eq!(parts.len(), 5);
+            assert_eq!(parts[0], "chat-stage");
+            assert_eq!(parts[2], "database_audit");
+            let seq: usize = parts[1].parse().expect("sequence");
+            assert!(seq < 31);
+            assert!(sequences.insert(seq), "duplicate sequence {seq}");
+        }
+        assert_eq!(sequences.len(), 31);
+        assert_eq!(
+            format_span_line(7, Stage::FirstEvent, 12, 34),
+            "chat-stage 7 first_event 12 34"
+        );
     }
 }
