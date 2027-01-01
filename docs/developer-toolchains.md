@@ -39,6 +39,8 @@ retries work.
 `OPENCOVEN_CHAT_DEV_PORT` moves the dev server and the Tauri dev URL together for one
 `pnpm dev` or `pnpm app:dev` run, when another server holds 4173.
 
+Use a free port from 1024 through 65535, such as 4180. Avoid 4190 for WebKit. A server can bind it successfully while the webview cannot open the page.
+
 ## Conformance boundary notes (Phase 1 harness)
 
 Most of these notes describe the Phase 1 conformance harness and the unmounted SDK

@@ -46,7 +46,8 @@ export function portIsFree(port, host = '127.0.0.1') {
 }
 
 export function portInUseMessage(port) {
-  const next = port === DEFAULT_DEV_PORT ? DEFAULT_DEV_PORT + 7 : port + 1;
+  // Skip the separate preview port, WebKit's restricted 4190 and the end of the TCP range.
+  const next = port === DEFAULT_DEV_PORT || port === 65535 || port + 1 === 4190 ? 4180 : port + 1;
   return [
     `Port ${port} on 127.0.0.1 is already in use, so the dev server cannot start.`,
     'Another `pnpm dev` or `pnpm app:dev` (perhaps in another worktree) or an unrelated local server holds it;',

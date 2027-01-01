@@ -86,7 +86,8 @@ describe('dev server port', () => {
     });
     expect(result.status).toBe(1);
     expect(result.stderr).toBe(`${portInUseMessage(port)}\n`);
-    expect(result.stderr).toContain(`OPENCOVEN_CHAT_DEV_PORT=${port + 1} corepack pnpm app:dev`);
+    const next = [4173, 4189, 65535].includes(port) ? 4180 : port + 1;
+    expect(result.stderr).toContain(`OPENCOVEN_CHAT_DEV_PORT=${next} corepack pnpm app:dev`);
   });
 
   it('app:dev refuses an unusable OPENCOVEN_CHAT_DEV_PORT before starting anything', () => {
@@ -106,5 +107,13 @@ describe('dev server port', () => {
     const vite = readFileSync(resolve(projectRoot, 'vite.config.ts'), 'utf8');
     expect(vite).toContain("import { devPort } from './scripts/dev-port.mjs';");
     expect(vite).toContain('port: devPort(),');
+  });
+
+  it.each([4173, 65535, 4189])('suggests a usable alternative when %i is taken', (port) => {
+    const alternate = portInUseMessage(port).match(/OPENCOVEN_CHAT_DEV_PORT=(\d+)/)?.[1];
+    expect(alternate).toBeDefined();
+    const next = devPort({ OPENCOVEN_CHAT_DEV_PORT: alternate });
+    expect(next).not.toBe(port);
+    expect(next).toBe(4180);
   });
 });
