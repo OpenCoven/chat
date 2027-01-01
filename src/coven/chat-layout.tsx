@@ -100,7 +100,7 @@ import { isApplePlatform, SettingsDialog, type SettingsSection } from './setting
 import { SetupStep } from './setup-step';
 import { FamiliarSidebar } from './sidebar/familiar-sidebar';
 import { finishedRuns } from './sidebar/row-state';
-import { useReveal } from './sidebar/use-reveal';
+import { FOLDED_WIDTH, REVEAL_WIDTH, useReveal } from './sidebar/use-reveal';
 import { UpdatesPanel, useUpdateOffered } from './updates-panel';
 import { useNow } from './use-now';
 import { useViewportTier } from './viewport';
@@ -374,8 +374,6 @@ export function composerCopy(connected: boolean, familiarName?: string, anyFamil
 export const UNBUDGETED_TEXT = 'None: this chat started before Coven 0.5.1';
 
 export const RUNNING_PLACEHOLDER = 'Replying… (send when the reply ends · esc to stop)';
-/** The avatar rail's width with names revealed; chat-app.css's --coven-reveal-w. */
-const REVEAL_WIDTH = 272;
 const DRAFT_WAITS_NOTE = 'Your message stays here. You can send it when the reply ends.';
 
 /**
@@ -1143,7 +1141,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   const resizable = inspector && !inspectorOverlay;
   // The same widths the shell's CSS variables name below.
   // Off the compact tier the familiars are always the avatar rail; names reveal over the next layer.
-  const leftTrack = drawers ? 28 : sidebar ? REVEAL_WIDTH : 60;
+  const leftTrack = drawers ? 28 : sidebar ? REVEAL_WIDTH : FOLDED_WIDTH;
   const room = inspectorRoom(shellWidth, leftTrack);
   const inspectorWidth = settleInspectorWidth(previewWidth ?? preferences.inspectorWidth, room);
   const getInspectorDirection = useCallback(

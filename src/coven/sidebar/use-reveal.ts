@@ -1,5 +1,9 @@
 import { type PointerEvent, useEffect, useRef, useState } from 'react';
 
+/** The list's width with its names out: `--coven-reveal-w`. */
+export const REVEAL_WIDTH = 272;
+/** Its width folded to the avatars: `--coven-avatar-rail-w`. */
+export const FOLDED_WIDTH = 60;
 /** How long a mouse rests on the folded list before its names reveal. */
 export const PEEK_DELAY_MS = 120;
 /** How far the pointer must move from a press before resting re-reveals the list. */

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { declarations, px } from '../../test/css-rules';
+import { FOLDED_WIDTH, REVEAL_WIDTH } from './use-reveal';
 
 /** Guards for the sidebar's stylesheet, read as text. */
 
@@ -10,9 +11,11 @@ const sidebar = read('src/coven/sidebar/sidebar.css');
 const OFF = '.coven-chat:not([data-tier="compact"])';
 
 describe("the sidebar's styles", () => {
-  const avatarColumn = px(
-    declarations(read('src/coven/chat-app.css'), '.coven-chat').get('--coven-avatar-rail-w'),
-  );
+  it('reserve the widths the window does', () => {
+    const tokens = read('src/coven/chat-app.css');
+    expect(tokens).toContain(`--coven-reveal-w: ${REVEAL_WIDTH}px;`);
+    expect(tokens).toContain(`--coven-avatar-rail-w: ${FOLDED_WIDTH}px;`);
+  });
 
   it('load after the shell and the window, which they refine at equal weight', () => {
     const imports = [...read('src/coven/chat-layout.tsx').matchAll(/^import '(.+\.css)';$/gm)].map(
@@ -55,7 +58,7 @@ describe("the sidebar's styles", () => {
   });
 
   it('centres every avatar, the pin and the search glyph on the folded column', () => {
-    const centre = avatarColumn / 2;
+    const centre = FOLDED_WIDTH / 2;
     const scroll = declarations(sidebar, `${OFF} .fr-conv-scroll`);
     const row = declarations(sidebar, `${OFF} .coven-agent-row`);
     const face = declarations(sidebar, '.coven-agent-face');

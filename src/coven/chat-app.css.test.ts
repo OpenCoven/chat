@@ -158,16 +158,7 @@ describe('the composer surface', () => {
 
 describe('the layered left rail', () => {
   const rail = section('layered left rail');
-  const root = declarations(stylesheet, '.coven-chat');
-  const avatarColumn = px(root.get('--coven-avatar-rail-w'));
   const layered = declarations(rail, '.coven-chat');
-
-  it('reveals to the width the layout reserves when the list is pinned', () => {
-    const layout = readFileSync(resolve(process.cwd(), 'src/coven/chat-layout.tsx'), 'utf8');
-    const reveal = Number(/const REVEAL_WIDTH = (\d+);/.exec(layout)?.[1]);
-    expect(layered.get('--coven-reveal-w')).toBe(`${reveal}px`);
-    expect(avatarColumn).toBe(60);
-  });
 
   it('animates only what the compositor can, with no layout property in a transition', () => {
     const transitions = [...rail.matchAll(/transition:\s*([^;]+);/g)].map((m) => m[1] ?? '');
