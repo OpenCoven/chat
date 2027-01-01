@@ -194,7 +194,7 @@
   color: var(--text-muted);
   transition:
     color 160ms ease,
-    transform 240ms var(--coven-ease-spring);
+    rotate 240ms var(--coven-ease-spring);
 }
 
 .coven-rail-pin:hover .coven-rail-pin-state {
@@ -203,7 +203,8 @@
 
 .coven-rail-pin[aria-pressed="true"] .coven-rail-pin-state {
   color: var(--accent-presence);
-  transform: rotate(-45deg);
+  /* Not `transform`, which the fade-in below owns. */
+  rotate: -45deg;
 }
 
 .coven-sidebar-settings {

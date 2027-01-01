@@ -292,6 +292,19 @@ test('narrowing the window hands focus from the list to its tab', async ({ page 
   await expect(page.getByRole('button', { name: 'Show familiars', exact: true })).toBeFocused();
 });
 
+test('a pinned list shows it by the turn of its pin, not by colour alone', async ({ page }) => {
+  await open(page);
+  const turn = () =>
+    page.locator('.coven-rail-pin-state').evaluate((pin) => {
+      const box = new DOMMatrix(getComputedStyle(pin).transform);
+      const own = Number.parseFloat(getComputedStyle(pin).rotate) || 0;
+      return Math.round((Math.atan2(box.b, box.a) * 180) / Math.PI + own);
+    });
+  expect(await turn()).toBe(0);
+  await page.keyboard.press('ControlOrMeta+Backslash');
+  await expect.poll(turn).toBe(-45);
+});
+
 test('a drawer closed by clicking beside it hands focus to its tab', async ({ page }) => {
   await open(page, { width: 480, height: 520 });
   const tab = page.getByRole('button', { name: 'Show familiars', exact: true });
