@@ -247,6 +247,7 @@ test.skipIf(process.platform === 'win32')(
       shim(
         'lsof',
         `[ "$FAIL" != lsof ] || exit 1
+[ "$WARN" != lsof ] || echo "warning: output may be incomplete" >&2
 echo n/tmp
 case "$*" in
   *"-d cwd"*) exit 0;;
@@ -291,6 +292,14 @@ fi`,
         return { ...result.worktrees[1], reviews: result.branchReviews };
       };
       expect(run().verdict).toBe('removable');
+      expect(run({ WARN: 'lsof' })).toMatchObject({
+        facts: { inUse: null },
+        verdict: 'check',
+      });
+      expect(run({ WARN: 'lsof', OPEN_FILE: dir })).toMatchObject({
+        facts: { inUse: true },
+        verdict: 'keep',
+      });
       const partial = run({ WARN: 'status' });
       expect(partial).toMatchObject({ verdict: 'check', facts: { dirty: null } });
       expect(partial.reasons).toContain('Git status unavailable');

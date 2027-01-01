@@ -184,20 +184,21 @@ function prStateFor(repo, branch, head, open) {
   return exact.merged_at ? 'merged' : 'closed';
 }
 
-function processPaths() {
-  try {
-    // An installed rehearsal may still be running from here with its cwd elsewhere.
-    const paths = parseCwdList(
-      execFileSync('lsof', ['-nP', '-F', 'n'], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-        maxBuffer: 16 * 1024 * 1024,
-      }),
-    ).filter((path) => path.startsWith('/'));
-    return paths.length ? [...new Set(paths)] : null;
-  } catch {
-    return null;
-  }
+function inspectProcesses() {
+  // An installed rehearsal may still be running from here with its cwd elsewhere.
+  const result = spawnSync('lsof', ['-nP', '-F', 'n'], {
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  const paths = new Set(parseCwdList(result.stdout ?? '').filter((path) => path.startsWith('/')));
+  const complete = result.status === 0 && !result.error && !result.stderr && paths.size > 0;
+  return (checkout) => {
+    // Incomplete output can prove use but cannot establish the absence of consumers.
+    for (const path of paths) {
+      if (path === checkout || path.startsWith(`${checkout}/`)) return true;
+    }
+    return complete ? false : null;
+  };
 }
 
 function hasArtifacts(path) {
@@ -275,7 +276,7 @@ function audit({ root = process.cwd(), offline = false, idleDays = 3 } = {}) {
     'show',
     'refs/remotes/origin/main:docs/project-coordination.md',
   ]);
-  const paths = processPaths();
+  const inUse = inspectProcesses();
   const live = liveBranches(offline ? '' : repo);
   const now = Date.now();
   const rows = parseWorktreeList(git(root, ['worktree', 'list', '--porcelain', '-z'])).map(
@@ -286,9 +287,7 @@ function audit({ root = process.cwd(), offline = false, idleDays = 3 } = {}) {
         primary,
         missing,
         locked: worktree.locked,
-        inUse:
-          paths?.some((path) => path === worktree.path || path.startsWith(`${worktree.path}/`)) ??
-          null,
+        inUse: inUse(worktree.path),
         dirty: null,
         unpushed: null,
         merged: null,
