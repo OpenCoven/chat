@@ -3,7 +3,6 @@ import {
   memo,
   PureComponent,
   type DragEvent as ReactDragEvent,
-  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -102,10 +101,10 @@ import { isApplePlatform, SettingsDialog, type SettingsSection } from './setting
 import { SetupStep } from './setup-step';
 import { buildRoster, matchesFamiliar } from './sidebar/roster';
 import { finishedRuns, rowState } from './sidebar/row-state';
-import { useCurrentInView, useScrollEdges } from './sidebar/scroll-edges';
+import { SidebarContent } from './sidebar/sidebar-content';
 import { emptyReason, SidebarEmpty } from './sidebar/sidebar-empty';
 import { SidebarHeader } from './sidebar/sidebar-header';
-import { type RowActions, SidebarMenuItem } from './sidebar/sidebar-menu-item';
+import type { RowActions } from './sidebar/sidebar-menu-item';
 import { SidebarSearch } from './sidebar/sidebar-search';
 import { useReveal } from './sidebar/use-reveal';
 import { stepFrom, useRowFocus } from './sidebar/use-row-focus';
@@ -1783,11 +1782,18 @@ export function ChatLayout(props: ChatLayoutProps) {
   );
   const first = agents[0];
   const listRef = useRef<HTMLUListElement>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  useScrollEdges(scrollRef, agents.length);
-  // While a search is typed the list belongs to its first match, at the top.
-  useCurrentInView(scrollRef, agents.length && !query ? props.familiarId : '');
-  const rowIdPrefix = useId();
+  const rows = agents.map((item) => ({
+    item,
+    chat: heads.get(item.id),
+    state: rowState({
+      live: props.busy && item.id === runFamiliarId,
+      checking,
+      cancelling: props.cancelling,
+      asks: Boolean(props.approvals?.some((approval) => approval.familiarId === item.id)),
+      done: props.finished?.[item.id],
+    }),
+    draft: props.drafts?.[item.id]?.trim() ?? '',
+  }));
   // Cmd/Ctrl+[ and ] walk the list as it is shown: same filter, same order.
   useStepShortcut((direction) => {
     if (props.lifecycleBusy || !agents.length) return;
@@ -1953,41 +1959,15 @@ export function ChatLayout(props: ChatLayoutProps) {
                 first && !props.lifecycleBusy ? () => chooseFamiliar(first.id) : undefined
               }
             />
-            <div className="fr-conv-scroll" ref={scrollRef}>
-              {agents.length ? (
-                // WebKit drops the list role from a list drawn without bullets.
-                // biome-ignore lint/a11y/useSemanticElements: it is a ul already; the role is for WebKit.
-                // biome-ignore lint/a11y/noRedundantRoles: only redundant outside WebKit.
-                <ul role="list" className="fr-conv-list" aria-label="Familiars" ref={listRef}>
-                  {agents.map((item, index) => {
-                    const live = props.busy && item.id === runFamiliarId;
-                    const thread = heads.get(item.id);
-                    const state = rowState({
-                      live,
-                      checking,
-                      cancelling: props.cancelling,
-                      asks: Boolean(props.approvals?.some((a) => a.familiarId === item.id)),
-                      done: props.finished?.[item.id],
-                    });
-                    return (
-                      <SidebarMenuItem
-                        key={item.id}
-                        item={item}
-                        index={index}
-                        thread={thread}
-                        state={state}
-                        draft={props.drafts?.[item.id]?.trim() ?? ''}
-                        rowIdPrefix={rowIdPrefix}
-                        selected={item.id === props.familiarId}
-                        disabled={props.lifecycleBusy}
-                        now={!state && thread?.updatedAt ? now : 0}
-                        actions={rowActions}
-                      />
-                    );
-                  })}
-                </ul>
-              ) : null}
-              {!agents.length ? (
+            <SidebarContent
+              rows={rows}
+              current={props.familiarId}
+              settled={!query}
+              disabled={props.lifecycleBusy}
+              now={now}
+              listRef={listRef}
+              actions={rowActions}
+              empty={
                 <SidebarEmpty
                   reason={emptyReason({
                     connected: props.connected,
@@ -2001,8 +1981,8 @@ export function ChatLayout(props: ChatLayoutProps) {
                   onClearSearch={() => setQuery('')}
                   onRefresh={props.onRefresh}
                 />
-              ) : null}
-            </div>
+              }
+            />
           </div>
         </aside>
         {/* Outside the chat, so a run is still announced while a drawer makes the chat inert. */}
