@@ -42,6 +42,7 @@ afterEach(() => {
 function run(code: string, options: string[] = [], env: Record<string, string> = {}) {
   return spawnSync(process.execPath, [script, ...options, '--', process.execPath, '-e', code], {
     encoding: 'utf8',
+    cwd: realHome,
     env: { ...process.env, HOME: realHome, ...env },
   });
 }
@@ -324,5 +325,26 @@ describe('coven-scratch-homes', () => {
     });
     expect(result.status).toBe(2);
     expect(result.stderr).toContain('no command given');
+  });
+
+  test('keeps scratch paths absolute after changing directories under a relative temp root', () => {
+    mkdirSync(join(realHome, 'temp'));
+    mkdirSync(join(realHome, 'other'));
+    const result = run(
+      `const {existsSync} = require('node:fs');
+       const {isAbsolute} = require('node:path');
+       process.chdir('other');
+       for (const key of ['HOME','COVEN_HOME','COVEN_CODE_HOME']) {
+         if (!existsSync(process.env[key])) throw Error(key);
+       }
+       for (const key of ['XDG_CONFIG_HOME','XDG_CACHE_HOME','XDG_DATA_HOME','XDG_STATE_HOME']) {
+         if (!isAbsolute(process.env[key])) throw Error(key);
+       }
+       console.log(process.env.HOME);`,
+      [],
+      { TMPDIR: 'temp', TEMP: 'temp', TMP: 'temp' },
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(existsSync(result.stdout.trim())).toBe(false);
   });
 });

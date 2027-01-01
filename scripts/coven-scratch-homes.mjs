@@ -37,7 +37,7 @@ import {
   rmSync,
 } from 'node:fs';
 import { constants, homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 const engineChangedExitCode = 3;
 
@@ -167,7 +167,7 @@ if (args.length === 0) usage('no command given');
 const realHome = process.env.HOME || homedir();
 const before = snapshotEngine(realHome);
 
-const root = mkdtempSync(join(tmpdir(), 'coven-scratch-'));
+const root = mkdtempSync(resolve(tmpdir(), 'coven-scratch-'));
 const scratch = {
   HOME: join(root, 'home'),
   COVEN_HOME: join(root, 'coven'),
