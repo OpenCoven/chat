@@ -80,6 +80,21 @@ export function changelogLine(previous, tag) {
   return `**Full changelog:** [${previous}...${tag}](${COMPARE_URL}/${previous}...${tag})`;
 }
 
+const downloadPrefix = (tag) => `https://github.com/OpenCoven/chat/releases/download/${tag}/`;
+
+// Checking a set of URLs misses swapped destinations. A filename offered
+// to the reader must link to that same file, including the checksum list.
+function checkNamedDownloads(tag, markdown) {
+  const problems = [];
+  const named =
+    /\[(?:Download )?`?((?:Open)?Coven\.Chat(?:\.Demo)?_[^\]\s`]+|SHA256SUMS(?:\.txt)?)`?\]\(([^)\n]*)\)/g;
+  for (const [, name, url] of markdown.matchAll(named)) {
+    const expected = downloadPrefix(tag) + encodeURIComponent(name);
+    if (url !== expected) problems.push(`link ${name} to ${expected}`);
+  }
+  return problems;
+}
+
 /**
  * Problems with one release's notes, as sentences that say what to change.
  * `previous` is the tag it follows (null for the first public release).
@@ -114,6 +129,7 @@ export function checkNotes(tag, raw, { previous, index }) {
       problems.push(`an installer filename names version ${named}; this release is ${version}`);
     }
   }
+  problems.push(...checkNamedDownloads(tag, markdown));
   const placeholder = PLACEHOLDER.exec(markdown);
   if (placeholder) problems.push(`replace the placeholder "${placeholder[0]}"`);
   const comparisons = markdown.match(/\*\*Full changelog:\*\*/gi)?.length ?? 0;
@@ -186,7 +202,7 @@ export function checkReleaseNotes(root = process.cwd(), tag = undefined) {
 
 /** Verify the destinations GitHub will serve for this release's staged files. */
 export function checkAssetLinks(tag, markdown, assets) {
-  const prefix = `https://github.com/OpenCoven/chat/releases/download/${tag}/`;
+  const prefix = downloadPrefix(tag);
   const links = new Set(
     [
       ...markdown.matchAll(
@@ -195,7 +211,7 @@ export function checkAssetLinks(tag, markdown, assets) {
     ].map(([, url]) => url),
   );
   const published = new Set(assets.map((name) => prefix + encodeURIComponent(name)));
-  const problems = [];
+  const problems = checkNamedDownloads(tag, markdown);
   for (const url of links) {
     if (!published.has(url)) problems.push(`download link does not match a staged asset: ${url}`);
   }

@@ -235,3 +235,28 @@ test('requires a single, standalone comparison to the actual predecessor', () =>
     }),
   ).toEqual(['remove the Full changelog comparison from the first public release']);
 });
+
+describe('download destinations', () => {
+  const tag = 'v0.1.5';
+  const prefix = `https://github.com/OpenCoven/chat/releases/download/${tag}/`;
+  const arm = 'Coven.Chat_0.1.5_aarch64.dmg';
+  const intel = 'Coven.Chat_0.1.5_x64.dmg';
+
+  test('reports crossed links even when every staged asset is linked exactly once', () => {
+    const crossed = `[${arm}](${prefix}${intel}) [\`${intel}\`](${prefix}${arm})`;
+    expect(checkAssetLinks(tag, crossed, [arm, intel])).toEqual([
+      `link ${arm} to ${prefix}${arm}`,
+      `link ${intel} to ${prefix}${intel}`,
+    ]);
+    expect(
+      checkNotes(tag, ready(tag, null) + crossed, { previous: null, index: `[${tag}](${tag}.md)` }),
+    ).toContain(`link ${arm} to ${prefix}${arm}`);
+  });
+
+  test('flags a stale checksum link before staging', () => {
+    const stale = `[Download SHA256SUMS](${prefix.replace(tag, 'v0.1.4')}SHA256SUMS)`;
+    expect(
+      checkNotes(tag, ready(tag, null) + stale, { previous: null, index: `[${tag}](${tag}.md)` }),
+    ).toEqual([`link SHA256SUMS to ${prefix}SHA256SUMS`]);
+  });
+});
