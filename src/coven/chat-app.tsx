@@ -45,9 +45,9 @@ const MAX_HISTORY_DEPTH = 4;
 const APPROVAL_POLL_MS = 5000;
 type Navigation = { familiarId: string; sessionId: string; drafts: Record<string, string> };
 type LastRun = { ms: number; outcome: 'reply' | 'error' | 'stopped' | 'unfinished' };
-type Notice = string | { history: string };
+type Notice = string | { history: string } | { stop: string; runId: string };
 function clearHistoryError(current: Notice) {
-  return typeof current === 'string' ? current : '';
+  return typeof current !== 'string' && 'history' in current ? '' : current;
 }
 // A history read can report an archive after discovery. Only a refresh may
 // lift that restriction. Never replace a different head or its local archive.
@@ -189,7 +189,8 @@ export function ChatApp({
   // A reader can leave and return while a reply streams. Replacing the history
   // retires its read failure, even if another alert happens to use the same text.
   const [notice, setError] = useState<Notice>(saved.error);
-  const error = typeof notice === 'string' ? notice : notice.history;
+  const error =
+    typeof notice === 'string' ? notice : 'history' in notice ? notice.history : notice.stop;
   const [localBusy, setBusy] = useState(false);
   const [phoneRun, setPhoneRun] = useState<CompanionRunEvent | null>(null);
   const phoneRunRef = useRef<CompanionRunEvent | null>(null);
@@ -1321,6 +1322,9 @@ export function ChatApp({
     }
     const run = activeRun.current;
     if (!run || run.settled || run.cancelRequested) return;
+    setError((current) =>
+      typeof current !== 'string' && 'stop' in current && current.runId === run.id ? '' : current,
+    );
     run.cancelRequested = true;
     const life = lifetime.current;
     setCancelling(true);
@@ -1330,7 +1334,10 @@ export function ChatApp({
       if (lifetime.current === life && activeRun.current === run && !run.settled) {
         run.cancelRequested = false;
         setCancelling(false);
-        setError(errorText(failure));
+        setError({
+          stop: runtimeReason(failure, 'Could not stop the run. Coven gave no reason.'),
+          runId: run.id,
+        });
       }
     }
   }
@@ -1657,7 +1664,7 @@ export function ChatApp({
               }),
           }
         : {})}
-      {...(typeof notice !== 'string' && !busy
+      {...(typeof notice !== 'string' && 'history' in notice && !busy
         ? {
             onReloadChat: () => {
               setError('');

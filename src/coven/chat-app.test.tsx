@@ -425,6 +425,28 @@ describe('canonical familiar controller', () => {
     await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent('one'));
   });
 
+  it('allows Stop again after a cancellation rejection without details', async () => {
+    const api = runtime();
+    const pending = deferred<CovenRunResult>();
+    vi.mocked(api.send).mockReturnValueOnce(pending.promise);
+    vi.mocked(api.cancel).mockRejectedValueOnce(undefined);
+    await ready(api);
+    draft('work');
+    click('Send');
+    click('Stop');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled());
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Could not stop the run. Coven gave no reason.',
+    );
+    click('Stop');
+    expect(api.cancel).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(api.cancel).mock.calls[1]).toEqual(vi.mocked(api.cancel).mock.calls[0]);
+    await act(async () => pending.reject(new Error('')));
+    expect(screen.getByRole('alert')).toHaveTextContent('You stopped this run.');
+    expect(screen.getByRole('textbox')).toHaveValue('work');
+    expect(api.send).toHaveBeenCalledOnce();
+  });
+
   it('does not offer a duplicate retry when a confirmed result beats Stop', async () => {
     const api = runtime();
     const response = deferred<CovenRunResult>();
