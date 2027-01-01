@@ -68,16 +68,24 @@ export function syncPins(m, write = false) {
     ['engine', 'src-tauri/src/setup.rs', 'ENGINE_VERSION', m.engine.chatMinimum],
   ]) {
     const source = read(path);
-    const declaration = new RegExp(`const ${constant}: &str = "[^"]+";`);
-    assert.match(source, declaration);
-    let next = source.replace(declaration, `const ${constant}: &str = "${version}";`);
+    const declaration = new RegExp(
+      `^(pub\\(crate\\) )?const ${constant}: &str = "[^"\\r\\n]+";`,
+      'gm',
+    );
+    assert.equal(
+      [...source.matchAll(declaration)].length,
+      1,
+      `Expected one ${constant} in ${path}`,
+    );
+    let next = source.replace(declaration, `$1const ${constant}: &str = "${version}";`);
     for (const target of targets) {
       const [os, arch] = target.split('-');
       const row = m.targets[target][kind];
       const start = `("${os}", "${arch}") => `;
-      const offset = next.indexOf(start);
-      assert.ok(offset >= 0, target);
-      const rest = next.slice(offset + start.length);
+      const arms = [...next.matchAll(new RegExp(`^[ \\t]*${RegExp.escape(start)}`, 'gm'))];
+      assert.equal(arms.length, 1, `Expected one ${target} pin in ${path}`);
+      const offset = arms[0].index + arms[0][0].length;
+      const rest = next.slice(offset);
       const pattern =
         kind === 'cli'
           ? /^Some\(release\(\s*"[^"]+",\s*"[a-f0-9]{64}",\s*[\d_]+,/
@@ -87,7 +95,7 @@ export function syncPins(m, write = false) {
         kind === 'cli'
           ? `Some(release(\n            "${row.asset}",\n            "${row.sha256}",\n            ${row.size.toLocaleString('en-US').replaceAll(',', '_')},`
           : `{\n            Some("${row.sha256}")`;
-      next = next.slice(0, offset + start.length) + rest.replace(pattern, pin);
+      next = next.slice(0, offset) + rest.replace(pattern, pin);
     }
     if (write) {
       if (next !== source) changes.push({ path, next, source });

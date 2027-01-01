@@ -269,3 +269,22 @@ test('a malformed second installer leaves the stale first installer intact', (t)
   assert.match(result.stderr, /ENGINE_VERSION/);
   assert.equal(readFileSync(cli, 'utf8'), stale);
 });
+
+test('comments cannot mask stale constants and duplicate target arms block writes', (t) => {
+  const root = checkout(t);
+  const path = join(root, 'src-tauri/src/setup.rs');
+  const source = readFileSync(path, 'utf8');
+  const declaration = `const ENGINE_VERSION: &str = "${policy.engine.chatMinimum}";`;
+  const comment = `// ${declaration}\n`;
+  const stale = source.replace(declaration, 'const ENGINE_VERSION: &str = "0.0.0";');
+  writeFileSync(path, comment + stale);
+  const result = refresh(root);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(path, 'utf8'), comment + source);
+  for (const extra of [declaration, '        ("macos", "aarch64") => None,']) {
+    const ambiguous = `${stale}\n${extra}\n`;
+    writeFileSync(path, ambiguous);
+    assert.equal(refresh(root).status, 1);
+    assert.equal(readFileSync(path, 'utf8'), ambiguous);
+  }
+});
