@@ -478,3 +478,31 @@ test('keeps an inspected input open when a second call creates a group', () => {
   rerender(<ToolActivity rows={[first, second, { id: 'c', name: 'Read', args: 'three' }]} />);
   expect(screen.getByText('first input')).not.toBeVisible();
 });
+
+test('keeps the inspected row readable across the earlier calls boundary', () => {
+  const rows = Array.from({ length: 12 }, (_, i) => ({
+    id: String(i),
+    name: 'Read',
+    args: String(i),
+    raw: `input ${i}`,
+  }));
+  const { rerender } = render(<ToolActivity rows={rows.slice(0, 10)} />, ungrouped);
+  fireEvent.click(screen.getByText('4'));
+  rerender(<ToolActivity rows={rows.slice(0, 11)} />);
+  expect(screen.getByText('input 4')).toBeVisible();
+  expect(screen.getByText('input 3')).not.toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Show 5 earlier tool calls' }));
+  rerender(<ToolActivity rows={rows} />);
+  expect(screen.getByText('input 4')).not.toBeVisible();
+});
+
+test('a new input at the same transcript position starts closed', () => {
+  const row = { id: '1', name: 'Read', args: 'alpha' };
+  const { rerender } = render(<ToolActivity rows={[row]} />);
+  const trigger = () => screen.getByRole('button', { name: 'Read tool arguments: Read' });
+  fireEvent.click(trigger());
+  rerender(<ToolActivity rows={[{ ...row, result: 'done' }]} />);
+  expect(trigger()).toHaveAttribute('aria-expanded', 'true');
+  rerender(<ToolActivity rows={[{ ...row, args: 'beta' }]} />);
+  expect(trigger()).toHaveAttribute('aria-expanded', 'false');
+});

@@ -234,7 +234,9 @@ export const ToolActivity = memo(function ToolActivity({ rows }: { rows: readonl
 });
 
 function callKey(row: ToolRow, index: number) {
-  return row.id === undefined ? `position:${index}:${row.name}:${row.args}` : `id:${row.id}`;
+  // Structured ids are positions in the transcript and may be reused. A
+  // result can arrive later without changing which input the reader opened.
+  return JSON.stringify([row.id ?? index, row.name, row.args]);
 }
 
 type ToggleCall = (key: string, next: boolean) => void;
@@ -331,6 +333,19 @@ const ToolRows = memo(function ToolRows({
     return () => node.removeEventListener(REVEAL_EVENT, reveal);
   }, [folds]);
   const first = folds ? rows.length - TOOL_FOLD_KEEP : 0;
+  // Reveal only calls that just moved behind the fold. A reader's explicit
+  // collapse stands when a later, unopened call moves there too.
+  const [previousFirst, setPreviousFirst] = useState(0);
+  if (first !== previousFirst) {
+    setPreviousFirst(first);
+    for (let index = previousFirst; index < first; index++) {
+      const row = rows[index];
+      if (row && expanded.has(callKey(row, index))) {
+        setOpen(true);
+        break;
+      }
+    }
+  }
   const hiddenFailed = rows.slice(0, first).filter((row) => row.isError).length;
   return (
     <ul className="coven-tools" aria-label="Tool activity">
