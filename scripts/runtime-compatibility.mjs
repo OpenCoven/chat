@@ -151,9 +151,14 @@ export function verifyDistribution(m, channel, version) {
 }
 
 if (import.meta.main) {
+  const flags = process.argv.slice(2);
+  if (flags.some((arg) => arg !== '--live' && arg !== '--write')) {
+    console.error('Usage: node scripts/runtime-compatibility.mjs [--write] [--live]');
+    process.exit(2);
+  }
   const m = JSON.parse(read('runtime-compatibility.json'));
-  syncPins(m, process.argv.includes('--write'));
-  if (process.argv.includes('--live')) {
+  syncPins(m, flags.includes('--write'));
+  if (flags.includes('--live')) {
     const release = (repo, ref) =>
       JSON.parse(
         execFileSync('gh', ['api', `repos/OpenCoven/${repo}/releases/${ref}`], {
@@ -194,6 +199,6 @@ if (import.meta.main) {
     }
   }
   console.log(
-    `Chat ${m.chat} / Coven ${m.recommended} / engine ${m.engine.chatMinimum} pins agree.`,
+    `${flags.includes('--live') ? 'Live' : 'Offline'} check: Chat ${m.chat} / Coven ${m.recommended} / engine ${m.engine.chatMinimum} pins agree.`,
   );
 }

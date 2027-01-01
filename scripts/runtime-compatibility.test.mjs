@@ -159,3 +159,25 @@ test('a pin refresh changes only the checkout containing the invoked script', (t
   assert.equal(readFileSync(join(other, path), 'utf8'), stale);
   assert.equal(readFileSync(join(owner, path), 'utf8'), original);
 });
+
+test('a misspelled live check cannot pass offline or refresh pins', (t) => {
+  const root = checkout(t);
+  const target = join(root, 'src-tauri/src/coven_install.rs');
+  const original = readFileSync(target, 'utf8');
+  const stale = original.replace(
+    `COVEN_VERSION: &str = "${policy.recommended}"`,
+    'COVEN_VERSION: &str = "0.0.0"',
+  );
+  writeFileSync(target, stale);
+  for (const flag of ['--liv', '--live=false', 'live']) {
+    const result = spawnSync(
+      process.execPath,
+      ['scripts/runtime-compatibility.mjs', '--write', flag],
+      { cwd: root, encoding: 'utf8' },
+    );
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /Usage: .*--live/);
+    assert.equal(result.stdout, '');
+    assert.equal(readFileSync(target, 'utf8'), stale);
+  }
+});
