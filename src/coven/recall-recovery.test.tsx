@@ -147,3 +147,28 @@ it('keeps an interrupted index visible when groups still load', async () => {
   expect(actions).toContain('groups');
   expect(screen.getByRole('alert')).toHaveTextContent('Index interrupted');
 });
+
+it('keeps one retry in flight while confirming a saved memory', async () => {
+  let reads = 0;
+  const refresh = deferred();
+  const actions = await mount((action) => {
+    if (action !== 'search') return;
+    if (++reads === 2) throw Error('Results unavailable');
+    if (reads > 2) return refresh.promise.then(() => page);
+  });
+  fireEvent.click(button('Memory and context'));
+  fireEvent.click(button('Pin memory'));
+  await settle();
+  await settle();
+  expect(screen.getByRole('alert')).toHaveTextContent('Results unavailable');
+  fireEvent.click(button('Retry Recall'));
+  await settle();
+  const retry = screen.queryByRole('button', { name: 'Retry Recall' });
+  if (retry) fireEvent.click(retry);
+  await settle();
+  expect(reads).toBe(3);
+  refresh.resolve(indexed);
+  await settle();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(actions.filter((action) => action === 'remember')).toHaveLength(1);
+});

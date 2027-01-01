@@ -1252,7 +1252,10 @@ export function Recall({
           action={
             <FamButton
               size="sm"
+              aria-disabled={(!error && pending) || undefined}
               onClick={() => {
+                if (!error && pending) return;
+                setPending(true);
                 if (!error && page?.hits.some((row) => row.awaitingMemory)) setTick((x) => x + 1);
                 else retryIndex(false);
               }}
