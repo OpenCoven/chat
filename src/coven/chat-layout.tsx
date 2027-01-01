@@ -266,7 +266,9 @@ function useFocusReturn(
     wasOpen.current = open;
     if (!closed) return;
     const active = document.activeElement;
-    const lost = !active || active === document.body || Boolean(panel.current?.contains(active));
+    // A drawer that closed because the window widened is still there, as a column.
+    const gone = panel.current?.getAttribute('aria-hidden') === 'true';
+    const lost = !active || active === document.body || (gone && panel.current?.contains(active));
     if (!lost) return;
     // WebKit doesn't focus a button that is clicked, so the recorded opener can be the page.
     const known = opener.current?.isConnected && opener.current !== document.body;

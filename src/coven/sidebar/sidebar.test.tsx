@@ -168,6 +168,19 @@ describe('a window that narrows', () => {
   });
 });
 
+describe('a window that widens', () => {
+  it('leaves focus in the search, which is still on screen', () => {
+    const resize = resizable(600);
+    render(<ChatLayout {...props()} />);
+    screen.getByRole('textbox', { name: 'Message Astra' }).focus();
+    fireEvent.keyDown(window, { key: 'k', code: 'KeyK', metaKey: true });
+    fireEvent.change(search(), { target: { value: 'br' } });
+    resize(1440);
+    expect(search()).toHaveFocus();
+    expect(search()).toHaveValue('br');
+  });
+});
+
 describe('a search', () => {
   const type = (value: string) => fireEvent.change(search(), { target: { value } });
 
