@@ -516,7 +516,9 @@ export function Recall({
   const [progress, setProgress] = useState('Preparing history…');
   const [partialHistory, setPartialHistory] = useState(false);
   const [saveError, setSaveError] = useState({ key: '', text: '' });
-  const [error, setError] = useState('');
+  const [loadError, setError] = useState('');
+  const [groupsError, setGroupsError] = useState('');
+  const error = loadError || groupsError;
   const [page, setPage] = useState<Page>();
   // A new search is on its way: the last results stay, dimmed, until it lands.
   const [pending, setPending] = useState(false);
@@ -604,6 +606,7 @@ export function Recall({
       let n = 0;
       setPartialHistory(false);
       setError('');
+      setGroupsError('');
       setProgress(retry ? 'Checking saved chats…' : 'Preparing history…');
       do {
         const action = rebuild.current ? 'rebuild' : 'step';
@@ -637,10 +640,12 @@ export function Recall({
     let cancelled = false;
     void recall<Groups>({ familiar, head }, 'groups')
       .then((result) => {
-        if (!cancelled) setGroups(result);
+        if (cancelled) return;
+        setGroups(result);
+        setGroupsError('');
       })
       .catch((e) => {
-        if (!cancelled) setError(String(e));
+        if (!cancelled) setGroupsError(String(e));
       });
     return () => {
       cancelled = true;

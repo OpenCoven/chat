@@ -121,3 +121,29 @@ it.each(['rebuild', 'step'])(
     expect(screen.queryByRole('alert')).toBeNull();
   },
 );
+
+it('retires a failed group read when a memory write refreshes groups', async () => {
+  let groups = 0;
+  await mount((action) => {
+    if (action === 'groups' && ++groups === 1) throw Error('Groups unavailable');
+  });
+  expect(screen.getByRole('alert')).toHaveTextContent('Groups unavailable');
+  fireEvent.click(button('Memory and context'));
+  fireEvent.click(button('Pin memory'));
+  await settle();
+  await settle();
+  expect(groups).toBe(2);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('keeps an interrupted index visible when groups still load', async () => {
+  let steps = 0;
+  const actions = await mount((action) => {
+    if (action !== 'step') return;
+    if (++steps === 1) return { more: true, partial: false };
+    throw Error('Index interrupted');
+  });
+  await settle();
+  expect(actions).toContain('groups');
+  expect(screen.getByRole('alert')).toHaveTextContent('Index interrupted');
+});
