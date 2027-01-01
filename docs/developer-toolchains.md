@@ -13,7 +13,7 @@ retries work.
 | React | `19.2.8` |
 | React DOM | `19.2.8` |
 | TypeScript | `6.0.3` |
-| Vite | `8.2.4` |
+| Vite | `8.2.6` |
 | Vitest | `4.1.12` |
 | Testing Library React | `16.3.2` |
 | Testing Library jest-dom | `7.0.1` |
