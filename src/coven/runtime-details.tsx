@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { FamButton } from '../design/familiars-ui';
 import { canUseTauriCommands } from '../lib/desktop-host';
 import { CopyButton } from './copy-button';
@@ -29,6 +29,27 @@ export function RuntimeDetails({ label, hint }: Readonly<{ label?: string; hint?
   const [details, setDetails] = useState<Details | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const result = useRef<HTMLDivElement>(null);
+  const start = useRef<{ focus: Element | null; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const panel = button.current?.closest('.coven-settings-scroll');
+    if (!panel) return;
+    if (busy) {
+      start.current = { focus: document.activeElement, top: panel.scrollTop };
+      return;
+    }
+    // Reveal daemon advice below the selected version only if the reader stayed here.
+    const origin = start.current;
+    start.current = null;
+    if (
+      details?.support.daemonCheck === 'blocked' &&
+      origin?.focus === document.activeElement &&
+      origin.top === panel.scrollTop
+    ) {
+      result.current?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [busy, details]);
   if (!canUseTauriCommands()) return null;
   async function check() {
     // Leave the button focusable for retry while rejecting repeated activations.
@@ -56,6 +77,7 @@ export function RuntimeDetails({ label, hint }: Readonly<{ label?: string; hint?
         </div>
       ) : null}
       <FamButton
+        ref={button}
         busy={busy}
         aria-disabled={busy || undefined}
         aria-busy={busy || undefined}
@@ -69,7 +91,7 @@ export function RuntimeDetails({ label, hint }: Readonly<{ label?: string; hint?
         </div>
       ) : null}
       {info ? (
-        <div className="coven-runtime-found">
+        <div className="coven-runtime-found" ref={result}>
           <p>
             {info.state === 'qualified'
               ? `Chat selected ${info.cli} (${info.source}).`
