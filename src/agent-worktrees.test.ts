@@ -158,6 +158,49 @@ describe('worktree audit', () => {
 });
 
 describe('retirement inventory', () => {
+  test('protects a primary checkout with a separate Git directory and limits the inventory to its own tree', () => {
+    const base = mkdtempSync(join(tmpdir(), 'chat-separated-'));
+    onTestFinished(() => rmSync(base, { recursive: true, force: true }));
+    const root = join(base, 'source');
+    const metadata = join(base, 'admin.git');
+    const linked = join(base, 'linked');
+    const git = (...args: string[]) =>
+      execFileSync(
+        'git',
+        ['-c', 'user.name=Audit', '-c', 'user.email=audit@example.org', ...args],
+        {
+          cwd: base,
+          encoding: 'utf8',
+        },
+      ).trim();
+    git('init', '-q', '-b', 'main', '--separate-git-dir', metadata, root);
+    git('-C', root, 'commit', '--no-gpg-sign', '--allow-empty', '-qm', 'base');
+    git('-C', root, 'worktree', 'add', '-q', '-b', 'linked', linked);
+    const primary = git('-C', root, 'rev-parse', '--show-toplevel');
+    const local = join(primary, '.worktrees', 'local');
+    mkdirSync(join(local, '.git'), { recursive: true });
+    mkdirSync(join(base, '.worktrees', 'other', '.git'), { recursive: true });
+    const run = (cwd: string) =>
+      JSON.parse(
+        execFileSync(
+          process.execPath,
+          [
+            join(process.cwd(), 'scripts/agent-worktrees.mjs'),
+            '--offline',
+            '--json',
+            '--inventory',
+          ],
+          { cwd, encoding: 'utf8' },
+        ),
+      );
+    const direct = run(root);
+    expect(direct.worktrees[0]).toMatchObject({ path: primary, verdict: 'primary' });
+    expect(direct.unregistered).toEqual([local]);
+    const indirect = run(linked);
+    expect(indirect.worktrees[0].verdict).toBe('primary');
+    expect(indirect.unregistered).toBeNull();
+  }, 30000);
+
   test('finds disconnected paths and unoccupied merged branches from a linked checkout', () => {
     const root = mkdtempSync(join(tmpdir(), 'chat-audit-'));
     const script = join(process.cwd(), 'scripts/agent-worktrees.mjs');
