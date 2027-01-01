@@ -179,6 +179,7 @@ function AttachmentPeek({
 }>) {
   const titleId = useId();
   const descriptionId = useId();
+  const locationId = useId();
   const [text, setText] = useState(initialText);
   const [request, setRequest] = useState(() => ({ read }));
   const [failed, setFailed] = useState(initialText === undefined && !read);
@@ -293,7 +294,12 @@ function AttachmentPeek({
                 // biome-ignore lint/suspicious/noArrayIndexKey: immutable file lines are identified by position
                 key={index}
                 {...(target?.line === offset + index + 1
-                  ? { ref: destination, tabIndex: -1, 'aria-current': 'location' as const }
+                  ? {
+                      ref: destination,
+                      tabIndex: -1,
+                      'aria-current': 'location' as const,
+                      'aria-describedby': locationId,
+                    }
                   : {})}
               >
                 {line || ' '}
@@ -323,6 +329,11 @@ function AttachmentPeek({
           </>
         )}
       </section>
+      {target && (
+        <span hidden id={locationId}>
+          Line {target.line} of {total}
+        </span>
+      )}
       {total > PAGE_SIZE && (
         <DialogFooter
           divided

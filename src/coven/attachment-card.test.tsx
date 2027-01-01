@@ -111,8 +111,10 @@ describe('line navigation', () => {
     expect(page.children).toHaveLength(2);
     expect(page.children[0]).toHaveFocus();
     expect(page.children[0]).toHaveAttribute('aria-current', 'location');
+    expect(page.children[0]).toHaveAccessibleDescription('Line 501 of 502');
     go('502');
     expect(preview.getByText('final')).toHaveFocus();
+    expect(preview.getByText('final')).toHaveAccessibleDescription('Line 502 of 502');
     go('502');
     expect(preview.getByText('final')).toHaveFocus();
     fireEvent.click(preview.getByRole('button', { name: 'Previous' }));

@@ -51,6 +51,7 @@ test('jump to a line in both the draft and the saved attachment', async ({ page,
   await field.fill('8777');
   await dialog.getByRole('button', { name: 'Go', exact: true }).click();
   await expect(line).toBeFocused();
+  await expect(line).toHaveAccessibleDescription('Line 8777 of 12008');
   await expect(line).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => window.__covenFixture.calls)).toContain(
     'coven_runtime_read_attachment',
