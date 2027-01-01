@@ -436,6 +436,36 @@ describe('grouped tool calls', () => {
     expect(screen.getByRole('button', { name: 'Read tool arguments: Read' })).toBeVisible();
   });
 
+  test('names each concurrent tool on the collapsed summary', () => {
+    render(
+      <ToolActivity
+        rows={[
+          { name: 'Read', args: 'a', running: true },
+          { name: 'Bash', args: 'pwd', running: true },
+        ]}
+      />,
+    );
+    expect(screen.getByRole('button', { name: /Running Read, Bash/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+  });
+
+  test('bounds announced names for a long batch of concurrent calls', () => {
+    render(
+      <ToolActivity
+        rows={['Read', 'Read', 'Bash', 'Edit', 'Grep'].map((name) => ({
+          name,
+          args: '',
+          running: true,
+        }))}
+      />,
+    );
+    expect(
+      screen.getByRole('button', { name: /Running Read, Read, Bash and 2 more/ }),
+    ).toBeInTheDocument();
+  });
+
   test('name the live call on the folded line', () => {
     render(<ToolActivity rows={[lint, { name: 'Grep', args: 'TODO', running: true }]} />);
     expect(screen.getByRole('button', { name: /Running Grep/ })).toBeInTheDocument();

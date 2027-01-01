@@ -188,10 +188,12 @@ export const ToolActivity = memo(function ToolActivity({ rows }: { rows: readonl
   }, [grouped]);
   if (!grouped) return <ToolRows rows={rows} />;
   const failed = rows.filter((row) => row.isError).length;
-  const running = rows.find((row) => row.running);
   const names = (live: boolean) =>
     rows.filter((row) => Boolean(row.running) === live).map((row) => toolLabel(row.name));
-  const summary = toolGroupSummary(names(false), names(true));
+  const active = names(true);
+  const summary = toolGroupSummary(names(false), active);
+  const running =
+    active.slice(0, 3).join(', ') + (active.length > 3 ? ` and ${active.length - 3} more` : '');
   return (
     <div
       ref={group}
@@ -209,9 +211,7 @@ export const ToolActivity = memo(function ToolActivity({ rows }: { rows: readonl
         trailing={
           <>
             {/* On screen the live row under the thread names it; aloud, this line does. */}
-            {running ? (
-              <span className="coven-sr-only">Running {toolLabel(running.name)}</span>
-            ) : null}
+            {running ? <span className="coven-sr-only">Running {running}</span> : null}
             {failed ? <span className="coven-tool-state">{failed} failed</span> : null}
           </>
         }
