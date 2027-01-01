@@ -2,7 +2,21 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
-import playwrightConfig from '../playwright.config';
+import { vi } from 'vitest';
+
+async function previewConfig(port?: string) {
+  // The config reads the port once at module evaluation.
+  vi.resetModules();
+  vi.stubEnv('COVEN_E2E_PORT', port);
+  try {
+    return (await import('../playwright.config')).default;
+  } finally {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  }
+}
+
+const playwrightConfig = await previewConfig();
 
 type CapabilityFile = {
   $schema?: string;
@@ -1006,6 +1020,17 @@ describe('Phase 1 specification guards', () => {
     expect(buildScript).toContain('OPENCOVEN_APP_IDENTIFIER');
     expect(metadata).toContain('env!("OPENCOVEN_PRODUCT_NAME")');
     expect(metadata).toContain('env!("OPENCOVEN_APP_IDENTIFIER")');
+  });
+
+  it('uses the selected worktree port for both the fresh server and browser', async () => {
+    const config = await previewConfig('4421');
+    expect(config.use?.baseURL).toBe('http://127.0.0.1:4421');
+    expect(config.webServer).toMatchObject({
+      url: 'http://127.0.0.1:4421',
+      reuseExistingServer: false,
+      command:
+        'corepack pnpm build && corepack pnpm exec vite preview --host 127.0.0.1 --port 4421 --strictPort',
+    });
   });
 
   it('pins Playwright to a dedicated fresh preview server', () => {
