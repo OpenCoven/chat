@@ -106,6 +106,7 @@ import { buildRoster, matchesFamiliar } from './sidebar/roster';
 import { finishedRuns, rowState } from './sidebar/row-state';
 import { useCurrentInView, useScrollEdges } from './sidebar/scroll-edges';
 import { emptyReason, SidebarEmpty } from './sidebar/sidebar-empty';
+import { SidebarHeader } from './sidebar/sidebar-header';
 import { type RowActions, SidebarMenuItem } from './sidebar/sidebar-menu-item';
 import { useReveal } from './sidebar/use-reveal';
 import { UpdatesPanel, useUpdateOffered } from './updates-panel';
@@ -1950,60 +1951,14 @@ export function ChatLayout(props: ChatLayoutProps) {
           {...reveal.handlers}
         >
           <div className="fr-sidebar-inner">
-            <div className="coven-sidebar-heading">
-              {drawers ? (
-                <RowButton
-                  className="fr-rail-toggle"
-                  aria-label="Hide familiars"
-                  aria-keyshortcuts={LEFT_RAIL_SHORTCUT}
-                  title={LEFT_RAIL_HINT}
-                  onClick={() => setSidebar(false)}
-                >
-                  <span className="fr-rail-toggle-label">Familiars</span>
-                  <Icon name="sidebar-simple" size={15} />
-                </RowButton>
-              ) : (
-                // Off the compact tier the list folds to its avatars and its
-                // names reveal on hover or focus; this pins them open, pushing
-                // the panels over instead of covering them.
-                <RowButton
-                  className="fr-rail-toggle coven-rail-pin"
-                  aria-label={`${sidebar ? 'Unpin' : 'Pin'} familiars${finishedRuns(pendingRuns)}`}
-                  aria-pressed={sidebar}
-                  aria-keyshortcuts={LEFT_RAIL_SHORTCUT}
-                  title={LEFT_RAIL_HINT}
-                  data-opens="sidebar"
-                  onClick={() => setSidebar(!sidebar)}
-                >
-                  <span className="coven-rail-pin-icon">
-                    <Icon name="sidebar-simple" size={17} />
-                    {pendingRuns ? (
-                      <span className="coven-rail-pin-dot" aria-hidden="true" />
-                    ) : null}
-                  </span>
-                  <span className="fr-rail-toggle-label">Familiars</span>
-                  <span className="coven-rail-pin-state" aria-hidden="true">
-                    <Icon name="push-pin" size={14} />
-                  </span>
-                </RowButton>
-              )}
-              <FamIconButton
-                icon="sliders-horizontal"
-                size="sm"
-                label={updateOffered ? 'Settings, update available' : 'Settings'}
-                title={SETTINGS_HINT}
-                aria-keyshortcuts={SETTINGS_SHORTCUT}
-                aria-haspopup="dialog"
-                className={
-                  updateOffered
-                    ? 'coven-sidebar-settings coven-sidebar-settings--update'
-                    : 'coven-sidebar-settings'
-                }
-                onClick={(event) =>
-                  openSettings(updateOffered ? 'about' : 'general', event.currentTarget)
-                }
-              />
-            </div>
+            <SidebarHeader
+              drawer={drawers}
+              open={sidebar}
+              pendingRuns={pendingRuns}
+              updateOffered={updateOffered}
+              onOpenChange={setSidebar}
+              onOpenSettings={openSettings}
+            />
             <SearchField
               className="coven-agent-search"
               ref={searchRef}
