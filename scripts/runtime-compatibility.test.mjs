@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -287,4 +295,41 @@ test('comments cannot mask stale constants and duplicate target arms block write
     assert.equal(refresh(root).status, 1);
     assert.equal(readFileSync(path, 'utf8'), ambiguous);
   }
+});
+
+test('a failed engine replacement restores the CLI and leaves both originals available', (t) => {
+  const root = checkout(t);
+  const files = ['coven_install.rs', 'setup.rs'].map((name) => join(root, 'src-tauri/src', name));
+  const originals = files.map((file, index) => {
+    const version = index ? policy.engine.chatMinimum : policy.recommended;
+    const stale = readFileSync(file, 'utf8').replace(`&str = "${version}"`, '&str = "0.0.0"');
+    writeFileSync(file, stale);
+    return stale;
+  });
+  const preload = join(root, 'deny.cjs');
+  writeFileSync(
+    preload,
+    `
+    const fs = require('node:fs');
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      if (String(to).endsWith('setup.rs')) throw new Error('fixture replacement denied');
+      rename(from, to);
+    };
+    require('node:module').syncBuiltinESMExports();
+  `,
+  );
+  const result = spawnSync(
+    process.execPath,
+    ['--require', preload, 'scripts/runtime-compatibility.mjs', '--write'],
+    { cwd: root, encoding: 'utf8', timeout: 10000 },
+  );
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /fixture replacement denied/);
+  assert.deepEqual(
+    files.map((file) => readFileSync(file, 'utf8')),
+    originals,
+  );
+  assert.deepEqual(readdirSync(dirname(files[0])).sort(), ['coven_install.rs', 'setup.rs']);
+  assert.equal(refresh(root).status, 0);
 });

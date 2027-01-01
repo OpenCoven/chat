@@ -1,7 +1,8 @@
 // Offline by default. Only --live consults GitHub. Never promote an untested release.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { stableTriple } from './runtime-compatibility-versions.mjs';
 
 // Use the policy and both installers beside this script, even from a sibling worktree.
@@ -105,7 +106,47 @@ export function syncPins(m, write = false) {
         `Stale pins in ${path}. Run node scripts/runtime-compatibility.mjs --write`,
       );
   }
-  for (const { path, next } of changes) writeFileSync(local(path), next);
+  replacePins(changes);
+}
+
+// Both installers share a directory, so each rename stays on one filesystem.
+// This recovers ordinary I/O errors. A process kill between renames can still
+// leave a mixed pair, with the originals in the staging directory.
+function replacePins(changes) {
+  if (!changes.length) return;
+  const directory = mkdtempSync(local('src-tauri/src/.pin-refresh-'));
+  const installed = [];
+  let retain = false;
+  try {
+    const staged = changes.map(({ path, source, next }) => {
+      const destination = local(path);
+      const mode = lstatSync(destination).mode & 0o777;
+      const backup = join(directory, basename(path));
+      const candidate = `${backup}.next`;
+      writeFileSync(backup, source, { mode });
+      writeFileSync(candidate, next, { mode });
+      return { destination, candidate, backup, source };
+    });
+    for (const row of staged) {
+      assert.equal(
+        readFileSync(row.destination, 'utf8'),
+        row.source,
+        `Changed during refresh: ${row.destination}`,
+      );
+      renameSync(row.candidate, row.destination);
+      installed.push(row);
+    }
+  } catch (error) {
+    try {
+      for (const row of installed.reverse()) renameSync(row.backup, row.destination);
+    } catch (rollback) {
+      retain = true;
+      throw new AggregateError([error, rollback], `Restore installer backups from ${directory}`);
+    }
+    throw error;
+  } finally {
+    if (!retain) rmSync(directory, { recursive: true, force: true });
+  }
 }
 
 export function verifyRelease(m, kind, release) {
