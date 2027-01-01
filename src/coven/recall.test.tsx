@@ -273,6 +273,7 @@ it.each(['resolved', 'rejected'])(
     const open = await showRecall((q) => (q.action === 'window' ? pending.promise : undefined));
     fireEvent.click(button(/Original decision/));
     change(screen.getByRole('searchbox'), 'other');
+    expect(screen.queryByText('Opening exchange…')).toBeNull();
     if (state === 'resolved')
       pending.resolve({
         events: [
@@ -286,6 +287,46 @@ it.each(['resolved', 'rejected'])(
     expect(screen.queryByRole('alert')).toBeNull();
   },
 );
+
+it('opens a pending result once and lets another result take priority', async () => {
+  const first = deferred();
+  const next = deferred();
+  const open = await showRecall((q) =>
+    q.action === 'window'
+      ? requests('window').length === 1
+        ? first.promise
+        : next.promise
+      : { hits: [hit, { ...hit, first: 2, last: 2, excerpt: 'Next choice' }] },
+  );
+  const original = button(/Original decision/);
+  original.focus();
+  fireEvent.click(original);
+  fireEvent.click(original);
+  expect(requests('window')).toHaveLength(1);
+  expect(original).toHaveFocus();
+  expect(original).toHaveAttribute('aria-busy', 'true');
+  expect(original).toHaveAttribute('aria-disabled', 'true');
+  expect(screen.getByText('Opening exchange…')).toBeVisible();
+  const later = button(/Next choice/);
+  fireEvent.click(later);
+  expect(requests('window')).toHaveLength(2);
+  expect(original).not.toHaveAttribute('aria-busy', 'true');
+  first.reject(Error('Superseded'));
+  await settle();
+  expect(later).toHaveAttribute('aria-busy', 'true');
+  expect(screen.queryByRole('alert')).toBeNull();
+  next.resolve({
+    first: 2,
+    events: [
+      { type: 'system', subtype: 'init', session_id: 'old' },
+      { type: 'text_delta', text: 'First' },
+      { type: 'text_delta', text: 'Next choice' },
+    ],
+  });
+  await settle();
+  expect(open).toHaveBeenCalledOnce();
+  expect(later).not.toHaveAttribute('aria-busy', 'true');
+});
 
 it('loads more below the results and moves focus to the first one it added', async () => {
   await showRecall((q) => ({

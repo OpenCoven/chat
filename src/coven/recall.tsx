@@ -296,6 +296,7 @@ type EntryActions = Readonly<{
 const Entry = memo(function Entry({
   hit: result,
   replacing,
+  opening,
   query,
   grouped,
   today,
@@ -307,6 +308,7 @@ const Entry = memo(function Entry({
 }: {
   hit: Hit;
   replacing: boolean;
+  opening: boolean;
   /** The search's words, marked in the excerpt. */
   query: string;
   /** Under a one-day heading (Today, Yesterday) the card shows only the time. */
@@ -358,7 +360,11 @@ const Entry = memo(function Entry({
         className="recall-hit"
         disabled={replacing}
         data-result={resultKey(result)}
-        onClick={() => actions.current.open(result)}
+        aria-disabled={opening || undefined}
+        aria-busy={opening || undefined}
+        onClick={() => {
+          if (!opening) actions.current.open(result);
+        }}
       >
         <small>
           {hit.role === 'user' ? 'You' : 'Reply'} ·{' '}
@@ -377,6 +383,7 @@ const Entry = memo(function Entry({
           )}
         </span>
       </RowButton>
+      {opening && <output>Opening exchange…</output>}
       {hit.suggestion && !hit.memory && (
         <small className="fr-field-hint">
           Looks like a {hit.suggestion.toLowerCase()}. Review it before you pin it.
@@ -612,6 +619,7 @@ export function Recall({
   const invalid = invalidDates || longQuery;
   const scope = { familiar, head };
   const navigation = useRef(0);
+  const [opening, setOpening] = useState<string>();
   useEffect(
     () => () => {
       navigation.current++;
@@ -752,6 +760,7 @@ export function Recall({
 
   async function open(hit: Hit) {
     const ticket = ++navigation.current;
+    setOpening(resultKey(hit));
     setSearchError(undefined);
     try {
       const result = await recall<{ events: CovenRunEvent[]; first: number }>(
@@ -769,10 +778,13 @@ export function Recall({
       onOpen({ familiar, day: hit.day, first: target.id, messages, result: resultKey(hit) });
     } catch (e) {
       if (ticket === navigation.current) setSearchError({ message: String(e) });
+    } finally {
+      if (ticket === navigation.current) setOpening(undefined);
     }
   }
   function resetPage(next = 0, shownBefore?: number) {
     navigation.current++;
+    setOpening(undefined);
     paging.current = shownBefore;
     setSearchError(undefined);
     setPending(true);
@@ -894,6 +906,7 @@ export function Recall({
         key={editorKey(hit)}
         hit={hit}
         replacing={pending && batch.offset === 0}
+        opening={opening === resultKey(hit)}
         query={query}
         grouped={grouped}
         today={today}
