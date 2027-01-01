@@ -105,6 +105,15 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await search.fill('not present');
       await page.getByRole('button', { name: 'Clear familiar search' }).click();
       await expect(search).toBeFocused();
+      await search.fill('no matches');
+      await page.getByRole('button', { name: 'Clear search', exact: true }).click();
+      await expect(search).toBeFocused();
+      // One Escape clears the search; the drawer waits for the next.
+      await search.fill('familiar');
+      await search.press('Escape');
+      await expect(search).toHaveValue('');
+      await expect(search).toBeFocused();
+      await expect(search).toBeInViewport();
       await search.press('Escape');
       await expect(page.locator('.fr-sidebar')).toBeHidden();
       await expect(headerSettings).toBeInViewport();
