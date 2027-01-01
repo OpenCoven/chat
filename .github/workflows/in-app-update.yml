@@ -1,0 +1,83 @@
+# Updates a published Coven Chat from inside its own window (#539, #1229): each
+# lane installs the earlier release, lets Chat find the newer one in the live
+# update feed, chooses Restart to update, and checks that the new version opens
+# with the same chats. scripts/native-acceptance/in-app-update.mjs has the rows.
+#
+# The feed serves only the newest published release, so `to` must be that one.
+# Results are hosted automation, never hand-run results.
+name: In-app update
+
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: Published tag to install first, for example v0.1.14.
+        required: true
+        type: string
+      to:
+        description: Published tag the update feed serves now, for example v0.1.15.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  FROM: ${{ inputs.from }}
+  TO: ${{ inputs.to }}
+  LANE_DRIVER: in-app-update.mjs
+
+jobs:
+  update:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: 'macOS (Apple silicon DMG)', runner: macos-15, kind: aarch64 }
+          - { name: 'macOS (Intel DMG)', runner: macos-15-intel, kind: x64 }
+          - { name: 'Windows (MSI)', runner: windows-2025, kind: msi }
+          - { name: 'Windows (setup)', runner: windows-2025, kind: exe }
+          - { name: 'Linux (AppImage)', runner: ubuntu-24.04, kind: appimage }
+          - { name: 'Linux (Debian package)', runner: ubuntu-24.04, kind: deb }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .node-version
+      - name: Check that the feed serves the version this run expects
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$FROM" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$TO" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          feed="$(curl -fsSL --retry 3 https://github.com/OpenCoven/chat/releases/download/updater/latest.json)"
+          version="$(node -p 'JSON.parse(process.argv[1]).version' "$feed")"
+          echo "The feed serves $version"
+          test "v${version#v}" = "$TO"
+          echo "UPDATE_TO=${TO#v}" >> "$GITHUB_ENV"
+      - name: Choose an Ubuntu mirror that serves the lane's packages
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: |
+          echo 'Acquire::ForceIPv4 "true";' | sudo tee /etc/apt/apt.conf.d/99-native-ipv4
+          bash scripts/ci/ubuntu-apt.sh --select-only xvfb openbox xdotool orca speech-dispatcher
+      - name: Update from inside the app
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          lane=mac
+          if [[ "$RUNNER_OS" == Linux ]]; then lane=linux; fi
+          bash "scripts/native-acceptance/lane-$lane.sh" "$FROM" "$RUNNER_TEMP/native" '${{ matrix.kind }}'
+      - name: Update from inside the app (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: scripts/native-acceptance/lane-windows.ps1 -Release $env:FROM -Out "$env:RUNNER_TEMP\native" -Installer ${{ matrix.kind }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: in-app-update-${{ runner.os }}-${{ matrix.kind }}
+          path: ${{ runner.temp }}/native

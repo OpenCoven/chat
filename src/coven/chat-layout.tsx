@@ -453,10 +453,10 @@ export function matchesFamiliar(
   item: Readonly<{ name: string; id: string; description?: string | undefined }>,
   query: string,
 ): boolean {
-  const needle = query.trim().toLowerCase();
+  const needle = query.trim().normalize().toLowerCase();
   if (!needle) return true;
   return [item.name, item.id, item.description ?? ''].some((field) =>
-    field.toLowerCase().includes(needle),
+    field.normalize().toLowerCase().includes(needle),
   );
 }
 
@@ -924,17 +924,17 @@ export function findMatches(
   blocks: readonly TranscriptBlockData[],
   query: string,
 ): readonly FindMatch[] {
-  const needle = query.trim().toLowerCase();
+  const needle = query.trim().normalize().toLowerCase();
   if (!needle) return [];
   const hits: FindMatch[] = [];
   for (const block of blocks) {
     if (block.kind === 'message') {
-      if (block.message.text.toLowerCase().includes(needle))
+      if (block.message.text.normalize().toLowerCase().includes(needle))
         hits.push({ id: block.message.id, group: block.message.id });
       continue;
     }
     for (const [index, row] of block.rows.entries()) {
-      const text = `${row.name} ${row.args} ${row.result ?? ''}`.toLowerCase();
+      const text = `${row.name} ${row.args} ${row.result ?? ''}`.normalize().toLowerCase();
       if (text.includes(needle))
         hits.push({ id: row.id ?? `${block.id}#${index}`, group: block.id });
     }
@@ -1553,16 +1553,27 @@ export function ChatLayout(props: ChatLayoutProps) {
   // objects and go through the same checks as the picker.
   const canRequestAttachment = Boolean(onAttach) && !props.attaching && !composerDisabled;
   const canDrop = canRequestAttachment && !props.busy;
-  const [dragDepth, setDragDepth] = useState(0);
-  const dragging = dragDepth > 0;
+  const [dragging, setDragging] = useState(false);
+  // The element the drag entered last. A counter goes wrong when a reply
+  // replaces the element under the pointer: that element's leave never bubbles.
+  const dragOver = useRef<EventTarget | null>(null);
   // A drop the thread does not take must never navigate the window to the file.
   useEffect(() => {
     const block = (event: DragEvent) => {
       if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
     };
+    // A drop outside the thread, a cancelled drag or loss of the window
+    // can end the gesture without a matching leave for each entered node.
+    const clear = () => setDragging(false);
+    window.addEventListener('drop', clear, true);
+    window.addEventListener('dragend', clear, true);
+    window.addEventListener('blur', clear);
     window.addEventListener('dragover', block);
     window.addEventListener('drop', block);
     return () => {
+      window.removeEventListener('drop', clear, true);
+      window.removeEventListener('dragend', clear, true);
+      window.removeEventListener('blur', clear);
       window.removeEventListener('dragover', block);
       window.removeEventListener('drop', block);
     };
@@ -1572,7 +1583,8 @@ export function ChatLayout(props: ChatLayoutProps) {
     onDragEnter: (event: ReactDragEvent) => {
       if (!hasFiles(event)) return;
       event.preventDefault();
-      setDragDepth((depth) => depth + 1);
+      dragOver.current = event.target;
+      setDragging(true);
     },
     onDragOver: (event: ReactDragEvent) => {
       if (!hasFiles(event)) return;
@@ -1580,13 +1592,15 @@ export function ChatLayout(props: ChatLayoutProps) {
       event.dataTransfer.dropEffect = canRequestAttachment ? 'copy' : 'none';
     },
     onDragLeave: (event: ReactDragEvent) => {
-      if (!hasFiles(event)) return;
-      setDragDepth((depth) => Math.max(0, depth - 1));
+      // Entering the next element comes before leaving the last one, so only
+      // leaving the newest one leaves the thread. Some webviews clear
+      // DataTransfer.types before dispatching dragleave.
+      if (event.target === dragOver.current) setDragging(false);
     },
     onDrop: (event: ReactDragEvent) => {
       if (!hasFiles(event)) return;
       event.preventDefault();
-      setDragDepth(0);
+      setDragging(false);
       const files = Array.from(event.dataTransfer.files);
       // Let the controller report an active-run rejection instead of swallowing the drop.
       if (canRequestAttachment && files.length) onAttach?.(files);
@@ -1676,6 +1690,18 @@ export function ChatLayout(props: ChatLayoutProps) {
     composerRef.current?.focus();
     setComposerFocus(null);
   }, [composerFocus, props.familiarId, composerDisabled, unavailableReason]);
+  // Deleting removes the dialog and the button that opened it, so the keyboard
+  // needs somewhere to go: the composer, or the panel when it covers the composer.
+  const deleting = useRef('');
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the end of the change counts.
+  useEffect(() => {
+    if (props.lifecycleBusy || !deleting.current) return;
+    const deleted = deleting.current !== props.sessionId;
+    deleting.current = '';
+    if (!deleted) return;
+    if (scrim) inspectorRef.current?.querySelector<HTMLButtonElement>('.fr-tabs button')?.focus();
+    else setComposerFocus({ id: props.familiarId, from: props.familiarId, n: 0 });
+  }, [props.lifecycleBusy]);
   const mentionCompletion = useMentionCompletion({
     familiars: props.familiars,
     familiarId: props.familiarId,
@@ -1835,14 +1861,28 @@ export function ChatLayout(props: ChatLayoutProps) {
   // so stepping through them does not re-render the memoised history.
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
-  const [findAt, setFindAt] = useState(0);
+  const [selectedHit, setSelectedHit] = useState<string>();
+  // Counts deliberate steps, so Enter brings back a lone match the reader scrolled away from.
+  const [findStep, setFindStep] = useState(0);
   const findRef = useRef<HTMLInputElement>(null);
   const matches = useMemo(
     () => (findOpen && findQuery ? findMatches(blocks, findQuery) : EMPTY_FIND_MATCHES),
     [findOpen, blocks, findQuery],
   );
-  const activeMatch =
-    findOpen && matches.length ? matches[Math.min(findAt, matches.length - 1)] : undefined;
+  const findAt = useMemo(
+    () =>
+      Math.max(
+        0,
+        matches.findIndex((hit) => hit.id === selectedHit),
+      ),
+    [matches, selectedHit],
+  );
+  const activeMatch = matches[findAt];
+  // Remember even the automatic first choice if older history arrives.
+  const hitId = activeMatch?.id;
+  useEffect(() => {
+    if (findOpen && hitId !== selectedHit) setSelectedHit(hitId);
+  }, [findOpen, hitId, selectedHit]);
   // Only an archived chat has the Restore row in its header.
   const hasLifecycle = Boolean(session && props.onLifecycle && props.selectedArchived);
   const openFind = useCallback(() => {
@@ -1880,39 +1920,60 @@ export function ChatLayout(props: ChatLayoutProps) {
   useWindowEscape(runHere && !checking && !props.cancelling && !scrim && !findOpen, stopRun);
   function stepFind(direction: 1 | -1) {
     if (!matches.length) return;
-    setFindAt(
-      (at) => (Math.min(at, matches.length - 1) + direction + matches.length) % matches.length,
-    );
+    setFindStep((step) => step + 1);
+    setSelectedHit(matches[(findAt + direction + matches.length) % matches.length]?.id);
   }
+  const hitGroup = activeMatch?.group;
+  /** The hit last brought into view, and the element that carried it. */
+  const shownHit = useRef<{ id: string; step: number; element: HTMLElement } | null>(null);
+  /** The hit's place counted from the end while earlier turns load: they renumber every row. */
+  const findFromEnd = useRef(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: new blocks can replace the marked row.
   useEffect(() => {
     const transcript = transcriptRef.current;
-    if (!transcript || !activeMatch) return;
+    if (findFromEnd.current) {
+      if (props.loading) return;
+      const kept = matches[matches.length - findFromEnd.current]?.id;
+      findFromEnd.current = 0;
+      if (kept !== undefined && shownHit.current) shownHit.current.id = kept;
+      if (kept !== undefined && kept !== hitId) {
+        setSelectedHit(kept);
+        return;
+      }
+    }
+    if (!transcript || hitId === undefined || hitGroup === undefined) {
+      shownHit.current = null;
+      return;
+    }
     // The call's own row, or its entry when the row is folded out of view.
     const element =
-      transcript.querySelector<HTMLElement>(`[data-find-id="${CSS.escape(activeMatch.id)}"]`) ??
-      transcript.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(activeMatch.group)}"]`);
+      transcript.querySelector<HTMLElement>(`[data-find-id="${CSS.escape(hitId)}"]`) ??
+      transcript.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(hitGroup)}"]`);
     if (!element) return;
+    const shown = shownHit.current;
+    const scroll = shown?.id !== hitId || shown.step !== findStep;
+    const replaced = shown?.element !== element;
+    shownHit.current = { id: hitId, step: findStep, element };
     element.dataset.findHit = 'true';
+    let frame = 0;
     // A row inside a folded tool group unfolds first, then scrolls once shown.
-    if (element.closest('[hidden]')) {
+    // New text alone neither unfolds a group the reader folded nor scrolls.
+    if ((scroll || replaced) && element.closest('[hidden]')) {
       element.dispatchEvent(new Event(REVEAL_EVENT, { bubbles: true }));
-      const frame = requestAnimationFrame(() => element.scrollIntoView?.({ block: 'center' }));
-      return () => {
-        cancelAnimationFrame(frame);
-        delete element.dataset.findHit;
-      };
-    }
-    element.scrollIntoView?.({ block: 'center' });
+      if (scroll)
+        frame = requestAnimationFrame(() => element.scrollIntoView?.({ block: 'center' }));
+    } else if (scroll) element.scrollIntoView?.({ block: 'center' });
     return () => {
+      cancelAnimationFrame(frame);
       delete element.dataset.findHit;
     };
-  }, [activeMatch]);
+  }, [hitId, hitGroup, findStep, blocks, props.loading]);
   // A different chat starts without a find in progress.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the session id is the trigger.
   useEffect(() => {
     setFindOpen(false);
     setFindQuery('');
-    setFindAt(0);
+    setSelectedHit(undefined);
   }, [props.sessionId, props.familiarId]);
   // Streaming prose is its own sign of life; the live row covers every other
   // moment of a run, from the send until the first token or tool.
@@ -2206,7 +2267,7 @@ export function ChatLayout(props: ChatLayoutProps) {
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing) return;
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                 if (event.key === 'ArrowDown') {
                   event.preventDefault();
                   rowButtons()[0]?.focus();
@@ -2408,10 +2469,15 @@ export function ChatLayout(props: ChatLayoutProps) {
                   value={findQuery}
                   onChange={(event) => {
                     setFindQuery(event.target.value);
-                    setFindAt(0);
+                    setSelectedHit(undefined);
                   }}
                   onKeyDown={(event) => {
-                    if (event.nativeEvent.isComposing) return;
+                    if (event.nativeEvent.isComposing || event.keyCode === 229) {
+                      if (event.key === 'Escape') event.stopPropagation();
+                      return;
+                    }
+                    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey)
+                      return;
                     if (event.key === 'Enter') {
                       event.preventDefault();
                       stepFind(event.shiftKey ? -1 : 1);
@@ -2426,7 +2492,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                         {!findQuery.trim()
                           ? ''
                           : matches.length
-                            ? `${Math.min(findAt, matches.length - 1) + 1} of ${matches.length}`
+                            ? `${findAt + 1} of ${matches.length}`
                             : 'No matches'}
                       </output>
                       <FamIconButton
@@ -2537,6 +2603,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                               distance: transcript.scrollHeight - transcript.scrollTop,
                               count: props.messages.length,
                             };
+                          if (matches.length) findFromEnd.current = matches.length - findAt;
                           props.onLoadEarlier?.();
                         }}
                       >
@@ -2787,7 +2854,12 @@ export function ChatLayout(props: ChatLayoutProps) {
                     // An open drawer takes Escape before the run does; the run keeps going.
                     if (scrim) event.preventDefault();
                     // So does the find bar, and focus stays in this field.
-                    else if (findOpen && !event.repeat && !event.nativeEvent.isComposing) {
+                    else if (
+                      findOpen &&
+                      !event.repeat &&
+                      !event.nativeEvent.isComposing &&
+                      event.keyCode !== 229
+                    ) {
                       event.preventDefault();
                       setFindOpen(false);
                     }
@@ -3207,7 +3279,10 @@ export function ChatLayout(props: ChatLayoutProps) {
                         }
                         pending={Boolean(props.lifecycleBusy)}
                         error={props.error}
-                        onChange={props.onLifecycle}
+                        onChange={(next) => {
+                          deleting.current = next === 'deleted' ? session.id : '';
+                          props.onLifecycle?.(next);
+                        }}
                       />
                     )}
                     <FamButton
@@ -3381,6 +3456,10 @@ export function ChatLayout(props: ChatLayoutProps) {
                 }
               : {})}
             onSend={(to, brief) => {
+              // Sending can switch familiars before the native close event arrives.
+              // End the dialog here so it cannot reopen in the receiving chat.
+              setHandoffOpen(false);
+              composerRef.current?.focus();
               unsentBriefs.current.set(familiar.id, brief);
               void props.onHandOff?.(to, brief, run).then((started) => {
                 if (started) unsentBriefs.current.delete(familiar.id);

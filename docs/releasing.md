@@ -306,6 +306,17 @@ PREVIOUS=v0.1.1   # the release before it
     published release is a new issue and a fix in the next release, not a reason to move the
     tag (§ 6.3).
 
+    Then check that an installed copy updates itself. This installs the previous release on
+    each system, finds the new one from inside Chat and restarts into it. `to` must be the
+    release the update feed serves now, so run it after step 8 moves the feed:
+
+    ```bash
+    gh api -X POST repos/OpenCoven/chat/actions/workflows/in-app-update.yml/dispatches \
+      -f ref=main -f "inputs[from]=$PREVIOUS" -f "inputs[to]=$VERSION"
+    ```
+
+    A passing lane can still hold a blocked row, so read each lane's `results.md`.
+
 ### Record
 
 12. **Write the verification record, and update the issues the release settles.**

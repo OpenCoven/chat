@@ -3,7 +3,7 @@
 // The model stand-in records each request's model, so the check reads what
 // reached the provider, not only what the window shows.
 
-import { sleep, until, walk } from './driver.mjs';
+import { outline, PLATFORM, sleep, until, walk } from './driver.mjs';
 import { Row, showFamiliars } from './rows.mjs';
 
 export const PRESET = 'Claude Sonnet 5.5';
@@ -70,20 +70,31 @@ async function dropdown(app) {
 
 const shown = async (app) => shownChoice(await dropdown(app));
 
+async function openDropdown(app, delay) {
+  await app.click(await dropdown(app));
+  // On Windows the menu can open upwards under the pointer. A hover there
+  // would replace the keyboard highlight on each step of the fallback.
+  if (PLATFORM === 'windows') await app.move([1, 1]);
+  await sleep(delay);
+}
+
 /**
  * Picks `label` from the keyboard, as a person can on every platform: open the
  * dropdown, type the option's name, press Return. A list that takes no typing
  * (GTK's) is walked one option at a time instead, reading the choice back.
  */
-async function choose(app, row, label) {
-  await app.click(await dropdown(app));
-  await sleep(500);
+async function choose(lane, row, label) {
+  const { app } = lane;
+  await openDropdown(app, 500);
+  if (PLATFORM === 'windows') lane.shot(label === PRESET ? 'model-open' : 'model-reset-open');
   await app.type(label);
   await app.key('return');
   await sleep(500);
-  if ((await shown(app)).includes(label)) {
+  const typed = await shown(app);
+  row.note(`selection after typing "${label}"`, typed);
+  if (typed.includes(label)) {
     row.note(`chose "${label}"`, 'typed its name into the open dropdown');
-    return shown(app);
+    return typed;
   }
   const passed = [];
   for (const direction of ['down', 'up']) {
@@ -92,8 +103,13 @@ async function choose(app, row, label) {
     let stuck = 0;
     for (let step = 0; step < 12 && stuck < 2; step += 1) {
       const before = await shown(app);
-      await app.click(await dropdown(app));
-      await sleep(400);
+      await openDropdown(app, 400);
+      // Windows can highlight the row under the click before the pointer
+      // leaves, and keeps it. Count from the first option instead.
+      if (PLATFORM === 'windows') {
+        await app.key('home');
+        for (let from = 0; from < step; from += 1) await app.key('down');
+      }
       await app.key(direction);
       await app.key('return');
       await sleep(400);
@@ -110,6 +126,13 @@ async function choose(app, row, label) {
   return shown(app);
 }
 
+/** What the window showed when a step failed, before anything is put back. */
+async function evidence(lane, row, name) {
+  lane.shot(name);
+  const root = await lane.app.snapshot().catch(() => null);
+  row.note(`${name} tree`, outline(root).slice(0, 160));
+}
+
 export async function modelRow(lane, familiar, models) {
   const row = new Row(
     'v012-model',
@@ -121,24 +144,45 @@ export async function modelRow(lane, familiar, models) {
     await app.chooseFamiliar(familiar);
     await openSettingsAt(app, 'Model');
     row.note('Model dropdown before', await shown(app));
-    const picked = await choose(app, row, PRESET);
-    row.check(`the dropdown shows "${PRESET}"`, picked.includes(PRESET), picked);
-    lane.shot('model-preset');
-    await closeSettings(app);
-
-    const before = models().length;
-    await lane.clearComposer(familiar);
-    await lane.send(familiar, '[[table]] Show me the table.', 'button', 'Expand table');
-    const requested = requestedSince(models(), before);
-    row.check(
-      `the engine asked the provider for ${PRESET_MODEL}`,
-      requested.includes(PRESET_MODEL),
-      requested,
-    );
-
-    await openSettingsAt(app, 'Model');
-    const reset = await choose(app, row, 'Engine default');
-    row.check('the dropdown is back on "Engine default"', reset.includes('Engine default'), reset);
-    await closeSettings(app);
+    let interrupted = true;
+    try {
+      const picked = await choose(lane, row, PRESET);
+      const correct = row.check(`the dropdown shows "${PRESET}"`, picked.includes(PRESET), picked);
+      lane.shot('model-preset');
+      await closeSettings(app);
+      if (correct) {
+        const before = models().length;
+        await lane.clearComposer(familiar);
+        await lane.send(familiar, '[[table]] Show me the table.', 'button', 'Expand table');
+        const requested = requestedSince(models(), before);
+        row.check(
+          `the engine asked the provider for ${PRESET_MODEL}`,
+          requested.includes(PRESET_MODEL),
+          requested,
+        );
+      }
+      interrupted = false;
+    } catch (error) {
+      await evidence(lane, row, 'model-failure-before-restore');
+      throw error;
+    } finally {
+      // An exception may leave a popup or the Settings dialog open. Restore
+      // a known starting point before reopening Settings for the next row.
+      try {
+        if (interrupted) await lane.reset();
+        await openSettingsAt(app, 'Model');
+        const reset = await choose(lane, row, 'Engine default');
+        row.check(
+          'the dropdown is back on "Engine default"',
+          reset.includes('Engine default'),
+          reset,
+        );
+        await closeSettings(app);
+      } catch (error) {
+        row.check('restore Engine default', false, String(error));
+        await evidence(lane, row, 'model-restore-failure');
+        await lane.reset().catch((failure) => row.note('cleanup failed', String(failure)));
+      }
+    }
   });
 }

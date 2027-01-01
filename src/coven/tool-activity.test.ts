@@ -162,3 +162,83 @@ describe('tool group summaries', () => {
     expect(toolGroupSummary(['A', 'B', 'C', 'D', 'E'])).toBe('Called A, B, C and 2 more');
   });
 });
+
+describe('tool examples inside Markdown', () => {
+  it.each(['`', '~'])('matches %s fences by line, character and length', (char) => {
+    const fence = char.repeat(4);
+    const sample = [
+      `   ${fence}text`,
+      char.repeat(3),
+      '⚒ Read(sample)',
+      `${fence} still code`,
+      '✳ Edit(example)',
+      `  ${char.repeat(5)}  `,
+      '',
+    ].join('\r\n');
+    expect(segmentToolCalls(`${sample}⚒ Read(real)`)).toEqual([
+      { kind: 'text', text: sample },
+      { kind: 'tool', name: 'Read', args: 'real' },
+    ]);
+  });
+
+  it.each(['notes ~~~ ', 'literal ``` here ', '```js`bad\n'])('keeps activity after %s', (text) => {
+    expect(segmentToolCalls(`${text}⚒ Read(real)`)).toEqual([
+      { kind: 'text', text },
+      { kind: 'tool', name: 'Read', args: 'real' },
+    ]);
+  });
+});
+
+it.each(['\r\n', '\r', '\n'])('keeps a truncated call out of the next paragraph with %j', (eol) => {
+  const paragraph = [eol, ' \t', eol, 'Continue here)'].join('');
+  expect(segmentToolCalls('⚒ Read(file'.concat(paragraph))).toEqual([
+    { kind: 'tool', name: 'Read', args: 'file' },
+    { kind: 'text', text: paragraph },
+  ]);
+  const text = ['✳', '', 'Read(example)'].join(eol);
+  expect(segmentToolCalls(text)).toEqual([{ kind: 'text', text }]);
+  const args = ['before', 'after'].join(eol);
+  expect(segmentToolCalls(['⚒ Edit(', args, ')'].join(''))).toEqual([
+    { kind: 'tool', name: 'Edit', args },
+  ]);
+});
+
+it('does not let a later closing parenthesis hide the next standalone activity', () => {
+  expect(segmentToolCalls('⚒ Read(one\n⚒ Read(two)\nLater)')).toEqual([
+    { kind: 'tool', name: 'Read', args: 'one' },
+    { kind: 'tool', name: 'Read', args: 'two' },
+    { kind: 'text', text: '\nLater)' },
+  ]);
+});
+
+it('keeps a run of incomplete summaries separate as a reply streams', () => {
+  const parts = segmentToolCalls('⚒ Read(file\n'.repeat(2000));
+  expect(parts).toHaveLength(2000);
+  expect(parts.at(-1)).toEqual({ kind: 'tool', name: 'Read', args: 'file' });
+});
+
+it('passes through ordinary Markdown exactly and omits whitespace-only replies', () => {
+  const text = '  Intro\n\n~~~ts\nlet a = 1;\n~~~\n'.repeat(100);
+  expect(segmentToolCalls(text)).toEqual([{ kind: 'text', text }]);
+  expect(segmentToolCalls(' \r\n\t')).toEqual([]);
+});
+
+it.each([
+  ['a list item', '1. ```text\n   ⚒ Read(sample)\n   ```\n\n'],
+  ['a bullet', '- ~~~\n  ⚒ Read(sample)\n  ~~~\n\n'],
+  ['a nested list', '- a\n  - b\n\n    ~~~\n    ⚒ Read(sample)\n    ~~~\n\n'],
+  ['a quote', '> ~~~\n> ⚒ Read(sample)\n> ~~~\n\n'],
+])('keeps an example inside %s literal and the next call visible', (_, sample) => {
+  expect(segmentToolCalls(`${sample}⚒ Read(real)`)).toEqual([
+    { kind: 'text', text: sample },
+    { kind: 'tool', name: 'Read', args: 'real' },
+  ]);
+  const streaming = sample.slice(0, sample.indexOf(')') + 1);
+  expect(segmentToolCalls(streaming)).toEqual([{ kind: 'text', text: streaming }]);
+});
+
+it('keeps a marker in the middle of unquoted arguments', () => {
+  expect(segmentToolCalls('⚒ Bash(echo ⚒ Read(x))')).toEqual([
+    { kind: 'tool', name: 'Bash', args: 'echo ⚒ Read(x)' },
+  ]);
+});

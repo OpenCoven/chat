@@ -259,3 +259,77 @@ describe('Handoffs tab', () => {
     expect(screen.getByText('Chat closed before it finished')).toBeInTheDocument();
   });
 });
+
+function reviewDraft() {
+  const props = {
+    from: { id: 'astra', name: 'Astra' },
+    familiars,
+    initialBrief: 'Keep my brief.',
+    onSend: vi.fn(),
+    onClose: vi.fn(),
+  };
+  const view = render(<HandoffDialog {...props} />);
+  fireEvent.click(screen.getByRole('radio', { name: /Cody/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Review handoff' }));
+  return { props, view };
+}
+
+it('keeps the brief and provides a way back if the selected receiver disappears', () => {
+  const { props, view } = reviewDraft();
+  view.rerender(
+    <HandoffDialog {...props} familiars={familiars.filter((item) => item.id !== 'cody')} />,
+  );
+  expect(screen.getByRole('button', { name: 'Send handoff' })).toBeDisabled();
+  expect(screen.getByText(/no longer available/)).toBeVisible();
+  expect(screen.getByText(/Keep my brief/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect(screen.getByLabelText('Brief')).toHaveValue('Keep my brief.');
+  expect(screen.getByRole('radio', { name: /Sage/ })).toHaveFocus();
+  expect(props.onSend).not.toHaveBeenCalled();
+});
+
+it('starts a new choice and brief when the sending familiar changes', () => {
+  const { props, view } = reviewDraft();
+  view.rerender(
+    <HandoffDialog {...props} from={{ id: 'sage', name: 'Sage' }} initialBrief="Sage's draft" />,
+  );
+  expect(screen.queryByRole('button', { name: 'Send handoff' })).toBeNull();
+  expect(screen.getByLabelText('Brief')).toHaveValue("Sage's draft");
+  expect(screen.getByRole('button', { name: 'Review handoff' })).toBeDisabled();
+  expect(screen.getByRole('radio', { name: /Cody/ })).not.toBeChecked();
+  expect(props.onSend).not.toHaveBeenCalled();
+});
+
+it('describes the remaining UTF-8 budget on the brief itself', () => {
+  const { props } = reviewDraft();
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  const field = screen.getByLabelText('Brief');
+  const text = 'é'.repeat(16383);
+  fireEvent.change(field, { target: { value: `${text}a` } });
+  expect(field).toHaveAccessibleDescription('1 byte left');
+  fireEvent.change(field, { target: { value: `${text}é` } });
+  expect(field).toHaveAccessibleDescription('0 bytes left');
+  fireEvent.change(field, { target: { value: props.initialBrief } });
+  expect(field).not.toHaveAttribute('aria-describedby');
+});
+
+it('shows the same bounded sender name in the review and transmitted line', () => {
+  const shown = '𐐀'.repeat(80);
+  const name = `\n${shown}tail`;
+  render(
+    <HandoffDialog
+      from={{ id: 'astra', name }}
+      familiars={familiars}
+      initialBrief="Brief text"
+      onSend={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole('heading')).toHaveTextContent(`Hand off from ${shown}`);
+  fireEvent.click(screen.getByRole('radio', { name: /Cody/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Review handoff' }));
+  expect(screen.getByText(`${shown}’s chat`)).toBeVisible();
+  expect(document.querySelector('.coven-handoff-preview')?.textContent).toBe(
+    `Handoff from ${shown} (astra):\n\nBrief text`,
+  );
+});
