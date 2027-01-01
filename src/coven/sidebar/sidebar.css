@@ -439,6 +439,26 @@
   }
 }
 
+/* -------------------------------------------------------------------- empty */
+
+.fr-sidebar-empty {
+  padding: 20px 12px;
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  text-align: center;
+}
+
+.fr-empty-glyph {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+}
+
 /* ------------------------------------------------------------ high contrast */
 
 /*
