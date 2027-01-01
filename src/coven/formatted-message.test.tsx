@@ -234,6 +234,27 @@ test('structured rows show the full input and the result once reported, and mark
   expect(failed[0]?.querySelector('.coven-tool-result')).toHaveTextContent('exit 1');
 });
 
+test('associates each wrap toggle with its own language and code, even across streaming updates', () => {
+  const start = '~~~sh\none\n~~~\n\n~~~js\ntwo';
+  const view = render(<FormattedMessage text={start} />);
+  const [shell, js] = screen.getAllByRole('button', { name: 'Wrap lines' });
+  if (!shell || !js) throw new Error('Expected two wrap controls');
+  expect(shell).toHaveAccessibleDescription('sh');
+  expect(js).toHaveAccessibleDescription('js');
+  const code = view.container.querySelectorAll('pre');
+  expect(code[0]?.id).toBeTruthy();
+  expect(code[1]?.id).not.toBe(code[0]?.id);
+  expect(shell).toHaveAttribute('aria-controls', code[0]?.id);
+  expect(js).toHaveAttribute('aria-controls', code[1]?.id);
+  fireEvent.click(js);
+  view.rerender(<FormattedMessage text={`${start} more\n~~~`} />);
+  expect(shell).toHaveAttribute('aria-pressed', 'false');
+  expect(js).toHaveAttribute('aria-pressed', 'true');
+  expect(document.getElementById(js.getAttribute('aria-controls') ?? '')).toHaveTextContent(
+    'two more',
+  );
+});
+
 test('fenced code names its language and copies the block without the trailing newline', async () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
   const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
