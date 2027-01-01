@@ -90,6 +90,14 @@ export function FamiliarSidebar(props: FamiliarSidebarProps) {
     rowActions.current = { chooseFamiliar, moveRowFocus };
   });
 
+  // Familiars who arrive take the place of the button that asked for them.
+  const messageHadFocus = useRef(false);
+  const someone = matches.length > 0;
+  useLayoutEffect(() => {
+    if (someone && messageHadFocus.current) focusFirst();
+    messageHadFocus.current = false;
+  });
+
   const rows = matches.map((item) => ({
     item,
     chat: heads.get(item.id),
@@ -165,6 +173,7 @@ export function FamiliarSidebar(props: FamiliarSidebarProps) {
                 props.searchRef.current?.focus();
               }}
               onRefresh={props.onRefresh}
+              tookFocus={messageHadFocus}
             />
           }
         />

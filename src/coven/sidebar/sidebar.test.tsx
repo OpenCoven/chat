@@ -323,6 +323,21 @@ describe('the empty list', () => {
     );
   });
 
+  it('hands focus from Check for familiars to the first one it finds', () => {
+    const view = empty({});
+    const check = within(sidebar()).getByRole('button', { name: 'Check for familiars' });
+    act(() => check.focus());
+    view.rerender(<ChatLayout {...props()} />);
+    expect(within(sidebar()).getByRole('button', { name: 'Astra' })).toHaveFocus();
+  });
+
+  it('leaves focus alone when familiars arrive and it was elsewhere', () => {
+    const view = empty({});
+    act(() => search().focus());
+    view.rerender(<ChatLayout {...props()} />);
+    expect(search()).toHaveFocus();
+  });
+
   it('says to connect only once Coven has not answered', () => {
     empty({ connected: false, ready: false });
     expect(sidebar()).toHaveTextContent('Connect to your local Coven CLI to see your familiars.');
