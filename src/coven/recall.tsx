@@ -592,6 +592,8 @@ export function Recall({
       event.stopPropagation();
       // Keep the drawer open too while Escape dismisses an input method.
       if (event.isComposing || event.keyCode === 229) return;
+      // A native search field also clears its value on Escape.
+      if (event.target === search.current) event.preventDefault();
       const active = document.activeElement;
       const inside = !active || active === document.body || filterPanel.current?.contains(active);
       setFiltersOpen(false);
