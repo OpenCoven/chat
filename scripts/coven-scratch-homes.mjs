@@ -185,9 +185,10 @@ const xdg = {
 console.error(`coven-scratch-homes: real home ${realHome}: ${describe(before)}`);
 for (const [name, dir] of Object.entries(scratch))
   console.error(`coven-scratch-homes: ${name}=${dir}`);
-if (scratch.COVEN_HOME.length > socketPathBudget) {
+const homeBytes = Buffer.byteLength(scratch.COVEN_HOME);
+if (homeBytes > socketPathBudget) {
   console.error(
-    `coven-scratch-homes: warning: COVEN_HOME is ${scratch.COVEN_HOME.length} bytes long, so a daemon ` +
+    `coven-scratch-homes: warning: COVEN_HOME is ${homeBytes} bytes long, so a daemon ` +
       'socket inside it may not fit. Set TMPDIR to a short folder (on macOS, under /var/folders).',
   );
 }

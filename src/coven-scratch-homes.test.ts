@@ -347,4 +347,17 @@ describe('coven-scratch-homes', () => {
     expect(result.status, result.stderr).toBe(0);
     expect(existsSync(result.stdout.trim())).toBe(false);
   });
+
+  test('counts UTF-8 bytes in the daemon socket path warning', () => {
+    const temp = join(realHome, '試'.repeat(20));
+    mkdirSync(temp);
+    const result = run('console.log(process.env.COVEN_HOME)', [], {
+      TMPDIR: temp,
+      TEMP: temp,
+      TMP: temp,
+    });
+    expect(result.status).toBe(0);
+    const bytes = Buffer.byteLength(result.stdout.trim());
+    expect(result.stderr).toContain(`COVEN_HOME is ${bytes} bytes long`);
+  });
 });
