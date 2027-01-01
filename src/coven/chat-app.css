@@ -1756,6 +1756,39 @@
   pointer-events: none;
 }
 
+/*
+ * High contrast modes drop shadows and replace fills, which is all the chosen
+ * ring, the marks and the lit search glyph are. Borders and outlines survive.
+ */
+@media (forced-colors: active) {
+  .coven-agent-row[aria-current="true"] .coven-agent-face {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .coven-agent-mark,
+  .coven-rail-pin-dot {
+    border-color: Canvas;
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+
+  .fr-sidebar[data-filtered] .coven-agent-search > svg {
+    outline: 2px solid Highlight;
+    outline-offset: 4px;
+  }
+
+  .coven-chat:not([data-tier="compact"])
+    .fr-sidebar:not([data-peek], :has(:focus-visible))
+    .coven-agent-search {
+    border-color: Canvas;
+  }
+
+  .coven-chat[data-sidebar="open"] .fr-sidebar .coven-agent-search.coven-agent-search {
+    border-color: ButtonBorder;
+  }
+}
+
 @keyframes coven-live-breathe {
   0%,
   100% {

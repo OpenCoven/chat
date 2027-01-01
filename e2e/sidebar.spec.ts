@@ -140,6 +140,23 @@ for (const rtl of [false, true]) {
   });
 }
 
+test('high contrast still shows who is chosen, and a filter left on', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Only Chromium draws forced colours.');
+  await page.emulateMedia({ forcedColors: 'active' });
+  await open(page);
+  const face = (current: string) =>
+    page.locator(`.coven-agent-row${current} .coven-agent-face`).first();
+  await expect(face('[aria-current="true"]')).toHaveCSS('outline-style', 'solid');
+  await expect(face(':not([aria-current])')).toHaveCSS('outline-style', 'none');
+  const glyph = page.locator('.coven-agent-search > svg');
+  await expect(glyph).toHaveCSS('outline-style', 'none');
+  await page.getByRole('searchbox').fill('1');
+  await expect(glyph).toHaveCSS('outline-style', 'solid');
+});
+
 test('narrowing the window hands focus from the list to its tab', async ({ page }) => {
   await open(page);
   await page.locator('button.coven-agent-row').nth(2).focus();
