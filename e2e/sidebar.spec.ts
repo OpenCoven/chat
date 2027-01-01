@@ -360,6 +360,20 @@ test('narrowing the window hands focus from the list to its tab', async ({ page 
   await expect(page.getByRole('button', { name: 'Show familiars', exact: true })).toBeFocused();
 });
 
+test('widening the window leaves the cursor in the search, and the list out', async ({ page }) => {
+  await open(page, { width: 600, height: 620 });
+  await page.getByRole('textbox', { name: /^Message / }).focus();
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.keyboard.type('familiar');
+  await page.setViewportSize({ width: 1180, height: 780 });
+  await expect(page.getByRole('button', { name: 'Pin familiars' })).toBeVisible();
+  await page.keyboard.type(' 3');
+  await expect(page.getByRole('searchbox', { name: 'Search familiars' })).toHaveValue('familiar 3');
+  await expect(page.locator('button.coven-agent-row')).toHaveCount(1);
+  await expect.poll(() => listAt(page, 200, 130)).toBe(true);
+  await expect(page.getByRole('textbox', { name: /^Message / })).toHaveValue('');
+});
+
 test('a pinned list shows it by the turn of its pin, not by colour alone', async ({ page }) => {
   await open(page);
   const pin = page.locator('.coven-rail-pin-state > svg');
