@@ -8,9 +8,25 @@ import { useEffect, useState } from 'react';
 export function useNow(intervalMs: number): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const tick = () => setNow(Date.now());
+    const pause = () => clearInterval(timer);
+    const sync = () => {
+      pause();
+      if (document.hidden) return;
+      tick();
+      timer = setInterval(tick, intervalMs);
+    };
+    sync();
+    window.addEventListener('pagehide', pause);
+    window.addEventListener('pageshow', sync);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      pause();
+      window.removeEventListener('pagehide', pause);
+      window.removeEventListener('pageshow', sync);
+      document.removeEventListener('visibilitychange', sync);
+    };
   }, [intervalMs]);
   return now;
 }

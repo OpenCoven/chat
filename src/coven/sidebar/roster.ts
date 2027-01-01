@@ -22,10 +22,10 @@ export function matchesFamiliar(
   item: Readonly<{ name: string; id: string; description?: string | undefined }>,
   query: string,
 ): boolean {
-  const needle = query.trim().toLowerCase();
+  const needle = query.trim().normalize().toLowerCase();
   if (!needle) return true;
   return [item.name, item.id, item.description ?? ''].some((field) =>
-    field.toLowerCase().includes(needle),
+    field.normalize().toLowerCase().includes(needle),
   );
 }
 

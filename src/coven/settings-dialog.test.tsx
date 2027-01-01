@@ -128,3 +128,74 @@ describe('Settings › Model with Antigravity', () => {
     );
   });
 });
+
+function renderAccessProjects(names: string[] = []) {
+  const projectAccess = [
+    '/Users/alex/work',
+    '/home/lee/work',
+    '/Users/alex/notes',
+    '/src/a',
+    '/src/b',
+    '/src/c',
+    '/src/d',
+  ].map((path, i) => ({
+    path,
+    name: names[i] ?? (i < 2 ? 'Shared' : i === 2 ? 'Café' : path),
+    access: 'read' as const,
+  }));
+  render(
+    <SettingsDialog
+      section="access"
+      familiar={{ name: 'Astra', projectAccess }}
+      onSection={vi.fn()}
+      onClose={vi.fn()}
+      preferences={DEFAULT_PREFERENCES}
+      onPreferences={vi.fn()}
+      status="Connected"
+      connected
+      onRefresh={vi.fn()}
+      refreshDisabled={false}
+    />,
+  );
+  return screen.getByLabelText('Filter projects');
+}
+
+it('finds projects by their displayed and full paths and equivalent name spellings', () => {
+  const field = renderAccessProjects();
+  for (const value of ['~/notes', '/Users/alex/notes', 'Café']) {
+    fireEvent.change(field, { target: { value } });
+    expect(screen.getByText('Café')).toBeVisible();
+    expect(screen.queryByText('Shared')).not.toBeInTheDocument();
+  }
+});
+it('does not collapse different project roots to the same displayed path', () => {
+  const field = renderAccessProjects();
+  expect(screen.getByText('/Users/alex/work')).toBeVisible();
+  expect(screen.getByText('/home/lee/work')).toBeVisible();
+  expect(screen.getByText('~/notes')).toBeVisible();
+  fireEvent.change(field, { target: { value: '/home/lee' } });
+  expect(screen.getByText('/home/lee/work')).toBeVisible();
+});
+it('distinguishes copy buttons with the same project name', () => {
+  renderAccessProjects();
+  expect(screen.getByRole('button', { name: 'Copy Shared path: /Users/alex/work' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Copy Shared path: /home/lee/work' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Copy Café path' })).toBeEnabled();
+});
+it('announces the filtered count independently of declared totals', () => {
+  const field = renderAccessProjects();
+  const count = screen.getByLabelText('Project filter results');
+  fireEvent.change(field, { target: { value: 'Shared' } });
+  expect(count).toHaveTextContent('2 of 7 projects');
+  fireEvent.change(field, { target: { value: 'missing' } });
+  expect(count).toHaveTextContent('0 of 7 projects');
+  fireEvent.change(field, { target: { value: '' } });
+  expect(count).toBeEmptyDOMElement();
+});
+it('distinguishes copy buttons whose names only look the same', () => {
+  renderAccessProjects(['Caf\u00e9', 'Cafe\u0301', 'Other']);
+  const labels = screen
+    .getAllByRole('button', { name: /^Copy Caf/ })
+    .map((button) => button.getAttribute('aria-label')?.normalize());
+  expect(new Set(labels).size).toBe(2);
+});

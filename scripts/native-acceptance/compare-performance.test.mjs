@@ -166,3 +166,101 @@ test(
     assert.equal(left, false);
   },
 );
+test('excludes diagnostic launches and send-only metrics on launch rows', () => {
+  for (const key of ['native', 'readyMs', 'verifiedMs', 'listed', 'turn', 'fixtureMs']) {
+    const b = run(1);
+    b.profiles[0].rows[10][key] = key === 'native' ? { spans: [] } : 0;
+    const report = compare(run(0), b);
+    assert.equal(report.invalid.length, 1);
+    assert.equal(report.metrics['startup.ms'].baseline.n, 1);
+  }
+});
+function measured(side) {
+  const record = run(side);
+  for (const profile of record.profiles) {
+    for (const [turn, row] of profile.rows.slice(1, 10).entries())
+      Object.assign(row, {
+        turn,
+        sendToFixtureMs: 1,
+        fixtureMs: 2,
+        emissionToVisibleMs: row.ms - 3,
+      });
+  }
+  return record;
+}
+test('checks fixture phase sums and turn identity before pairing resumes', () => {
+  for (const change of [
+    { turn: 0 },
+    { fixtureMs: -1 },
+    { fixtureMs: Infinity },
+    { emissionToVisibleMs: undefined },
+    { sendToFixtureMs: 2 },
+  ]) {
+    const b = measured(1);
+    Object.assign(b.profiles[0].rows[2], change);
+    const report = compare(measured(0), b);
+    assert.equal(report.invalid.length, 1);
+    assert.equal(report.metrics['resumed.ms'].baseline.n, 8);
+  }
+});
+test('retains complete pairs when verification or fixture coverage differs', () => {
+  for (const key of ['verification', 'fixture']) {
+    const a = measured(0),
+      b = measured(1);
+    if (key === 'fixture') b.profiles[0] = run(1).profiles[0];
+    else delete a.profiles[0].rows[6].verifiedMs;
+    const report = compare(a, b);
+    assert.equal(report.invalid[0].pair, 1);
+    assert.equal(report.metrics['resumed.verifiedMs'].baseline.n, 8);
+    assert.equal(report.metrics['startup.ms'].candidate.n, 1);
+  }
+});
+test('summarizes comparable fixture phases separately from overall latency', () => {
+  const report = compare(measured(0), measured(1));
+  assert.equal(report.metrics['fresh.fixtureMs'].candidate.median, 2);
+  assert.equal(report.metrics['resumed.sendToFixtureMs'].baseline.n, 16);
+  assert.equal(report.metrics['resumed.emissionToVisibleMs'].delta.median, -1);
+  assert.equal(compare(run(0), run(1)).metrics['resumed.fixtureMs'], undefined);
+});
+test('reports matching launch milestones in observer order and rejects invalid sequences', () => {
+  const a = run(0),
+    b = run(1);
+  for (const run of [a, b])
+    for (const profile of run.profiles)
+      for (const row of [profile.rows[0], profile.rows[10]])
+        Object.assign(row, { windowMs: 1, textboxMs: 2, composerMs: 3 });
+  assert.equal(compare(a, b).metrics['reopen.composerMs'].baseline.n, 2);
+  assert.equal(compare(a, run(1)).invalid.length, 2);
+  b.profiles[0].rows[0].windowMs = 4;
+  b.profiles[1].rows[10].composerMs = 90;
+  assert.equal(compare(a, b).invalid.length, 2);
+});
+test('CLI prints a usable partial comparison and fails the campaign for invalid coverage', async (t) => {
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const dir = mkdtempSync(join(tmpdir(), 'chat-compare-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const args = [
+    fileURLToPath(new URL('./compare-performance.mjs', import.meta.url)),
+    join(dir, 'left.json'),
+    join(dir, 'right.json'),
+  ];
+  const b = measured(1);
+  writeFileSync(args[1], JSON.stringify(measured(0)));
+  writeFileSync(args[2], JSON.stringify(b));
+  const compareFiles = () =>
+    execFileSync(process.execPath, args, { encoding: 'utf8', stdio: 'pipe' });
+  assert.equal(JSON.parse(compareFiles()).metrics['fresh.fixtureMs'].baseline.n, 2);
+  delete b.profiles[0].rows[9].verifiedMs;
+  writeFileSync(args[2], JSON.stringify(b));
+  assert.throws(compareFiles, (error) => {
+    assert.equal(error.status, 1);
+    const partial = JSON.parse(error.stdout);
+    assert.equal(partial.invalid.length, 1);
+    assert.equal(partial.metrics['fresh.fixtureMs'].baseline.n, 1);
+    return true;
+  });
+});

@@ -23,3 +23,21 @@ export async function waitForUpgradeSetup(app, names, press, setupSteps, timeout
     timeout,
   );
 }
+
+export function waitForFileChooser(xdo, editor) {
+  return until(
+    'active GTK file chooser',
+    () => {
+      let id;
+      try {
+        id = xdo('getactivewindow');
+      } catch (error) {
+        // GTK can drop focus between the editor and its new chooser.
+        if (error.status === 1) return false;
+        throw error;
+      }
+      return id !== editor && /open|select|choose/i.test(xdo('getwindowname', id)) && id;
+    },
+    20_000,
+  );
+}

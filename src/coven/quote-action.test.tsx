@@ -358,6 +358,26 @@ describe('quoting a selected passage', () => {
     ).toBeInTheDocument();
   });
 
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    'preserves a passage during composition %o',
+    (signal) => {
+      const props = { ...quoteProps(), busy: true };
+      render(<Harness {...props} />);
+      const log = screen.getByRole('log');
+      act(() => log.focus());
+      selectText('three steps');
+      fireEvent.keyDown(log, { key: 'Escape', ...signal });
+      expect(quoteButton()).toBeInTheDocument();
+      const quote = screen.getByRole('button', { name: 'Quote selection' });
+      act(() => quote.focus());
+      fireEvent.keyDown(quote, { key: 'Escape', ...signal });
+      expect(quoteButton()).toHaveFocus();
+      fireEvent.keyDown(quote, { key: 'Enter', ...signal });
+      expect(props.onEditDraft).not.toHaveBeenCalled();
+      expect(props.onCancel).not.toHaveBeenCalled();
+    },
+  );
+
   it('works from the keyboard without sending, even with Enter held', () => {
     const props = quoteProps();
     render(<Harness {...props} />);

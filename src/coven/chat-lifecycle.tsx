@@ -48,6 +48,8 @@ export function ChatLifecycleActions({
 }: LifecycleProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   // Focus goes back to the Delete button once the dialog closes.
+  const keep = useRef<HTMLButtonElement>(null);
+  const description = useRef<HTMLParagraphElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [confirming, setConfirming] = useState(false);
   // `error` is the whole window's, so it counts as this deletion's only when it
@@ -56,17 +58,31 @@ export function ChatLifecycleActions({
   const [failure, setFailure] = useState('');
   useEffect(() => {
     if (pending) {
-      if (attempt.current === 'pressed') attempt.current = 'running';
+      if (attempt.current === 'pressed') {
+        attempt.current = 'running';
+        // Both footer buttons are disabled until the host settles.
+        description.current?.focus();
+      }
     } else if (attempt.current === 'running') {
       attempt.current = 'none';
       setFailure(error);
+      if (
+        error &&
+        dialog.current?.open &&
+        (document.activeElement === description.current || document.activeElement === document.body)
+      ) {
+        keep.current?.focus();
+      }
     }
   }, [pending, error]);
   useEffect(() => {
     attempt.current = 'none';
     setFailure('');
-    if (confirming) dialog.current?.showModal();
-    else if (dialog.current?.open) dialog.current.close();
+    if (confirming) {
+      dialog.current?.showModal();
+      // The focusable description precedes the safe action in DOM order.
+      keep.current?.focus();
+    } else if (dialog.current?.open) dialog.current.close();
   }, [confirming]);
   // A navigation change must never transfer confirmation to another conversation.
   useEffect(() => {
@@ -93,8 +109,11 @@ export function ChatLifecycleActions({
       <Dialog
         ref={dialog}
         className="coven-delete-dialog"
+        aria-busy={pending}
         aria-labelledby="coven-delete-title"
-        aria-describedby="coven-delete-description"
+        aria-describedby={
+          title ? 'coven-delete-chat coven-delete-description' : 'coven-delete-description'
+        }
         onClose={() => {
           setConfirming(false);
           trigger.current?.focus();
@@ -124,9 +143,10 @@ export function ChatLifecycleActions({
           title="Delete chat from this app?"
           titleId="coven-delete-title"
           description={title}
+          descriptionId="coven-delete-chat"
         />
         <DialogBody>
-          <p id="coven-delete-description">
+          <p id="coven-delete-description" ref={description} tabIndex={-1}>
             This permanently removes this chat and its saved local transcript from Chat. It cannot
             be restored. Coven keeps its own record of the session. This does not cancel a running
             agent.
@@ -138,12 +158,17 @@ export function ChatLifecycleActions({
           ) : null}
         </DialogBody>
         <DialogFooter>
-          <FamButton variant="ghost" disabled={pending} onClick={() => setConfirming(false)}>
+          <FamButton
+            ref={keep}
+            variant="ghost"
+            disabled={pending}
+            onClick={() => setConfirming(false)}
+          >
             Keep chat
           </FamButton>
           <FamButton
             variant="danger"
-            disabled={disabled}
+            disabled={disabled || pending}
             onClick={() => {
               attempt.current = 'pressed';
               setFailure('');
