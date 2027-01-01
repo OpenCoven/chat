@@ -107,7 +107,12 @@ it('requires notes to serialize as text', () => {
   );
 });
 
-function command(options: ReturnType<typeof stage>, extra: string[] = [], nodeArgs: string[] = []) {
+function command(
+  options: ReturnType<typeof stage>,
+  extra: string[] = [],
+  nodeArgs: string[] = [],
+  output = 'latest.json',
+) {
   const { releaseDir, version, tag, repo } = options;
   return spawnSync(
     process.execPath,
@@ -123,7 +128,7 @@ function command(options: ReturnType<typeof stage>, extra: string[] = [], nodeAr
       '--repo',
       repo,
       '--out',
-      join(releaseDir, 'latest.json'),
+      join(releaseDir, output),
       ...extra,
     ],
     { encoding: 'utf8', cwd: releaseDir, timeout: 10000 },
@@ -184,4 +189,15 @@ it('keeps the last feed and cleans staging after a short write', () => {
   expect(result.stdout).toBe('');
   expect(readFileSync(path, 'utf8')).toBe('previous');
   expect(readdirSync(options.releaseDir)).toEqual(files);
+});
+
+it.each([installer, `${installer}.sig`])('never replaces the input %s with JSON', (name) => {
+  const options = stage();
+  const path = join(options.releaseDir, name);
+  const bytes = readFileSync(path);
+  const result = command(options, [], [], name);
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain('--out');
+  expect(result.stderr).toContain(name);
+  expect(readFileSync(path)).toEqual(bytes);
 });

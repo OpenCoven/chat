@@ -94,7 +94,22 @@ function parseArguments(argv) {
   return options;
 }
 
-function publishManifest(out, contents) {
+function publishManifest({ out, releaseDir, version }, contents) {
+  // Compare file identities so aliases and case-insensitive paths cannot
+  // accidentally replace a staged download or its detached signature.
+  const destination = lstatSync(out, { bigint: true, throwIfNoEntry: false });
+  if (destination) {
+    for (const name of expectedUpdaterArtifacts(version).keys()) {
+      for (const input of [name, `${name}.sig`]) {
+        const file = lstatSync(join(releaseDir, input), { bigint: true });
+        if (destination.dev === file.dev && destination.ino === file.ino)
+          throw new Error(
+            `--out would overwrite updater input ${input}. Choose a separate feed path.`,
+          );
+      }
+    }
+  }
+
   // Stage on the destination filesystem so readers see either complete feed.
   const staging = mkdtempSync(join(dirname(out), '.updater-'));
   try {
@@ -115,7 +130,7 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(
       pubDate: new Date().toISOString(),
     });
     const contents = `${JSON.stringify(manifest, null, 2)}\n`;
-    publishManifest(options.out, contents);
+    publishManifest(options, contents);
     process.stdout.write(contents);
   } catch (error) {
     process.stderr.write(`::error::${error instanceof Error ? error.message : String(error)}\n`);
