@@ -167,6 +167,14 @@ test('an avatar sits in the middle of its ring', async ({ page }) => {
   expect(off).toEqual(off.map(() => [0, 0]));
 });
 
+test('the search glyph is part of the field: pressing it starts a search', async ({ page }) => {
+  await open(page);
+  const glyph = await page.locator('.coven-agent-search > svg').boundingBox();
+  if (!glyph) throw new Error('no search glyph');
+  await page.mouse.click(glyph.x + glyph.width / 2, glyph.y + glyph.height / 2);
+  await expect(page.getByRole('searchbox', { name: 'Search familiars' })).toBeFocused();
+});
+
 test('high contrast still shows who is chosen, and a filter left on', async ({
   page,
   browserName,

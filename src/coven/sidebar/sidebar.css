@@ -234,13 +234,28 @@
   width: auto;
   height: 36px;
   margin: 8px 12px;
+  /* The edge, the 14px glyph and the gap after it. */
+  --lead: 12px;
+  --before-text: calc(var(--lead) + 22px);
+  padding-inline-start: var(--lead);
+}
+
+/* The field runs under its glyph: folded, the glyph is all there is to press. */
+.coven-agent-search > svg {
+  pointer-events: none;
+}
+
+.coven-agent-search > input {
+  align-self: stretch;
+  margin-inline-start: calc(-1 * var(--before-text));
+  padding-inline-start: var(--before-text);
 }
 
 /* The rows' own inset, so the box and the rows share both edges when revealed. */
 .coven-chat:not([data-tier="compact"]) .coven-agent-search {
   margin-block: 6px 8px;
   margin-inline: 6px;
-  padding-inline-start: 16px;
+  --lead: 16px;
   border-color: transparent;
   background: transparent;
   transition:
