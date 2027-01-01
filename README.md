@@ -82,8 +82,8 @@ to that familiar. The selected familiar's avatar has a ring, the familiar answer
 softly pulsing ring, and an avatar carries a dot for a finished run you haven't opened yet (red
 for a failed run). Rest the pointer on the column,
 or move keyboard focus into it, and the rest of the list (names, previews, search and Settings)
-slides out over the panels beside it, with the avatars staying where they are. Move away and it
-folds back. A tap on a touch screen chooses a familiar without leaving the names open. When there
+slides out over the panels beside it, with the avatars staying where they are. Move away, or press
+**Escape**, and it folds back. A tap on a touch screen chooses a familiar without leaving the names open. When there
 are more familiars than fit, the list fades at the end that has more to scroll to.
 
 The **Familiars** button at the top of the list pins it open. Pinned, the list takes its own

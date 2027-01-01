@@ -1209,6 +1209,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   // hasn't moved, and browsers send a pointermove at the same spot whenever
   // the layout under it changes: only a real move away re-arms the reveal.
   const pressPoint = useRef<{ x: number; y: number } | null>(null);
+  // Escape folded it under a resting pointer: it stays so until the pointer leaves.
+  const dismissed = useRef(false);
   function armPeek() {
     clearTimeout(peekTimer.current);
     peekTimer.current = setTimeout(() => {
@@ -1889,7 +1891,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   // Escape closes what's open before it touches the run: a drawer takes it first,
   // then the find bar, wherever focus is. Only then does it stop a run, and only
   // this chat's: a run in another chat stays with its own Stop control.
-  useWindowEscape(findOpen && !scrim, closeFind);
+  const revealed = !drawers && !sidebar && peek;
+  useWindowEscape(findOpen && !scrim && !revealed, closeFind);
   function stopRun() {
     // The Stop control goes away with the run, so its focus goes to the field at once.
     // WebKit never focuses a clicked button: there, focus is on nothing.
@@ -1903,7 +1906,15 @@ export function ChatLayout(props: ChatLayoutProps) {
       field?.focus();
     props.onCancel();
   }
-  useWindowEscape(runHere && !checking && !props.cancelling && !scrim && !findOpen, stopRun);
+  useWindowEscape(
+    runHere && !checking && !props.cancelling && !scrim && !findOpen && !revealed,
+    stopRun,
+  );
+  // A list that hover laid over the chat can be put away without moving the mouse.
+  useWindowEscape(revealed && !scrim, () => {
+    dismissed.current = true;
+    endPeek();
+  });
   function stepFind(direction: 1 | -1) {
     if (!matches.length) return;
     setFindAt(
@@ -2144,7 +2155,7 @@ export function ChatLayout(props: ChatLayoutProps) {
           onPointerMove={(event) => {
             // After a choice folds it, resting on the avatars again reveals it.
             if (drawers || event.pointerType !== 'mouse' || peek || peekTimer.current) return;
-            if (event.buttons) return;
+            if (event.buttons || dismissed.current) return;
             const press = pressPoint.current;
             if (
               press &&
@@ -2163,10 +2174,12 @@ export function ChatLayout(props: ChatLayoutProps) {
             clearTimeout(peekTimer.current);
             peekTimer.current = undefined;
             pressPoint.current = { x: event.clientX, y: event.clientY };
+            dismissed.current = false;
             setPeek(true);
           }}
           onPointerLeave={() => {
             pressPoint.current = null;
+            dismissed.current = false;
             endPeek();
           }}
         >

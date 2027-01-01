@@ -258,4 +258,25 @@ describe('revealing the folded list', () => {
     rest();
     expect(sidebar()).toHaveAttribute('data-peek', 'true');
   });
+
+  it('is put away by Escape, before Escape stops a run, until the pointer comes back', () => {
+    const p = props({ busy: true, runFamiliarId: 'a' });
+    render(<ChatLayout {...p} />);
+    const pressEscape = () => fireEvent.keyDown(document.body, { key: 'Escape' });
+    fireEvent.pointerEnter(sidebar(), mouse);
+    rest();
+    expect(sidebar()).toHaveAttribute('data-peek', 'true');
+    pressEscape();
+    expect(sidebar()).not.toHaveAttribute('data-peek');
+    expect(p.onCancel).not.toHaveBeenCalled();
+    fireEvent.pointerMove(sidebar(), { ...mouse, clientY: 260 });
+    rest();
+    expect(sidebar()).not.toHaveAttribute('data-peek');
+    pressEscape();
+    expect(p.onCancel).toHaveBeenCalledOnce();
+    fireEvent.pointerLeave(sidebar(), mouse);
+    fireEvent.pointerEnter(sidebar(), mouse);
+    rest();
+    expect(sidebar()).toHaveAttribute('data-peek', 'true');
+  });
 });
