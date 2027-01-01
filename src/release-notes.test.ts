@@ -214,3 +214,24 @@ describe('release index consistency', () => {
     ]);
   });
 });
+
+test('requires a single, standalone comparison to the actual predecessor', () => {
+  const tag = 'v0.0.3';
+  const previous = 'v0.0.2';
+  const context = { previous, index: '[v0.0.3](v0.0.3.md)' };
+  const expected = changelogLine(previous, tag);
+  const stale = changelogLine('v0.0.1-demo.1', tag);
+  const notes = ready(tag, previous);
+  expect(checkNotes(tag, notes.replace(expected, `${stale}\n\n${expected}`), context)).toEqual([
+    'keep only the final Full changelog comparison',
+  ]);
+  expect(checkNotes(tag, notes.replace(expected, `Removed: ${expected}`), context)).toEqual([
+    `end the file with the line: ${expected}`,
+  ]);
+  expect(
+    checkNotes(previous, ready(previous, 'v0.0.1-demo.1'), {
+      previous: null,
+      index: '[v0.0.2](v0.0.2.md)',
+    }),
+  ).toEqual(['remove the Full changelog comparison from the first public release']);
+});

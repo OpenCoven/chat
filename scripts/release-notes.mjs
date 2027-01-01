@@ -116,11 +116,16 @@ export function checkNotes(tag, raw, { previous, index }) {
   }
   const placeholder = PLACEHOLDER.exec(markdown);
   if (placeholder) problems.push(`replace the placeholder "${placeholder[0]}"`);
+  const comparisons = markdown.match(/\*\*Full changelog:\*\*/gi)?.length ?? 0;
   if (previous) {
+    if (comparisons > 1) problems.push('keep only the final Full changelog comparison');
     const line = changelogLine(previous, tag);
-    if (!markdown.trimEnd().endsWith(line)) {
+    if (markdown.trimEnd().split('\n').at(-1) !== line) {
       problems.push(`end the file with the line: ${line}`);
     }
+  } else if (tag === 'v0.0.2' && comparisons) {
+    // The v0.0.1 tag never published, and the earlier demo was a different app.
+    problems.push('remove the Full changelog comparison from the first public release');
   }
   return problems;
 }
