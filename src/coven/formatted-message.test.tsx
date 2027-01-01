@@ -464,3 +464,11 @@ describe('grouped tool calls', () => {
     expect(row).toBeVisible();
   });
 });
+
+test('counts result lines across carriage returns and mixed line endings', () => {
+  expect(resultSize('one\rtwo\rthree\r')).toBe('3 lines');
+  expect(resultSize('one\r\ntwo\rthree\nfour\r\n')).toBe('4 lines');
+  expect(resultSize('one\r\r')).toBe('2 lines');
+  expect(resultSize('one\r\n')).toBe('1 line');
+  expect(resultSize('\r\n\r')).toBe('no output');
+});

@@ -148,10 +148,12 @@ export function toolFoldLabel(hidden: number, failed: number): string {
 /** How much a reported result holds, so a collapsed row says whether it is worth opening. */
 export function resultSize(result: string): string {
   if (!/\S/.test(result)) return 'no output';
-  const end = result.endsWith('\n') ? result.length - 1 : result.length;
+  // A CRLF is one break. A final break ends the last line without
+  // starting another. Keep the original bytes for display and copying.
   let lines = 1;
-  for (let i = 0; i < end; i += 1) {
-    if (result.charCodeAt(i) === 10) lines += 1;
+  for (let i = 0; i < result.length - 1; i += 1) {
+    const ch = result[i];
+    if (ch === '\n' || (ch === '\r' && result[i + 1] !== '\n')) lines += 1;
   }
   return lines === 1 ? '1 line' : `${lines} lines`;
 }
