@@ -16,6 +16,13 @@ describe('the sidebar filter', () => {
     expect(matchesFamiliar({ id: 'x', name: 'Bram' }, 'pull')).toBe(false);
   });
 
+  it('tells a meaningful accent from a plain letter', () => {
+    const item = { id: 'a', name: 'Renée', description: 'Cafe\u0301' };
+    expect(matchesFamiliar(item, 'RENE\u0301E')).toBe(true);
+    expect(matchesFamiliar(item, 'CAFÉ')).toBe(true);
+    expect(matchesFamiliar(item, 'Renee')).toBe(false);
+  });
+
   it('matches equivalent Unicode forms', () => {
     expect(matchesFamiliar({ id: 'a', name: 'José' }, 'José')).toBe(true);
   });
