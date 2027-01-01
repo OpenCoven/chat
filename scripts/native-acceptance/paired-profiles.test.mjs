@@ -10,6 +10,21 @@ const posix = { skip: process.platform === 'win32' };
 
 function fixture(t, beforeBuild = '') {
   const dir = mkdtempSync(join(tmpdir(), 'chat-paired-'));
+  // Keep all fixture Git writes inside the temporary repositories, even in a hook.
+  for (const key of [
+    'GIT_DIR',
+    'GIT_WORK_TREE',
+    'GIT_INDEX_FILE',
+    'GIT_COMMON_DIR',
+    'GIT_OBJECT_DIRECTORY',
+  ]) {
+    const original = process.env[key];
+    delete process.env[key];
+    t.after(() => {
+      if (original === undefined) delete process.env[key];
+      else process.env[key] = original;
+    });
+  }
   const originalPath = process.env.PATH;
   t.after(() => {
     process.env.PATH = originalPath;
@@ -136,4 +151,20 @@ test('stops when Git reports partial status with a successful exit', posix, asyn
 PATH="\${PATH#*:}" exec git "$@"`,
   );
   await assert.rejects(run(), /Cannot confirm build checkout status/);
+});
+
+test('records each checkout revision when launched with inherited Git paths', posix, async (t) => {
+  const { run, roots, read } = fixture(t);
+  const heads = roots.map((cwd) =>
+    execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim(),
+  );
+  process.env.GIT_DIR = join(roots[0], '.git');
+  process.env.GIT_INDEX_FILE = join(roots[0], '.git/index');
+  process.env.GIT_WORK_TREE = roots[0];
+  await run();
+  const report = read('comparison');
+  assert.equal(report.baseline.revision, heads[0]);
+  assert.equal(report.candidate.revision, heads[1]);
+  assert.deepEqual(report.invalid, []);
+  assert.equal(report.metrics['resumed.ms'].candidate.n, 16);
 });

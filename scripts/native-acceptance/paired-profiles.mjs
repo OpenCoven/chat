@@ -20,28 +20,43 @@ function observerDigest() {
   return hash.digest('hex');
 }
 
-function cleanRevision(cwd) {
+function cleanRevision(cwd, env) {
   // Git can omit unreadable directories with only a warning and a zero exit.
   const result = spawnSync(
     'git',
     ['status', '--porcelain', '-z', '--untracked-files=normal', '--ignore-submodules=none'],
-    { cwd, encoding: 'utf8', env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } },
+    { cwd, encoding: 'utf8', env: { ...env, GIT_OPTIONAL_LOCKS: '0' } },
   );
   assert(
     !result.error && result.status === 0 && !result.stderr,
     'Cannot confirm build checkout status',
   );
   assert(!result.stdout, 'Build checkout must be clean');
-  return query(cwd, 'git', 'rev-parse', 'HEAD');
+  return execFileSync('git', ['rev-parse', '--verify', 'HEAD^{commit}'], {
+    cwd,
+    env,
+    encoding: 'utf8',
+  }).trim();
 }
 
 export async function pairedProfiles({ roots, output, count, cli, engine, target, measure }) {
   assert(count >= 2 && count <= 1000 && count % 2 === 0, 'Pass an even count from 2 to 1000');
   assert(roots.length === 2 && output, 'Pass two clean checkouts and a new output directory');
+  // A parent Git process can export paths that override both build directories.
+  const env = {
+    ...process.env,
+    GIT_DIR: undefined,
+    GIT_INDEX_FILE: undefined,
+    GIT_WORK_TREE: undefined,
+    GIT_COMMON_DIR: undefined,
+    GIT_OBJECT_DIRECTORY: undefined,
+    GIT_PREFIX: undefined,
+    GIT_IMPLICIT_WORK_TREE: undefined,
+  };
   // Pin both revisions before an expensive build can outlive a checkout change.
   const checkouts = roots.map((root) => {
     const cwd = resolve(root);
-    return { cwd, revision: cleanRevision(cwd) };
+    return { cwd, revision: cleanRevision(cwd, env) };
   });
   mkdirSync(output, { mode: 0o700 });
   const common = {
@@ -63,7 +78,7 @@ export async function pairedProfiles({ roots, output, count, cli, engine, target
   };
   const builds = checkouts.map(({ cwd, revision }, i) => {
     const verifyCheckout = () =>
-      assert.equal(cleanRevision(cwd), revision, 'Build checkout revision changed');
+      assert.equal(cleanRevision(cwd, env), revision, 'Build checkout revision changed');
     verifyCheckout();
     const dir = join(target, String(i));
     execFileSync(
@@ -75,7 +90,7 @@ export async function pairedProfiles({ roots, output, count, cli, engine, target
         '--config',
         '{"identifier":"ai.opencoven.chat.performance"}',
       ],
-      { cwd, env: { ...process.env, CARGO_TARGET_DIR: dir }, stdio: 'inherit' },
+      { cwd, env: { ...env, CARGO_TARGET_DIR: dir }, stdio: 'inherit' },
     );
     verifyCheckout();
     const binary = join(dir, 'release/opencoven-chat');
