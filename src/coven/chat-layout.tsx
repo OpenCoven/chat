@@ -66,6 +66,7 @@ import { HandoffDialog } from './handoff-dialog';
 import { InspectorResizer } from './inspector-resizer';
 import { inspectorRoom, settleInspectorWidth } from './inspector-width';
 import { latePanel } from './late-panel';
+import { liveTools } from './live-tools';
 import { useMentionCompletion } from './mention-completion';
 import {
   canAttach,
@@ -108,7 +109,6 @@ import {
 import { type LoadRfb, ScreenViewer } from './screen-viewer';
 import { isApplePlatform, SettingsDialog, type SettingsSection } from './settings-dialog';
 import { SetupStep } from './setup-step';
-import { toolLabel } from './tool-activity';
 import { UpdatesPanel, useUpdateOffered } from './updates-panel';
 import { useNow } from './use-now';
 import { useViewportTier } from './viewport';
@@ -1795,12 +1795,10 @@ export function ChatLayout(props: ChatLayoutProps) {
       inspector && tab === 'activity' ? activityCounts(props.messages) : EMPTY_ACTIVITY_COUNTS,
     [inspector, tab, props.messages],
   );
-  // A run whose newest event is an unfinished tool call is running that tool,
-  // and the status says so instead of "responding".
-  const runningTool =
-    runHere && !checking && lastMessage?.tool && lastMessage.tool.result === undefined
-      ? toolLabel(lastMessage.tool.name)
-      : undefined;
+  const { pending: pendingTools, status: runningTool } = useMemo(
+    () => liveTools(props.messages, runHere && !checking),
+    [props.messages, runHere, checking],
+  );
   // Consecutive tool rows render as one activity list; the transcript is
   // otherwise one element per message. Derived per transcript, not per
   // keystroke.
@@ -1817,6 +1815,7 @@ export function ChatLayout(props: ChatLayoutProps) {
           raw: message.tool.raw,
           result: message.tool.result,
           isError: message.tool.isError,
+          running: (!reviewing && pendingTools.has(message)) || undefined,
         };
         if (last?.kind === 'tools') last.rows.push(row);
         else built.push({ kind: 'tools', id: message.id, rows: [row] });
@@ -1825,13 +1824,8 @@ export function ChatLayout(props: ChatLayoutProps) {
         built.push({ kind: 'message', message });
       }
     }
-    const tail = built[built.length - 1];
-    if (!reviewing && runningTool && tail?.kind === 'tools') {
-      const row = tail.rows[tail.rows.length - 1];
-      if (row) tail.rows[tail.rows.length - 1] = { ...row, running: true };
-    }
     return { blocks: built, hasResearchActions };
-  }, [props.messages, runningTool, reviewing, visit]);
+  }, [props.messages, pendingTools, reviewing, visit]);
   // Find in the conversation. Matches are marked on the page element itself,
   // so stepping through them does not re-render the memoised history.
   const [findOpen, setFindOpen] = useState(false);
