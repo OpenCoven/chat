@@ -560,7 +560,11 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
           label="Think longer"
           htmlFor={thinkId}
           hintId={thinkHint}
-          hint="Ask for deeper reasoning."
+          hint={
+            harness === 'codex'
+              ? 'Ask for deeper reasoning in supported chats. Codex ignores this setting.'
+              : 'Ask for deeper reasoning.'
+          }
           control={
             <Switch
               id={thinkId}
@@ -573,7 +577,11 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
         <Row
           stacked
           label="Speed"
-          hint="How long to spend on a reply."
+          hint={
+            harness === 'codex'
+              ? 'Codex does not use this speed preference. You can set it for other engines.'
+              : 'How long to spend on a reply.'
+          }
           control={
             <Segmented
               label="Speed"

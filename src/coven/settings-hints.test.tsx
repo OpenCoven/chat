@@ -55,3 +55,24 @@ test('the unavailable archive filter explains the lock and how to return to acti
   fireEvent.click(filter);
   expect(onArchivedFilter).toHaveBeenLastCalledWith(false);
 });
+
+test('reasoning hints follow the current chat even when new chats use a different engine', () => {
+  const onPreferences = vi.fn();
+  const { rerender } = render(settings('model', { chatHarness: 'codex', onPreferences }));
+  const think = screen.getByRole('checkbox', { name: 'Think longer' });
+  expect(think).toHaveAccessibleDescription(/Codex/);
+  expect(screen.getByText(/Codex does not use this speed/)).toBeVisible();
+  fireEvent.click(think);
+  expect(onPreferences).toHaveBeenCalledWith({ think: true });
+  fireEvent.click(screen.getByRole('button', { name: 'Fast' }));
+  expect(onPreferences).toHaveBeenCalledWith({ speed: 'fast' });
+  rerender(
+    settings('model', {
+      chatHarness: 'claude',
+      preferences: { ...DEFAULT_PREFERENCES, harness: 'codex' },
+    }),
+  );
+  expect(think).toHaveAccessibleDescription(/deeper reasoning/);
+  expect(think).not.toHaveAccessibleDescription(/Codex/);
+  expect(screen.queryByText(/Codex does not use this speed/)).toBeNull();
+});
