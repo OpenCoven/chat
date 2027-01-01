@@ -266,14 +266,9 @@ function SaveError({ text }: { text: string }) {
   );
 }
 
-type SaveMemory = (
-  hit: Hit,
-  kind: string,
-  body: string,
-  state: string,
-  subject?: string,
-  expires?: string,
-) => Promise<void>;
+type MemoryEdit = Pick<Memory, 'kind' | 'body' | 'subject' | 'expires'>;
+type Attempt = { edit: MemoryEdit; error?: string };
+type SaveMemory = (hit: Hit, edit: MemoryEdit, remove: boolean) => Promise<void>;
 
 /** What a result calls, read when it's used, so typing a message redraws no result. */
 type EntryActions = Readonly<{
@@ -289,8 +284,7 @@ const Entry = memo(function Entry({
   grouped,
   today,
   onDayChange,
-  saving,
-  saveError,
+  attempt,
   included,
   actions,
   archived,
@@ -302,19 +296,22 @@ const Entry = memo(function Entry({
   grouped: boolean;
   today: string;
   onDayChange: (day: string) => void;
-  saving: boolean;
-  /** Why this result's last memory change wasn't saved. */
-  saveError: string;
+  attempt: Attempt | undefined;
   /** The draft already holds this result's quote. */
   included: boolean;
   actions: RefObject<EntryActions>;
   archived: boolean;
 }) {
   const hit = currentHit(result, today);
-  const [kind, setKind] = useState(hit.memory?.kind ?? hit.suggestion ?? 'Decision');
-  const [subject, setSubject] = useState(hit.memory?.subject ?? '');
-  const [expires, setExpires] = useState(hit.memory?.expires ?? '');
-  const [edit, setBody] = useState<string>();
+  // Seed only on mount. Retrying or refreshing must not overwrite a new edit.
+  const initial = attempt?.edit;
+  const saving = !!attempt && attempt.error === undefined;
+  const [kind, setKind] = useState(
+    initial?.kind ?? hit.memory?.kind ?? hit.suggestion ?? 'Decision',
+  );
+  const [subject, setSubject] = useState(initial?.subject ?? hit.memory?.subject ?? '');
+  const [expires, setExpires] = useState(initial?.expires ?? hit.memory?.expires ?? '');
+  const [edit, setBody] = useState<string | undefined>(initial?.body);
   const body = edit ?? evidence(hit);
   const quote = useMemo(() => quoteRecall(result, today), [result, today]);
   function toggleQuote() {
@@ -331,10 +328,8 @@ const Entry = memo(function Entry({
   const fields = useId();
   const longNote = bytes(body) > 4096;
   const longSubject = bytes(subject) > 128;
-  async function submit(remove: boolean) {
-    const { save } = actions.current;
-    if (remove) await save(result, kind, '', hit.memory ? 'retracted' : 'dismissed');
-    else await save(result, kind, body, hit.memory ? 'corrected' : 'pinned', subject, expires);
+  function submit(remove: boolean) {
+    return actions.current.save(result, { kind, body, subject, expires }, remove);
   }
   return (
     <article>
@@ -471,7 +466,7 @@ const Entry = memo(function Entry({
         </fieldset>
       </Disclosure>
       {/* Right under the editor, so the answer is beside the button that was pressed. */}
-      {saveError && <SaveError text={saveError} />}
+      {attempt?.error && <SaveError text={attempt.error} />}
     </article>
   );
 });
@@ -512,8 +507,7 @@ export function Recall({
   const [progress, setProgress] = useState('Preparing history…');
   const [partialHistory, setPartialHistory] = useState(false);
   // A search can unmount and restore the same editor before its write finishes.
-  const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
-  const [saveErrors, setSaveErrors] = useState<ReadonlyMap<string, string>>(new Map());
+  const [attempts, setAttempts] = useState<ReadonlyMap<string, Attempt>>(new Map());
   const [error, setError] = useState('');
   const [page, setPage] = useState<Page>();
   // A new search is on its way: the last results stay, dimmed, until it lands.
@@ -842,38 +836,43 @@ export function Recall({
   // Invalid input searches nothing, so nothing from an earlier search shows.
   const shown = invalid ? undefined : page;
   const days = shown && groupByDay(shown.hits, (hit) => hit.day);
-  const save: SaveMemory = async (hit, kind, body, state, subject, expires) => {
+  const save: SaveMemory = async (hit, edit, remove) => {
     const key = resultKey(hit);
-    if (saving.has(key)) return;
-    setSaving((current) => new Set(current).add(key));
-    // Keep other editors' feedback. A new write also retires notices for rows
-    // that have left the list, so we don't collect failures across searches.
-    setSaveErrors((errors) => {
-      if (!errors.size) return errors;
-      const visible = new Set(shown?.hits.map(resultKey));
-      return new Map([...errors].filter(([id]) => id !== key && visible.has(id)));
+    const prior = attempts.get(key);
+    if (prior && prior.error === undefined) return;
+    // Retire errors for rows that have left the list on the next write, but
+    // keep pending requests and any other editor's failed submission.
+    setAttempts((current) => {
+      const next = new Map(current);
+      if (current.size) {
+        const visible = new Set(shown?.hits.map(resultKey));
+        for (const [id, attempt] of current) {
+          if (attempt.error !== undefined && !visible.has(id)) next.delete(id);
+        }
+      }
+      return next.set(key, { edit });
     });
+    const change = remove
+      ? { kind: edit.kind, body: '', state: hit.memory ? 'retracted' : 'dismissed' }
+      : { ...edit, state: hit.memory ? 'corrected' : 'pinned' };
     try {
-      await recall(scope, 'remember', { ...reference(hit), kind, body, state, subject, expires });
+      await recall(scope, 'remember', { ...reference(hit), ...change });
       writes.current++;
       const saved = {
-        kind,
-        body,
-        state,
-        subject: subject?.trim() ?? '',
-        expires: expires ?? '',
+        ...change,
+        subject: remove ? '' : edit.subject.trim(),
+        expires: remove ? '' : edit.expires,
         changed: '',
       };
       setPage((current) => current && afterWrite(current, hit, saved));
       setTick((x) => x + 1);
-    } catch (e) {
-      setSaveErrors((errors) => new Map(errors).set(key, String(e)));
-    } finally {
-      setSaving((current) => {
-        const next = new Set(current);
+      setAttempts((current) => {
+        const next = new Map(current);
         next.delete(key);
         return next;
       });
+    } catch (e) {
+      setAttempts((current) => new Map(current).set(key, { edit, error: String(e) }));
     }
   };
   const actions = useRef<EntryActions>({ open: () => {}, save, draft, onDraft });
@@ -890,8 +889,7 @@ export function Recall({
         onDayChange={setToday}
         archived={archived}
         included={quoted && draftQuote(draft, quoteRecall(hit, today)).included}
-        saving={saving.has(resultKey(hit))}
-        saveError={saveErrors.get(resultKey(hit)) ?? ''}
+        attempt={attempts.get(resultKey(hit))}
         actions={actions}
       />
     );
@@ -1216,8 +1214,8 @@ export function Recall({
         </Disclosure>
       )}
       {/* Another view or search can take away the result it belongs to. */}
-      {Array.from(saveErrors, ([id, text]) =>
-        shown?.hits.some((hit) => resultKey(hit) === id) ? null : (
+      {Array.from(attempts, ([id, { error: text }]) =>
+        !text || shown?.hits.some((hit) => resultKey(hit) === id) ? null : (
           <SaveError key={id} text={text} />
         ),
       )}

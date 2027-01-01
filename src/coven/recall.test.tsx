@@ -512,6 +512,45 @@ it('announces a failed write while an invalid query hides its cached result', as
   expect(screen.getAllByText(/Save refused/)).toHaveLength(1);
 });
 
+it.each([false, true])(
+  'restores the refused note after search remounts its editor (failure while away = %s)',
+  async (away) => {
+    const write = deferred();
+    await showRecall((q) => {
+      if (q.action === 'remember') return write.promise;
+      if (q.action === 'search' && q.query) return { hits: [], more: false };
+    });
+    fireEvent.click(button('Memory and context'));
+    change(screen.getByLabelText('Memory type'), 'Preference');
+    change(screen.getByLabelText('Keep through'), '2030-01-02');
+    change(screen.getByLabelText(/Subject/), 'Theme');
+    change(screen.getByLabelText('Note for this familiar'), 'Prefer dark colors');
+    fireEvent.click(button('Pin memory'));
+    const search = screen.getByRole('searchbox');
+    change(search, 'absent');
+    await settle();
+    expect(screen.queryByRole('article')).toBeNull();
+    if (away) {
+      write.reject(Error('Busy'));
+      await settle();
+    }
+    change(search, '');
+    await settle();
+    fireEvent.click(button('Memory and context'));
+    if (!away) {
+      write.reject(Error('Busy'));
+      await settle();
+    }
+    expect(screen.getByRole('alert')).toHaveTextContent('Busy');
+    expect(screen.getByLabelText('Note for this familiar')).toHaveValue('Prefer dark colors');
+    expect(screen.getByLabelText('Memory type')).toHaveValue('Preference');
+    expect(screen.getByLabelText('Keep through')).toHaveValue('2030-01-02');
+    expect(screen.getByLabelText(/Subject/)).toHaveValue('Theme');
+    expect(screen.getByRole('region', { name: 'Quote' })).toHaveTextContent(hit.excerpt);
+    expect(requests('remember')).toHaveLength(1);
+  },
+);
+
 it('checks memory limits in bytes before asking the host to save', async () => {
   await showRecall();
   fireEvent.click(button('Memory and context'));
