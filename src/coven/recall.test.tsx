@@ -965,6 +965,28 @@ it('checks trimmed group names against the host byte limit before saving', async
   ]);
 });
 
+it('cannot merge into a target no longer offered after a group refresh', async () => {
+  let refreshed = false;
+  await editGroup((q) => {
+    if (q.action === 'remember') refreshed = true;
+    if (q.action === 'groups' && refreshed)
+      return { ...recallGroups, topics: recallGroups.topics.filter((g) => g.name !== 'archive') };
+  });
+  change(screen.getByLabelText('Merge into'), 'archive');
+  expect(button('Merge')).toBeEnabled();
+  fireEvent.click(button('Memory and context'));
+  fireEvent.click(button('Pin memory'));
+  await settle();
+  expect(screen.queryByRole('option', { name: 'Archive' })).toBeNull();
+  expect(button('Merge')).toBeDisabled();
+  fireEvent.click(button('Merge'));
+  expect(requests('refine')).toHaveLength(0);
+  change(screen.getByLabelText('Merge into'), 'fixtures');
+  fireEvent.click(button('Merge'));
+  await settle();
+  expect(requests('refine').at(-1)).toMatchObject({ query: 'release', body: 'fixtures' });
+});
+
 it('merges a topic into another by choosing it, not by typing its name', async () => {
   vi.useFakeTimers();
   call.mockImplementation(async (_, { request }) => {

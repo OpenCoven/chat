@@ -825,6 +825,9 @@ export function Recall({
       clear: () => filter(setKind, ''),
     });
   const groupList = (axis === 'topic' ? groups?.topics : groups?.projects) ?? [];
+  // A background refresh can remove the chosen destination while Edit is open.
+  const destinations = groupList.filter((g) => g.name !== group);
+  const destination = destinations.some((g) => g.name === merge) ? merge : '';
   function clearAll() {
     setQuery('');
     setTopic('');
@@ -1186,24 +1189,20 @@ export function Recall({
               {renameError}
             </p>
           )}
-          {groupList.some((g) => g.name !== group) && (
+          {destinations.length > 0 && (
             <div className="recall-edit-row">
               <Field label="Merge into">
                 {/* Choosing only picks: a closed menu changes on one key press. */}
-                <Select value={merge} onChange={(e) => setMerge(e.target.value)}>
+                <Select value={destination} onChange={(e) => setMerge(e.target.value)}>
                   <option value="">Choose a {axis === 'topic' ? 'topic' : 'project'}…</option>
-                  {groupList
-                    .filter((g) => g.name !== group)
-                    .map((g) => (
-                      <option key={g.name} value={g.name}>
-                        {axis === 'topic'
-                          ? g.name.charAt(0).toUpperCase() + g.name.slice(1)
-                          : g.name}
-                      </option>
-                    ))}
+                  {destinations.map((g) => (
+                    <option key={g.name} value={g.name}>
+                      {axis === 'topic' ? g.name.charAt(0).toUpperCase() + g.name.slice(1) : g.name}
+                    </option>
+                  ))}
                 </Select>
               </Field>
-              <FamButton disabled={!merge} onClick={() => refine(merge)}>
+              <FamButton disabled={!destination} onClick={() => refine(destination)}>
                 Merge
               </FamButton>
             </div>
