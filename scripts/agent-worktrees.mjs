@@ -66,6 +66,22 @@ export function classifyWorktree(facts, { idleDays = 3 } = {}) {
     return { verdict: 'keep', reasons: ['checkout path inspection unavailable'] };
   if (facts.missing) {
     if (facts.locked) return { verdict: 'keep', reasons: ['missing but locked'] };
+    if (facts.retained !== false) {
+      return {
+        verdict: 'keep',
+        reasons: [
+          facts.retained
+            ? 'missing but retained by coordination'
+            : 'coordination record unavailable',
+        ],
+      };
+    }
+    if (facts.inUse !== false) {
+      return {
+        verdict: 'keep',
+        reasons: [facts.inUse ? 'missing but still in use' : 'process inspection unavailable'],
+      };
+    }
     return { verdict: 'prunable', reasons: ['directory is gone; verify ownership before pruning'] };
   }
   if (facts.checkoutVerified === false) reasons.push('checkout identity unverified');

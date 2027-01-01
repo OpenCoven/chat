@@ -97,6 +97,9 @@ describe('worktree audit', () => {
       { protected: true },
       { dependents: [12] },
       { missing: true, locked: true },
+      { missing: true, retained: null },
+      { missing: true, inUse: null },
+      { missing: true, inUse: true },
       { missing: null },
     ]) {
       expect(classifyWorktree({ ...landedAndIdle, ...change }).verdict).toBe('keep');
@@ -372,6 +375,15 @@ fi`,
       return { run, root, dir, script, git };
     }
 
+    test('holds missing registrations when consumers or retention cannot be excluded', () => {
+      const { run, dir, root, git } = setupAudit();
+      writeFileSync(join(root, 'docs/project-coordination.md'), dir);
+      git('commit', '--no-gpg-sign', '-qam', 'retain evidence');
+      git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+      rmSync(dir, { recursive: true });
+      expect(run()).toMatchObject({ verdict: 'keep', facts: { retained: true } });
+    }, 30000);
+
     test('does not call a dangling registration symlink a missing directory', () => {
       const { run, root, dir } = setupAudit();
       renameSync(dir, join(root, 'moved'));
@@ -443,7 +455,7 @@ fi`,
     }, 30000);
 
     test('checks protection, live PRs, retained work and exact delivery', () => {
-      const { run, root, dir, script, git } = setupAudit();
+      const { run, dir, git } = setupAudit();
       expect(run({ BRANCHES: '[[{"name":"topic","protected":true}]]' }).verdict).toBe('keep');
       const pr = (head: string, base: string) => ({
         number: 42,
@@ -485,13 +497,7 @@ fi`,
           .verdict,
       ).toBe('keep');
       rmSync(dir, { recursive: true });
-      const missing = JSON.parse(
-        execFileSync(process.execPath, [script, '--offline', '--json'], {
-          cwd: root,
-          encoding: 'utf8',
-        }),
-      );
-      expect(missing[1].verdict).toBe('prunable');
+      expect(run({}, '--offline').verdict).toBe('prunable');
     }, 30000);
   },
 );
