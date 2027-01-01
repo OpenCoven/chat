@@ -193,18 +193,27 @@ function liveBranches(repo) {
     'branches?per_page=100',
     (b) => b.name && typeof b.protected === 'boolean',
   );
-  return (branch) => ({
-    protected: branches ? branches.some((b) => b.name === branch && b.protected) : null,
-    dependents: pulls?.filter((p) => p.base.ref === branch).map((p) => p.number) ?? null,
-    open: pulls?.some((p) => p.head.ref === branch) ?? null,
-  });
+  return (branch, detachedHead) => {
+    if (!branch) {
+      // Detached checkouts have no branch protections or dependent bases.
+      // Only a complete tip list can exclude an open PR at this commit.
+      const active = pulls?.some((p) => p.head.sha === detachedHead);
+      const complete = pulls?.every((p) => /^[a-f0-9]{40}$/.test(p.head.sha));
+      return { protected: false, dependents: [], open: active || (complete ? false : null) };
+    }
+    return {
+      protected: branches ? branches.some((b) => b.name === branch && b.protected) : null,
+      dependents: pulls?.filter((p) => p.base.ref === branch).map((p) => p.number) ?? null,
+      open: pulls?.some((p) => p.head.ref === branch) ?? null,
+    };
+  };
 }
 
 function prStateFor(repo, branch, head, open) {
   if (!repo) return 'unknown';
-  if (!branch) return 'none';
   if (open === null) return 'unknown';
   if (open) return 'open';
+  if (!branch) return 'none';
 
   const filter = encodeURIComponent(`${repo.split('/')[0]}:${branch}`);
   const closed = pages(
@@ -375,7 +384,7 @@ function audit({ root = process.cwd(), offline = false, idleDays = 3 } = {}) {
     };
     if (!primary && !missing && !worktree.prunable) {
       const branch = worktree.branch;
-      const info = branch ? live(branch) : { protected: false, dependents: [], open: false };
+      const info = live(branch, worktree.head);
       Object.assign(facts, inspectCheckout(worktree, common, root, now), info);
       facts.prState = prStateFor(offline ? '' : repo, branch, worktree.head, info.open);
     }

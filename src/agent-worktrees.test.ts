@@ -384,6 +384,22 @@ fi`,
       expect(run()).toMatchObject({ verdict: 'keep', facts: { retained: true } });
     }, 30000);
 
+    test('checks detached heads against open PR tips even when no branch is checked out', () => {
+      const { run, git, dir } = setupAudit();
+      git('-C', dir, 'switch', '--quiet', '--detach');
+      const sha = git('rev-parse', 'HEAD');
+      const open = (tip?: string) => ({
+        OPEN: JSON.stringify([
+          [{ number: 1, head: { ref: 'other', sha: tip }, base: { ref: 'main' } }],
+        ]),
+      });
+      expect(run(open(sha))).toMatchObject({ verdict: 'keep', facts: { prState: 'open' } });
+      expect(run(open('a'.repeat(40))).verdict).toBe('removable');
+      expect(run(open())).toMatchObject({ verdict: 'check', facts: { prState: 'unknown' } });
+      expect(run({ FAIL: 'gh' }).verdict).toBe('check');
+      expect(run({}, '--offline').verdict).toBe('check');
+    }, 30000);
+
     test('does not call a dangling registration symlink a missing directory', () => {
       const { run, root, dir } = setupAudit();
       renameSync(dir, join(root, 'moved'));
