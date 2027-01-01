@@ -6,6 +6,12 @@ The command reads the checkout, toolchain versions, signing configuration, issue
 
 `unknown` means evidence is absent, denied or unavailable. `blocked` means an observed delivery gate is unsatisfied. `untested` means a job was skipped or neutral. `observed` describes the evidence collected and does not certify a merge or release. The CLI exits 2 when collection is incomplete and 0 when collection finished; exit 0 is not an acceptance gate. Read the individual statuses. Explicit `--pr` results identify that PR's head independently from the local checkout SHA; don't credit a different head's checks to your changes.
 
+The `hooks` row checks for a custom `core.hooksPath`. If the directory is missing or the path points to a file, check the override before relying on Git hooks. A setting of `/dev/null` disables hooks. Preflight reports directory metadata without printing the custom path, reading hook files or invoking them. An existing directory does not prove that any hook runs.
+
+When automatic signing is off or unknown, use `git commit -S` explicitly. Verify the resulting commit before pushing even if automatic signing is on. For SSH verification, see [Commit signing](working-here.md#commit-signing) for the allowed signers file. The `signing` status stays unknown because preflight does not sign anything.
+
+If a tool pin is unavailable, check `.node-version`, the pnpm version in `package.json` or the channel in `rust-toolchain.toml`. The report keeps the observed version visible even when it cannot compare it with the required version. If Git directories become unavailable during collection, verify checkout isolation manually before editing.
+
 ## Runtime evidence
 
 The report separates the installer pin, available published Coven and engine releases, explicitly selected published receipts and source candidate receipts. Release availability proves no runtime capability. With no selected receipt, compatibility stays unknown. [#659](https://github.com/OpenCoven/chat/issues/659) owns the published installer-pinned default-send canary. Use its documented command and retain its executable identities and request counts; doctor does not run it or authenticate its output.
@@ -16,7 +22,7 @@ Pass one or more `--require-capability NAME` options when checking a proposed fe
 
 ## Coverage and delivery
 
-Read both check runs and commit statuses on the exact PR head. A superseded success, a skipped required job or a missing REST response cannot establish coverage. `ci:full` requests the Rust, Windows, macOS producer and real-authority jobs; inspect their latest results. A label alone is no proof. Effective branch rules report merge queues; unavailable protection/rules remain unknown rather than absent.
+Read both check runs and commit statuses on the exact PR head. A superseded success, a skipped required job or a missing REST response cannot establish coverage. `ci:full` requests the Rust, Windows, macOS producer and real-authority jobs; inspect their latest results. The changed paths determine whether the label is needed. The CI row reports the label separately. A label alone is no proof. Effective branch rules report merge queues; unavailable protection/rules remain unknown rather than absent.
 
 Issue rows show dated State, the latest unreleased claim, linked open PR references, possible stale or contradictory state, and the recorded next action and owner. These are aids to reading the tracker, not an automatic claim transfer or a natural-language decision engine. Read the latest owner comments yourself, especially when the State block is old. A possible stale claim still requires checking its branch activity and release comments before takeover.
 

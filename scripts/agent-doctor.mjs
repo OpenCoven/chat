@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { readFileSync, realpathSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { isAbsolute, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseWorktreeList } from './agent-worktrees.mjs';
 import { governedPaths, pathsNeedingCiFull } from './ci-full-check.mjs';
@@ -17,8 +17,9 @@ export function assessRuntime({
   releases,
   receipts = [],
 }) {
-  const published =
-    releases === null
+  const published = !installerPin
+    ? result('unknown', 'Installer pin unavailable')
+    : releases === null
       ? result('unknown', 'Published releases unavailable')
       : releases.some((r) => r.tag_name === `v${installerPin}` && !r.draft && !r.prerelease)
         ? result(
@@ -318,6 +319,60 @@ function command(program, args, cwd) {
   }
 }
 
+// Git resolves relative overrides in the worktree. Inspect directory metadata
+// only. Neither hook contents nor the configured path belong in a report.
+function inspectHooks(git) {
+  const observed = (state, detail) => ({ ...result('observed', detail), state });
+  const unknown = {
+    ...result('unknown', 'Cannot inspect the Git hooks directory.'),
+    state: 'unknown',
+  };
+  const configured = git('config', '--type=path', '--default=', '--get', 'core.hooksPath');
+  if (!configured.ok) return unknown;
+  if (!configured.value) return observed('default', 'No custom hooks directory configured.');
+  if (configured.value === '/dev/null')
+    return observed('disabled', 'core.hooksPath disables hooks.');
+  const path = git('rev-parse', '--path-format=absolute', '--git-path', 'hooks').value;
+  if (!path || !isAbsolute(path)) return unknown;
+  try {
+    if (statSync(path).isDirectory())
+      return observed(
+        'directory',
+        'Custom hooks directory found. Hooks were not inspected or run.',
+      );
+    return observed(
+      'not-directory',
+      'core.hooksPath is not a directory. Check the override before relying on hooks.',
+    );
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR')
+      return observed(
+        'missing',
+        'core.hooksPath points to a missing directory. Check the override before relying on hooks.',
+      );
+    return unknown;
+  }
+}
+
+function inspectSigning(git) {
+  // Request only the setting name, never a key identifier or key path.
+  const key = git('config', '--name-only', '--get-regexp', '^user\\.signingkey$', '[^[:space:]]');
+  const configured = git('config', '--default=openpgp', '--get', 'gpg.format').value;
+  const format = ['ssh', 'openpgp', 'x509'].includes(configured) ? configured : null;
+  const mode = git('config', '--bool', '--default=false', '--get', 'commit.gpgsign').value;
+  const automatic = mode === 'true' ? true : mode === 'false' ? false : null;
+  const detail = [
+    key.ok && key.value ? 'Signing key setting found.' : 'No signing key confirmed.',
+    `Format ${format ?? 'unknown'}, automatic signing ${automatic ?? 'unknown'}.`,
+    automatic ? 'Signing was not tested.' : 'Use git commit -S to sign explicitly.',
+    'Run git verify-commit HEAD before pushing.',
+    format === 'ssh' ? 'SSH verification needs an allowed signers file.' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return { ...result('unknown', detail), automatic, format };
+}
+
 export function collectDoctor({
   root = process.cwd(),
   offline = false,
@@ -334,6 +389,14 @@ export function collectDoctor({
     } catch {
       unknowns.push(`Cannot read ${path}`);
       return '';
+    }
+  };
+  const readJson = (path) => {
+    try {
+      return JSON.parse(read(path) || '{}');
+    } catch {
+      unknowns.push(`Cannot parse ${path}`);
+      return null;
     }
   };
   const api = (endpoint, paged = false) => {
@@ -361,6 +424,7 @@ export function collectDoctor({
   const head = git('rev-parse', 'HEAD').value;
   const branch = git('branch', '--show-current').value;
   const top = git('rev-parse', '--show-toplevel').value;
+  const gitDir = git('rev-parse', '--absolute-git-dir').value;
   const common = git('rev-parse', '--path-format=absolute', '--git-common-dir').value;
   const status = git('status', '--porcelain=v1', '-z');
   const worktrees = git('worktree', 'list', '--porcelain');
@@ -371,7 +435,16 @@ export function collectDoctor({
   const localChanged = git('diff', '--no-renames', '--name-only', '-z', 'HEAD');
   const untracked = git('ls-files', '--others', '--exclude-standard', '-z');
   const pathsKnown = changed.ok && localChanged.ok && untracked.ok;
-  if (!head || !top || !common || !branch)
+  let isolation = 'unknown';
+  if (top && common && gitDir) {
+    // A primary checkout made with --separate-git-dir also has a .git file.
+    try {
+      isolation = realpathSync(common) === realpathSync(gitDir) ? 'primary' : 'isolated';
+    } catch {
+      unknowns.push('Cannot resolve Git directories. Verify the worktree before editing.');
+    }
+  }
+  if (!head || !top || !common || !gitDir || !branch)
     unknowns.push('Checkout identity unavailable or detached');
   if (!status.ok) unknowns.push('Git status unavailable; local changes unknown');
   if (!worktrees.ok) unknowns.push('Worktree inventory unavailable');
@@ -383,11 +456,11 @@ export function collectDoctor({
         .flatMap((s) => s.split('\0').filter(Boolean)),
     ),
   ];
-  const packageJson = JSON.parse(read('package.json') || '{}');
+  const manager = readJson('package.json')?.packageManager;
   const rustChannel = read('rust-toolchain.toml').match(/channel\s*=\s*"([^"]+)"/)?.[1];
   const pins = {
     node: read('.node-version').trim(),
-    pnpm: packageJson.packageManager?.split('@').at(-1),
+    pnpm: typeof manager === 'string' ? manager.match(/^pnpm@(\d+\.\d+\.\d+)$/)?.[1] : undefined,
     rust: rustChannel,
   };
   const toolchains = Object.entries({
@@ -403,27 +476,29 @@ export function collectDoctor({
       ['-NoProfile', '-NonInteractive', '-Command', '$PSVersionTable.PSVersion.ToString()'],
       root,
     ),
-  }).map(([name, value]) => ({
-    name,
-    expected: pins[name] ?? 'available',
-    actual: value.value?.split('\n')[0] ?? null,
-    status: !value.ok
-      ? 'unknown'
-      : pins[name] && !value.value.split(/\s+/).some((v) => v.replace(/^v/, '') === pins[name])
-        ? 'blocked'
-        : 'observed',
-  }));
-  for (const tool of toolchains)
-    if (tool.status === 'unknown') unknowns.push(`Tool unavailable: ${tool.name}`);
-  const signingKey = git('config', '--get', 'user.signingkey');
-  const signingFormat = git('config', '--get', 'gpg.format');
-  const signingRequired = git('config', '--bool', '--get', 'commit.gpgsign');
-  const signing = result(
-    'unknown',
-    signingKey.ok
-      ? `Signing key configured; format ${signingFormat.value ?? 'openpgp'}, automatic signing ${signingRequired.value ?? 'unset'}. Agent/key availability not exercised; verify a signed commit before push.`
-      : 'No configured signing key. Per-command signing may be possible; create and verify a signed commit before push.',
-  );
+  }).map(([name, value]) => {
+    const pin = pins[name];
+    const missingPin = Object.hasOwn(pins, name) && !pin;
+    const actual = value.ok ? value.value?.split('\n')[0] || null : null;
+    if (missingPin) unknowns.push(`Tool pin unavailable: ${name}`);
+    if (!actual) unknowns.push(`Tool unavailable: ${name}`);
+    return {
+      name,
+      expected: missingPin ? 'pin unavailable' : (pin ?? 'available'),
+      actual,
+      status:
+        missingPin || !actual
+          ? 'unknown'
+          : pin && !actual.split(/\s+/).some((v) => v.replace(/^v/, '') === pin)
+            ? 'blocked'
+            : 'observed',
+    };
+  });
+  const hooks = inspectHooks(git);
+  if (hooks.status === 'unknown') unknowns.push(hooks.detail);
+  const signing = inspectSigning(git);
+  if (!signing.format || signing.automatic === null)
+    unknowns.push('Signing configuration incomplete');
   const issues = api('repos/OpenCoven/chat/issues?state=open&per_page=100', true);
   const prs = api('repos/OpenCoven/chat/pulls?state=open&per_page=100', true);
   const tracking = (issues ?? [])
@@ -462,9 +537,12 @@ export function collectDoctor({
     checkSha && api(`repos/OpenCoven/chat/commits/${checkSha}/statuses?per_page=100`, true);
   const releases = api('repos/OpenCoven/coven/releases?per_page=100', true);
   const engineReleases = api('repos/OpenCoven/coven-code/releases?per_page=100', true);
-  const policy = JSON.parse(read('runtime-compatibility.json') || '{}');
-  const installerPin = policy.recommended ?? null;
-  const engineSetupPin = policy.engine?.chatMinimum ?? null;
+  const policy = readJson('runtime-compatibility.json');
+  const installerPin = typeof policy?.recommended === 'string' ? policy.recommended : null;
+  const engineSetupPin =
+    typeof policy?.engine?.chatMinimum === 'string' ? policy.engine.chatMinimum : null;
+  if (!installerPin || !engineSetupPin)
+    unknowns.push('Runtime pins incomplete in runtime-compatibility.json');
   const runtime = assessRuntime({
     chatSha: head,
     installerPin,
@@ -564,6 +642,7 @@ export function collectDoctor({
     sources: {
       checkout: 'git rev-parse, status, diff, ls-files, worktree list; local origin/main',
       toolchains: '.node-version, package.json, rust-toolchain.toml and local version commands',
+      hooks: 'git config core.hooksPath, git rev-parse --git-path hooks and directory metadata',
       signing: 'git config user.signingkey, gpg.format and commit.gpgsign',
       ci: checkSha ? `https://github.com/OpenCoven/chat/commit/${checkSha}/checks` : null,
       protection: 'https://api.github.com/repos/OpenCoven/chat/branches/main/protection',
@@ -581,18 +660,14 @@ export function collectDoctor({
       head,
       branch,
       root: top,
-      isolation:
-        !top || !common
-          ? 'unknown'
-          : realpathSync(common) === realpathSync(resolve(top, '.git'))
-            ? 'primary'
-            : 'isolated',
+      isolation,
       dirty: status.ok ? Boolean(status.value) : null,
       changedPaths: pathsKnown ? paths : null,
       base: base.value ?? null,
       worktrees: worktrees.ok ? parseWorktreeList(worktrees.value) : null,
     },
     toolchains,
+    hooks,
     signing,
     tracking:
       issues === null || prs === null
@@ -629,6 +704,7 @@ export function formatDoctor(report) {
     lines.push(
       `Tool ${tool.name}: ${tool.status}; expected ${tool.expected}; actual ${tool.actual ?? 'unavailable'}`,
     );
+  lines.push(`Hooks: ${report.hooks.status}; ${report.hooks.detail}`);
   lines.push(`Signing: ${report.signing.status}; ${report.signing.detail}`);
   lines.push(
     `CI (${report.ci.head}): ${report.ci.status}; ci:full=${report.ci.ciFull ?? 'unknown'}; merge queue=${report.ci.mergeQueue ?? 'unknown'}`,
@@ -638,7 +714,15 @@ export function formatDoctor(report) {
     lines.push(
       `  ${check.required ? 'required' : 'additional'} ${check.name}: ${check.status} (${check.conclusion})`,
     );
-  lines.push(report.ci.additionalCoverage.instruction);
+  const { ciFullNeeded, instruction } = report.ci.additionalCoverage;
+  lines.push(
+    ciFullNeeded === null
+      ? 'Cannot determine whether changed paths require ci:full.'
+      : ciFullNeeded
+        ? 'Changed paths require ci:full.'
+        : 'Changed paths do not require ci:full.',
+    instruction,
+  );
   lines.push(
     `Installer runtime: ${report.runtime.installer.status}; ${report.runtime.installer.detail}`,
   );

@@ -35,7 +35,10 @@ export function collectDoctor(options?: {
   receipts?: RecordRow[];
   run?: (program: string, args: string[], cwd: string) => { ok: boolean; value: string | null };
 }): {
-  checkout: { dirty: boolean | null };
+  toolchains: Array<{ name: string; expected: string; actual: string | null; status: string }>;
+  signing: Assessment & { automatic: boolean | null; format: string | null };
+  hooks: Assessment & { state: string };
+  checkout: { isolation: 'unknown' | 'primary' | 'isolated'; dirty: boolean | null };
   tracking: { status: string };
   ci: { status: string; head: string | null };
   deployment: Assessment;

@@ -352,11 +352,13 @@ describe('agent doctor path inventory', () => {
     const report = collect(diff);
     expect(report.deployment.status).toBe('blocked');
     expect(report.ci).toMatchObject({ additionalCoverage: { ciFullNeeded: true } });
+    expect(formatDoctor(report)).toContain('Changed paths require ci:full.');
   });
   test('distinguishes the selected PR from local changes', () => {
     const report = collect('staged', [{ filename: 'notes.md' }]);
     expect(report.deployment.status).toBe('observed');
     expect(formatDoctor(report)).toContain('Local deployment: blocked');
+    expect(formatDoctor(report)).toContain('Changed paths do not require ci:full.');
     expect(collect('staged', [renamed]).deployment.status).toBe('blocked');
   });
   test('does not clear a partial, malformed or changing PR inventory', () => {
@@ -370,6 +372,140 @@ describe('agent doctor path inventory', () => {
     ]) {
       expect(report.deployment.status).toBe('unknown');
       expect(report.ci).toMatchObject({ additionalCoverage: { ciFullNeeded: null } });
+      expect(formatDoctor(report)).toContain(
+        'Cannot determine whether changed paths require ci:full.',
+      );
     }
+  });
+});
+
+describe('agent doctor local evidence', () => {
+  function local(git: (args: string[]) => string | null, root = process.cwd()) {
+    return collectDoctor({
+      root,
+      offline: true,
+      run(program, args) {
+        const value = program === 'git' ? git(args) : '1.0.0';
+        return { ok: value !== null, value };
+      },
+    });
+  }
+  test('reports a stale hooks override without exposing the custom directory', () => {
+    const path = join(tmpdir(), 'private-old-checkout', 'hooks');
+    const report = local((args) => {
+      if (args.includes('core.hooksPath') || args.includes('--git-path')) return path;
+      return null;
+    });
+    expect(report.hooks).toMatchObject({ status: 'observed', state: 'missing' });
+    expect(formatDoctor(report)).toContain('core.hooksPath points to a missing directory');
+    expect(JSON.stringify(report)).not.toContain('private-old-checkout');
+  });
+  test('distinguishes default and disabled hooks from missing directories', () => {
+    function inspect(path: string | null) {
+      return local((args) =>
+        args.includes('core.hooksPath') || args.includes('--git-path') ? path : null,
+      ).hooks;
+    }
+    expect(inspect('')).toMatchObject({ state: 'default' });
+    expect(inspect('/dev/null')).toMatchObject({ state: 'disabled' });
+    expect(inspect(tmpdir())).toMatchObject({ state: 'directory' });
+    expect(inspect(join(process.cwd(), 'package.json'))).toMatchObject({ state: 'not-directory' });
+    expect(inspect(null)).toMatchObject({ status: 'unknown' });
+  });
+
+  test('explains explicit signing without collecting key values or certifying a signature', () => {
+    const report = local((args) => {
+      if (args.includes('commit.gpgsign')) return 'false';
+      if (args.includes('gpg.format')) return 'ssh';
+      if (args.some((arg) => arg.includes('signingkey')))
+        return args.includes('--name-only') ? 'user.signingkey' : 'private-key-location';
+      return null;
+    });
+    expect(report.signing).toMatchObject({ status: 'unknown', automatic: false, format: 'ssh' });
+    expect(formatDoctor(report)).toContain('git commit -S');
+    expect(formatDoctor(report)).toContain('git verify-commit HEAD');
+    expect(JSON.stringify(report)).not.toContain('private-key-location');
+  });
+  test('does not echo malformed signing settings or claim automatic verification', () => {
+    const report = local((args) => {
+      if (args.includes('commit.gpgsign')) return 'true';
+      if (args.includes('gpg.format')) return 'private-format-value';
+      return null;
+    });
+    expect(report.signing).toMatchObject({ status: 'unknown', automatic: true, format: null });
+    expect(formatDoctor(report)).toContain('git verify-commit HEAD');
+    expect(formatDoctor(report)).not.toContain('private-format-value');
+    expect(JSON.stringify(report)).not.toContain('private-format-value');
+  });
+
+  test('keeps checkout evidence when a Git directory disappears during collection', () => {
+    const report = local((args) => {
+      if (args.includes('--show-toplevel')) return process.cwd();
+      if (args.includes('--git-common-dir') || args.includes('--absolute-git-dir'))
+        return join(tmpdir(), 'missing-common-directory-for-doctor');
+      if (args[0] === 'status') return ' M notes.md';
+      return null;
+    });
+    expect(report.checkout).toMatchObject({ isolation: 'unknown', dirty: true });
+    expect(formatDoctor(report)).toContain('Cannot resolve Git directories');
+  });
+
+  test('does not mistake a separate primary Git directory for a linked checkout', () => {
+    const root = mkdtempSync(join(tmpdir(), 'doctor-separate-'));
+    try {
+      const common = join(root, 'repository');
+      mkdirSync(common);
+      writeFileSync(join(root, '.git'), 'gitdir: repository\n');
+      const report = local((args) => {
+        if (args.includes('--show-toplevel')) return root;
+        if (args.includes('--git-common-dir') || args.includes('--absolute-git-dir')) return common;
+        return null;
+      });
+      expect(report.checkout.isolation).toBe('primary');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test.each(['{ incomplete', 'null', '{"packageManager":3}', '{"packageManager":"npm@1.0.0"}'])(
+    'retains independent observations with an unusable package pin (%s)',
+    (manifest) => {
+      const root = mkdtempSync(join(tmpdir(), 'doctor-pin-'));
+      try {
+        writeFileSync(join(root, 'package.json'), manifest);
+        writeFileSync(join(root, '.node-version'), '1.0.0');
+        writeFileSync(join(root, 'rust-toolchain.toml'), '');
+        const report = local(() => null, root);
+        expect(report.toolchains).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ name: 'pnpm', status: 'unknown', actual: '1.0.0' }),
+            expect.objectContaining({ name: 'rust', status: 'unknown', actual: '1.0.0' }),
+            expect.objectContaining({ name: 'node', status: 'observed', actual: '1.0.0' }),
+          ]),
+        );
+        expect(formatDoctor(report)).toContain('Tool pin unavailable: pnpm');
+        expect(formatDoctor(report)).not.toContain('Tool unavailable: pnpm');
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test('keeps local evidence when the runtime policy cannot be parsed', () => {
+    const root = mkdtempSync(join(tmpdir(), 'doctor-runtime-'));
+    try {
+      writeFileSync(join(root, 'runtime-compatibility.json'), '{ broken');
+      const report = local((args) => (args[0] === 'status' ? '' : null), root);
+      expect(report.checkout.dirty).toBe(false);
+      expect(report.runtime.installer.status).toBe('unknown');
+      expect(formatDoctor(report)).toContain('Cannot parse runtime-compatibility.json');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  test('an unknown installer pin is not a missing release named vnull', () => {
+    const report = assessRuntime({ chatSha: 'a'.repeat(40), installerPin: null, releases: [] });
+    expect(report.published.status).toBe('unknown');
+    expect(report.published.detail).not.toContain('vnull');
   });
 });
