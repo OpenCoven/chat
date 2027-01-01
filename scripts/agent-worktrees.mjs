@@ -219,14 +219,25 @@ function prStateFor(repo, branch, head, open) {
   const closed = pages(
     repo,
     `pulls?head=${filter}&state=closed&per_page=100`,
-    (p) => p.state === 'closed' && p.head.sha && p.base.ref,
+    (p) =>
+      p.state === 'closed' &&
+      typeof p.head.ref === 'string' &&
+      p.head.ref.length > 0 &&
+      /^[a-f0-9]{40}$/.test(p.head.sha) &&
+      typeof p.base.ref === 'string' &&
+      p.base.ref.length > 0 &&
+      (p.merged_at === null ||
+        (typeof p.merged_at === 'string' &&
+          /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(p.merged_at) &&
+          Number.isFinite(Date.parse(p.merged_at)))),
   );
   if (!closed) return 'unknown';
-  const exact = closed.find(
+  // The same tip can have both a closed attempt and a later merge.
+  const exact = closed.filter(
     (p) => p.head.ref === branch && p.head.sha === head && p.base.ref === 'main',
   );
-  if (!exact) return 'none';
-  return exact.merged_at ? 'merged' : 'closed';
+  if (!exact.length) return 'none';
+  return exact.some((p) => p.merged_at !== null) ? 'merged' : 'closed';
 }
 
 function inspectProcesses() {

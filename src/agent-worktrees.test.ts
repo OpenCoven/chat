@@ -400,6 +400,25 @@ fi`,
       expect(run({}, '--offline').verdict).toBe('check');
     }, 30000);
 
+    test('requires valid delivery evidence across repeated PRs at the same tip', () => {
+      const { run, git } = setupAudit();
+      const row = {
+        state: 'closed',
+        head: { ref: 'topic', sha: git('rev-parse', 'HEAD') },
+        base: { ref: 'main' },
+        merged_at: null,
+      };
+      const merged = { ...row, merged_at: '2020-01-01T00:00:00Z' };
+      const history = (...pages: unknown[]) => run({ CLOSED: JSON.stringify(pages) });
+      expect(history([{ ...row, merged_at: 'not a date' }])).toMatchObject({
+        verdict: 'check',
+        facts: { prState: 'unknown' },
+      });
+      expect(history([row], [merged]).facts.prState).toBe('merged');
+      expect(history([merged], [row]).facts.prState).toBe('merged');
+      expect(history([{ ...merged, base: { ref: 'other' } }]).facts.prState).toBe('none');
+    }, 30000);
+
     test('does not call a dangling registration symlink a missing directory', () => {
       const { run, root, dir } = setupAudit();
       renameSync(dir, join(root, 'moved'));
@@ -509,8 +528,9 @@ fi`,
       const merged = { ...closed, merged_at: '2020-01-02T00:00:00Z' };
       expect(run({ CLOSED: JSON.stringify([[merged]]) }).facts.prState).toBe('merged');
       expect(
-        run({ CLOSED: JSON.stringify([[{ ...merged, head: { ref: 'topic', sha: 'old' } }]]) })
-          .verdict,
+        run({
+          CLOSED: JSON.stringify([[{ ...merged, head: { ref: 'topic', sha: 'a'.repeat(40) } }]]),
+        }).verdict,
       ).toBe('keep');
       rmSync(dir, { recursive: true });
       expect(run({}, '--offline').verdict).toBe('prunable');
