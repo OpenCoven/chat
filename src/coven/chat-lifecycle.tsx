@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '../design/dialog';
 import { FamButton } from '../design/familiars-ui';
 import { Notice } from '../design/inspector';
@@ -18,10 +18,14 @@ type LifecycleProps = {
 
 function ArchiveButton({
   restore,
+  descriptionId,
   disabled,
   pending,
   onChange,
-}: Pick<LifecycleProps, 'disabled' | 'pending' | 'onChange'> & { restore: boolean }) {
+}: Pick<LifecycleProps, 'disabled' | 'pending' | 'onChange'> & {
+  restore: boolean;
+  descriptionId?: string;
+}) {
   // Pending is shared with Delete. Only the initiating button stays focusable.
   const [requested, setRequested] = useState(false);
   useEffect(() => {
@@ -32,6 +36,7 @@ function ArchiveButton({
     <FamButton
       size="sm"
       busy={running}
+      aria-describedby={descriptionId}
       aria-busy={running || undefined}
       aria-disabled={running || undefined}
       disabled={!running && (disabled || pending)}
@@ -54,13 +59,20 @@ export function ChatLifecycleControls({
   disabled,
   onChange,
 }: LifecycleProps) {
+  const descriptionId = useId();
   if (!archived) return null;
   return (
     <div className="coven-lifecycle">
-      <span className="coven-archived-label">
+      <span id={descriptionId} className="coven-archived-label">
         {cliArchived ? 'Restore to sidebar · stays read-only' : 'Archived'}
       </span>
-      <ArchiveButton restore disabled={disabled} pending={pending} onChange={onChange} />
+      <ArchiveButton
+        restore
+        descriptionId={descriptionId}
+        disabled={disabled}
+        pending={pending}
+        onChange={onChange}
+      />
     </div>
   );
 }

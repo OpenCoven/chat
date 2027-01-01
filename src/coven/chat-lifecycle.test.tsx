@@ -86,6 +86,26 @@ describe('ChatLifecycleControls and ChatLifecycleActions', () => {
     },
   );
 
+  it('describes the read-only result of restoring a Coven-archived chat', () => {
+    const show = (cliArchived: boolean) => (
+      <ChatLifecycleControls
+        id="one"
+        title="First head"
+        archived
+        cliArchived={cliArchived}
+        disabled={false}
+        pending={false}
+        onChange={() => {}}
+        error=""
+      />
+    );
+    const { rerender } = render(show(true));
+    const restore = screen.getByRole('button', { name: 'Restore chat' });
+    expect(restore).toHaveAccessibleDescription('Restore to sidebar · stays read-only');
+    rerender(show(false));
+    expect(restore).not.toHaveAccessibleDescription(/read-only/);
+  });
+
   it('offers Archive and Delete as buttons for an active chat', () => {
     const onChange = vi.fn();
     render(
