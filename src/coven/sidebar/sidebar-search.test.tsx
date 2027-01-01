@@ -43,6 +43,21 @@ describe('the sidebar search', () => {
     expect(onChooseFirst).toHaveBeenCalledOnce();
   });
 
+  it('leaves a modified key to the field, such as Shift and Arrow Down to select', () => {
+    onEnterList.mockClear();
+    onChooseFirst.mockClear();
+    render(<Search />);
+    for (const key of ['ArrowDown', 'Enter']) {
+      for (const held of ['shiftKey', 'altKey', 'ctrlKey', 'metaKey']) {
+        const press = createEvent.keyDown(field(), { key, [held]: true });
+        fireEvent(field(), press);
+        expect(press.defaultPrevented).toBe(false);
+      }
+    }
+    expect(onEnterList).not.toHaveBeenCalled();
+    expect(onChooseFirst).not.toHaveBeenCalled();
+  });
+
   it('leaves Enter alone when there is nothing to choose', () => {
     render(<Search blocked />);
     const enter = createEvent.keyDown(field(), { key: 'Enter' });

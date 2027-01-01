@@ -2,6 +2,7 @@ import type { RefObject } from 'react';
 import { SearchField } from '../../design/controls';
 import { FamIconButton } from '../../design/familiars-ui';
 import { SEARCH_HINT, SEARCH_SHORTCUT } from '../rail-shortcuts';
+import { isModified } from './use-row-focus';
 
 /** The field that narrows the list, and the count of who is left. */
 export function SidebarSearch({
@@ -35,10 +36,11 @@ export function SidebarSearch({
         onChange={(event) => onQueryChange(event.target.value)}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-          if (event.key === 'ArrowDown') {
+          const plain = !isModified(event);
+          if (event.key === 'ArrowDown' && plain) {
             event.preventDefault();
             onEnterList();
-          } else if (event.key === 'Enter') {
+          } else if (event.key === 'Enter' && plain) {
             if (!onChooseFirst) return;
             event.preventDefault();
             onChooseFirst();

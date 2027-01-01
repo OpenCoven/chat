@@ -15,6 +15,10 @@ export function stepFrom(at: number, direction: -1 | 1, count: number): number {
   return at < 0 ? (direction > 0 ? 0 : count - 1) : at + direction;
 }
 
+/** A key held with another belongs to the field, the system or a screen reader. */
+export const isModified = (event: KeyboardEvent) =>
+  event.shiftKey || event.altKey || event.ctrlKey || event.metaKey;
+
 /** Arrow keys, Home and End move between the rows, each of which stays a Tab stop. */
 export function useRowFocus(list: RefObject<HTMLElement | null>) {
   const rows = () =>
