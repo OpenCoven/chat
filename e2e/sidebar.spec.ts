@@ -250,6 +250,41 @@ test('high contrast still shows who is chosen, and a filter left on', async ({
   await expect(glyph).toHaveCSS('outline-style', 'solid');
 });
 
+test('a ready update keeps its dot on whichever settings button shows, in high contrast too', async ({
+  page,
+  browserName,
+}) => {
+  await installRuntimeFixture(page, { population: 5 });
+  await page.addInitScript(() => {
+    type Invoke = (command: string, args?: unknown) => Promise<unknown>;
+    const host = (window as unknown as { __TAURI_INTERNALS__: { invoke: Invoke } })
+      .__TAURI_INTERNALS__;
+    const invoke = host.invoke.bind(host);
+    host.invoke = async (command, args) =>
+      command === 'updater_check'
+        ? { available: true, version: '9.9.9', currentVersion: '0.1.0' }
+        : invoke(command, args);
+  });
+  await page.goto('/');
+  const inChat = page.getByRole('button', { name: 'Open settings, update available' });
+  await expect(inChat).toBeVisible({ timeout: 15_000 });
+  await page.keyboard.press('ControlOrMeta+Backslash');
+  await expect(inChat).toBeHidden();
+  const inList = page.getByRole('button', { name: 'Settings, update available', exact: true });
+  await expect(inList).toBeVisible();
+  if (browserName !== 'chromium') return; // Only Chromium draws forced colours.
+  await page.emulateMedia({ forcedColors: 'active' });
+  const seen = await inList.evaluate((button) => {
+    const probe = document.createElement('i');
+    probe.style.cssText = 'forced-color-adjust:none;background:Highlight';
+    document.body.append(probe);
+    const wanted = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return [getComputedStyle(button, '::after').backgroundColor, wanted];
+  });
+  expect(seen[0]).toBe(seen[1]);
+});
+
 test('high contrast keeps a dot for a run that failed out of sight', async ({
   page,
   browserName,

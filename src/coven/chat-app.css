@@ -923,6 +923,14 @@
   box-shadow: 0 0 0 2px var(--bg-panel);
 }
 
+/* High contrast replaces fills, and the dot is nothing but one. */
+@media (forced-colors: active) {
+  .coven-settings-button--update::after {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}
+
 /* ------------------------------------------------------------- composer */
 
 /*
