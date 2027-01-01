@@ -7,6 +7,115 @@
  * stay out when it is pinned. In a compact window it is a drawer.
  */
 
+/* -------------------------------------------------------------------- frame */
+
+.fr-sidebar {
+  grid-row: 1;
+  grid-column: 1;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: clip;
+  border-inline-end: 1px solid var(--border-hairline);
+  background: var(--bg-panel);
+}
+
+.fr-sidebar-inner {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* Compact: a drawer. The window's own drawer rules give it its surface. */
+.coven-chat[data-tier="compact"] .fr-sidebar {
+  inset-inline-start: 0;
+  transform: translateX(calc(-100% * var(--coven-dir)));
+  visibility: hidden;
+}
+
+.coven-chat[data-tier="compact"][data-sidebar="open"] .fr-sidebar {
+  transform: none;
+  visibility: visible;
+}
+
+.coven-chat[data-tier="compact"] .fr-sidebar-inner {
+  min-width: 0;
+}
+
+/*
+ * Elsewhere: laid out at its full width on the window's frame, and clipped to
+ * the avatars. Only the clip moves, so revealing never lays the list out again.
+ */
+.coven-chat:not([data-tier="compact"]) .fr-sidebar {
+  --coven-folded: calc(var(--coven-reveal-w) - var(--coven-avatar-rail-w));
+  z-index: var(--layer-popover);
+  isolation: isolate;
+  width: var(--coven-reveal-w);
+  height: auto;
+  margin-block: calc(-1 * var(--coven-inset));
+  overflow: visible;
+  border-inline-end: 0;
+  background: transparent;
+  box-shadow: none;
+  clip-path: inset(0 var(--coven-folded) 0 0);
+  transition: clip-path var(--coven-dur-close) var(--coven-ease-in) 60ms;
+}
+
+[dir="rtl"] .coven-chat:not([data-tier="compact"]) .fr-sidebar {
+  clip-path: inset(0 0 0 var(--coven-folded));
+}
+
+/* The revealed surface: painted under the list, faded rather than resized. */
+.coven-chat:not([data-tier="compact"]) .fr-sidebar::before {
+  content: "";
+  position: absolute;
+  inset: var(--coven-inset) 0;
+  z-index: -1;
+  border-start-end-radius: var(--coven-card-radius);
+  border-end-end-radius: var(--coven-card-radius);
+  background: var(--coven-layer-bg);
+  box-shadow: var(--coven-layer-shadow);
+  opacity: 0;
+  transition: opacity var(--coven-dur-close) var(--coven-ease-in);
+  pointer-events: none;
+}
+
+.coven-chat:not([data-tier="compact"]) .fr-sidebar-inner {
+  box-sizing: border-box;
+  width: var(--coven-reveal-w);
+  padding-block: var(--coven-inset);
+}
+
+/* Revealed by hover or keyboard focus: the clip opens past the shadow. */
+.coven-chat:not([data-tier="compact"]) .fr-sidebar:is([data-peek], :has(:focus-visible)) {
+  clip-path: inset(0 -56px 0 0);
+  transition: clip-path var(--coven-dur-open) var(--coven-ease-out);
+}
+
+[dir="rtl"]
+  .coven-chat:not([data-tier="compact"])
+  .fr-sidebar:is([data-peek], :has(:focus-visible)) {
+  clip-path: inset(0 0 0 -56px);
+}
+
+.coven-chat:not([data-tier="compact"]) .fr-sidebar:is([data-peek], :has(:focus-visible))::before {
+  opacity: 1;
+  transition: opacity var(--coven-dur-open) var(--coven-ease-out);
+}
+
+/* Pinned: the list owns its track on the frame, so nothing is covered. */
+.coven-chat:not([data-tier="compact"])[data-sidebar="open"] .fr-sidebar.fr-sidebar {
+  width: 100%;
+  clip-path: inset(0);
+}
+
+.coven-chat:not([data-tier="compact"])[data-sidebar="open"] .fr-sidebar::before {
+  opacity: 0;
+}
+
 /* ------------------------------------------------------------------- header */
 
 .coven-sidebar-heading {

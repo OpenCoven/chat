@@ -24,18 +24,13 @@
   transition: none;
 }
 
-.coven-chat :is(.fr-thread, .fr-sidebar, .fr-inspector) {
+.coven-chat :is(.fr-thread, .fr-inspector) {
   overflow: clip;
 }
 
 /* Overlaid rails leave the grid flow, so the thread must always claim its own track. */
 .coven-chat .fr-thread {
   grid-column: 2;
-  grid-row: 1;
-}
-
-.coven-chat .fr-sidebar {
-  grid-column: 1;
   grid-row: 1;
 }
 
@@ -71,12 +66,6 @@
     --coven-frame-bg: var(--bg-sunken);
     --coven-card-bg: var(--bg-base);
   }
-}
-
-.coven-chat:not([data-tier="compact"]) .fr-sidebar {
-  border-inline-end: 0;
-  background: transparent;
-  box-shadow: none;
 }
 
 .coven-chat .fr-thread {
@@ -289,10 +278,6 @@
 
 .coven-chat :is(.fr-transcript, .fr-inspector-panel, .oc-textarea) {
   overscroll-behavior: contain;
-}
-
-.coven-chat .fr-sidebar-inner {
-  width: 100%;
 }
 
 .coven-chat .fr-inspector-inner {
@@ -512,10 +497,6 @@
   max-height: 100dvh;
 }
 
-.coven-chat[data-tier="medium"] .fr-sidebar-inner {
-  width: 100%;
-}
-
 .coven-chat[data-tier="medium"] .fr-inspector,
 .coven-chat[data-tier="compact"] :is(.fr-sidebar, .fr-inspector) {
   position: absolute;
@@ -533,17 +514,6 @@
   transition: transform var(--duration-fast) var(--ease-standard);
 }
 
-.coven-chat[data-tier="compact"] .fr-sidebar {
-  inset-inline-start: 0;
-  transform: translateX(calc(-100% * var(--coven-dir)));
-  visibility: hidden;
-}
-
-.coven-chat[data-tier="compact"][data-sidebar="open"] .fr-sidebar {
-  transform: none;
-  visibility: visible;
-}
-
 .coven-chat[data-tier="medium"] .fr-inspector,
 .coven-chat[data-tier="compact"] .fr-inspector {
   inset-inline-end: 0;
@@ -557,7 +527,6 @@
   visibility: visible;
 }
 
-.coven-chat[data-tier="compact"] .fr-sidebar-inner,
 .coven-chat[data-tier="compact"] .fr-inspector-inner,
 .coven-chat[data-tier="medium"] .fr-inspector-inner {
   width: 100%;
@@ -1397,72 +1366,6 @@
 
 .coven-chat:not([data-tier="compact"]) {
   transition: grid-template-columns var(--coven-dur-layout) var(--coven-ease-out);
-}
-
-/* Layer 1: the list, folded to its avatars. */
-.coven-chat:not([data-tier="compact"]) .fr-sidebar {
-  position: relative;
-  z-index: var(--layer-popover);
-  isolation: isolate;
-  width: var(--coven-reveal-w);
-  height: auto;
-  margin-block: calc(-1 * var(--coven-inset));
-  overflow: visible;
-  --coven-folded: calc(var(--coven-reveal-w) - var(--coven-avatar-rail-w));
-  clip-path: inset(0 var(--coven-folded) 0 0);
-  transition: clip-path var(--coven-dur-close) var(--coven-ease-in) 60ms;
-}
-
-[dir="rtl"] .coven-chat:not([data-tier="compact"]) .fr-sidebar {
-  clip-path: inset(0 0 0 var(--coven-folded));
-}
-
-/* The revealed surface: painted under the list, faded rather than resized. */
-.coven-chat:not([data-tier="compact"]) .fr-sidebar::before {
-  content: "";
-  position: absolute;
-  inset: var(--coven-inset) 0;
-  z-index: -1;
-  border-start-end-radius: var(--coven-card-radius);
-  border-end-end-radius: var(--coven-card-radius);
-  background: var(--coven-layer-bg);
-  box-shadow: var(--coven-layer-shadow);
-  opacity: 0;
-  transition: opacity var(--coven-dur-close) var(--coven-ease-in);
-  pointer-events: none;
-}
-
-.coven-chat:not([data-tier="compact"]) .fr-sidebar-inner {
-  width: var(--coven-reveal-w);
-  padding-block: var(--coven-inset);
-  box-sizing: border-box;
-}
-
-/* Revealed by hover or keyboard focus: the clip opens past the shadow. */
-.coven-chat:not([data-tier="compact"]) .fr-sidebar:is([data-peek], :has(:focus-visible)) {
-  clip-path: inset(0 -56px 0 0);
-  transition: clip-path var(--coven-dur-open) var(--coven-ease-out);
-}
-
-[dir="rtl"]
-  .coven-chat:not([data-tier="compact"])
-  .fr-sidebar:is([data-peek], :has(:focus-visible)) {
-  clip-path: inset(0 0 0 -56px);
-}
-
-.coven-chat:not([data-tier="compact"]) .fr-sidebar:is([data-peek], :has(:focus-visible))::before {
-  opacity: 1;
-  transition: opacity var(--coven-dur-open) var(--coven-ease-out);
-}
-
-/* Pinned: the list owns its track on the frame, so nothing is covered. */
-.coven-chat:not([data-tier="compact"])[data-sidebar="open"] .fr-sidebar.fr-sidebar {
-  width: 100%;
-  clip-path: inset(0);
-}
-
-.coven-chat:not([data-tier="compact"])[data-sidebar="open"] .fr-sidebar::before {
-  opacity: 0;
 }
 
 /* Everything beside the avatars fades and slides in, row by row. */

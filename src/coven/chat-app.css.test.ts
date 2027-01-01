@@ -133,10 +133,10 @@ describe('the inset frame', () => {
   });
 
   it('sets the familiars list on the frame, with no fill or divider', () => {
-    const sidebar = declarations(dark, '.coven-chat:not([data-tier="compact"]) .fr-sidebar');
-    expect(sidebar.get('background')).toBe('transparent');
-    expect(sidebar.get('border-inline-end')).toBe('0');
-    expect(sidebar.get('box-shadow')).toBe('none');
+    const list = declarations(sidebar, '.coven-chat:not([data-tier="compact"]) .fr-sidebar');
+    expect(list.get('background')).toBe('transparent');
+    expect(list.get('border-inline-end')).toBe('0');
+    expect(list.get('box-shadow')).toBe('none');
   });
 });
 
