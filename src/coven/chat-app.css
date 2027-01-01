@@ -1368,53 +1368,6 @@
   transition: grid-template-columns var(--coven-dur-layout) var(--coven-ease-out);
 }
 
-/* Everything beside the avatars fades and slides in, row by row. */
-.coven-chat:not([data-tier="compact"]) .fr-sidebar
-  :is(
-    .coven-agent-copy,
-    .fr-rail-toggle-label,
-    .coven-rail-pin-state,
-    .coven-sidebar-settings,
-    .coven-agent-search input,
-    .coven-search-results,
-    .fr-sidebar-empty
-  ) {
-  opacity: 0;
-  transform: translateX(calc(-6px * var(--coven-dir)));
-  transition:
-    opacity 120ms ease,
-    transform 160ms var(--coven-ease-in);
-}
-
-.coven-chat:not([data-tier="compact"])
-  .fr-sidebar:is([data-peek], :has(:focus-visible))
-  :is(
-    .coven-agent-copy,
-    .fr-rail-toggle-label,
-    .coven-rail-pin-state,
-    .coven-sidebar-settings,
-    .coven-agent-search input,
-    .coven-search-results,
-    .fr-sidebar-empty
-  ),
-.coven-chat:not([data-tier="compact"])[data-sidebar="open"]
-  .fr-sidebar
-  :is(
-    .coven-agent-copy,
-    .fr-rail-toggle-label,
-    .coven-rail-pin-state,
-    .coven-sidebar-settings,
-    .coven-agent-search input,
-    .coven-search-results,
-    .fr-sidebar-empty
-  ) {
-  opacity: 1;
-  transform: none;
-  transition:
-    opacity 240ms ease calc(40ms + var(--coven-row, 0) * 16ms),
-    transform 320ms var(--coven-ease-out) calc(40ms + var(--coven-row, 0) * 16ms);
-}
-
 /* Layers 2 and 3, wide tier: details on the left, the chat card in front. */
 .coven-chat[data-tier="wide"] {
   grid-template-columns: var(--fr-sidebar-w) var(--fr-inspector-w) minmax(0, 1fr);
@@ -1537,9 +1490,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .coven-chat:not([data-tier="compact"]),
-  .coven-chat:not([data-tier="compact"]) .fr-sidebar,
-  .coven-chat:not([data-tier="compact"]) .fr-sidebar::before,
-  .coven-chat:not([data-tier="compact"]) .fr-sidebar *,
   .coven-chat[data-tier="wide"] :is(.fr-thread, .fr-inspector, .fr-inspector-inner),
   .coven-chat[data-tier="medium"] .fr-inspector {
     transition: none !important;

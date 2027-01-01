@@ -263,21 +263,25 @@ describe('the layered left rail', () => {
   });
 
   it('stills every transition and the live ring for reduced motion', () => {
-    const reduced = rail.match(/@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/)?.[1];
-    expect(reduced).toBeDefined();
+    const still = (source: string) =>
+      source.match(/@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/)?.[1];
+    const list = still(sidebar);
     for (const target of [
       `${OFF} .fr-sidebar,`,
-      `${OFF} .fr-sidebar *,`,
+      `${OFF} .fr-sidebar *`,
       `${OFF} .fr-sidebar::before,`,
+    ]) {
+      expect(list).toContain(target);
+    }
+    expect(list).toMatch(/\.coven-agent-face\[data-live\]::after \{\s*animation: none;/);
+    const layers = still(section('layered left rail'));
+    for (const target of [
       '.coven-chat[data-tier="wide"] :is(.fr-thread, .fr-inspector, .fr-inspector-inner),',
       '.coven-chat[data-tier="medium"] .fr-inspector',
     ]) {
-      expect(reduced).toContain(target);
+      expect(layers).toContain(target);
     }
-    expect(reduced).toContain('transition: none !important;');
-    expect(sidebar).toMatch(
-      /@media \(prefers-reduced-motion: reduce\) \{\s*\.coven-agent-face\[data-live\]::after \{\s*animation: none;/,
-    );
+    for (const source of [list, layers]) expect(source).toContain('transition: none !important;');
   });
 
   it('puts the details panel between the list and the chat card on the wide tier', () => {
