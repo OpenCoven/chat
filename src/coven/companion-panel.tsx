@@ -201,7 +201,7 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
             </label>
             <p className="coven-companion-note">
               {tailscale
-                ? 'Works anywhere your iPhone is signed in to the same tailnet. Phones paired on the local network need this new code.'
+                ? 'Works anywhere your iPhone is signed in to the same tailnet. Phones paired on the local network need a new code.'
                 : 'Choose Tailscale to reach this Mac away from home. Your iPhone needs the Tailscale app on the same tailnet.'}
             </p>
           </fieldset>
@@ -229,6 +229,9 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
                     ? 'Waiting for companion'
                     : 'Companion is off'}
           </StatusPill>
+          {!busy && currentStatus?.restoreOnLaunch && !currentStatus.enabled && (
+            <span className="coven-companion-note"> Automatic startup is still enabled.</span>
+          )}
         </output>
         {readError && (
           <Notice

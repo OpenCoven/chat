@@ -410,3 +410,20 @@ it('clears a temporary network warning after the saved network becomes ready', a
     vi.useRealTimers();
   }
 });
+
+it('keeps a saved startup preference visible after the listener stops', async () => {
+  const api = client();
+  vi.mocked(api.status).mockResolvedValue({
+    enabled: false,
+    restoreOnLaunch: true,
+    network: 'tailscale',
+  });
+  render(<CompanionPanel client={api} />);
+  fireEvent.click(screen.getByRole('button', { name: 'iPhone companion' }));
+  await screen.findByText('Companion is off');
+  expect(screen.getByText('Automatic startup is still enabled.')).toBeVisible();
+  expect(screen.queryByText(/this new code/)).toBeNull();
+  expect(screen.queryByLabelText('Private pairing link')).toBeNull();
+  expect(api.enable).not.toHaveBeenCalled();
+  expect(api.disable).not.toHaveBeenCalled();
+});
