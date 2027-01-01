@@ -1,4 +1,4 @@
-import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type Components, defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Disclosure, FamButton } from '../design/familiars-ui';
@@ -181,7 +181,23 @@ export const ToolActivity = memo(function ToolActivity({ rows }: { rows: readonl
     node.addEventListener(REVEAL_EVENT, reveal);
     return () => node.removeEventListener(REVEAL_EVENT, reveal);
   }, [grouped]);
-  if (!grouped) return <ToolRows rows={rows} />;
+  // The first group wraps a previously standalone row. Keep the reader's
+  // expansion here so it survives that change of parent.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const toggle = useCallback(
+    (key: string, next: boolean) => {
+      setExpanded((current) => {
+        const updated = new Set(current);
+        if (next) updated.add(key);
+        else updated.delete(key);
+        return updated;
+      });
+      if (!grouped) setOpen(next);
+    },
+    [grouped],
+  );
+  const calls = <ToolRows rows={rows} expanded={expanded} toggle={toggle} />;
+  if (!grouped) return calls;
   const failed = rows.filter((row) => row.isError).length;
   const running = rows.find((row) => row.running);
   const names = (live: boolean) =>
@@ -211,15 +227,29 @@ export const ToolActivity = memo(function ToolActivity({ rows }: { rows: readonl
           </>
         }
       >
-        <div className="coven-tool-group-rows">
-          <ToolRows rows={rows} />
-        </div>
+        <div className="coven-tool-group-rows">{calls}</div>
       </Disclosure>
     </div>
   );
 });
 
-const ToolRowItem = memo(function ToolRowItem({ row }: { row: ToolRow }) {
+function callKey(row: ToolRow, index: number) {
+  return row.id === undefined ? `position:${index}:${row.name}:${row.args}` : `id:${row.id}`;
+}
+
+type ToggleCall = (key: string, next: boolean) => void;
+
+const ToolRowItem = memo(function ToolRowItem({
+  row,
+  call,
+  expanded,
+  toggle,
+}: {
+  row: ToolRow;
+  call: string;
+  expanded: boolean;
+  toggle: ToggleCall;
+}) {
   const name = toolLabel(row.name);
   return (
     <li
@@ -231,6 +261,8 @@ const ToolRowItem = memo(function ToolRowItem({ row }: { row: ToolRow }) {
       <Disclosure
         label={name}
         summary={row.args}
+        open={expanded}
+        onOpenChange={(next) => toggle(call, next)}
         aria-label={`${name} tool arguments`}
         className="coven-tool-details"
         trailing={
@@ -271,7 +303,21 @@ const ToolRowItem = memo(function ToolRowItem({ row }: { row: ToolRow }) {
   );
 });
 
-const ToolRows = memo(function ToolRows({ rows }: { rows: readonly ToolRow[] }) {
+const ToolRows = memo(function ToolRows({
+  rows,
+  expanded,
+  toggle,
+}: {
+  rows: readonly ToolRow[];
+  expanded: ReadonlySet<string>;
+  toggle: ToggleCall;
+}) {
+  const item = (row: ToolRow, index: number) => {
+    const call = callKey(row, index);
+    return (
+      <ToolRowItem key={call} call={call} row={row} expanded={expanded.has(call)} toggle={toggle} />
+    );
+  };
   const [open, setOpen] = useState(false);
   const earlier = useRef<HTMLDivElement>(null);
   const folds = rows.length > TOOL_FOLD_AT;
@@ -298,17 +344,13 @@ const ToolRows = memo(function ToolRows({ rows }: { rows: readonly ToolRow[] }) 
           >
             <div ref={earlier}>
               <ul className="coven-tools" aria-label="Earlier tool activity">
-                {rows.slice(0, first).map((row, index) => (
-                  <ToolRowItem key={`${index}-${row.name}`} row={row} />
-                ))}
+                {rows.slice(0, first).map(item)}
               </ul>
             </div>
           </Disclosure>
         </li>
       ) : null}
-      {rows.slice(first).map((row, offset) => (
-        <ToolRowItem key={`${first + offset}-${row.name}`} row={row} />
-      ))}
+      {rows.slice(first).map((row, offset) => item(row, first + offset))}
     </ul>
   );
 });

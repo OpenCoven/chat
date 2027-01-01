@@ -464,3 +464,17 @@ describe('grouped tool calls', () => {
     expect(row).toBeVisible();
   });
 });
+
+test('keeps an inspected input open when a second call creates a group', () => {
+  const first = { id: 'a', name: 'Read', args: 'one', raw: 'first input' };
+  const second = { id: 'b', name: 'Read', args: 'two', raw: 'second input' };
+  const { rerender } = render(<ToolActivity rows={[first]} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Read tool arguments: Read' }));
+  rerender(<ToolActivity rows={[first, second]} />);
+  expect(screen.getByText('first input')).toBeVisible();
+  expect(screen.getByText('second input')).not.toBeVisible();
+  const group = screen.getByRole('button', { name: /Read 2 files/i });
+  fireEvent.click(group);
+  rerender(<ToolActivity rows={[first, second, { id: 'c', name: 'Read', args: 'three' }]} />);
+  expect(screen.getByText('first input')).not.toBeVisible();
+});
