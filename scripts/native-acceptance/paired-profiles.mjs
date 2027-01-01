@@ -41,7 +41,13 @@ function cleanRevision(cwd, env) {
 
 export async function pairedProfiles({ roots, output, count, cli, engine, target, measure }) {
   assert(count >= 2 && count <= 1000 && count % 2 === 0, 'Pass an even count from 2 to 1000');
-  assert(roots.length === 2 && output, 'Pass two clean checkouts and a new output directory');
+  // A quoted, unset shell variable is an empty argument. resolve('') would build the observer.
+  assert(
+    roots.length === 2 &&
+      roots.every((root) => typeof root === 'string' && root.length > 0) &&
+      output,
+    'Pass two clean checkouts and a new output directory',
+  );
   // A parent Git process can export paths that override both build directories.
   const env = {
     ...process.env,

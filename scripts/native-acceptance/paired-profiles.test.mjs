@@ -168,3 +168,15 @@ test('records each checkout revision when launched with inherited Git paths', po
   assert.deepEqual(report.invalid, []);
   assert.equal(report.metrics['resumed.ms'].candidate.n, 16);
 });
+
+test('an unset checkout variable cannot silently select the observer', posix, async (t) => {
+  const { run, roots, output, target } = fixture(t);
+  for (const i of [0, 1]) {
+    const original = roots[i];
+    roots[i] = '';
+    await assert.rejects(run(), /Pass two clean checkouts/);
+    roots[i] = original;
+  }
+  assert.equal(existsSync(target), false);
+  assert.equal(existsSync(output), false);
+});
