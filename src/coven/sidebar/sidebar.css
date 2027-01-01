@@ -7,6 +7,52 @@
  * stay out when it is pinned. In a compact window it is a drawer.
  */
 
+/* ------------------------------------------------------------------ content */
+
+/*
+ * A list longer than the window fades at each end with more past it. The
+ * folded column has no scrollbar, so this is the only sign that it scrolls.
+ * A row focused or scrolled to stops clear of the fade.
+ */
+.fr-conv-scroll {
+  --from: 0px;
+  --to: 100%;
+  flex: 1;
+  min-height: 0;
+  padding: 4px 12px 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 32px;
+}
+
+.fr-conv-scroll[data-more] {
+  mask-image: linear-gradient(transparent, black var(--from), black var(--to), transparent);
+}
+
+.fr-conv-scroll:is([data-more="above"], [data-more="both"]) {
+  --from: 32px;
+}
+
+.fr-conv-scroll:is([data-more="below"], [data-more="both"]) {
+  --to: calc(100% - 32px);
+}
+
+.coven-chat:not([data-tier="compact"]) .fr-conv-scroll {
+  padding-inline: 6px;
+  scrollbar-width: none;
+}
+
+.coven-chat:not([data-tier="compact"]) .fr-conv-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.coven-chat:not([data-tier="compact"])
+  .fr-sidebar:is([data-peek], :has(:focus-visible))
+  .fr-conv-scroll {
+  scrollbar-width: thin;
+}
+
 /* ---------------------------------------------------------------- menu item */
 
 .fr-conv-list {

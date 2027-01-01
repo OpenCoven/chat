@@ -26,7 +26,7 @@ const EXCEPTIONS: Readonly<Record<string, readonly { text: string; why: string }
       why: 'Not decoration: it fades scrolled text out above the composer, where it was cut mid-letter.',
     },
   ],
-  'src/coven/chat-app.css': [
+  'src/coven/sidebar/sidebar.css': [
     {
       text: 'linear-gradient(transparent, black var(--from), black var(--to), transparent)',
       why: 'Not decoration: a mask, not a colour. The folded familiar column has no scrollbar, and this shows it scrolls.',

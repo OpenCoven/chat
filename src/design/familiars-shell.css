@@ -1529,14 +1529,6 @@
   font-weight: 600;
 }
 
-.fr-conv-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 4px 12px 8px;
-}
-
 .fr-sidebar-empty {
   padding: 20px 12px;
   display: grid;
