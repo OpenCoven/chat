@@ -459,12 +459,6 @@
   text-underline-offset: 0.2em;
 }
 
-.coven-chat .fr-conv {
-  display: flex;
-  flex-direction: column;
-  text-align: start;
-}
-
 .coven-agent-search {
   width: auto;
   height: 36px;
@@ -493,30 +487,6 @@
 
 .fr-conv-scroll:is([data-more="below"], [data-more="both"]) {
   --to: calc(100% - 32px);
-}
-
-.coven-chat .coven-agent-row {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-  min-height: 56px;
-  border-radius: var(--radius-lg);
-  padding: 8px;
-}
-
-.coven-agent-row[aria-current="true"] {
-  background: var(--selected-bg);
-}
-
-.coven-agent-copy {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.coven-agent-row .fr-conv-top {
-  align-items: baseline;
 }
 
 .coven-agent-row .fr-conv-time {
@@ -1679,51 +1649,6 @@
   color: var(--accent-presence);
 }
 
-/* Rows: each avatar centred on the column, 30px from the window's edge. */
-.coven-chat:not([data-tier="compact"]) .coven-agent-row {
-  min-height: 56px;
-  padding-block: 8px;
-  padding-inline: 6px 12px;
-  border-radius: var(--radius-lg);
-  box-shadow: none;
-  transition: background-color 160ms ease;
-}
-
-.coven-chat:not([data-tier="compact"]) .coven-agent-row:hover,
-.coven-chat:not([data-tier="compact"]) .coven-agent-row[aria-current="true"] {
-  background: transparent;
-}
-
-.coven-agent-face {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-pill);
-  transition:
-    transform 280ms var(--coven-ease-spring),
-    box-shadow 200ms ease;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .coven-chat:not([data-tier="compact"]) .coven-agent-row:hover .coven-agent-face {
-    transform: scale(1.06);
-  }
-}
-
-.coven-chat:not([data-tier="compact"]) .coven-agent-row:active .coven-agent-face {
-  transform: scale(0.96);
-  transition-duration: 90ms;
-}
-
-/* The chosen familiar keeps a ring, folded or not. */
-.coven-agent-row[aria-current="true"] .coven-agent-face {
-  box-shadow:
-    0 0 0 2px var(--coven-frame-bg),
-    0 0 0 3.5px var(--accent-presence);
-}
-
 /* A finished run you haven't opened, or a familiar waiting on you. */
 .coven-agent-mark {
   position: absolute;
@@ -1854,24 +1779,6 @@
 .coven-chat:not([data-tier="compact"])[data-sidebar="open"] .fr-sidebar .coven-agent-search {
   border-color: var(--border-control);
   background: var(--bg-base);
-}
-
-.coven-chat:not([data-tier="compact"])
-  .fr-sidebar:is([data-peek], :has(:focus-visible))
-  .coven-agent-row:is(:hover, [aria-current="true"]),
-.coven-chat:not([data-tier="compact"])[data-sidebar="open"]
-  .fr-sidebar
-  .coven-agent-row:is(:hover, [aria-current="true"]) {
-  background: var(--bg-hover);
-}
-
-.coven-chat:not([data-tier="compact"])
-  .fr-sidebar:is([data-peek], :has(:focus-visible))
-  .coven-agent-row[aria-current="true"],
-.coven-chat:not([data-tier="compact"])[data-sidebar="open"]
-  .fr-sidebar
-  .coven-agent-row[aria-current="true"] {
-  background: var(--selected-bg);
 }
 
 .coven-chat:not([data-tier="compact"])

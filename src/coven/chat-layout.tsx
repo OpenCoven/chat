@@ -111,6 +111,7 @@ import './mission-panel.css';
 import './recall.css';
 import '../design/familiars-shell.css';
 import './chat-app.css';
+import './sidebar/sidebar.css';
 import './attachments.css';
 
 // Loaded just after the chat starts, so the chat itself starts sooner.

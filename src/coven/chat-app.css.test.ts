@@ -13,6 +13,8 @@ import { describe, expect, it } from 'vitest';
  */
 
 const stylesheet = readFileSync(resolve(process.cwd(), 'src/coven/chat-app.css'), 'utf8');
+/** The list's own rules, which load after this stylesheet. */
+const sidebar = readFileSync(resolve(process.cwd(), 'src/coven/sidebar/sidebar.css'), 'utf8');
 
 /** The text between a section's opening rule comment and its closing comment. */
 function section(name: 'inset frame' | 'inset frame tiers' | 'layered left rail'): string {
@@ -183,7 +185,7 @@ function px(value: string | undefined): number {
 }
 
 describe('the layered left rail', () => {
-  const rail = section('layered left rail');
+  const rail = section('layered left rail') + sidebar;
   const OFF = '.coven-chat:not([data-tier="compact"])';
   const root = declarations(stylesheet, '.coven-chat');
   const avatarColumn = px(root.get('--coven-avatar-rail-w'));
