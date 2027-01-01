@@ -2589,6 +2589,34 @@ describe('phone run synchronization', () => {
     await waitFor(() => expect(observe).toHaveBeenCalledTimes(2));
   });
 
+  it.each(['during', 'after'])(
+    'keeps a newer phone result when Stop rejects %s the final history read',
+    async (when) => {
+      localStorage.clear();
+      const api = runtime();
+      let receive!: (value: import('../lib/companion-runs').CompanionRunEvent) => void;
+      const cancellation = deferred<void>();
+      vi.mocked(api.cancel).mockReturnValueOnce(cancellation.promise);
+      const observe = vi.fn(async (callback: typeof receive) => {
+        receive = callback;
+        return () => {};
+      });
+      await act(async () => {
+        render(<ChatApp runtime={api} observePhoneRuns={observe} />);
+      });
+      await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+      await act(async () => receive({ runId: 'one', familiarId: 'f', status: 'running' }));
+      click('Stop');
+      await act(async () =>
+        receive({ runId: 'one', familiarId: 'f', status: 'failed', error: 'Result from phone' }),
+      );
+      if (when === 'after')
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+      await act(async () => cancellation.reject(new Error('No active run')));
+      expect(screen.getByRole('alert')).toHaveTextContent('Result from phone');
+    },
+  );
+
   it('shows phone output, stops the shared run, and reloads saved history on completion', async () => {
     localStorage.clear();
     const api = runtime();

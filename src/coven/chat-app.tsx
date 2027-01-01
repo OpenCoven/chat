@@ -489,6 +489,12 @@ export function ChatApp({
     void observePhoneRuns((value) => {
       if (!alive) return;
       if (value.status !== 'running') {
+        // Keep the run lock through the final read, but retire its pending
+        // Stop now so a late rejection cannot replace this outcome.
+        if (phoneRunRef.current?.runId === value.runId) {
+          phoneRunRef.current = value;
+          clearStopFailure(value.runId);
+        }
         const unfinished = value.outcome === 'turn_budget_exhausted';
         if (value.status === 'failed' && !unfinished)
           setError(value.error || 'The iPhone run failed.');
@@ -503,7 +509,10 @@ export function ChatApp({
           }));
       }
       if (value.status === 'running') {
-        if (!phoneRunRef.current) setRunStartedAt(Date.now());
+        if (phoneRunRef.current?.runId !== value.runId) {
+          setRunStartedAt(Date.now());
+          setCancelling(false);
+        }
         phoneRunRef.current = value;
         setPhoneRun(value);
       }
@@ -1309,22 +1318,38 @@ export function ChatApp({
     }
   }
 
+  function clearStopFailure(runId: string) {
+    setError((current) =>
+      typeof current !== 'string' && 'stop' in current && current.runId === runId ? '' : current,
+    );
+  }
   async function cancel() {
-    if (phoneRunRef.current) {
+    const phone = phoneRunRef.current;
+    if (phone) {
+      if (phone.status !== 'running') return;
+      const life = lifetime.current;
+      clearStopFailure(phone.runId);
       setCancelling(true);
       try {
-        await runtime.cancel(phoneRunRef.current.runId);
+        await runtime.cancel(phone.runId);
       } catch (failure) {
+        if (
+          lifetime.current !== life ||
+          phoneRunRef.current?.runId !== phone.runId ||
+          phoneRunRef.current.status !== 'running'
+        )
+          return;
         setCancelling(false);
-        setError(errorText(failure));
+        setError({
+          stop: runtimeReason(failure, 'Could not stop the iPhone run. Coven gave no reason.'),
+          runId: phone.runId,
+        });
       }
       return;
     }
     const run = activeRun.current;
     if (!run || run.settled || run.cancelRequested) return;
-    setError((current) =>
-      typeof current !== 'string' && 'stop' in current && current.runId === run.id ? '' : current,
-    );
+    clearStopFailure(run.id);
     run.cancelRequested = true;
     const life = lifetime.current;
     setCancelling(true);
