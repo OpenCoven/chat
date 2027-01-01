@@ -99,7 +99,6 @@ import {
 import type { Location } from './recall';
 import { dayLabel } from './recall-dates';
 import {
-  activityTime,
   formatAbsoluteTime,
   formatElapsed,
   formatRelativeTime,
@@ -108,6 +107,7 @@ import {
 import { type LoadRfb, ScreenViewer } from './screen-viewer';
 import { isApplePlatform, SettingsDialog, type SettingsSection } from './settings-dialog';
 import { SetupStep } from './setup-step';
+import { buildRoster, matchesFamiliar } from './sidebar/roster';
 import { useCurrentInView, useScrollEdges } from './sidebar/scroll-edges';
 import { UpdatesPanel, useUpdateOffered } from './updates-panel';
 import { useNow } from './use-now';
@@ -447,18 +447,6 @@ export function runStatusText(
 export function pathEnd(path: string): string {
   const parts = path.split(/(?=[\\/])/);
   return parts.length > 4 ? `…${parts.slice(-3).join('')}` : path;
-}
-
-/** The sidebar filter: name, identity, or purpose, case-insensitively. */
-export function matchesFamiliar(
-  item: Readonly<{ name: string; id: string; description?: string | undefined }>,
-  query: string,
-): boolean {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return true;
-  return [item.name, item.id, item.description ?? ''].some((field) =>
-    field.toLowerCase().includes(needle),
-  );
 }
 
 /** The inspector's one-line account of a familiar's declared project access. */
@@ -1957,20 +1945,11 @@ export function ChatLayout(props: ChatLayoutProps) {
     runHere && !checking && !(lastMessage?.role === 'assistant' && lastMessage.text);
   // Keep the first matching head, as for selection. Typing only changes the
   // draft preview, never the roster's order or the timestamps used to sort it.
-  const { heads, listed } = useMemo(() => {
-    const heads = new Map<string, ChatLayoutProps['sessions'][number]>();
-    for (const head of props.sessions) {
-      if (head.familiarId !== undefined && !heads.has(head.familiarId)) {
-        heads.set(head.familiarId, head);
-      }
-    }
-    const listed = props.familiars
-      .filter((item) => Boolean(heads.get(item.id)?.archived) === Boolean(props.archivedFilter))
-      .map((item) => ({ item, time: activityTime(heads.get(item.id)?.updatedAt) }))
-      .sort((a, b) => b.time - a.time)
-      .map(({ item }) => item);
-    return { heads, listed };
-  }, [props.sessions, props.familiars, props.archivedFilter]);
+  const archivedFilter = Boolean(props.archivedFilter);
+  const { heads, listed } = useMemo(
+    () => buildRoster(props.familiars, props.sessions, archivedFilter),
+    [props.sessions, props.familiars, archivedFilter],
+  );
   const agents = useMemo(
     () => listed.filter((item) => matchesFamiliar(item, query)),
     [listed, query],

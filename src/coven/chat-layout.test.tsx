@@ -11,7 +11,6 @@ import {
   LONG_WAIT_MS,
   lastRunText,
   liveRowText,
-  matchesFamiliar,
   missionsEmptyText,
   overviewEmptyText,
   PEEK_DELAY_MS,
@@ -2389,17 +2388,6 @@ describe('familiar rows for screen readers (#808)', () => {
 });
 
 describe('sidebar filter', () => {
-  it('matches name, identity, or purpose without regard to case', () => {
-    const item = { id: 'fam-astra-01', name: 'Astra', description: 'Reviews pull requests.' };
-    expect(matchesFamiliar(item, '')).toBe(true);
-    expect(matchesFamiliar(item, '  ')).toBe(true);
-    expect(matchesFamiliar(item, 'AST')).toBe(true);
-    expect(matchesFamiliar(item, 'astra-01')).toBe(true);
-    expect(matchesFamiliar(item, 'pull req')).toBe(true);
-    expect(matchesFamiliar(item, 'release')).toBe(false);
-    expect(matchesFamiliar({ id: 'x', name: 'Bram' }, 'pull')).toBe(false);
-  });
-
   it('finds a familiar by purpose from the search box', () => {
     render(
       <ChatLayout
