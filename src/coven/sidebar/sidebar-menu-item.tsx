@@ -8,7 +8,8 @@ import { RowButton } from '../../design/familiars-ui';
 import { FamiliarAvatar } from '../familiar-avatar';
 import { formatAbsoluteTime, formatRelativeTime } from '../relative-time';
 import type { SidebarChat, SidebarFamiliar } from './roster';
-import { isLive, ROW_CAPTION, type RowState, rowName } from './row-state';
+import { isLive, type RowState, rowName } from './row-state';
+import { markOf, SidebarBadge, SidebarMark } from './sidebar-badge';
 
 // Draft previews change on every edit. Dates change with the clock or the head.
 const FamiliarTime = memo(function FamiliarTime({
@@ -33,16 +34,6 @@ export type RowActions = {
 };
 
 // A draft or stream update should only redraw rows whose own data changed.
-const CAPTION_CLASS: Readonly<Record<RowState, string>> = {
-  checking: 'coven-agent-live',
-  stopping: 'coven-agent-live',
-  responding: 'coven-agent-live',
-  asks: 'coven-agent-asks',
-  reply: 'coven-agent-done',
-  unfinished: 'coven-agent-done',
-  error: 'coven-agent-done coven-agent-done--error',
-};
-
 export const SidebarMenuItem = memo(function SidebarMenuItem({
   item,
   thread,
@@ -66,7 +57,7 @@ export const SidebarMenuItem = memo(function SidebarMenuItem({
   now: number;
   actions: RefObject<RowActions>;
 }) {
-  const marked = state !== undefined && !isLive(state);
+  const mark = markOf(state);
   const previewId = `${rowIdPrefix}-${index}-preview`;
   return (
     <li>
@@ -83,24 +74,20 @@ export const SidebarMenuItem = memo(function SidebarMenuItem({
         onKeyDown={(event) => actions.current.moveRowFocus(event, index)}
         onClick={() => actions.current.chooseFamiliar(item.id)}
       >
-        <span
-          className="coven-agent-face"
-          data-live={isLive(state) || undefined}
-          data-mark={marked ? state : undefined}
-        >
+        <span className="coven-agent-face" data-live={isLive(state) || undefined} data-mark={mark}>
           <FamiliarAvatar
             name={item.name}
             emblemUrl={item.emblemUrl}
             avatarUrl={item.avatarUrl}
             size={36}
           />
-          {marked ? <span className="coven-agent-mark" aria-hidden="true" /> : null}
+          {mark ? <SidebarMark /> : null}
         </span>
         <span className="coven-agent-copy">
           <span className="fr-conv-top">
             <span className="fr-conv-title">{item.name}</span>
             {state ? (
-              <span className={`fr-conv-time ${CAPTION_CLASS[state]}`}>{ROW_CAPTION[state]}</span>
+              <SidebarBadge state={state} />
             ) : (
               <FamiliarTime updatedAt={thread?.updatedAt} now={now} />
             )}
