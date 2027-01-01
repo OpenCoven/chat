@@ -97,13 +97,15 @@ function sha256(path) {
 function cargoPackageVersion(text) {
   let inPackage = false;
   for (const line of text.split('\n')) {
-    const section = /^\s*\[([^\]]+)\]\s*$/.exec(line);
-    if (section) {
-      inPackage = section[1] === 'package';
+    // Any new table (including [[bin]]) ends the package's own fields.
+    if (line.trimStart().startsWith('[')) {
+      inPackage = /^\s*\[\s*package\s*\]\s*(?:#.*)?$/.test(line.trimEnd());
       continue;
     }
-    const version = inPackage ? /^version\s*=\s*"([^"]*)"/.exec(line) : null;
-    if (version) return version[1];
+    const version = inPackage
+      ? /^\s*version\s*=\s*(["'])([^"']+)\1\s*(?:#.*)?$/.exec(line.trimEnd())
+      : null;
+    if (version) return version[2];
   }
   return undefined;
 }
@@ -170,7 +172,9 @@ export function smokeTestRelease({
     ...(tag === undefined ? {} : { tag: tag.replace(/^v/, '') }),
   };
   for (const [source, value] of Object.entries(versions)) {
-    if (value !== version)
+    if (source === 'Cargo.toml' && value === undefined)
+      fail('Cargo.toml is missing a readable [package] version.');
+    else if (value !== version)
       fail(`Version ${JSON.stringify(value)} from ${source} does not match ${version}.`);
   }
   if (tauriConf.productName !== PRODUCT_NAME)

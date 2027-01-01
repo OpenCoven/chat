@@ -323,6 +323,22 @@ describe('release smoke test', () => {
     expect(smoke(dir).failures).toContain('SHA256SUMS is missing.');
   });
 
+  it('reads the Cargo package version across commented headers without borrowing a dependency version', () => {
+    const root = withoutUpdater();
+    const cargo = join(root, 'src-tauri/Cargo.toml');
+    const dir = release();
+    writeFileSync(cargo, `[package] # desktop\nname = "opencoven-chat"\nversion = "${VERSION}"\n`);
+    expect(smoke(dir, { root }).failures).toEqual([]);
+
+    writeFileSync(
+      cargo,
+      `[package]\nname = "opencoven-chat"\n[dependencies.other] # helper\nversion = "${VERSION}"\n`,
+    );
+    expect(smoke(dir, { root }).failures).toContain(
+      'Cargo.toml is missing a readable [package] version.',
+    );
+  });
+
   it('fails when the tag disagrees with the tagged tree', () => {
     expect(smoke(release(), { tag: 'v9.9.9' }).failures).toContain(
       `Version "9.9.9" from tag does not match ${VERSION}.`,
