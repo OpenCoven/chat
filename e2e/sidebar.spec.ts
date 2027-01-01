@@ -215,6 +215,23 @@ test('the lit search glyph is for the folded list, where the words are out of si
   await expect(glyph).not.toHaveCSS('box-shadow', plain);
 });
 
+test('Escape puts away a list the keyboard opened, and spares the reply', async ({ page }) => {
+  await open(page);
+  const message = page.getByRole('textbox', { name: /^Message / });
+  await message.fill('Look into this');
+  await page.keyboard.press('Enter');
+  const stop = page.getByRole('button', { name: 'Stop run', exact: true });
+  await expect(stop).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+K');
+  await page.keyboard.press('ArrowDown');
+  const names = page.locator('.coven-agent-copy').first();
+  await expect(names).toHaveCSS('opacity', '1');
+  await page.keyboard.press('Escape');
+  await expect(message).toBeFocused();
+  await expect(names).toHaveCSS('opacity', '0');
+  await expect(stop).toBeVisible();
+});
+
 test('high contrast still shows who is chosen, and a filter left on', async ({
   page,
   browserName,

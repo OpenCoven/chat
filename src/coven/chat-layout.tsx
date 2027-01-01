@@ -1249,6 +1249,12 @@ export function ChatLayout(props: ChatLayoutProps) {
     // so it no longer covers the conversation the pointer heads for next.
     reveal.fold();
   }
+  /** Back to the chat from a list over it. Letting go of focus is what folds the list. */
+  function leaveSidebar() {
+    reveal.dismiss();
+    if (composerDisabled) activeControl()?.blur();
+    else composerRef.current?.focus();
+  }
   const familiar = props.familiars.find((item) => item.id === props.familiarId);
   const session = props.sessions.find((item) => item.id === props.sessionId);
   // An existing chat keeps the harness it started on. Before the harness could
@@ -1904,6 +1910,7 @@ export function ChatLayout(props: ChatLayoutProps) {
           now={now}
           onOpenChange={setSidebar}
           onChoose={showFamiliar}
+          onLeave={leaveSidebar}
           onOpenSettings={openSettings}
           onRefresh={props.onRefresh}
         />

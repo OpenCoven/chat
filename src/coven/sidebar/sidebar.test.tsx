@@ -280,4 +280,40 @@ describe('revealing the folded list', () => {
     rest();
     expect(sidebar()).toHaveAttribute('data-peek', 'true');
   });
+
+  it('hands focus back to the message box on Escape when the keyboard opened it', () => {
+    const p = props({ busy: true, runFamiliarId: 'a' });
+    render(<ChatLayout {...p} />);
+    const row = screen.getAllByRole('button', { name: /^Astra/ })[0] as HTMLElement;
+    row.focus();
+    fireEvent.keyDown(row, { key: 'Escape' });
+    expect(screen.getByRole('textbox', { name: 'Message Astra' })).toHaveFocus();
+    expect(p.onCancel).not.toHaveBeenCalled();
+    // From the message box, Escape is the run's again.
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Message Astra' }), { key: 'Escape' });
+    expect(p.onCancel).toHaveBeenCalledOnce();
+  });
+
+  it('clears a search with the first Escape and leaves with the second', () => {
+    render(<ChatLayout {...props()} />);
+    const search = screen.getByRole('searchbox', { name: 'Search familiars' });
+    search.focus();
+    fireEvent.change(search, { target: { value: 'b' } });
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(search).toHaveValue('');
+    expect(search).toHaveFocus();
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(screen.getByRole('textbox', { name: 'Message Astra' })).toHaveFocus();
+  });
+
+  it('leaves Escape to the run when it is pinned beside the chat', () => {
+    localStorage.setItem(PREFERENCES_KEY, JSON.stringify({ sidebarPinned: true }));
+    const p = props({ busy: true, runFamiliarId: 'a' });
+    render(<ChatLayout {...p} />);
+    const row = screen.getAllByRole('button', { name: /^Astra/ })[0] as HTMLElement;
+    row.focus();
+    fireEvent.keyDown(row, { key: 'Escape' });
+    expect(row).toHaveFocus();
+    expect(p.onCancel).toHaveBeenCalledOnce();
+  });
 });

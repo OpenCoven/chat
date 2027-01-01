@@ -44,6 +44,8 @@ export type FamiliarSidebarProps = Readonly<{
   now: number;
   onOpenChange: (open: boolean) => void;
   onChoose: (id: string) => void;
+  /** The reader is done with a list laid over the chat, and has chosen nobody. */
+  onLeave: () => void;
   onOpenSettings: (section: 'about' | 'general', opener: HTMLElement) => void;
   onRefresh: () => void;
 }>;
@@ -112,6 +114,13 @@ export function FamiliarSidebar(props: FamiliarSidebarProps) {
       data-peek={reveal.revealed || undefined}
       data-filtered={Boolean(query.trim()) || undefined}
       {...reveal.handlers}
+      onKeyDown={(event) => {
+        // Keyboard focus keeps the folded list out over the chat, so Escape from
+        // inside it goes back there. Unclaimed, the key would stop a run instead.
+        if (event.key !== 'Escape' || event.defaultPrevented || drawer || open) return;
+        event.preventDefault();
+        props.onLeave();
+      }}
     >
       <div className="fr-sidebar-inner">
         <SidebarHeader
