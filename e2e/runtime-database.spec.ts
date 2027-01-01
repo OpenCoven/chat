@@ -17,13 +17,20 @@ test('About shows the database problem and retires it on a fresh check', async (
     let checks = 0;
     host.invoke = async (command, args) => {
       if (command !== 'setup_check' || !args?.diagnosticsOnly) return invoke(command, args);
+      checks += 1;
+      if (checks > 2) {
+        await new Promise<void>((resolve) => {
+          window.addEventListener('finish-database-check', () => resolve(), { once: true });
+        });
+        if (checks === 4) throw new Error('Check interrupted');
+      }
       return {
         path: '/fixture/coven',
         support: {
           state: 'qualified',
           source: 'managed',
           cli: 'coven v0.5.5',
-          wardAudit: ++checks === 1 ? 'busy' : 'current',
+          wardAudit: checks === 2 ? 'current' : 'busy',
           daemonCheck: 'clear',
           matchesLaunchPath: true,
         },
@@ -42,4 +49,24 @@ test('About shows the database problem and retires it on a fresh check', async (
   await check.click();
   await expect(advice).toHaveCount(0);
   await expect(dialog.getByText(/Chat selected coven/)).toBeVisible();
+
+  await page.setViewportSize({ width: 480, height: 380 });
+  const scroll = dialog.getByRole('region', { name: 'Settings content' });
+  const about = dialog.getByRole('button', { name: 'About', exact: true });
+  for (const warning of [advice, dialog.getByText(/could not check Coven/)]) {
+    await check.click();
+    await expect(dialog.getByRole('button', { name: 'Checking Coven…' })).toBeVisible();
+    if (warning === advice) {
+      // The reader scrolls without moving keyboard focus.
+      expect(await scroll.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+      await scroll.evaluate((node) => node.scrollTo(0, 0));
+    } else {
+      await about.focus();
+    }
+    const before = await scroll.evaluate((node) => node.scrollTop);
+    await page.evaluate(() => window.dispatchEvent(new Event('finish-database-check')));
+    await expect(warning).toBeVisible();
+    expect(await scroll.evaluate((node) => node.scrollTop)).toBe(before);
+  }
+  await expect(about).toBeFocused();
 });
