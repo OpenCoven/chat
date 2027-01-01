@@ -305,6 +305,25 @@ test('a pinned list shows it by the turn of its pin, not by colour alone', async
   await expect.poll(turn).toBe(-45);
 });
 
+test('a drawer opens at the top, where news is, or as far down as the chosen familiar', async ({
+  page,
+}) => {
+  await open(page, { width: 480, height: 520, familiars: 40 });
+  const tab = page.getByRole('button', { name: 'Show familiars', exact: true });
+  const close = page.getByRole('button', { name: 'Hide familiars' });
+  const top = () => scroller(page).evaluate((list) => list.scrollTop);
+  await tab.click();
+  await scroller(page).evaluate((list) => list.scrollTo(0, 900));
+  await close.click();
+  await tab.click();
+  await expect.poll(top).toBe(0);
+  await page.locator('button.coven-agent-row').nth(20).click();
+  await tab.click();
+  const chosen = page.locator('.coven-agent-row[aria-current="true"]');
+  await expect(chosen).toBeInViewport({ ratio: 1 });
+  expect(await top()).toBeGreaterThan(0);
+});
+
 test('a drawer closed by clicking beside it hands focus to its tab', async ({ page }) => {
   await open(page, { width: 480, height: 520 });
   const tab = page.getByRole('button', { name: 'Show familiars', exact: true });

@@ -143,6 +143,7 @@ export function FamiliarSidebar(props: FamiliarSidebarProps) {
           rows={rows}
           current={current}
           settled={!searching}
+          drawerOpen={drawer && open}
           disabled={locked}
           now={props.now}
           listRef={listRef}
