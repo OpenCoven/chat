@@ -68,12 +68,17 @@ describe('UpdatesPanel', () => {
   it('holds the restart while a reply is running', async () => {
     const { store: s } = store({ check: vi.fn().mockResolvedValue(available) });
     await s.check();
-    render(<UpdatesPanel runActive={true} store={s} />);
+    const { rerender } = render(<UpdatesPanel runActive={true} store={s} />);
     const restart = screen.getByRole('button', { name: 'Restart to update' }) as HTMLButtonElement;
     expect(restart.disabled).toBe(true);
     expect(
       screen.getByText('Finish or stop the current reply first. Restarting would end it.'),
     ).toBeTruthy();
+    expect(restart).toHaveAccessibleDescription(/Finish or stop the current reply/);
+    rerender(<UpdatesPanel runActive={false} store={s} />);
+    expect(restart).toBeEnabled();
+    expect(restart).toHaveAccessibleDescription(/downloads 0\.0\.6, checks its signature/);
+    expect(restart).not.toHaveAccessibleDescription(/Finish or stop/);
   });
 
   it('shows a failure in plain words, with the details behind Copy', async () => {

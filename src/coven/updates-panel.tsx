@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useId, useSyncExternalStore } from 'react';
 import { Disclosure, FamButton } from '../design/familiars-ui';
 import { defaultUpdateStore, type UpdateState, type UpdateStore } from '../lib/updater';
 import { CopyButton } from './copy-button';
@@ -31,7 +31,7 @@ function copyFor(state: UpdateState, runActive: boolean): Copy {
         label: `Version ${state.version} is available`,
         hint: runActive
           ? 'Finish or stop the current reply first. Restarting would end it.'
-          : `You have ${state.currentVersion}. Chat downloads it, checks its signature, and restarts.`,
+          : `You have ${state.currentVersion}. Chat downloads ${state.version}, checks its signature, and restarts.`,
       };
     case 'installing':
       return {
@@ -54,6 +54,7 @@ export function UpdatesPanel({
   runActive,
   store = defaultUpdateStore,
 }: Readonly<{ runActive: boolean; store?: UpdateStore }>) {
+  const hintId = useId();
   const state = useUpdateState(store);
   const copy = copyFor(state, runActive);
   const busy = state.kind === 'checking' || state.kind === 'installing';
@@ -61,14 +62,21 @@ export function UpdatesPanel({
     <div className="coven-settings-row" aria-live="polite">
       <div className="fr-row-copy">
         <p className="coven-settings-row-label">{copy.label}</p>
-        <p className="coven-settings-row-hint">{copy.hint}</p>
+        <p id={hintId} className="coven-settings-row-hint">
+          {copy.hint}
+        </p>
       </div>
       <div className="coven-updates-actions">
         {state.kind === 'failed' ? (
           <CopyButton text={state.detail} label="Copy update details" />
         ) : null}
         {state.kind === 'available' ? (
-          <FamButton variant="primary" disabled={runActive} onClick={() => void store.install()}>
+          <FamButton
+            variant="primary"
+            aria-describedby={hintId}
+            disabled={runActive}
+            onClick={() => void store.install()}
+          >
             Restart to update
           </FamButton>
         ) : (
