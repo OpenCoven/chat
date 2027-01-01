@@ -556,7 +556,8 @@ function sameRow(a: ToolRow, b: ToolRow) {
  * re-render the whole history for every token.
  */
 const UTF8_ENCODER = new TextEncoder();
-const UTF8_DECODER = new TextDecoder();
+// Match the saved preview: Copy includes a leading UTF-8 byte-order mark.
+const UTF8_DECODER = new TextDecoder('utf-8', { ignoreBOM: true });
 const EMPTY_ACTIVITY_COUNTS = { sent: 0, replies: 0, tools: 0, failed: 0, breakdown: '' };
 const EMPTY_FIND_MATCHES: ReturnType<typeof findMatches> = [];
 

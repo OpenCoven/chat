@@ -62,3 +62,19 @@ it('does not attach files dropped onto an open preview', () => {
   fireEvent.drop(screen.getByRole('main'), { dataTransfer });
   expect(props.onAttach).toHaveBeenCalledExactlyOnceWith([file]);
 });
+
+it('copies a draft file including its leading byte-order mark and CRLF', async () => {
+  const source = '\uFEFFNotes\r\n';
+  const bytes = Array.from(new TextEncoder().encode(source));
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+  try {
+    render(<ChatLayout {...draft()} attachments={[{ id: 'a', name: 'a.md', bytes }]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Preview a.md' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy a.md' }));
+    expect(await screen.findByText('Copied')).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(source);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
