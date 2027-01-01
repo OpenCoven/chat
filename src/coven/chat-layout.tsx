@@ -105,6 +105,7 @@ import { SetupStep } from './setup-step';
 import { buildRoster, matchesFamiliar } from './sidebar/roster';
 import { finishedRuns, rowState } from './sidebar/row-state';
 import { useCurrentInView, useScrollEdges } from './sidebar/scroll-edges';
+import { emptyReason, SidebarEmpty } from './sidebar/sidebar-empty';
 import { type RowActions, SidebarMenuItem } from './sidebar/sidebar-menu-item';
 import { useReveal } from './sidebar/use-reveal';
 import { UpdatesPanel, useUpdateOffered } from './updates-panel';
@@ -1293,8 +1294,6 @@ export function ChatLayout(props: ChatLayoutProps) {
   const runHere = props.busy && runFamiliarId === props.familiarId;
   // Coven is set up and took too long to answer, so nothing needs installing.
   const slow = props.setup === 'check-again';
-  // Chat hasn't heard from Coven yet, which is not the same as hearing nothing.
-  const connecting = !props.connected && props.loading;
   const emptyThread =
     !reviewing && !props.messages.length && !props.loading && !runHere && !session?.unavailable;
   const runName =
@@ -2086,32 +2085,19 @@ export function ChatLayout(props: ChatLayoutProps) {
                 </ul>
               ) : null}
               {!agents.length ? (
-                <div className="fr-sidebar-empty">
-                  <span className="fr-empty-glyph">
-                    <Icon name="chats-circle" size={16} />
-                  </span>
-                  <span className="fr-empty-text">
-                    {connecting
-                      ? 'Looking for your familiars…'
-                      : !props.connected
-                        ? 'Connect to your local Coven CLI to see your familiars.'
-                        : query
-                          ? 'No matching familiars.'
-                          : props.archivedFilter
-                            ? 'No archived familiars.'
-                            : 'No active familiars. Create one in Coven, then choose Check for familiars.'}
-                  </span>
-                  {query ? (
-                    <FamButton size="sm" onClick={() => setQuery('')}>
-                      Clear search
-                    </FamButton>
-                  ) : !props.archivedFilter && (props.connected || !props.setup) ? (
-                    // The copy says to refresh; the control to do it is right here.
-                    <FamButton size="sm" disabled={refreshBlocked} onClick={props.onRefresh}>
-                      {props.connected ? 'Check for familiars' : 'Check again'}
-                    </FamButton>
-                  ) : null}
-                </div>
+                <SidebarEmpty
+                  reason={emptyReason({
+                    connected: props.connected,
+                    loading: props.loading,
+                    searching: Boolean(query),
+                    archived: archivedFilter,
+                  })}
+                  searching={Boolean(query)}
+                  canRefresh={props.connected || !props.setup}
+                  refreshBlocked={refreshBlocked}
+                  onClearSearch={() => setQuery('')}
+                  onRefresh={props.onRefresh}
+                />
               ) : null}
             </div>
           </div>
