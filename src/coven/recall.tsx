@@ -982,12 +982,11 @@ export function Recall({
                 event.key !== 'Enter' ||
                 event.nativeEvent.isComposing ||
                 event.keyCode === 229 ||
-                pending ||
-                invalid ||
-                searchError
+                invalid
               )
                 return;
-              const first = panel.current?.querySelector<HTMLButtonElement>('.recall-hit');
+              // Loading another page leaves the current exchanges readable.
+              const first = panel.current?.querySelector<HTMLButtonElement>('.recall-hit:enabled');
               if (first) {
                 event.preventDefault();
                 setFiltersOpen(false);

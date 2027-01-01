@@ -590,6 +590,26 @@ it('keeps an obsolete result visible but cannot open it during a replacement sea
   expect(button(/Original decision/)).toBeEnabled();
 });
 
+it('moves from search to a current exchange while a later page loads or fails', async () => {
+  const next = deferred();
+  await showRecall((q) =>
+    q.action !== 'search' ? undefined : q.offset ? next.promise : { hits: [hit], more: true },
+  );
+  fireEvent.click(loadMore());
+  await settle();
+  const search = screen.getByRole('searchbox');
+  search.focus();
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(button(/Original decision/)).toHaveFocus();
+  next.reject(Error('Page refused'));
+  await settle();
+  search.focus();
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(button(/Original decision/)).toHaveFocus();
+  expect(button('Retry Recall')).toBeEnabled();
+  expect(requests('window')).toHaveLength(0);
+});
+
 it('keeps current results navigable during Load more', async () => {
   const next = deferred();
   await showRecall((q) =>
