@@ -178,3 +178,39 @@ test('selects the previous prerelease by identifier precedence, independent of l
   expect(previousTag('v1.2.3-a', tags)).toBe('v1.2.3-A');
   expect(compareTags('v1.2.3-9007199254740992', 'v1.2.3-9007199254740993')).toBeLessThan(0);
 });
+
+describe('release index consistency', () => {
+  const first = '[v0.0.2](v0.0.2.md)';
+  const second = '[v0.0.3](v0.0.3.md)';
+  function indexed(...rows: string[]) {
+    return repo({
+      [INDEX]: rows.join('\n'),
+      'docs/release-notes/v0.0.2.md': ready('v0.0.2', null),
+      'docs/release-notes/v0.0.3.md': ready('v0.0.3', 'v0.0.2'),
+    });
+  }
+
+  test('catches duplicate and mislabelled rows even when every file is linked', () => {
+    expect(checkReleaseNotes(indexed(second, second, first), 'v0.0.3')).toEqual([
+      { file: INDEX, problem: 'keep only one row for v0.0.3' },
+    ]);
+    const swapped = indexed('[v0.0.3](v0.0.2.md)', '[v0.0.2](v0.0.3.md)');
+    expect(checkReleaseNotes(swapped, 'v0.0.3')).toContainEqual({
+      file: INDEX,
+      problem: 'v0.0.3 links to v0.0.2.md, expected v0.0.3.md',
+    });
+  });
+
+  test('reports a broken link whose destination alone looked like an index row', () => {
+    expect(checkReleaseNotes(indexed('](v0.0.3.md)', first))).toEqual([
+      { file: INDEX, problem: 'label the link to v0.0.3.md with v0.0.3' },
+    ]);
+  });
+
+  test('keeps the newest release first in the full index', () => {
+    expect(checkReleaseNotes(indexed(second, first))).toEqual([]);
+    expect(checkReleaseNotes(indexed(first, second))).toEqual([
+      { file: INDEX, problem: 'list v0.0.3 before v0.0.2 (newest first)' },
+    ]);
+  });
+});

@@ -125,6 +125,33 @@ export function checkNotes(tag, raw, { previous, index }) {
   return problems;
 }
 
+// The release list is newest first. A tag-only check concerns just its
+// own links, so unrelated index maintenance does not block publication.
+function checkIndex(index, tags, tag) {
+  const problems = [];
+  const seen = new Set();
+  let previous;
+  for (const [, label, linked] of index.matchAll(/(?:\[([^\]\n]*))?\]\((v[^)\s]+)\.md\)/g)) {
+    if (tag !== undefined && tag !== label && tag !== linked) continue;
+    if (!tags.includes(linked)) {
+      problems.push(`links ${linked}.md, which does not exist`);
+      continue;
+    }
+    if (!label) {
+      problems.push(`label the link to ${linked}.md with ${linked}`);
+    } else if (label !== linked) {
+      problems.push(`${label} links to ${linked}.md, expected ${label}.md`);
+    }
+    if (seen.has(linked)) problems.push(`keep only one row for ${linked}`);
+    if (tag === undefined && previous && compareTags(previous, linked) < 0) {
+      problems.push(`list ${linked} before ${previous} (newest first)`);
+    }
+    previous = linked;
+    seen.add(linked);
+  }
+  return problems;
+}
+
 /**
  * Checks every notes file, or only `tag`'s. Returns { file, problem } pairs;
  * an empty list means the notes are ready.
@@ -148,13 +175,7 @@ export function checkReleaseNotes(root = process.cwd(), tag = undefined) {
       results.push({ file, problem });
     }
   }
-  if (tag === undefined) {
-    for (const [, linked] of index.matchAll(/\]\((v[^)\s]+)\.md\)/g)) {
-      if (!tags.includes(linked)) {
-        results.push({ file: INDEX, problem: `links ${linked}.md, which does not exist` });
-      }
-    }
-  }
+  for (const problem of checkIndex(index, tags, tag)) results.push({ file: INDEX, problem });
   return results;
 }
 
