@@ -12,6 +12,7 @@ import { instrument } from './launch-trace.mjs';
 import { diagnosticBuildConfig, nativeStages } from './native-stages.mjs';
 import { fixtureStages } from './observer-stages.mjs';
 import { pairedProfiles } from './paired-profiles.mjs';
+import { checkAccessibility } from './performance-preflight.mjs';
 import { watchProfile } from './profile-interrupt.mjs';
 import { Lane, runPending } from './rows.mjs';
 import { verifySuccessor } from './successor.mjs';
@@ -256,6 +257,7 @@ async function measure(home, port, binary, results, save, stages) {
 
 try {
   run('swiftc', ['-O', '-o', driver, 'scripts/native-acceptance/mac/NativeDriver.swift']);
+  checkAccessibility(driver);
   async function sample(executable, rows, save) {
     const stages = fixtureStages();
     const fixture = await startModelFixture({ onMessage: stages.request });
