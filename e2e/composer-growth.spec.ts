@@ -36,3 +36,32 @@ test('the composer follows wrapped draft text through resizing and deletion', as
   await expect.poll(async () => (await metrics()).height).toBe(empty.height);
   await expect(draft).toBeFocused();
 });
+
+for (const [width, height] of [
+  [480, 520],
+  [480, 640],
+  [1180, 780],
+] as const)
+  test(`a long draft never pushes the message box out of a ${width} by ${height} window`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await installRuntimeFixture(page, { population: 2 });
+    await page.goto('/');
+    const draft = page.getByRole('textbox', { name: 'Message Local familiar' });
+    await expect(draft).toBeEnabled();
+    const area = page.locator('.fr-composer-wrap');
+    const hidden = () => area.evaluate((node) => node.scrollHeight - node.clientHeight);
+    const empty = await draft.evaluate((node) => node.clientHeight);
+    for (const text of [
+      'Read this passage and keep going. '.repeat(40),
+      'One line.\n'.repeat(12),
+    ]) {
+      await draft.fill(text);
+      await expect
+        .poll(() => draft.evaluate((node) => node.clientHeight))
+        .toBeGreaterThan(empty + 24);
+      expect(await hidden()).toBeLessThanOrEqual(0);
+      await expect(page.locator('.coven-composer-context')).toBeInViewport({ ratio: 1 });
+    }
+  });

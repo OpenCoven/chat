@@ -183,7 +183,7 @@ export function MissionScopes({ familiarId, name, project, scopes, onChange, mis
             </span>
           </div>
           {error ? (
-            <div>
+            <div className="coven-scopes-where">
               <output className="fr-field-hint">{error}</output>
               <FamButton size="sm" onClick={() => go(folder)}>
                 Retry listing

@@ -41,10 +41,12 @@ export function latePanel<Props extends object>(load: () => Promise<ComponentTyp
       return (
         // The browser remembers a failed import and won't fetch it again in this
         // window, so there is no "Try again" here.
-        <InspectorNotice alert tone="danger" title="This panel couldn’t load">
-          You can keep writing in this chat. To open this panel, copy your draft, then quit Chat and
-          open it again.
-        </InspectorNotice>
+        <div className="fr-stack">
+          <InspectorNotice alert tone="danger" title="This panel couldn’t load">
+            You can keep writing in this chat. To open this panel, copy your draft, then quit Chat
+            and open it again.
+          </InspectorNotice>
+        </div>
       );
     }
     if (Panel) return <Panel {...props} />;
