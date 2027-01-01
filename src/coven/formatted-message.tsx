@@ -196,7 +196,8 @@ export const ToolActivity = memo(function ToolActivity({ rows }: { rows: readonl
     },
     [grouped],
   );
-  const calls = <ToolRows rows={rows} expanded={expanded} toggle={toggle} />;
+  const focus = useRef<{ call: string; index: number } | null>(null);
+  const calls = <ToolRows focus={focus} rows={rows} expanded={expanded} toggle={toggle} />;
   if (!grouped) return calls;
   const failed = rows.filter((row) => row.isError).length;
   const running = rows.find((row) => row.running);
@@ -239,6 +240,7 @@ function callKey(row: ToolRow, index: number) {
   return JSON.stringify([row.id ?? index, row.name, row.args]);
 }
 
+type CallFocus = { current: { call: string; index: number } | null };
 type ToggleCall = (key: string, next: boolean) => void;
 
 const ToolRowItem = memo(function ToolRowItem({
@@ -246,15 +248,42 @@ const ToolRowItem = memo(function ToolRowItem({
   call,
   expanded,
   toggle,
+  focus,
 }: {
   row: ToolRow;
   call: string;
   expanded: boolean;
   toggle: ToggleCall;
+  focus: CallFocus;
 }) {
   const name = toolLabel(row.name);
+  // When React moves a row between lists, its old controls unmount before
+  // their replacements attach. Carry focus only across that same commit.
+  const trackFocus = useCallback(
+    (node: HTMLLIElement | null) => {
+      if (!node) return;
+      const pending = focus.current;
+      if (pending?.call === call && document.activeElement === document.body) {
+        focus.current = null;
+        node.querySelectorAll('button')[pending.index]?.focus({ preventScroll: true });
+      }
+      return () => {
+        if (!node.contains(document.activeElement)) return;
+        if (!(document.activeElement instanceof HTMLButtonElement)) return;
+        const index = Array.from(node.querySelectorAll('button')).indexOf(document.activeElement);
+        if (index < 0) return;
+        const saved = { call, index };
+        focus.current = saved;
+        queueMicrotask(() => {
+          if (focus.current === saved) focus.current = null;
+        });
+      };
+    },
+    [call, focus],
+  );
   return (
     <li
+      ref={trackFocus}
       className="coven-tool"
       data-find-id={row.id}
       data-error={row.isError || undefined}
@@ -309,15 +338,24 @@ const ToolRows = memo(function ToolRows({
   rows,
   expanded,
   toggle,
+  focus,
 }: {
   rows: readonly ToolRow[];
   expanded: ReadonlySet<string>;
   toggle: ToggleCall;
+  focus: CallFocus;
 }) {
   const item = (row: ToolRow, index: number) => {
     const call = callKey(row, index);
     return (
-      <ToolRowItem key={call} call={call} row={row} expanded={expanded.has(call)} toggle={toggle} />
+      <ToolRowItem
+        focus={focus}
+        key={call}
+        call={call}
+        row={row}
+        expanded={expanded.has(call)}
+        toggle={toggle}
+      />
     );
   };
   const [open, setOpen] = useState(false);

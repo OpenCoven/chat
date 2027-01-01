@@ -506,3 +506,32 @@ test('a new input at the same transcript position starts closed', () => {
   rerender(<ToolActivity rows={[{ ...row, args: 'beta' }]} />);
   expect(trigger()).toHaveAttribute('aria-expanded', 'false');
 });
+
+test('moves focus with the inspected control without stealing focus from the draft', () => {
+  const rows = Array.from({ length: 12 }, (_, i) => ({
+    id: String(i),
+    name: 'Read',
+    args: String(i),
+    raw: `input ${i}`,
+  }));
+  const calls = (length: number) => (
+    <>
+      <input aria-label="Draft" />
+      <ToolActivity rows={rows.slice(0, length)} />
+    </>
+  );
+  const { rerender } = render(calls(1));
+  const trigger = screen.getByRole('button', { name: 'Read tool arguments: Read' });
+  trigger.focus();
+  fireEvent.click(trigger);
+  rerender(calls(2));
+  expect(screen.getByText('0').closest('button')).toHaveFocus();
+  const copy = () => screen.getByRole('button', { name: 'Copy Read input' });
+  copy().focus();
+  rerender(calls(11));
+  expect(copy()).toHaveFocus();
+  const draft = screen.getByRole('textbox');
+  draft.focus();
+  rerender(calls(12));
+  expect(draft).toHaveFocus();
+});
