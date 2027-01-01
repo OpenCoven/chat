@@ -4,11 +4,19 @@
 // the build reported the updater on, then the release smoke test checks the
 // result against the same table (expectedUpdaterArtifacts), and the publish
 // job copies it to the `updater` pointer release that installed apps read.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { isUtf8 } from 'node:buffer';
+import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { expectedUpdaterArtifacts } from './release-smoke.mjs';
+
+function stagedFile(path, missing) {
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (!stat) throw new Error(missing);
+  if (!stat.isFile()) throw new Error(`Updater input ${path} must be a regular file.`);
+  return stat;
+}
 
 /**
  * Every artifact must be present with a non-empty signature: a feed missing a
@@ -28,12 +36,14 @@ export function buildUpdaterManifest({ releaseDir, version, tag, repo, notes, pu
   const base = `https://github.com/${repo}/releases/download/${tag}`;
   const platforms = {};
   for (const [name, keys] of expectedUpdaterArtifacts(version)) {
-    if (!existsSync(join(releaseDir, name)))
-      throw new Error(`Updater artifact ${name} is missing.`);
+    const artifact = stagedFile(join(releaseDir, name), `Updater artifact ${name} is missing.`);
+    if (!artifact.size) throw new Error(`Updater artifact ${name} is empty.`);
     const sigPath = join(releaseDir, `${name}.sig`);
-    if (!existsSync(sigPath)) throw new Error(`Updater artifact ${name} has no signature.`);
-    // The feed carries the signature's contents; a path or URL is not accepted.
-    const signature = readFileSync(sigPath, 'utf8').trim();
+    stagedFile(sigPath, `Updater artifact ${name} has no signature.`);
+    // Reading as a string directly silently replaces corrupt bytes.
+    const bytes = readFileSync(sigPath);
+    if (!isUtf8(bytes)) throw new Error(`Updater signature ${name}.sig is not valid UTF-8.`);
+    const signature = bytes.toString('utf8').trim();
     if (!signature) throw new Error(`Updater signature ${name}.sig is empty.`);
     for (const key of keys)
       platforms[key] = { signature, url: `${base}/${encodeURIComponent(name)}` };

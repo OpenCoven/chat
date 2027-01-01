@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -60,4 +60,26 @@ it('supports forks with punctuation in the project name', () => {
     expect(url).toMatch(
       /^https:\/\/github\.com\/my-team\/chat_desktop\.test\/releases\/download\/v1\.2\.3\//,
     );
+});
+
+const installer = 'Coven.Chat_1.2.3_amd64.deb';
+
+it('rejects interrupted downloads even with a leftover signature', () => {
+  const options = stage();
+  writeFileSync(join(options.releaseDir, installer), '');
+  expect(() => buildUpdaterManifest(options)).toThrow(`${installer} is empty`);
+});
+
+it.each([installer, `${installer}.sig`])('requires a regular file for %s', (name) => {
+  const options = stage();
+  const path = join(options.releaseDir, name);
+  rmSync(path);
+  mkdirSync(path);
+  expect(() => buildUpdaterManifest(options)).toThrow(`${name} must be a regular file`);
+});
+
+it('does not copy replacement characters from a damaged signature into the feed', () => {
+  const options = stage();
+  writeFileSync(join(options.releaseDir, `${installer}.sig`), Buffer.from([0xff]));
+  expect(() => buildUpdaterManifest(options)).toThrow(`${installer}.sig is not valid UTF-8`);
 });
