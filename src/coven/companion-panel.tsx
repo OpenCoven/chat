@@ -96,6 +96,7 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
   const currentStatus = readError ? undefined : status;
   // During automatic startup, enabled can mean a request still waiting for a listener.
   const link = currentStatus?.enabled ? currentStatus.pairingLink : undefined;
+  const warning = [...new Set([error, currentStatus?.error])].filter(Boolean).join(' ');
   const tailscale = currentStatus?.network === 'tailscale';
   useEffect(() => {
     let current = true;
@@ -138,6 +139,11 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
       if (expected === operation.current) {
         setStatus(value);
         setReadError('');
+        // Native actions can return an error alongside a fresh listener status.
+        // Once a network is saved, the monitor can recover its listener on its own.
+        const networkSaved =
+          typeof action === 'object' && 'network' in action && action.network === value.network;
+        if (value.error && !networkSaved) setError(value.error);
         setConfirmForget(false);
       }
     } catch (reason) {
@@ -238,9 +244,9 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
             {readError}
           </Notice>
         )}
-        {(error || currentStatus?.error) && (
+        {warning && (
           <Notice tone="danger" title="The companion needs attention" alert>
-            {error || currentStatus?.error}
+            {warning}
           </Notice>
         )}
         {link && (

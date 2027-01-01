@@ -320,3 +320,93 @@ it('waits for the restored listener before showing a running companion', async (
     vi.useRealTimers();
   }
 });
+
+it.each(['forget', 'disable', 'startup'] as const)(
+  'keeps a %s error returned with the new status until a successful retry',
+  async (action) => {
+    vi.useFakeTimers();
+    try {
+      const api = client();
+      const running = { enabled: true, pairingLink: link, restoreOnLaunch: true };
+      const observed = action === 'startup' ? running : { enabled: false, restoreOnLaunch: true };
+      const failure = { ...observed, error: 'Settings could not be saved.' };
+      vi.mocked(api.status).mockResolvedValueOnce(running).mockResolvedValue(observed);
+      const update = vi.mocked(action === 'startup' ? api.enable : api[action]);
+      update
+        .mockResolvedValueOnce(failure)
+        .mockResolvedValue({ ...observed, restoreOnLaunch: false });
+      render(<CompanionPanel client={api} />);
+      async function click(name: string) {
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name }));
+        });
+      }
+      async function attempt() {
+        if (action === 'forget') {
+          await click('Forget paired phones');
+          await click('Forget all phones');
+        } else if (action === 'disable') {
+          await click('Turn off');
+        } else {
+          await act(async () => {
+            fireEvent.click(screen.getByRole('checkbox', { name: /Start the companion/ }));
+          });
+        }
+      }
+      await click('iPhone companion');
+      await attempt();
+      expect(screen.getByRole('alert')).toHaveTextContent(failure.error);
+      expect(
+        screen.getByText(observed.enabled ? 'Companion is on' : 'Companion is off'),
+      ).toBeVisible();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      expect(api.status).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText(failure.error)).not.toBeNull();
+      expect(update).toHaveBeenCalledOnce();
+      if (action === 'disable') await click('Turn on companion');
+      await attempt();
+      expect(update).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole('alert')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it('clears a temporary network warning after the saved network becomes ready', async () => {
+  vi.useFakeTimers();
+  try {
+    const api = client();
+    vi.mocked(api.status)
+      .mockResolvedValueOnce({
+        enabled: true,
+        network: 'lan',
+        tailscaleAvailable: true,
+        pairingLink: link,
+      })
+      .mockResolvedValue({ enabled: true, network: 'tailscale', pairingLink: link });
+    vi.mocked(api.setNetwork).mockResolvedValue({
+      enabled: false,
+      network: 'tailscale',
+      error: 'Network unavailable',
+    });
+    render(<CompanionPanel client={api} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'iPhone companion' }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('radio', { name: 'Tailscale' }));
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('Network unavailable');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(screen.getByText('Companion is on')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(api.setNetwork).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
