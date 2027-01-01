@@ -1931,12 +1931,14 @@ test('formats streamed replies and keeps wide code and tables inside the transcr
   await expect(page.locator('.coven-formatted strong')).toHaveText('Important');
   await expect(page.getByRole('columnheader', { name: 'Field' })).toBeVisible();
   const bounds = await page.evaluate(() => {
-    const code = document.querySelector('.coven-formatted pre');
+    const code = document.querySelector('.coven-formatted .coven-code-viewport');
+    const source = code?.querySelector('pre');
     const transcript = document.querySelector('.fr-transcript');
-    if (!code || !transcript) throw new Error('Formatted transcript is missing.');
+    if (!code || !source || !transcript) throw new Error('Formatted transcript is missing.');
     return {
       page: document.documentElement.scrollWidth,
       viewport: window.innerWidth,
+      sourceWidth: source.scrollWidth,
       codeWidth: code.clientWidth,
       codeScroll: code.scrollWidth,
       codeRight: code.getBoundingClientRect().right,
@@ -1944,6 +1946,8 @@ test('formats streamed replies and keeps wide code and tables inside the transcr
     };
   });
   expect(bounds.page).toBeLessThanOrEqual(bounds.viewport);
+  expect(bounds.sourceWidth).toBeGreaterThan(bounds.codeWidth);
+  expect(bounds.codeScroll).toBeGreaterThanOrEqual(bounds.sourceWidth);
   expect(bounds.codeScroll).toBeGreaterThan(bounds.codeWidth);
   expect(bounds.codeRight).toBeLessThanOrEqual(bounds.transcriptRight);
   await page.evaluate(() => window.__covenFixture.finish?.());

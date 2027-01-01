@@ -234,6 +234,17 @@ test('structured rows show the full input and the result once reported, and mark
   expect(failed[0]?.querySelector('.coven-tool-result')).toHaveTextContent('exit 1');
 });
 
+test('makes overflow reachable when focus enters the toolbar before the first resize callback', () => {
+  const view = render(<FormattedMessage text={'~~~js\none\n~~~'} />);
+  const pane = view.container.querySelector('.coven-code-viewport');
+  if (!pane) throw new Error('Missing code viewport');
+  Object.defineProperties(pane, { clientWidth: { value: 220 }, scrollWidth: { value: 420 } });
+  expect(pane).not.toHaveAttribute('tabindex');
+  act(() => screen.getByRole('button', { name: 'Copy js code' }).focus());
+  expect(pane).toHaveAttribute('tabindex', '0');
+  expect(pane).toHaveAccessibleName('js code');
+});
+
 test('associates each wrap toggle with its own language and code, even across streaming updates', () => {
   const start = '~~~sh\none\n~~~\n\n~~~js\ntwo';
   const view = render(<FormattedMessage text={start} />);
