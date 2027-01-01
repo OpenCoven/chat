@@ -93,6 +93,9 @@ describe('ContextPicker', () => {
     const search = screen.getByRole('combobox');
     fireEvent.change(search, { target: { value: '#chat' } });
     expect(screen.getByRole('option')).toHaveTextContent('/work/chat');
+    expect(screen.getByRole('option', { name: 'chat /work/chat' })).toHaveAccessibleDescription(
+      'Write access',
+    );
     fireEvent.keyDown(search, { key: 'Enter', isComposing: true });
     expect(search).toBeInTheDocument();
     fireEvent.change(search, { target: { value: 'unknown' } });

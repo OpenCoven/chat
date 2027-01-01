@@ -232,7 +232,10 @@ export function ContextPicker({
                         aria-selected={index === activeIndex}
                         aria-label={`${reference.label} ${reference.detail}`}
                         aria-describedby={
-                          details.map(({ field }) => `${optionId}-${field}`).join(' ') || undefined
+                          reference.kind === 'workspace'
+                            ? `${optionId}-access`
+                            : details.map(({ field }) => `${optionId}-${field}`).join(' ') ||
+                              undefined
                         }
                         className="chat-context-option"
                         onClick={() => select(reference)}
@@ -252,7 +255,9 @@ export function ContextPicker({
                         <span className="chat-context-copy">
                           <span className="chat-context-name">
                             <strong>{reference.label}</strong>
-                            <small>{familiar ? reference.detail : reference.source}</small>
+                            <small id={familiar ? undefined : `${optionId}-access`}>
+                              {familiar ? reference.detail : reference.source}
+                            </small>
                           </span>
                           {familiar ? (
                             details.map(({ field, text }) => (

@@ -138,6 +138,7 @@ function MentionPanel({
             tabIndex={-1}
             aria-selected={index === active}
             aria-label={`${reference.label} ${reference.detail}`}
+            aria-describedby={reference.kind === 'workspace' ? `${id}-${index}-access` : undefined}
             className="chat-mention-option"
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => onSelect(reference)}
@@ -157,7 +158,9 @@ function MentionPanel({
             <span className="chat-mention-copy">
               <strong>{reference.label}</strong>
               <small>{reference.detail}</small>
-              {reference.kind === 'workspace' && <small>{reference.source}</small>}
+              {reference.kind === 'workspace' && (
+                <small id={`${id}-${index}-access`}>{reference.source}</small>
+              )}
             </span>
           </RowButton>
         ))}
