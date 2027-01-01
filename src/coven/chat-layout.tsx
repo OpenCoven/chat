@@ -108,6 +108,7 @@ import { SidebarHeader } from './sidebar/sidebar-header';
 import { type RowActions, SidebarMenuItem } from './sidebar/sidebar-menu-item';
 import { SidebarSearch } from './sidebar/sidebar-search';
 import { useReveal } from './sidebar/use-reveal';
+import { stepFrom, useRowFocus } from './sidebar/use-row-focus';
 import { UpdatesPanel, useUpdateOffered } from './updates-panel';
 import { useNow } from './use-now';
 import { useViewportTier } from './viewport';
@@ -1791,27 +1792,10 @@ export function ChatLayout(props: ChatLayoutProps) {
   useStepShortcut((direction) => {
     if (props.lifecycleBusy || !agents.length) return;
     const at = agents.findIndex((item) => item.id === props.familiarId);
-    const next = at < 0 ? (direction > 0 ? 0 : agents.length - 1) : at + direction;
-    const target = agents[next];
+    const target = agents[stepFrom(at, direction, agents.length)];
     if (target) showFamiliar(target.id);
   });
-  function rowButtons() {
-    return Array.from(
-      listRef.current?.querySelectorAll<HTMLButtonElement>('button.coven-agent-row') ?? [],
-    );
-  }
-  function moveRowFocus(event: ReactKeyboardEvent, from: number) {
-    const rows = rowButtons();
-    if (!rows.length) return;
-    let next: number;
-    if (event.key === 'ArrowDown') next = Math.min(from + 1, rows.length - 1);
-    else if (event.key === 'ArrowUp') next = Math.max(from - 1, 0);
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = rows.length - 1;
-    else return;
-    event.preventDefault();
-    rows[next]?.focus();
-  }
+  const { focusFirst, moveRowFocus } = useRowFocus(listRef);
   // Event handlers use the latest committed selection and drawer state
   // without changing the props of every row on each keystroke.
   const rowActions = useRef<RowActions>({ chooseFamiliar, moveRowFocus });
@@ -1964,7 +1948,7 @@ export function ChatLayout(props: ChatLayoutProps) {
               query={query}
               count={agents.length}
               onQueryChange={setQuery}
-              onEnterList={() => rowButtons()[0]?.focus()}
+              onEnterList={focusFirst}
               onChooseFirst={
                 first && !props.lifecycleBusy ? () => chooseFamiliar(first.id) : undefined
               }
