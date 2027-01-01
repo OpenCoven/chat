@@ -63,3 +63,27 @@ test('a stopped background phone run does not announce an earlier unread reply a
   await page.getByRole('button', { name: 'Activity', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Activity' })).toContainText('iPhone run stopped');
 });
+
+test('a phone failure appears only in the affected conversation', async ({ page }) => {
+  await installRuntimeFixture(page, { population: 2 });
+  await page.goto('/');
+  const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
+  await composer.fill('Unsent desktop draft');
+  await page.evaluate(() =>
+    window.__covenFixture.pushPhone?.({
+      familiarId: 'fixture-familiar-1',
+      runId: 'remote-error',
+      status: 'failed',
+      error: 'Remote turn interrupted',
+    }),
+  );
+  const other = page.getByRole('button', { name: 'Familiar 1 (run failed)' });
+  await expect(other).toBeVisible();
+  const failure = page.getByText('Remote turn interrupted', { exact: true });
+  await expect(failure).toHaveCount(0);
+  await expect(composer).toHaveValue('Unsent desktop draft');
+  await other.press('Enter');
+  await expect(failure).toBeVisible();
+  await page.getByRole('button', { name: 'Dismiss error' }).click();
+  await expect(failure).toHaveCount(0);
+});

@@ -2501,7 +2501,38 @@ describe('handing off to another familiar', () => {
 });
 
 describe('phone run synchronization', () => {
+  it('keeps a background phone failure with its own familiar until dismissed', async () => {
+    localStorage.clear();
+    const api = runtime();
+    let receive!: (event: import('../lib/companion-runs').CompanionRunEvent) => void;
+    const observe = vi.fn(async (callback: typeof receive) => {
+      receive = callback;
+      return () => {};
+    });
+    await act(async () => {
+      render(<ChatApp runtime={api} observePhoneRuns={observe} />);
+    });
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    draft('Keep working here');
+    const run = { runId: 'remote', familiarId: 'g' };
+    await act(async () => receive({ ...run, status: 'running' }));
+    await act(async () => receive({ ...run, status: 'failed', error: 'Background report failed' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('textbox')).toHaveValue('Keep working here');
+    click('Other familiar');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Background report failed');
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    click('Dismiss');
+    expect(screen.queryByRole('alert')).toBeNull();
+    click('First familiar');
+    click('Other familiar');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(api.send).not.toHaveBeenCalled();
+  });
+
   it('marks exhausted phone work unfinished without announcing a reply or provider failure', async () => {
+    localStorage.clear();
     const api = runtime();
     let receive: (value: import('../lib/companion-runs').CompanionRunEvent) => void = () => {};
     await act(async () => {

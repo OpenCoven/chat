@@ -188,8 +188,22 @@ export function ChatApp({
   // A reader can leave and return while a reply streams. Replacing the history
   // retires its read failure, even if another alert happens to use the same text.
   const [notice, setError] = useState<Notice>(saved.error);
-  const error =
+  const localNotice =
     typeof notice === 'string' ? notice : 'history' in notice ? notice.history : notice.stop;
+  // Companion events identify the familiar, which may not be the one on screen.
+  const [phoneFailures, setPhoneFailures] = useState(() => new Map<string, string>());
+  const phoneError = phoneFailures.get(navigation.familiarId);
+  const showingPhoneFailure = Boolean(phoneError && !localNotice);
+  const error = localNotice || phoneError || '';
+  const reportPhoneFailure = useCallback((id: string, reason?: string) => {
+    setPhoneFailures((previous) => {
+      if (previous.get(id) === reason) return previous;
+      const next = new Map(previous);
+      if (reason) next.set(id, reason);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
   const [localBusy, setBusy] = useState(false);
   const [phoneRun, setPhoneRun] = useState<CompanionRunEvent | null>(null);
   const phoneRunRef = useRef<CompanionRunEvent | null>(null);
@@ -327,6 +341,7 @@ export function ChatApp({
     setRunStartedAt(0);
     // lastRuns survives a refresh: it describes this window, not this load.
     setFinished({});
+    setPhoneFailures(new Map());
     setCancelling(false);
     setLoading(true);
     setAvailable(false);
@@ -508,12 +523,16 @@ export function ChatApp({
           ...previous,
           [value.familiarId]: { ms: null, outcome },
         }));
-        if (outcome === 'error') setError(value.error || 'The iPhone run failed.');
+        reportPhoneFailure(
+          value.familiarId,
+          outcome === 'error' ? runtimeReason(value.error, 'The iPhone run failed.') : undefined,
+        );
         if (navigationRef.current.familiarId !== value.familiarId && outcome !== 'stopped')
           setFinished((old) => ({ ...old, [value.familiarId]: outcome }));
       }
       if (value.status === 'running') {
         if (phoneRunRef.current?.runId !== value.runId) {
+          reportPhoneFailure(value.familiarId);
           setRunStartedAt(Date.now());
           setCancelling(false);
         }
@@ -550,7 +569,7 @@ export function ChatApp({
       if (timer !== undefined) clearTimeout(timer);
       dispose?.();
     };
-  }, [observePhoneRuns, runtime, refresh]);
+  }, [observePhoneRuns, runtime, refresh, reportPhoneFailure]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `reads` explicitly asks for the history again.
   useEffect(() => {
@@ -994,6 +1013,7 @@ export function ChatApp({
     setRunFamiliarId(current.familiarId);
     const startedAt = Date.now();
     setRunStartedAt(startedAt);
+    reportPhoneFailure(current.familiarId);
     setError('');
     const previousOutput = runOutputs[key]?.events ?? [];
     let streamed: CovenRunEvent[] = [];
@@ -1719,13 +1739,17 @@ export function ChatApp({
       // A failed run restores what it was sent; the notice can send it again.
       {...(runOutputs[draftKey(navigation)]?.error &&
       !busy &&
+      !phoneError &&
       !chatUnavailable &&
       !cliArchived &&
       !visibleFiles.some((file) => file.needsReview) &&
       retryKey === draftKey(navigation)
         ? { onRetry: (options: RunOptions) => void send(options) }
         : {})}
-      {...(error || !unavailableError
+      {...(showingPhoneFailure
+        ? { onDismissError: () => reportPhoneFailure(navigation.familiarId) }
+        : {})}
+      {...(!showingPhoneFailure && (error || !unavailableError)
         ? {
             onDismissError: () => {
               setError('');
