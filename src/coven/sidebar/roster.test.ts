@@ -15,6 +15,10 @@ describe('the sidebar filter', () => {
     expect(matchesFamiliar(item, 'release')).toBe(false);
     expect(matchesFamiliar({ id: 'x', name: 'Bram' }, 'pull')).toBe(false);
   });
+
+  it('matches equivalent Unicode forms', () => {
+    expect(matchesFamiliar({ id: 'a', name: 'José' }, 'José')).toBe(true);
+  });
 });
 
 describe('the roster', () => {

@@ -14,7 +14,7 @@ happen. You don't need Cave, a Cave pairing, or a separate demo build.
 
 ### Availability
 
-Download the installers and checksums for the [v0.1.12 prerelease](https://github.com/OpenCoven/chat/releases/tag/v0.1.12). From v0.1.3 or later, save your work and choose **Settings › About › Check for updates**, then **Restart to update**.
+Download the installers and checksums from the newest prerelease on the [Releases page](https://github.com/OpenCoven/chat/releases). From v0.1.3 or later, save your work and choose **Settings › About › Check for updates**, then **Restart to update**.
 
 If you saw “unsupported ward_audit schema fingerprint”, keep your database, familiars and conversations in place. Choose **Update Coven** if prompted. Chat can install its own compatible CLI without replacing your terminal copy. If the error persists, finish any active work, update other apps sharing the same database and choose **Check again**. Share the version report without local paths or messages. Avoid downgrading or deleting any database files.
 
@@ -525,7 +525,7 @@ files, each at most 64 KiB. Chat validates the selected bytes and passes them to
 file contents, not just filenames. You can send files with or without a message. The `coven-code`
 engine doesn't accept image or PDF input through this transport, so Chat rejects binary files.
 
-Unsent attachments stay in the current window. Failed or cancelled sends keep them available to retry or remove. After you send, click the file’s card in history or focus it and press Enter or Space to read Chat’s saved copy. This also works in archived chats. If the saved copy is unavailable, the preview explains how to attach the original again. Native staging is private and bounded to 64 MiB of retained files, and your originals are never modified.
+Unsent attachments stay in the current window. Failed or cancelled sends keep them available to retry or remove. After you send, click the file’s card in history or focus it and press Enter or Space to read Chat’s saved copy. This also works in archived chats. Use **Previous** and **Next** to read files longer than 500 lines. **Copy** copies the entire file even when you’re on the last page. If Chat can’t open a saved copy, choose **Retry preview**. If there’s no copy to retry, attach the original again in an active chat. Native staging is private and bounded to 64 MiB of retained files, and your originals are never modified.
 
 Sending clears the submitted text and attachment cards immediately, so you can compose the next message while the familiar responds. A failed or cancelled send restores its attachments. If you edited the new draft during the run, Chat keeps your edits and asks you to choose **Use files** or remove the previous files before sending. It also asks if the familiar’s chat was replaced or deleted since you attached them. Otherwise Chat restores the original text too.
 

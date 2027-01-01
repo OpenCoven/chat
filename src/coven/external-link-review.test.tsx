@@ -219,6 +219,27 @@ describe('reviewing a link', () => {
     expect(navigation.opened).toEqual([]);
   });
 
+  it('does not start another review for held Enter or composition keys', () => {
+    render(<FormattedMessage text="[docs](https://example.com/docs)" />);
+    const link = screen.getByRole('link', { name: 'docs' });
+    for (const signal of [{ repeat: true }, { isComposing: true }, { keyCode: 229 }]) {
+      fireEvent.keyDown(link, { key: 'Enter', ...signal });
+      expect(screen.queryByRole('dialog', REVIEW)).toBeNull();
+    }
+  });
+
+  it('stays open while the Enter that opened it is still held', () => {
+    render(<FormattedMessage text="[docs](https://example.com/docs)" />);
+    fireEvent.keyDown(screen.getByRole('link', { name: 'docs' }), { key: 'Enter' });
+    const cancel = within(screen.getByRole('dialog', REVIEW)).getByRole('button', {
+      name: 'Cancel',
+    });
+    expect(cancel).toHaveFocus();
+    // A browser presses a focused button on keydown unless the event is cancelled.
+    expect(fireEvent.keyDown(cancel, { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(cancel, { key: 'Enter' })).toBe(true);
+  });
+
   it('opens from the keyboard with Enter, focuses Cancel, and keeps Tab inside', () => {
     render(<FormattedMessage text="[docs](https://example.com/docs)" />);
     const link = screen.getByRole('link', { name: 'docs' });

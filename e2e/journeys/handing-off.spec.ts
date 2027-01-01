@@ -52,6 +52,7 @@ test('handing off: review, send, bring the reply back, and find it after a resta
 
   await test.step('The receiver’s chat opens, runs it, and names the sender', async () => {
     await expect(page).toHaveTitle(/Familiar 1/);
+    await expect(dialog).toHaveCount(0);
     await expect(stop).toBeVisible();
     await expect(page.getByText('Handoff from Local familiar', { exact: true })).toBeVisible();
     // Chat runs one turn at a time, so nothing else can be handed off yet.

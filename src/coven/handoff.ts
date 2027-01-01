@@ -1,8 +1,13 @@
 import type { CovenHandoff, CovenHandoffStatus } from '../lib/coven-runtime';
 import { projectEvents } from './events';
 
-/** What the host accepts in one message, line included (`validate_input`). */
+/** The handoff brief limit, excluding the sender line added by the host. */
 export const HANDOFF_PROMPT_LIMIT_BYTES = 32 * 1024;
+
+/** Match the host's handoff_sender without cutting a supplementary character. */
+export function handoffSenderName(name: string): string {
+  return [...name.replace(/\p{Cc}/gu, '')].slice(0, 80).join('');
+}
 
 /**
  * The line the receiving familiar reads before the brief. The host writes it
@@ -10,9 +15,7 @@ export const HANDOFF_PROMPT_LIMIT_BYTES = 32 * 1024;
  * review shows, and both are pinned by tests to the same words.
  */
 export function handoffLine(name: string, id: string): string {
-  // `handoff_sender` drops control characters, then keeps 80 characters.
-  const shown = [...name.replace(/\p{Cc}/gu, '')].slice(0, 80).join('');
-  return `Handoff from ${shown} (${id}):`;
+  return `Handoff from ${handoffSenderName(name)} (${id}):`;
 }
 
 /** Exactly what the receiving familiar is given. */

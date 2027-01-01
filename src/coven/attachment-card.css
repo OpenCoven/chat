@@ -58,7 +58,7 @@
   margin: 0 8px 0 -8px;
 }
 
-/* The whole file, numbered. */
+/* Keep the original line numbers on each page. */
 .fr-dialog-body.coven-peek-body {
   display: block;
   padding: 12px 0 16px;
@@ -68,7 +68,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  counter-reset: peek-line;
+  counter-reset: peek-line var(--peek-start, 0);
   font-family: var(--font-jetbrains-mono);
   font-size: var(--type-small);
   line-height: 1.65;

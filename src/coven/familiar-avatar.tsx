@@ -1,4 +1,4 @@
-import { type CSSProperties, memo, useState } from 'react';
+import { type CSSProperties, memo, useEffect, useState } from 'react';
 import { cx } from '../design/familiars-ui';
 
 export type FamiliarAvatarProps = {
@@ -12,6 +12,20 @@ export type FamiliarAvatarProps = {
 const EMBLEM = /^\/familiar-orders\/[a-z-]+\.webp$/;
 const PORTRAIT = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 
+const initials =
+  typeof Intl.Segmenter === 'function'
+    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    : undefined;
+
+function initial(name: string) {
+  const visible = name.replace(/^[\s\p{Cc}\p{Cf}]+/u, '');
+  return (
+    initials?.segment(visible)[Symbol.iterator]().next().value?.segment ??
+    visible[Symbol.iterator]().next().value ??
+    '?'
+  );
+}
+
 /** A familiar's Order emblem, else its own portrait, else its initial, as in Cave. */
 export const FamiliarAvatar = memo(function FamiliarAvatar({
   name,
@@ -22,6 +36,14 @@ export const FamiliarAvatar = memo(function FamiliarAvatar({
 }: FamiliarAvatarProps) {
   const [failedEmblem, setFailedEmblem] = useState<string>();
   const [failedPortrait, setFailedPortrait] = useState<string>();
+  // A failed source stays suppressed until that input changes. A new
+  // portrait must not cause repeated attempts at the same missing emblem.
+  useEffect(() => {
+    if (failedEmblem && failedEmblem !== emblemUrl) setFailedEmblem(undefined);
+  }, [failedEmblem, emblemUrl]);
+  useEffect(() => {
+    if (failedPortrait && failedPortrait !== avatarUrl) setFailedPortrait(undefined);
+  }, [failedPortrait, avatarUrl]);
   const emblem =
     emblemUrl && emblemUrl !== failedEmblem && EMBLEM.test(emblemUrl) ? emblemUrl : undefined;
   const source =
@@ -45,7 +67,7 @@ export const FamiliarAvatar = memo(function FamiliarAvatar({
         />
       ) : (
         <span role="img" aria-label={`${name} avatar (initial)`}>
-          {name[0] ?? '?'}
+          <bdi>{initial(name)}</bdi>
         </span>
       )}
     </span>

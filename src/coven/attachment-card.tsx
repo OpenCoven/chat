@@ -1,5 +1,5 @@
-import { type CSSProperties, useEffect, useRef, useState } from 'react';
-import { Dialog, DialogBody, DialogHeader } from '../design/dialog';
+import { type CSSProperties, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Dialog, DialogFooter, DialogHeader } from '../design/dialog';
 import { cx, FamButton, FamIconButton, RowButton } from '../design/familiars-ui';
 import { formatAttachmentSize } from './attachments';
 import { CopyButton } from './copy-button';
@@ -13,9 +13,18 @@ export function attachmentBadge(name: string): string {
   return (ext || 'txt').slice(0, 4).toUpperCase();
 }
 
+const PAGE_SIZE = 500;
+
+function previewLines(text: string) {
+  if (!text) return [];
+  const lines = text.split(/\r\n|[\r\n]/);
+  if (lines.at(-1) === '') lines.pop();
+  return lines;
+}
+
 /** "84 lines": what a reader opening the file is in for. */
 export function lineCount(text: string): string {
-  const lines = text === '' ? 0 : text.replace(/\n$/, '').split('\n').length;
+  const lines = previewLines(text).length;
   return `${lines} ${lines === 1 ? 'line' : 'lines'}`;
 }
 
@@ -34,15 +43,21 @@ export type AttachmentCardProps = Readonly<{
 export function AttachmentCard({ name, size, text, onRead, onRemove }: AttachmentCardProps) {
   const [peek, setPeek] = useState<{ read?: (() => Promise<string>) | undefined } | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
-  const meta = [formatAttachmentSize(size), text === undefined ? null : lineCount(text)]
-    .filter(Boolean)
-    .join(' · ');
+  const meta = useMemo(
+    () =>
+      text === undefined
+        ? formatAttachmentSize(size)
+        : `${formatAttachmentSize(size)} · ${lineCount(text)}`,
+    [size, text],
+  );
+  const metaId = useId();
   return (
     <span className="fr-card coven-attachment-card" data-preview={true}>
       <RowButton
         ref={opener}
         className="coven-attachment-face"
         aria-label={`Preview ${name}`}
+        aria-describedby={metaId}
         aria-haspopup="dialog"
         aria-keyshortcuts="Space"
         title="Preview (Space)"
@@ -55,7 +70,9 @@ export function AttachmentCard({ name, size, text, onRead, onRemove }: Attachmen
           <span className="coven-attachment-name" title={name}>
             {name}
           </span>
-          <span className="coven-attachment-meta">{meta}</span>
+          <span id={metaId} className="coven-attachment-meta">
+            {meta}
+          </span>
         </span>
       </RowButton>
       {onRemove ? (
@@ -100,23 +117,30 @@ function AttachmentPeek({
   onRemove?: (() => void) | undefined;
   onClose: () => void;
 }>) {
+  const titleId = useId();
+  const descriptionId = useId();
   const [text, setText] = useState(initialText);
+  const [request, setRequest] = useState(() => ({ read }));
   const [failed, setFailed] = useState(initialText === undefined && !read);
   useEffect(() => {
-    if (initialText !== undefined || !read) return;
+    const load = request.read;
+    if (initialText !== undefined || !load) return;
     let open = true;
-    read().then(
-      (contents) => {
-        if (open) setText(contents);
-      },
-      () => {
-        if (open) setFailed(true);
-      },
-    );
+    Promise.resolve()
+      .then(() => (open ? load() : undefined))
+      .then(
+        (contents) => {
+          if (open) setText(contents);
+        },
+        () => {
+          if (open) setFailed(true);
+        },
+      );
     return () => {
       open = false;
     };
-  }, [initialText, read]);
+  }, [initialText, request]);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const node = dialog.current;
@@ -125,13 +149,25 @@ function AttachmentPeek({
       if (node) closeModal(node);
     };
   }, []);
-  const lines = text?.replace(/\n$/, '').split('\n');
+  const lines = useMemo(() => (text === undefined ? undefined : previewLines(text)), [text]);
+  const body = useRef<HTMLElement>(null);
+  const [offset, setOffset] = useState(0);
+  const total = lines?.length ?? 0;
+  const end = Math.min(total, offset + PAGE_SIZE);
+  function changePage(start: number) {
+    setOffset(start);
+    if (body.current) {
+      body.current.scrollTop = 0;
+      body.current.focus({ preventScroll: true });
+    }
+  }
   return (
     // A click on the backdrop closes; Escape is the keyboard path, handled by the native dialog.
     <Dialog
       ref={dialog}
       size="lg"
-      aria-labelledby="coven-peek-title"
+      aria-labelledby={titleId}
+      aria-describedby={descriptionId}
       onClose={onClose}
       onClick={(event) => {
         // A click on the backdrop lands on the dialog itself.
@@ -141,11 +177,14 @@ function AttachmentPeek({
       <DialogHeader
         divided
         title={name}
-        titleId="coven-peek-title"
-        description={meta}
+        titleId={titleId}
+        descriptionId={descriptionId}
+        description={
+          initialText === undefined && text !== undefined ? `${meta} · ${lineCount(text)}` : meta
+        }
         actions={
           <>
-            {text !== undefined && <CopyButton text={text} label={`Copy ${name}`} />}
+            {text && <CopyButton text={text} label={`Copy ${name}`} />}
             {onRemove ? (
               <FamButton
                 variant="ghost"
@@ -161,26 +200,81 @@ function AttachmentPeek({
           </>
         }
         closeLabel="Close preview"
+        closeRef={closeButton}
         onClose={() => dialog.current && closeModal(dialog.current)}
       />
-      <DialogBody className={cx(lines && 'coven-peek-body')}>
-        {lines ? (
+      <section
+        ref={body}
+        aria-label="File contents"
+        className={cx('fr-dialog-body', lines && 'coven-peek-body')}
+        tabIndex={total ? 0 : undefined}
+      >
+        {lines?.length === 0 ? (
+          <output className="coven-peek-status">This file is empty.</output>
+        ) : lines ? (
           // The gutter is as wide as the last line's number.
-          <ol style={{ '--peek-digits': String(lines.length).length } as CSSProperties}>
-            {lines.map((line, index) => (
+          <ol
+            start={offset + 1}
+            style={
+              { '--peek-start': offset, '--peek-digits': String(total).length } as CSSProperties
+            }
+          >
+            {lines.slice(offset, end).map((line, index) => (
               // Lines are positional; the file does not change while shown.
               // biome-ignore lint/suspicious/noArrayIndexKey: positional lines
               <li key={index}>{line || ' '}</li>
             ))}
           </ol>
         ) : (
-          <output className="coven-peek-status">
-            {failed
-              ? 'The saved copy isn’t available. Close this preview and attach the original file again in an active chat.'
-              : 'Opening the saved copy…'}
-          </output>
+          <>
+            <output className="coven-peek-status">
+              {failed
+                ? 'The saved copy isn’t available. Close this preview and attach the original file again in an active chat.'
+                : 'Opening the saved copy…'}
+            </output>
+            {failed && read && (
+              <FamButton
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  closeButton.current?.focus({ preventScroll: true });
+                  setFailed(false);
+                  setRequest({ read });
+                }}
+              >
+                Retry preview
+              </FamButton>
+            )}
+          </>
         )}
-      </DialogBody>
+      </section>
+      {total > PAGE_SIZE && (
+        <DialogFooter
+          divided
+          note={
+            <output>
+              Lines {offset + 1}–{end} of {total}
+            </output>
+          }
+        >
+          <FamButton
+            variant="ghost"
+            size="sm"
+            disabled={offset === 0}
+            onClick={() => changePage(offset - PAGE_SIZE)}
+          >
+            Previous
+          </FamButton>
+          <FamButton
+            variant="ghost"
+            size="sm"
+            disabled={end === total}
+            onClick={() => changePage(end)}
+          >
+            Next
+          </FamButton>
+        </DialogFooter>
+      )}
     </Dialog>
   );
 }

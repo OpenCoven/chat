@@ -187,3 +187,48 @@ describe('dayBounds', () => {
     expect(sunday >= after.slice(0, 19) && sunday < before.slice(0, 19)).toBe(true);
   });
 });
+
+describe('calendar input integrity', () => {
+  it('keeps the year in an early calendar date aligned with the selected filter', () => {
+    expect(recallTime('0020-12-07')?.getFullYear()).toBe(20);
+    expect(rangeLabel('0020-12-07', '', now)).toBe('From Dec 7, 20');
+  });
+
+  it.each(['2026-02-29', '2026-04-31', '2026-13-01', '2026-00-03', '2026-01-00'])(
+    'does not roll %s into another month',
+    (value) => {
+      expect(recallTime(value)).toBeUndefined();
+      expect(dayLabel(value, now)).toBe(value);
+      expect(groupByDay([value], (item) => item, now)).toBeUndefined();
+      expect(dayBounds(value, value)).toEqual({ after: value, before: value });
+    },
+  );
+
+  it('accepts a valid leap day', () => {
+    expect(dayLabel('2024-02-29', now)).toBe('Feb 29, 2024');
+  });
+});
+
+it('separates later calendar days from results later today', () => {
+  const days = ['2027-01-01', '2026-12-11', new Date(2026, 11, 10, 22).toISOString(), '2026-12-09'];
+  expect(groupByDay(days, (value) => value, now)).toEqual([
+    { label: 'Future', items: days.slice(0, 2) },
+    { label: 'Today', items: days.slice(2, 3) },
+    { label: 'Yesterday', items: days.slice(3) },
+  ]);
+});
+
+it('marks the union of overlapping phrases without duplicating the excerpt', () => {
+  expect(highlight('Ship a-b-c-d now!', 'a-b b-c c-d b')).toEqual([
+    { text: 'Ship ', match: false },
+    { text: 'a-b-c-d', match: true },
+    { text: ' now!', match: false },
+  ]);
+  expect(highlight('Café au lait', 'cafe-au au-lai*')).toEqual([
+    { text: 'Café au lait', match: true },
+  ]);
+});
+
+it('ignores a wildcard with only detached combining marks instead of marking every word', () => {
+  expect(highlight('Café au lait', '\u0301*')).toEqual([{ text: 'Café au lait', match: false }]);
+});
