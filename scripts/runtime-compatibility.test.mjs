@@ -194,3 +194,30 @@ test('a misspelled live check cannot pass offline or refresh pins', (t) => {
     assert.equal(readFileSync(target, 'utf8'), stale);
   }
 });
+
+test('qualification distinguishes CLI identity from version prefixes and embedded engine pins', async () => {
+  const { isCoven, setupNames } = await import('./runtime-compatibility-versions.mjs');
+  const expected = '0.5.5';
+  for (const output of ['coven 0.5.5', 'coven v0.5.5 (engine not installed, pinned 0.9.4)']) {
+    assert.ok(isCoven(output, expected));
+    assert.ok(
+      setupNames(`This computer has ${output}. Chat supports Coven 0.5.3.`, expected, '0.5.3'),
+    );
+  }
+  for (const output of [
+    'coven v0.5.50',
+    'coven v0.5.5-rc.1',
+    'coven v0.5.3 (engine coven-code 0.5.5)',
+    'coven v0.5.5\nmore',
+  ]) {
+    assert.equal(isCoven(output, expected), false);
+  }
+  assert.equal(
+    setupNames('This computer has coven v0.5.50. Chat supports Coven 0.5.3.', expected, '0.5.3'),
+    false,
+  );
+  assert.equal(
+    setupNames('This computer has coven v0.5.5. Chat supports Coven 0.5.30.', expected, '0.5.3'),
+    false,
+  );
+});
