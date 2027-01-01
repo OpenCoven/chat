@@ -80,10 +80,11 @@ Every familiar's avatar stays on screen. On the wide and medium tiers, the famil
 to a 60px column of avatars on the left, one round avatar per familiar. Choose an avatar to switch
 to that familiar. The selected familiar's avatar has a ring, the familiar answering now has a
 softly pulsing ring, and an avatar carries a dot for a finished run you haven't opened yet (red
-for a failed run). Rest the pointer on the column,
+for a failed run) or for a familiar that asks your permission (amber). Rest the pointer on the column,
 or move keyboard focus into it, and the rest of the list (names, previews, search and Settings)
 slides out over the panels beside it, with the avatars staying where they are. Move away, or press
-**Escape**, and it folds back. A tap on a touch screen chooses a familiar without leaving the names open. When there
+**Escape**, and it folds back. If the keyboard opened it, Escape also returns you to the message
+box, and a run in progress keeps going. A tap on a touch screen chooses a familiar without leaving the names open. When there
 are more familiars than fit, the list fades at the end that has more to scroll to.
 
 The **Familiars** button at the top of the list pins it open. Pinned, the list takes its own
@@ -447,7 +448,7 @@ ago that was. Hover over a caption for the full timestamp; the captions age on t
 window stays open. Familiars whose chats carry no readable timestamp come after the rest, in the
 CLI's order. Hovering a row shows the familiar's purpose.
 
-The search box matches a familiar's name, identity, or purpose. From the search box, **Enter** opens the first match, **Escape** clears the filter, and the arrow keys move into and along the list. While a filter is on, the folded column lights its search icon, because it shows only the matches. A search that matches nothing offers **Clear search**. Choosing a familiar, by click or by **Enter**, ends the search and puts the cursor in the composer as soon as their thread is ready. A row whose familiar has unsent text leads its preview with **Draft:** and that text. Each row's accessible name says what the row shows beside the familiar's name: responding, stopping, checking saved chat, asks for permission, new reply, work unfinished, run failed, or unsent draft, for example "Astra (responding, unsent draft)". Its description is the draft, or else the last message.
+The search box matches a familiar's name, identity, or purpose. From the search box, **Enter** opens the first match, **Escape** clears the filter, and the arrow keys move into and along the list; **Home** and **End** go to either end of it. While a filter is on, the folded column lights its search icon, because it shows only the matches. A search that matches nothing offers **Clear search**. Choosing a familiar, by click or by **Enter**, ends the search and puts the cursor in the composer as soon as their thread is ready. A row whose familiar has unsent text leads its preview with **Draft:** and that text. Each row's accessible name says what the row shows beside the familiar's name: responding, stopping, checking saved chat, asks for permission, new reply, work unfinished, run failed, or unsent draft, for example "Astra (responding, unsent draft)". Its description is the draft, or else the last message.
 
 The thread header captions the familiar's name with when their chat last moved (hover for the full
 timestamp). An empty thread shows the familiar's purpose under its heading.
