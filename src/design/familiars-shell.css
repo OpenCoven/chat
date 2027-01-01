@@ -1537,15 +1537,6 @@
   padding: 4px 12px 8px;
 }
 
-.fr-conv-time {
-  flex: none;
-  font-size: var(--type-caption);
-  line-height: 1;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-  text-align: end;
-}
-
 .fr-sidebar-empty {
   padding: 20px 12px;
   display: grid;

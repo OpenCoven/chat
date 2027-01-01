@@ -489,38 +489,6 @@
   --to: calc(100% - 32px);
 }
 
-.coven-agent-row .fr-conv-time {
-  margin-inline-start: auto;
-}
-
-/* The row whose familiar owns the active run says so in place of its age. */
-.coven-agent-live {
-  color: var(--accent-presence);
-  font-variant-numeric: normal;
-}
-
-/* A run that ended while the reader was elsewhere; the row says how. */
-.coven-agent-done {
-  color: var(--accent-presence);
-  font-variant-numeric: normal;
-  font-weight: 500;
-}
-
-.coven-agent-asks {
-  color: var(--color-warning);
-}
-
-.coven-agent-done--error {
-  color: var(--color-danger);
-}
-
-/* A row with unsent text leads its preview with the word, in the accent. */
-.coven-agent-draft {
-  flex: none;
-  color: var(--accent-presence);
-  font-weight: 500;
-}
-
 /* The header's last-activity caption sits after the name and yields to it. */
 .coven-chat .coven-thread-updated {
   flex: none;
@@ -1649,38 +1617,6 @@
   color: var(--accent-presence);
 }
 
-/* A finished run you haven't opened, or a familiar waiting on you. */
-.coven-agent-mark {
-  position: absolute;
-  top: -1px;
-  inset-inline-end: -1px;
-  width: 12px;
-  height: 12px;
-  border: 2px solid var(--coven-frame-bg);
-  border-radius: var(--radius-pill);
-  background: var(--accent-presence);
-  pointer-events: none;
-}
-
-.coven-agent-face[data-mark="asks"] .coven-agent-mark {
-  background: var(--color-warning);
-}
-
-.coven-agent-face[data-mark="error"] .coven-agent-mark {
-  background: var(--color-danger);
-}
-
-/* The familiar answering now breathes, so it reads even folded. */
-.coven-agent-face[data-live]::after {
-  content: "";
-  position: absolute;
-  inset: -3px;
-  border: 1.5px solid var(--accent-presence);
-  border-radius: var(--radius-pill);
-  animation: coven-live-breathe 1.8s var(--ease-standard) infinite;
-  pointer-events: none;
-}
-
 /*
  * High contrast modes drop shadows and replace fills, which is all the chosen
  * ring, the marks and the lit search glyph are. Borders and outlines survive.
@@ -1711,18 +1647,6 @@
 
   .coven-chat[data-sidebar="open"] .fr-sidebar .coven-agent-search.coven-agent-search {
     border-color: ButtonBorder;
-  }
-}
-
-@keyframes coven-live-breathe {
-  0%,
-  100% {
-    opacity: 0.25;
-    transform: scale(0.96);
-  }
-  50% {
-    opacity: 0.9;
-    transform: scale(1.04);
   }
 }
 
@@ -1915,11 +1839,6 @@
   .coven-chat[data-tier="wide"] :is(.fr-thread, .fr-inspector, .fr-inspector-inner),
   .coven-chat[data-tier="medium"] .fr-inspector {
     transition: none !important;
-  }
-
-  .coven-agent-face[data-live]::after {
-    animation: none;
-    opacity: 0.8;
   }
 }
 

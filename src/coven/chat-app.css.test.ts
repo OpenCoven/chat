@@ -275,7 +275,9 @@ describe('the layered left rail', () => {
       expect(reduced).toContain(target);
     }
     expect(reduced).toContain('transition: none !important;');
-    expect(reduced).toMatch(/\.coven-agent-face\[data-live\]::after \{\s*animation: none;/);
+    expect(sidebar).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\.coven-agent-face\[data-live\]::after \{\s*animation: none;/,
+    );
   });
 
   it('puts the details panel between the list and the chat card on the wide tier', () => {
