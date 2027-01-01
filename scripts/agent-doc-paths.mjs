@@ -118,7 +118,18 @@ function linkPath(target) {
 }
 
 function trackedFiles(root) {
-  return execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' })
+  // A parent Git command can export its own index and worktree, overriding cwd.
+  const env = {
+    ...process.env,
+    GIT_DIR: undefined,
+    GIT_COMMON_DIR: undefined,
+    GIT_WORK_TREE: undefined,
+    GIT_INDEX_FILE: undefined,
+    GIT_OBJECT_DIRECTORY: undefined,
+    GIT_PREFIX: undefined,
+    GIT_IMPLICIT_WORK_TREE: undefined,
+  };
+  return execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8', env })
     .split('\0')
     .filter(Boolean);
 }

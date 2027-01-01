@@ -1,7 +1,7 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import {
   AGENT_DOCS,
@@ -167,5 +167,26 @@ describe('agent doc paths', () => {
       { kind: 'code', line: 2, path: 'src/ui/composer.tsx' },
       { kind: 'link', line: 3, path: 'notes.md' },
     ]);
+  });
+
+  test('checks the requested checkout even when another checkout exported its Git paths', () => {
+    const other = checkout('', []);
+    const root = checkout('', ['docs/agents/handoff.md']);
+    writeFileSync(join(root, 'docs/agents/handoff.md'), '[missing](../gone.md)');
+    const gitDir = join(other, '.git');
+    for (const inherited of [
+      { GIT_INDEX_FILE: join(gitDir, 'index') },
+      { GIT_DIR: gitDir, GIT_WORK_TREE: other },
+    ]) {
+      const result = spawnSync(process.execPath, [resolve('scripts/agent-doc-paths.mjs')], {
+        cwd: root,
+        encoding: 'utf8',
+        env: { ...process.env, ...inherited },
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(
+        'docs/agents/handoff.md:1: link target not found: ../gone.md',
+      );
+    }
   });
 });
