@@ -78,6 +78,54 @@ test.describe('a list longer than the window', () => {
   });
 });
 
+test.describe('the chosen familiar in a long list', () => {
+  /** How far the chosen row is outside the list's view; 0 when all of it shows. */
+  const hiddenBy = (page: Page) =>
+    page.evaluate(() => {
+      const view = document.querySelector('.fr-conv-scroll')?.getBoundingClientRect();
+      const row = document
+        .querySelector('.coven-agent-row[aria-current="true"]')
+        ?.getBoundingClientRect();
+      if (!view || !row) throw new Error('No list or no chosen row.');
+      return Math.max(0, view.top - row.top, row.bottom - view.bottom);
+    });
+
+  test('stays in view while the keyboard steps through, and after a relaunch', async ({ page }) => {
+    await open(page, { familiars: 40 });
+    for (let step = 1; step <= 20; step++) {
+      await page.keyboard.press('ControlOrMeta+BracketRight');
+      await expect(page.locator('.coven-agent-row[aria-current="true"]')).toHaveAttribute(
+        'aria-label',
+        `Familiar ${step}`,
+      );
+      expect(await hiddenBy(page)).toBe(0);
+    }
+    await page.reload();
+    await expect(page.locator('.coven-agent-row[aria-current="true"]')).toHaveAttribute(
+      'aria-label',
+      'Familiar 20',
+    );
+    await expect.poll(() => hiddenBy(page)).toBe(0);
+  });
+
+  test('is found again once a search ends', async ({ page }) => {
+    await open(page, { familiars: 40 });
+    await page.getByRole('searchbox').fill('Familiar 33');
+    await page.getByRole('searchbox').press('Enter');
+    await expect(page.locator('button.coven-agent-row')).toHaveCount(40);
+    await expect.poll(() => hiddenBy(page)).toBe(0);
+  });
+
+  test('never pulls back a list the reader is scrolling', async ({ page }) => {
+    await open(page, { familiars: 40 });
+    await scroller(page).evaluate((node) => node.scrollTo(0, 700));
+    // A draft re-renders the rows without changing the choice.
+    await page.getByRole('textbox', { name: /^Message/ }).fill('Still here');
+    await expect(page.locator('.coven-agent-draft')).toHaveCount(1);
+    expect(await scroller(page).evaluate((node) => node.scrollTop)).toBe(700);
+  });
+});
+
 for (const rtl of [false, true]) {
   test(`lines the pin and search glyphs up with the avatars, ${rtl ? 'right to left' : 'left to right'}`, async ({
     page,

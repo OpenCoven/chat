@@ -108,7 +108,7 @@ import {
 import { type LoadRfb, ScreenViewer } from './screen-viewer';
 import { isApplePlatform, SettingsDialog, type SettingsSection } from './settings-dialog';
 import { SetupStep } from './setup-step';
-import { useScrollEdges } from './sidebar/scroll-edges';
+import { useCurrentInView, useScrollEdges } from './sidebar/scroll-edges';
 import { UpdatesPanel, useUpdateOffered } from './updates-panel';
 import { useNow } from './use-now';
 import { useViewportTier } from './viewport';
@@ -1959,6 +1959,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   const listRef = useRef<HTMLUListElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   useScrollEdges(scrollRef, agents.length);
+  // While a search is typed the list belongs to its first match, at the top.
+  useCurrentInView(scrollRef, agents.length && !query ? props.familiarId : '');
   const rowIdPrefix = useId();
   // Cmd/Ctrl+[ and ] walk the list as it is shown: same filter, same order.
   useStepShortcut((direction) => {

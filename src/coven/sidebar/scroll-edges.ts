@@ -33,3 +33,28 @@ export function useScrollEdges(ref: RefObject<HTMLElement | null>, count: number
     };
   }, [ref, count]);
 }
+
+/** Clear of the fade `useScrollEdges` puts on an end, as `scroll-padding-block` is in CSS. */
+const CLEAR_OF_FADE = 32;
+
+/**
+ * Brings the current row into view when the choice changes, however it was
+ * made: a step from the keyboard, or the chat Chat reopened with. It scrolls
+ * only its own list, and only that far; a list the reader is scrolling, or one
+ * that merely reorders, stays where it is.
+ *
+ * `current` names the choice and is empty while nothing should move.
+ */
+export function useCurrentInView(ref: RefObject<HTMLElement | null>, current: string) {
+  useLayoutEffect(() => {
+    const scroller = ref.current;
+    const row = current ? scroller?.querySelector('[aria-current="true"]') : undefined;
+    if (!scroller || !row) return;
+    const view = scroller.getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    const above = view.top + CLEAR_OF_FADE - box.top;
+    const below = box.bottom - (view.bottom - CLEAR_OF_FADE);
+    if (box.top < view.top) scroller.scrollTop -= above;
+    else if (box.bottom > view.bottom) scroller.scrollTop += below;
+  }, [ref, current]);
+}
