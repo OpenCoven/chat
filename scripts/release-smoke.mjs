@@ -112,7 +112,7 @@ function cargoPackageVersion(text) {
 export function parseChecksums(text) {
   const entries = new Map();
   const problems = [];
-  for (const [index, line] of text.split('\n').entries()) {
+  for (const [index, line] of text.split(/\r?\n/).entries()) {
     if (line === '') continue;
     const match = /^([0-9a-f]{64}) [ *](.+)$/.exec(line);
     if (!match) {

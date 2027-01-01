@@ -271,6 +271,25 @@ describe('release smoke test', () => {
     expect(failures).toContain('SHA256SUMS lists ghost.dmg, which is not a release asset.');
   });
 
+  it('accepts Windows checksum line endings without losing exact names or duplicate checks', () => {
+    const dir = release();
+    const path = join(dir, 'SHA256SUMS');
+    const crlf = readFileSync(path, 'utf8').replaceAll('\n', '\r\n');
+    writeFileSync(path, crlf);
+    expect(smoke(dir).failures).toEqual([]);
+
+    const msi = `Coven.Chat_${VERSION}_x64_en-US.msi`;
+    expect(releaseTools.resolvePublishedInstaller(crlf, VERSION, 'x64_en-US.msi')).toBe(msi);
+    const duplicate = `${crlf}${'a'.repeat(64)} *${msi}\n`;
+    expect(() =>
+      releaseTools.resolvePublishedInstaller(duplicate, VERSION, 'x64_en-US.msi'),
+    ).toThrow(/more than once/);
+    const trailingSpace = crlf.replace(msi, `${msi} `);
+    expect(() =>
+      releaseTools.resolvePublishedInstaller(trailingSpace, VERSION, 'x64_en-US.msi'),
+    ).toThrow(/exactly one/);
+  });
+
   it('fails malformed and duplicate SHA256SUMS lines', () => {
     const dir = release();
     const text = readFileSync(join(dir, 'SHA256SUMS'), 'utf8');
