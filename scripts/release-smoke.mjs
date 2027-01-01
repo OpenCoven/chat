@@ -27,32 +27,39 @@ export function assetName(name) {
   return name.replaceAll(' ', '.');
 }
 
-/**
- * Installer names as published: the build targets' names, under assetName.
- * The Windows installers ship unsigned by decision (2026-10-14; #411 tracks
- * a signing route); the report's `signing.windows` says which it was.
- */
+const INSTALLER_SUFFIXES = [
+  'aarch64.dmg',
+  'x64.dmg',
+  'x64_en-US.msi',
+  'x64-setup.exe',
+  'amd64.AppImage',
+  'amd64.deb',
+];
+
+function installerName(product, version, suffix) {
+  return `${assetName(product)}_${version}_${suffix}`;
+}
+
 export function expectedInstallers(version, product = PRODUCT_NAME) {
-  const prefix = `${assetName(product)}_${version}`;
-  return [
-    `${prefix}_aarch64.dmg`,
-    `${prefix}_x64.dmg`,
-    `${prefix}_x64_en-US.msi`,
-    `${prefix}_x64-setup.exe`,
-    `${prefix}_amd64.AppImage`,
-    `${prefix}_amd64.deb`,
-  ];
+  return INSTALLER_SUFFIXES.map((suffix) => installerName(product, version, suffix));
 }
 
 /** Resolve an exact checksum-listed installer across the desktop product rename. */
 export function resolvePublishedInstaller(checksums, version, suffix) {
   const { entries, problems } = parseChecksums(checksums);
   if (problems.length) throw new Error(problems.join(' '));
-  const matches = ['Coven Chat', 'OpenCoven Chat']
-    .flatMap((product) => expectedInstallers(version, product))
-    .filter((name) => name.endsWith(`_${suffix}`) && entries.has(name));
+  if (!INSTALLER_SUFFIXES.includes(suffix))
+    throw new Error(
+      `Unsupported installer suffix ${JSON.stringify(suffix)}. Choose one of ${INSTALLER_SUFFIXES.join(', ')}.`,
+    );
+  const candidates = [PRODUCT_NAME, 'OpenCoven Chat'].map((product) =>
+    installerName(product, version, suffix),
+  );
+  const matches = candidates.filter((name) => entries.has(name));
   if (matches.length !== 1)
-    throw new Error(`Expected exactly one published installer for ${version} ${suffix}.`);
+    throw new Error(
+      `Expected exactly one published installer in ${CHECKSUMS}: ${candidates.join(' or ')}. Found ${matches.length}. Check the release version and platform.`,
+    );
   return matches[0];
 }
 

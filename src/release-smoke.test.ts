@@ -29,6 +29,18 @@ describe('published installer names across the desktop rename', () => {
     },
   );
 
+  it('requires the architecture even when only one MSI is listed', () => {
+    const msi = 'Coven.Chat_0.1.1_x64_en-US.msi';
+    const sums = `${'a'.repeat(64)}  ${msi}\n`;
+    expect(() => releaseTools.resolvePublishedInstaller(sums, '0.1.1', 'en-US.msi')).toThrow(
+      /unsupported.*en-US.msi.*x64_en-US.msi/i,
+    );
+    expect(releaseTools.resolvePublishedInstaller(sums, '0.1.1', 'x64_en-US.msi')).toBe(msi);
+    expect(() => releaseTools.resolvePublishedInstaller(sums, '0.1.2', 'x64_en-US.msi')).toThrow(
+      /Coven.Chat_0.1.2_x64_en-US.msi/,
+    );
+  });
+
   it('refuses missing or ambiguous installer identities', () => {
     expect(() => releaseTools.resolvePublishedInstaller('', '0.1.1', 'aarch64.dmg')).toThrow(
       /exactly one/i,
