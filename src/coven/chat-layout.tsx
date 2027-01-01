@@ -1301,7 +1301,9 @@ export function ChatLayout(props: ChatLayoutProps) {
   const threadRef = useRef<HTMLElement>(null);
   const sidebarOpener = useRef<HTMLElement | null>(null);
   const inspectorOpener = useRef<HTMLElement | null>(null);
-  useFocusReturn('sidebar', sidebar, sidebarOpener, shellRef, sidebarRef);
+  // Off the compact tier the list is always in reach, so pinning and unpinning
+  // leave focus alone; only a drawer that closes sends it back.
+  useFocusReturn('sidebar', drawers && drawerOpen, sidebarOpener, shellRef, sidebarRef);
   useFocusReturn('inspector', inspector, inspectorOpener, shellRef, inspectorRef);
   const scrim = (drawers && (sidebar || inspector)) || (inspectorOverlay && inspector);
   // The inspector's width while it sits in the grid: the reader's preference,
@@ -1366,7 +1368,7 @@ export function ChatLayout(props: ChatLayoutProps) {
     else setPreferences({ sidebarPinned: open });
   }
   function openSidebar() {
-    sidebarOpener.current = activeControl();
+    if (drawers) sidebarOpener.current = activeControl();
     setSidebar(true);
     if (drawers) setInspector(false);
   }

@@ -108,6 +108,19 @@ describe('the pin', () => {
     expect(shell()).toHaveAttribute('data-sidebar', 'closed');
   });
 
+  it('moves no focus when Cmd/Ctrl+\\ sets and clears it', () => {
+    const toggle = () => fireEvent.keyDown(window, { key: '\\', code: 'Backslash', metaKey: true });
+    render(<ChatLayout {...props()} />);
+    screen.getByRole('textbox', { name: 'Message Astra' }).focus();
+    toggle();
+    expect(screen.getByRole('textbox', { name: 'Message Astra' })).toHaveFocus();
+    const row = screen.getByRole('button', { name: 'Bram' });
+    row.focus();
+    toggle();
+    expect(shell()).toHaveAttribute('data-sidebar', 'closed');
+    expect(row).toHaveFocus();
+  });
+
   it('writes nothing until the reader pins', () => {
     render(<ChatLayout {...props()} />);
     expect(localStorage.getItem(PREFERENCES_KEY)).toBeNull();
