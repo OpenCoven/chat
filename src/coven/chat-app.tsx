@@ -921,24 +921,33 @@ export function ChatApp({
     }
   }
 
+  // Access can reopen and start a newer read before the previous panel's read settles.
+  const projectAccessReads = useRef(new Map<string, symbol>());
   async function refreshProjectAccess() {
     const life = lifetime.current;
     const familiarId = navigationRef.current.familiarId;
-    const refreshed = await runtime.listFamiliars();
-    if (lifetime.current !== life) return;
-    const next = refreshed.find((item) => item.id === familiarId);
-    if (!next) throw new Error('Coven could not find this familiar.');
-    setFamiliars((current) =>
-      current.map((familiar) => {
-        if (familiar.id !== familiarId) return familiar;
-        const { projectAccessUnavailable: _unavailable, ...rest } = familiar;
-        return {
-          ...rest,
-          projectAccess: next.projectAccess ?? [],
-          ...(next.projectAccessUnavailable ? { projectAccessUnavailable: true } : {}),
-        };
-      }),
-    );
+    const read = Symbol();
+    const reads = projectAccessReads.current;
+    reads.set(familiarId, read);
+    try {
+      const refreshed = await runtime.listFamiliars();
+      if (lifetime.current !== life || reads.get(familiarId) !== read) return;
+      const next = refreshed.find((item) => item.id === familiarId);
+      if (!next) throw new Error('Coven could not find this familiar.');
+      setFamiliars((current) =>
+        current.map((familiar) => {
+          if (familiar.id !== familiarId) return familiar;
+          const { projectAccessUnavailable: _unavailable, ...rest } = familiar;
+          return {
+            ...rest,
+            projectAccess: next.projectAccess ?? [],
+            ...(next.projectAccessUnavailable ? { projectAccessUnavailable: true } : {}),
+          };
+        }),
+      );
+    } finally {
+      if (reads.get(familiarId) === read) reads.delete(familiarId);
+    }
   }
 
   async function runTurn(turn: {
