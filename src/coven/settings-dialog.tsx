@@ -726,6 +726,7 @@ function FamiliarAccess({
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState('');
   async function refreshAccess() {
+    if (refreshing || refreshDisabled) return;
     if (!onRefreshProjectAccess) {
       onRefresh();
       return;
@@ -769,7 +770,9 @@ function FamiliarAccess({
         <FamButton
           size="sm"
           busy={refreshing}
-          disabled={refreshDisabled || refreshing}
+          disabled={refreshDisabled}
+          aria-disabled={refreshing || undefined}
+          aria-busy={refreshing || undefined}
           onClick={() => void refreshAccess()}
         >
           {refreshing ? 'Refreshing project access…' : 'Refresh project access'}
