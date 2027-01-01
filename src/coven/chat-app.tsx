@@ -1194,6 +1194,7 @@ export function ChatApp({
       run.settled = true;
       const finishedAt = Date.now();
       if (lifetime.current === life) {
+        clearStopFailure(run.id);
         setReconciling(true);
         if (!completed && outcome !== 'unfinished' && !turn.keepsDraft && !providerInterrupted) {
           const latest = navigationRef.current;

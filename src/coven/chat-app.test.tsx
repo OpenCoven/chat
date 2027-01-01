@@ -447,6 +447,40 @@ describe('canonical familiar controller', () => {
     expect(api.send).toHaveBeenCalledOnce();
   });
 
+  it.each(['success', 'failure', 'replacement'])(
+    'retires only the rejected Stop when a local run settles with %s',
+    async (outcome) => {
+      const api = runtime();
+      const pending = deferred<CovenRunResult>();
+      vi.mocked(api.send).mockReturnValueOnce(pending.promise);
+      vi.mocked(api.cancel).mockRejectedValueOnce(new Error('Stop refused'));
+      await ready(api);
+      draft('original');
+      click('Send');
+      click('Stop');
+      expect(await screen.findByRole('alert')).toHaveTextContent('Stop refused');
+      if (outcome === 'replacement') draft('next message');
+      if (outcome === 'success') {
+        const input = vi.mocked(api.send).mock.calls[0]?.[0];
+        if (!input) throw new Error('Expected a run');
+        await act(async () =>
+          pending.resolve({ runId: input.runId, events: [{ type: 'text_delta', text: 'Done' }] }),
+        );
+        expect(screen.queryByRole('alert')).toBeNull();
+      } else {
+        await act(async () => pending.reject(new Error('Final failure')));
+        expect(screen.getByRole('alert')).toHaveTextContent('Final failure');
+        expect(screen.getByRole('textbox')).toHaveValue(
+          outcome === 'replacement' ? 'next message' : 'original',
+        );
+        const retry = screen.queryByRole('button', { name: 'Try again' });
+        if (outcome === 'replacement') expect(retry).toBeNull();
+        else expect(retry).toBeEnabled();
+      }
+      expect(api.send).toHaveBeenCalledOnce();
+    },
+  );
+
   it('does not offer a duplicate retry when a confirmed result beats Stop', async () => {
     const api = runtime();
     const response = deferred<CovenRunResult>();
