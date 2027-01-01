@@ -551,3 +551,33 @@ test.describe('by touch', () => {
     await expect.poll(() => listAt(page, 200, second.y)).toBe(true);
   });
 });
+
+test('checking for familiars keeps the keyboard where it is, and then on the first one found', async ({
+  page,
+}) => {
+  await open(page, { familiars: 0 });
+  // Coven takes its time, and only the second check finds anybody.
+  await page.evaluate(() => {
+    type Invoke = (command: string, args?: unknown, options?: unknown) => Promise<unknown>;
+    const host = (window as unknown as { __TAURI_INTERNALS__: { invoke: Invoke } })
+      .__TAURI_INTERNALS__;
+    const invoke = host.invoke.bind(host);
+    let asked = 0;
+    host.invoke = async (command, args, options) => {
+      const answer = await invoke(command, args, options);
+      if (command !== 'coven_runtime_familiars') return answer;
+      asked += 1;
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      return asked > 1 ? [{ id: 'zed', name: 'Zed', displayName: 'Zed' }] : answer;
+    };
+  });
+  // Its words change while Chat is out of touch with Coven; the button doesn't.
+  const check = page.locator('.fr-sidebar-empty').getByRole('button');
+  await check.focus();
+  await page.keyboard.press('Enter');
+  await expect(check).toHaveAttribute('aria-disabled', 'true');
+  await expect(check).not.toHaveAttribute('aria-disabled');
+  await expect(check).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(sidebar(page).getByRole('button', { name: 'Zed' })).toBeFocused();
+});
