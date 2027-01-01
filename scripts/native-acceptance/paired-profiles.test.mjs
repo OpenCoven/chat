@@ -8,7 +8,7 @@ import { pairedProfiles } from './paired-profiles.mjs';
 
 const posix = { skip: process.platform === 'win32' };
 
-function fixture(t) {
+function fixture(t, beforeBuild = '') {
   const dir = mkdtempSync(join(tmpdir(), 'chat-paired-'));
   const originalPath = process.env.PATH;
   t.after(() => {
@@ -43,6 +43,7 @@ function fixture(t) {
   shim(
     'corepack',
     `if [ "$2" = --version ]; then echo fixture; exit 0; fi
+${beforeBuild}
 mkdir -p "$CARGO_TARGET_DIR/release"
 basename "$PWD" > "$CARGO_TARGET_DIR/release/opencoven-chat"`,
   );
@@ -100,3 +101,22 @@ test(
     assert.equal(existsSync(join(output, 'comparison.json')), false);
   },
 );
+
+test('rejects a dirty candidate before starting the baseline build', posix, async (t) => {
+  const { run, roots, output, target } = fixture(t);
+  writeFileSync(join(roots[1], 'pending.ts'), 'draft');
+  await assert.rejects(run(), /Build checkout must be clean/);
+  assert.equal(existsSync(target), false);
+  assert.equal(existsSync(output), false);
+});
+
+test('detects candidate revision drift during the baseline build', posix, async (t) => {
+  const { run, target } = fixture(
+    t,
+    `if [ "$(basename "$PWD")" = baseline ]; then
+  git -C ../candidate -c user.name=Fixture -c user.email=test@example.org commit --no-gpg-sign --allow-empty -qm moved
+fi`,
+  );
+  await assert.rejects(run(), /Build checkout revision changed/);
+  assert.equal(existsSync(join(target, '1')), false);
+});

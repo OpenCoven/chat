@@ -20,9 +20,19 @@ function observerDigest() {
   return hash.digest('hex');
 }
 
+function cleanRevision(cwd) {
+  assert(!query(cwd, 'git', 'status', '--porcelain'), 'Build checkout must be clean');
+  return query(cwd, 'git', 'rev-parse', 'HEAD');
+}
+
 export async function pairedProfiles({ roots, output, count, cli, engine, target, measure }) {
   assert(count >= 2 && count <= 1000 && count % 2 === 0, 'Pass an even count from 2 to 1000');
   assert(roots.length === 2 && output, 'Pass two clean checkouts and a new output directory');
+  // Pin both revisions before an expensive build can outlive a checkout change.
+  const checkouts = roots.map((root) => {
+    const cwd = resolve(root);
+    return { cwd, revision: cleanRevision(cwd) };
+  });
   mkdirSync(output, { mode: 0o700 });
   const common = {
     version: 1,
@@ -41,12 +51,10 @@ export async function pairedProfiles({ roots, output, count, cli, engine, target
       pnpm: query('.', 'pnpm', '--version'),
     },
   };
-  const builds = roots.map((root, i) => {
-    const cwd = resolve(root);
-    const clean = () =>
-      assert(!query(cwd, 'git', 'status', '--porcelain'), 'Build checkout must be clean');
-    clean();
-    const revision = query(cwd, 'git', 'rev-parse', 'HEAD');
+  const builds = checkouts.map(({ cwd, revision }, i) => {
+    const verifyCheckout = () =>
+      assert.equal(cleanRevision(cwd), revision, 'Build checkout revision changed');
+    verifyCheckout();
     const dir = join(target, String(i));
     execFileSync(
       'corepack',
@@ -59,8 +67,7 @@ export async function pairedProfiles({ roots, output, count, cli, engine, target
       ],
       { cwd, env: { ...process.env, CARGO_TARGET_DIR: dir }, stdio: 'inherit' },
     );
-    clean();
-    assert.equal(query(cwd, 'git', 'rev-parse', 'HEAD'), revision);
+    verifyCheckout();
     const binary = join(dir, 'release/opencoven-chat');
     const toolchain = {
       node: query(cwd, 'node', '--version'),
