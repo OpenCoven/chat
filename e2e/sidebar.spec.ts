@@ -292,6 +292,15 @@ test('narrowing the window hands focus from the list to its tab', async ({ page 
   await expect(page.getByRole('button', { name: 'Show familiars', exact: true })).toBeFocused();
 });
 
+test('a drawer closed by clicking beside it hands focus to its tab', async ({ page }) => {
+  await open(page, { width: 480, height: 520 });
+  const tab = page.getByRole('button', { name: 'Show familiars', exact: true });
+  await tab.click();
+  await expect(page.getByRole('button', { name: 'Hide familiars' })).toBeFocused();
+  await page.locator('.coven-scrim').click({ position: { x: 450, y: 300 } });
+  await expect(tab).toBeFocused();
+});
+
 test.describe('right to left', () => {
   test('keeps the folded column on the right, every avatar centred and reachable', async ({
     page,

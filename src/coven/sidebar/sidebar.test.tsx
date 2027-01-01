@@ -317,3 +317,15 @@ describe('revealing the folded list', () => {
     expect(p.onCancel).toHaveBeenCalledOnce();
   });
 });
+
+describe('the compact drawer', () => {
+  it('gives focus to its tab when it closes, even if the click that opened it never had it', () => {
+    resizable(480);
+    render(<ChatLayout {...props()} />);
+    // WebKit, the Mac window's engine, doesn't focus a button that is clicked.
+    fireEvent.click(screen.getByRole('button', { name: 'Show familiars' }));
+    expect(screen.getByRole('button', { name: 'Hide familiars' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Close panels' }));
+    expect(screen.getByRole('button', { name: 'Show familiars' })).toHaveFocus();
+  });
+});

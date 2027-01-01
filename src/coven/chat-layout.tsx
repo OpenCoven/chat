@@ -269,7 +269,9 @@ function useFocusReturn(
     const active = document.activeElement;
     const lost = !active || active === document.body || Boolean(panel.current?.contains(active));
     if (!lost) return;
-    const target = opener.current?.isConnected
+    // WebKit doesn't focus a button that is clicked, so the recorded opener can be the page.
+    const known = opener.current?.isConnected && opener.current !== document.body;
+    const target = known
       ? opener.current
       : shell.current?.querySelector<HTMLElement>(`[data-opens="${rail}"]`);
     target?.focus();
