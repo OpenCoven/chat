@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Disclosure, FamButton } from '../design/familiars-ui';
 import { InspectorEmpty, InspectorNotice } from '../design/inspector';
 import { Skeleton } from '../design/surfaces';
@@ -154,7 +154,7 @@ export function HandoffPanel({
               </p>
               {brief ? (
                 <Disclosure className="coven-handoff-item-text" label="Brief">
-                  <p>{brief}</p>
+                  <TurnText label={`Brief from ${name(handoff.fromFamiliarId)}`} text={brief} />
                 </Disclosure>
               ) : null}
               {result ? (
@@ -167,7 +167,10 @@ export function HandoffPanel({
                   }
                   defaultOpen={sent}
                 >
-                  <p>{result}</p>
+                  <TurnText
+                    label={`${handoff.status === 'finished' ? 'Reply' : 'Partial reply'} from ${receiver}`}
+                    text={result}
+                  />
                 </Disclosure>
               ) : null}
               {handoff.missing ? (
@@ -216,5 +219,33 @@ export function HandoffPanel({
         })}
       </ul>
     </div>
+  );
+}
+
+// WebKit skips scrolling text in the tab order. Only add a stop when the
+// disclosure is open and there is more to read than the panel can show.
+function TurnText({ label, text }: { label: string; text: string }) {
+  const box = useRef<HTMLElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  useLayoutEffect(() => {
+    const node = box.current;
+    if (!node || !text) return;
+    const measure = () =>
+      setScrolls(node.clientHeight > 0 && node.scrollHeight > node.clientHeight);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [text]);
+  return (
+    <section
+      ref={box}
+      className="coven-handoff-text"
+      aria-label={scrolls ? label : undefined}
+      tabIndex={scrolls ? 0 : undefined}
+    >
+      {text}
+    </section>
   );
 }

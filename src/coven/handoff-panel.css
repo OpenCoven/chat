@@ -14,7 +14,7 @@
 }
 
 .coven-handoff-item > p,
-.coven-handoff-item-text p {
+.coven-handoff-text {
   margin: 0;
 }
 
@@ -54,7 +54,7 @@
   margin: 4px -8px 0;
 }
 
-.coven-handoff-item-text p {
+.coven-handoff-text {
   max-height: 220px;
   padding-bottom: 4px;
   overflow: auto;
@@ -62,6 +62,11 @@
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.coven-handoff-text:focus-visible {
+  outline: var(--ring-width) solid var(--ring-focus);
+  outline-offset: 2px;
 }
 
 .coven-handoff-item-hint {
