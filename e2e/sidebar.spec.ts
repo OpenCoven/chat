@@ -305,6 +305,19 @@ test('a pinned list shows it by the turn of its pin, not by colour alone', async
   await expect.poll(turn).toBe(-45);
 });
 
+test('reduced motion holds the avatars still under the pointer', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page);
+  const face = page.locator('.coven-agent-face').nth(1);
+  const at = (await faces(page))[1];
+  await page.mouse.move(at?.x ?? 0, at?.y ?? 0);
+  await expect(sidebar(page)).toHaveAttribute('data-peek', 'true');
+  await expect(face).toHaveCSS('transform', 'none');
+  await page.mouse.down();
+  await expect(face).toHaveCSS('transform', 'none');
+  await page.mouse.up();
+});
+
 test('a drawer opens at the top, where news is, or as far down as the chosen familiar', async ({
   page,
 }) => {

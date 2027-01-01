@@ -617,6 +617,10 @@
     transition: none !important;
   }
 
+  .coven-chat:not([data-tier="compact"]) .coven-agent-row:is(:hover, :active) .coven-agent-face {
+    transform: none;
+  }
+
   .coven-agent-face[data-live]::after {
     animation: none;
     opacity: 0.8;
