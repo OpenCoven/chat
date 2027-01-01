@@ -192,9 +192,11 @@
   height: 28px;
   border-radius: var(--radius-md);
   color: var(--text-muted);
-  transition:
-    color 160ms ease,
-    rotate 240ms var(--coven-ease-spring);
+}
+
+/* The glyph turns, not its box: the box's own motion is the fade-in below. */
+.coven-rail-pin-state > svg {
+  transition: rotate 240ms var(--coven-ease-spring);
 }
 
 .coven-rail-pin:hover .coven-rail-pin-state {
@@ -203,7 +205,9 @@
 
 .coven-rail-pin[aria-pressed="true"] .coven-rail-pin-state {
   color: var(--accent-presence);
-  /* Not `transform`, which the fade-in below owns. */
+}
+
+.coven-rail-pin[aria-pressed="true"] .coven-rail-pin-state > svg {
   rotate: -45deg;
 }
 

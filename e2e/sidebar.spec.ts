@@ -294,15 +294,11 @@ test('narrowing the window hands focus from the list to its tab', async ({ page 
 
 test('a pinned list shows it by the turn of its pin, not by colour alone', async ({ page }) => {
   await open(page);
-  const turn = () =>
-    page.locator('.coven-rail-pin-state').evaluate((pin) => {
-      const box = new DOMMatrix(getComputedStyle(pin).transform);
-      const own = Number.parseFloat(getComputedStyle(pin).rotate) || 0;
-      return Math.round((Math.atan2(box.b, box.a) * 180) / Math.PI + own);
-    });
-  expect(await turn()).toBe(0);
+  const pin = page.locator('.coven-rail-pin-state > svg');
+  await expect(pin).toHaveCSS('rotate', 'none');
+  await expect(pin).toHaveCSS('transition-property', 'rotate');
   await page.keyboard.press('ControlOrMeta+Backslash');
-  await expect.poll(turn).toBe(-45);
+  await expect(pin).toHaveCSS('rotate', '-45deg');
 });
 
 test('reduced motion holds the avatars still under the pointer', async ({ page }) => {
