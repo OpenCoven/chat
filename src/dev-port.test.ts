@@ -9,6 +9,7 @@ import {
   devPort,
   portInUseMessage,
   portIsFree,
+  suggestDevPort,
   tauriDevArgs,
 } from '../scripts/dev-port.mjs';
 
@@ -86,8 +87,10 @@ describe('dev server port', () => {
       timeout: 10_000,
     });
     expect(result.status).toBe(1);
-    expect(result.stderr).toBe(`${portInUseMessage(port)}\n`);
-    const next = [4173, 4189, 65535].includes(port) ? 4180 : port + 1;
+    const next = await suggestDevPort(port);
+    expect(next).not.toBeNull();
+    expect(next).not.toBe(port);
+    expect(result.stderr).toBe(`${portInUseMessage(port, process.platform, next)}\n`);
     expect(result.stderr).toContain(
       process.platform === 'win32'
         ? `set OPENCOVEN_CHAT_DEV_PORT=${next}&& corepack pnpm app:dev`
@@ -191,6 +194,37 @@ describe('dev server port', () => {
       }
     } finally {
       rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('does not suggest a second occupied dev port or loop forever when none is free', () => {
+    for (const allBusy of [false, true]) {
+      const fixture = `
+        import { Server } from 'node:net';
+        let attempts = 0;
+        Server.prototype.listen = function ({port}, ready) {
+          if (++attempts > 10) throw new Error('unbounded probe');
+          if (${allBusy} || port === 4173 || port === 4180) {
+            this.emit('error', Object.assign(new Error('busy'), { code: 'EADDRINUSE' }));
+          } else {
+            this.close = done => done();
+            ready();
+          }
+          return this;
+        };
+        await import('./scripts/app-dev.mjs');
+      `;
+      const result = spawnSync(process.execPath, ['--input-type=module', '--eval', fixture], {
+        cwd: projectRoot,
+        encoding: 'utf8',
+        env: { ...process.env, OPENCOVEN_CHAT_DEV_PORT: '4173', PATH: '' },
+        timeout: 10_000,
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('Port 4173 on 127.0.0.1 is already in use');
+      expect(result.stderr).not.toContain('OPENCOVEN_CHAT_DEV_PORT=4180');
+      if (allBusy) expect(result.stderr).not.toContain('OPENCOVEN_CHAT_DEV_PORT=');
+      else expect(result.stderr).toContain('OPENCOVEN_CHAT_DEV_PORT=4181');
     }
   });
 });

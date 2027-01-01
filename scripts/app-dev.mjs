@@ -5,7 +5,13 @@
 // nothing about what to do. See scripts/dev-port.mjs for OPENCOVEN_CHAT_DEV_PORT.
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { devPort, portInUseMessage, portIsFree, tauriDevArgs } from './dev-port.mjs';
+import {
+  devPort,
+  portInUseMessage,
+  portIsFree,
+  suggestDevPort,
+  tauriDevArgs,
+} from './dev-port.mjs';
 
 let port;
 try {
@@ -17,7 +23,7 @@ try {
 
 try {
   if (!(await portIsFree(port))) {
-    console.error(portInUseMessage(port));
+    console.error(portInUseMessage(port, process.platform, await suggestDevPort(port)));
     process.exit(1);
   }
 } catch (error) {

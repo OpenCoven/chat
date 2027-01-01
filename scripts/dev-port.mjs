@@ -48,9 +48,27 @@ export function portIsFree(port, host = '127.0.0.1') {
   });
 }
 
-export function portInUseMessage(port, platform = process.platform) {
+function nextPort(port) {
   // Skip the separate preview port, WebKit's restricted 4190 and the end of the TCP range.
-  const next = port === DEFAULT_DEV_PORT || port === 65535 || port + 1 === 4190 ? 4180 : port + 1;
+  return port === DEFAULT_DEV_PORT || port === 65535 || port + 1 === 4190 ? 4180 : port + 1;
+}
+
+// Probe only for advice. Never move the actual server without an explicit override.
+export async function suggestDevPort(port) {
+  let candidate = nextPort(port);
+  for (let attempt = 0; attempt < 8 && candidate !== port; attempt++) {
+    try {
+      if (await portIsFree(candidate)) return candidate;
+    } catch {
+      // Keep the original collision diagnostic if a further probe fails.
+      return null;
+    }
+    candidate = nextPort(candidate);
+  }
+  return null;
+}
+
+export function portInUseMessage(port, platform = process.platform, next = nextPort(port)) {
   const windows = platform === 'win32';
   const inspect = windows
     ? `Get-NetTCPConnection -LocalPort ${port} -State Listen | Select-Object OwningProcess`
@@ -62,7 +80,8 @@ export function portInUseMessage(port, platform = process.platform) {
     `Port ${port} on 127.0.0.1 is already in use, so the dev server cannot start.`,
     `Check which process holds it in ${windows ? 'PowerShell' : 'a terminal'}:`,
     `  ${inspect}`,
-    'To use another port for this run:',
-    `  ${retry}`,
+    ...(next === null
+      ? [`Choose a free port with ${DEV_PORT_ENV} and try again.`]
+      : ['To use another port for this run:', `  ${retry}`]),
   ].join('\n');
 }
