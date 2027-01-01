@@ -74,22 +74,25 @@ export async function pairedProfiles({ roots, output, count, cli, engine, target
       renameSync(file + '.tmp', file);
     };
     save();
-    return { record, save, binary };
+    const verifyInputs = () =>
+      assert(
+        digest(binary) === record.binary &&
+          digest(cli) === common.cli &&
+          digest(engine) === common.engine,
+        'Binary changed',
+      );
+    return { record, save, binary, verifyInputs };
   });
   for (let pair = 0; pair < count; pair++) {
     for (let order = 0; order < 2; order++) {
-      const { record, save, binary } = builds[(pair + order) % 2];
+      const { record, save, binary, verifyInputs } = builds[(pair + order) % 2];
       const profile = { order, status: 'interrupted', rows: [], load: loadavg() };
       record.profiles.push(profile);
       save();
       try {
-        assert(
-          digest(binary) === record.binary &&
-            digest(cli) === common.cli &&
-            digest(engine) === common.engine,
-          'Binary changed',
-        );
+        verifyInputs();
         await measure(binary, profile.rows, save);
+        verifyInputs();
         profile.status = 'passed';
       } catch (error) {
         profile.status = 'failed';
