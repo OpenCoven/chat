@@ -169,3 +169,12 @@ describe('release notes', () => {
     ]);
   });
 });
+
+test('selects the previous prerelease by identifier precedence, independent of locale', () => {
+  const tags = ['22', '1a', 'A', 'a', 'a.2', 'a.10', 'a.10.b', 'a.11', 'a10', 'a2'].map(
+    (suffix) => `v1.2.3-${suffix}`,
+  );
+  expect([...tags].reverse().sort(compareTags)).toEqual(tags);
+  expect(previousTag('v1.2.3-a', tags)).toBe('v1.2.3-A');
+  expect(compareTags('v1.2.3-9007199254740992', 'v1.2.3-9007199254740993')).toBeLessThan(0);
+});

@@ -21,18 +21,35 @@ const TAG = /^v(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
 const PLACEHOLDER = /\b(TODO|TBD|FIXME)\b|X\.Y\.Z|A\.B\.C/;
 const INSTALLER_VERSION = /(?:OpenCoven\.Chat|Coven\.Chat)_([0-9][^_\s`]*)_/g;
 
+// SemVer compares whole identifiers. Numeric ones precede text, whose
+// ordering is ASCII even when it contains digits (e.g. "rc10" before "rc2").
+function compareIdentifier(a, b) {
+  if (a === b) return 0;
+  const numericA = /^\d+$/.test(a);
+  const numericB = /^\d+$/.test(b);
+  if (numericA !== numericB) return numericA ? -1 : 1;
+  if (numericA) return Number(BigInt(a) - BigInt(b));
+  return a < b ? -1 : 1;
+}
+
 /** Orders tags by version; a prerelease sorts before its release. */
 export function compareTags(a, b) {
   const [, ...pa] = TAG.exec(a) ?? [];
   const [, ...pb] = TAG.exec(b) ?? [];
   for (let i = 0; i < 3; i++) {
-    const diff = Number(pa[i]) - Number(pb[i]);
+    const diff = compareIdentifier(pa[i], pb[i]);
     if (diff !== 0) return diff;
   }
   if (pa[3] === pb[3]) return 0;
   if (pa[3] === undefined) return 1;
   if (pb[3] === undefined) return -1;
-  return pa[3].localeCompare(pb[3], 'en', { numeric: true });
+  const left = pa[3].split('.');
+  const right = pb[3].split('.');
+  for (let i = 0; i < Math.min(left.length, right.length); i++) {
+    const diff = compareIdentifier(left[i], right[i]);
+    if (diff !== 0) return diff;
+  }
+  return left.length - right.length;
 }
 
 /** Tags that have a notes file, oldest first. */
