@@ -107,7 +107,10 @@ export function UpdatesPanel({
       </div>
       {state.kind === 'available' && state.notes ? (
         <Disclosure className="coven-updates-notes" label="What's new">
-          <p>{state.notes}</p>
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: long notes need a keyboard scroll target in WebKit. */}
+          <section className="coven-updates-scroll" aria-label="Release notes" tabIndex={0}>
+            <p>{state.notes}</p>
+          </section>
         </Disclosure>
       ) : null}
     </div>

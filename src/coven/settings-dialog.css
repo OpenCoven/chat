@@ -106,6 +106,7 @@ p.coven-settings-brand {
 }
 
 .coven-settings-scroll:focus-visible,
+.coven-updates-scroll:focus-visible,
 .coven-access-scroll:focus-visible {
   outline: var(--ring-width) solid var(--ring-focus);
   outline-offset: -2px;
@@ -356,9 +357,10 @@ p.coven-settings-brand {
   margin: 0 -8px;
 }
 
-.coven-updates-notes p {
+.coven-updates-scroll {
   max-height: 160px;
-  padding-block: 4px 8px;
+  padding: 4px 8px 8px;
+  overflow-wrap: anywhere;
   overflow: auto;
   color: var(--text-secondary);
   white-space: pre-wrap;
