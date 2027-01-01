@@ -75,6 +75,8 @@ test.beforeEach(async ({ page }) => {
               return state === 'deleted' ? [] : [{ ...session, archived: state === 'archived' }];
             case 'coven_runtime_read':
               if (state === 'deleted') throw new Error('Deleted from Chat');
+              if (state === 'archived' && sessionStorage.getItem('fixture-read-failure'))
+                throw new Error('Archived history unavailable');
               return {
                 session: { ...session, archived: state === 'archived' },
                 events: [
@@ -98,6 +100,20 @@ test.beforeEach(async ({ page }) => {
   });
   restPointerAfterLoad(page);
   await page.goto('/');
+});
+
+test('restoring after a failed read brings back the saved transcript', async ({ page }) => {
+  await expect(page.getByText('Retained local history.')).toBeVisible();
+  await page.evaluate(() => sessionStorage.setItem('fixture-read-failure', 'true'));
+  await page.getByRole('button', { name: 'Archive chat' }).click();
+  await expect(page.getByText('Retained local history.')).toHaveCount(0);
+  await showArchived(page, true);
+  const reload = page.getByRole('button', { name: 'Reload chat' });
+  await expect(reload).toBeVisible();
+  await page.getByRole('button', { name: 'Restore chat' }).click();
+  await expect(page.getByText('Retained local history.')).toBeVisible();
+  await expect(reload).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: /^Message Lifecycle familiar/ })).toBeEnabled();
 });
 
 test('archives and restores across reload through the archived view', async ({ page }) => {

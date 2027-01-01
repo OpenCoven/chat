@@ -1432,6 +1432,16 @@ export function ChatApp({
       // The history effect only reloads on a session change. Keep the visible
       // transcript and attachment cards when Restore preserves the selection.
       if (selected.sessionId !== latest.sessionId) setEvents([]);
+      else if (
+        next === 'active' &&
+        selected.sessionId === current.sessionId &&
+        typeof notice !== 'string' &&
+        'history' in notice
+      ) {
+        // Restore clears its own notice. Recover the history that never loaded.
+        setLoading(true);
+        setReads((n) => n + 1);
+      }
       navigate(selected);
     } catch (failure) {
       if (lifetime.current === life) setError(errorText(failure));
@@ -1706,7 +1716,8 @@ export function ChatApp({
           archivedRef.current = kept;
           setArchived(kept);
         }
-        setError('');
+        // Selecting the open row won't start another read. Keep its recovery action.
+        if (id !== navigationRef.current.familiarId) setError('');
         setFinished((previous) => {
           if (!(id in previous)) return previous;
           const { [id]: _seen, ...rest } = previous;

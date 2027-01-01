@@ -1108,6 +1108,39 @@ describe('canonical familiar controller', () => {
     expect(screen.queryByRole('button', { name: 'Reload chat' })).not.toBeInTheDocument();
   });
 
+  it('keeps Reload chat when the current row is selected again after a failed read', async () => {
+    const api = runtime();
+    vi.mocked(api.readSession).mockRejectedValueOnce(new Error('History unavailable'));
+    await ready(api);
+    await screen.findByRole('alert');
+    click('First familiar');
+    expect(screen.getByRole('alert')).toHaveTextContent('History unavailable');
+    click('Reload chat');
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(api.readSession).toHaveBeenLastCalledWith('one');
+  });
+
+  it('retries a failed history read on Restore and still offers recovery if it fails again', async () => {
+    const api = runtime();
+    vi.mocked(api.listSessions).mockResolvedValue([first, { ...second, archived: true }]);
+    await ready(api);
+    vi.mocked(api.readSession)
+      .mockRejectedValueOnce(new Error('Archived history unavailable'))
+      .mockRejectedValueOnce(new Error('Restored history unavailable'))
+      .mockResolvedValueOnce({
+        session: second,
+        events: [{ type: 'text_delta', session_id: second.id, text: 'Saved reply' }],
+      });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show archived' }));
+    await screen.findByText('Archived history unavailable', { selector: '[role="alert"]' });
+    click('Restore');
+    await screen.findByText('Restored history unavailable', { selector: '[role="alert"]' });
+    expect(screen.getByTestId('head')).toHaveTextContent('two');
+    click('Reload chat');
+    expect(await screen.findByText('Saved reply')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('withdraws Reload chat once the read error is dismissed or replaced by another error', async () => {
     const api = runtime();
     vi.mocked(api.readSession).mockRejectedValueOnce(new Error('transcript locked'));
@@ -1339,6 +1372,7 @@ describe('canonical familiar controller', () => {
     expect(screen.getByTestId('familiar')).toHaveTextContent('g');
     expect(screen.getByTestId('head')).toHaveTextContent('two');
     expect(screen.getByText('Saved reply')).toBeInTheDocument();
+    expect(api.readSession).toHaveBeenCalledTimes(2);
     // …and the list is back to the active chats, where it now appears.
     expect(screen.getByRole('checkbox', { name: 'Show archived' })).not.toBeChecked();
     expect(screen.getByRole('button', { name: 'Other familiar' })).toBeInTheDocument();
