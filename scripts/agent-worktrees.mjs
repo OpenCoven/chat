@@ -108,7 +108,18 @@ export function classifyWorktree(facts, { idleDays = 3 } = {}) {
 
 // GIT_OPTIONAL_LOCKS=0 stops `git status` from refreshing other worktrees'
 // index files: the audit stays read-only and can't reset the idle clock it reads.
-const READ_ONLY_GIT = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
+// A hook or parent Git invocation may have exported its own checkout and index.
+// Resolve each worktree from its directory, including the one that starts the audit.
+const READ_ONLY_GIT = {
+  ...process.env,
+  GIT_OPTIONAL_LOCKS: '0',
+  GIT_DIR: undefined,
+  GIT_WORK_TREE: undefined,
+  GIT_COMMON_DIR: undefined,
+  GIT_INDEX_FILE: undefined,
+  GIT_IMPLICIT_WORK_TREE: undefined,
+  GIT_PREFIX: undefined,
+};
 
 function git(cwd, args) {
   return execFileSync('git', args, {

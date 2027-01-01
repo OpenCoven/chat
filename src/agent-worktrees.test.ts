@@ -11,7 +11,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
 import {
   classifyWorktree,
   coordinationNames,
@@ -208,26 +208,27 @@ describe('retirement inventory', () => {
   }, 30000);
 });
 
-test.skipIf(process.platform === 'win32')(
-  'audits real Git state with controlled POSIX process and REST commands',
+describe.skipIf(process.platform === 'win32')(
+  'real Git audit with POSIX process and REST fixtures',
   () => {
-    const root = mkdtempSync(join(tmpdir(), 'chat-audit-live-'));
-    const script = join(process.cwd(), 'scripts/agent-worktrees.mjs');
-    const env = {
-      ...process.env,
-      GIT_AUTHOR_DATE: '2020-01-01T00:00:00Z',
-      GIT_COMMITTER_DATE: '2020-01-01T00:00:00Z',
-    };
-    const git = (...args: string[]) =>
-      execFileSync(
-        'git',
-        ['-c', 'user.name=Audit', '-c', 'user.email=audit@example.org', ...args],
-        { cwd: root, env, encoding: 'utf8' },
-      ).trim();
-    const bin = join(root, 'bin');
-    const shim = (name: string, code: string) =>
-      writeFileSync(join(bin, name), `#!/bin/sh\n${code}\n`, { mode: 0o755 });
-    try {
+    function setupAudit() {
+      const root = mkdtempSync(join(tmpdir(), 'chat-audit-live-'));
+      const script = join(process.cwd(), 'scripts/agent-worktrees.mjs');
+      const env = {
+        ...process.env,
+        GIT_AUTHOR_DATE: '2020-01-01T00:00:00Z',
+        GIT_COMMITTER_DATE: '2020-01-01T00:00:00Z',
+      };
+      const git = (...args: string[]) =>
+        execFileSync(
+          'git',
+          ['-c', 'user.name=Audit', '-c', 'user.email=audit@example.org', ...args],
+          { cwd: root, env, encoding: 'utf8' },
+        ).trim();
+      const bin = join(root, 'bin');
+      const shim = (name: string, code: string) =>
+        writeFileSync(join(bin, name), `#!/bin/sh\n${code}\n`, { mode: 0o755 });
+      onTestFinished(() => rmSync(root, { recursive: true, force: true }));
       git('init', '-q', '-b', 'main');
       git('remote', 'add', 'origin', 'https://github.com/example/chat.git');
       mkdirSync(join(root, 'docs'));
@@ -291,6 +292,24 @@ fi`,
         expect(statSync(index).mtimeMs).toBe(before);
         return { ...result.worktrees[1], reviews: result.branchReviews };
       };
+      return { run, root, dir, script, git };
+    }
+
+    test('audits real Git state independently of inherited checkout and index overrides', () => {
+      const { run, root, dir } = setupAudit();
+      writeFileSync(join(root, '.git/info/exclude'), '/bin/\n/linked task/\n');
+      writeFileSync(join(dir, 'untracked'), 'draft');
+      expect(
+        run({
+          GIT_DIR: join(root, '.git'),
+          GIT_WORK_TREE: root,
+          GIT_INDEX_FILE: join(root, '.git/index'),
+        }),
+      ).toMatchObject({ verdict: 'keep', facts: { dirty: 1 } });
+    }, 30000);
+
+    test('distinguishes use and incomplete inspections from a clean checkout', () => {
+      const { run, dir } = setupAudit();
       expect(run().verdict).toBe('removable');
       expect(run({ WARN: 'lsof' })).toMatchObject({
         facts: { inUse: null },
@@ -320,6 +339,10 @@ fi`,
       }
       expect(run({ FAIL: 'gh' }).verdict).toBe('check');
       expect(run({}, '--offline').verdict).toBe('check');
+    }, 30000);
+
+    test('checks protection, live PRs, retained work and exact delivery', () => {
+      const { run, root, dir, script, git } = setupAudit();
       expect(run({ BRANCHES: '[[{"name":"topic","protected":true}]]' }).verdict).toBe('keep');
       const pr = (head: string, base: string) => ({
         number: 42,
@@ -368,9 +391,6 @@ fi`,
         }),
       );
       expect(missing[1].verdict).toBe('prunable');
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    }, 30000);
   },
-  30000,
 );
