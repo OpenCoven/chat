@@ -140,6 +140,13 @@ for (const rtl of [false, true]) {
   });
 }
 
+test('narrowing the window hands focus from the list to its tab', async ({ page }) => {
+  await open(page);
+  await page.locator('button.coven-agent-row').nth(2).focus();
+  await page.setViewportSize({ width: 480, height: 520 });
+  await expect(page.getByRole('button', { name: 'Show familiars', exact: true })).toBeFocused();
+});
+
 test.describe('right to left', () => {
   test('keeps the folded column on the right, every avatar centred and reachable', async ({
     page,

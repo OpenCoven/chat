@@ -129,6 +129,25 @@ describe('the pin', () => {
   });
 });
 
+describe('a window that narrows', () => {
+  it('moves focus from the list to the tab that replaces it', () => {
+    const resize = resizable(1440);
+    render(<ChatLayout {...props()} />);
+    screen.getByRole('button', { name: 'Bram' }).focus();
+    resize(480);
+    expect(screen.getByRole('button', { name: 'Show familiars' })).toHaveFocus();
+  });
+
+  it('leaves focus in the message box', () => {
+    const resize = resizable(1440);
+    render(<ChatLayout {...props()} />);
+    const field = screen.getByRole('textbox', { name: 'Message Astra' });
+    field.focus();
+    resize(480);
+    expect(field).toHaveFocus();
+  });
+});
+
 describe('a search', () => {
   const type = (value: string) => fireEvent.change(search(), { target: { value } });
 

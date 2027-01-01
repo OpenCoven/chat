@@ -1305,6 +1305,12 @@ export function ChatLayout(props: ChatLayoutProps) {
   // leave focus alone; only a drawer that closes sends it back.
   useFocusReturn('sidebar', drawers && drawerOpen, sidebarOpener, shellRef, sidebarRef);
   useFocusReturn('inspector', inspector, inspectorOpener, shellRef, inspectorRef);
+  // Narrowing folds the list into a closed drawer. Focus inside it moves to the
+  // tab that took its place, before the browser drops it from a hidden control.
+  useLayoutEffect(() => {
+    if (!drawers || !sidebarRef.current?.contains(document.activeElement)) return;
+    shellRef.current?.querySelector<HTMLElement>('[data-opens="sidebar"]')?.focus();
+  }, [drawers]);
   const scrim = (drawers && (sidebar || inspector)) || (inspectorOverlay && inspector);
   // The inspector's width while it sits in the grid: the reader's preference,
   // clamped to what the measured shell leaves after the left track and the
