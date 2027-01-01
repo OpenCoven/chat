@@ -170,11 +170,14 @@ function writePreferences(preferences: Preferences) {
 }
 
 function mergeEdits(saved: Preferences, previous: Preferences, next: Preferences): Preferences {
+  const { maxTurns, ...fields } = next;
   const edits = Object.fromEntries(
-    Object.entries(next).filter(
+    Object.entries(fields).filter(
       ([key, value]) => !Object.is(value, previous[key as keyof Preferences]),
     ),
   );
+  // Incomplete input blocks this window's send but must not replace a usable allowance.
+  if (isValidMaxTurns(maxTurns) && maxTurns !== previous.maxTurns) edits.maxTurns = maxTurns;
   return { ...saved, ...edits };
 }
 

@@ -1,6 +1,13 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PREFERENCES_KEY, readPreferences, useStoredPreferences } from './preferences';
+import {
+  MAX_TURNS,
+  PREFERENCES_KEY,
+  readPreferences,
+  runOptions,
+  sendOptions,
+  useStoredPreferences,
+} from './preferences';
 
 describe('saving preferences across windows', () => {
   beforeEach(() => localStorage.removeItem(PREFERENCES_KEY));
@@ -45,4 +52,22 @@ describe('saving preferences across windows', () => {
       groupTools: false,
     });
   });
+
+  it.each([Number.NaN, 0, MAX_TURNS + 1])(
+    'keeps %s rounds local and unsendable until corrected',
+    (maxTurns) => {
+      const editor = renderHook(useStoredPreferences);
+      act(() => editor.result.current[1]({ maxTurns: 34 }));
+      act(() => editor.result.current[1]({ maxTurns }));
+      act(() => editor.result.current[1]({ think: true }));
+
+      expect(editor.result.current[0].maxTurns).toBe(maxTurns);
+      expect(() => sendOptions(runOptions(editor.result.current[0]))).toThrow('model rounds');
+      expect(readPreferences()).toMatchObject({ maxTurns: 34, think: true });
+
+      act(() => editor.result.current[1]({ maxTurns: 35 }));
+      expect(readPreferences().maxTurns).toBe(35);
+      expect(sendOptions(runOptions(editor.result.current[0])).maxTurns).toBe(35);
+    },
+  );
 });
