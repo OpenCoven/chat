@@ -2561,6 +2561,52 @@ describe('phone run synchronization', () => {
     expect(screen.getByRole('button', { name: 'Use files' })).toBeInTheDocument();
   });
 
+  it('keeps a verified desktop successor and another familiar’s new phone session from a delayed list', async () => {
+    const api = runtime();
+    const finish = await readyForSync(api);
+    const stale = deferred<CovenSession[]>();
+    vi.mocked(api.listSessions).mockReturnValueOnce(stale.promise);
+    await finish();
+    await waitFor(() => expect(api.listSessions).toHaveBeenCalledTimes(2));
+
+    const saved = { ...first, id: 'desktop-next' };
+    const phone = { ...second, id: 'phone-next' };
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: saved.id,
+      events: [{ type: 'system', subtype: 'init', session_id: saved.id }],
+    }));
+    vi.mocked(api.readSession).mockImplementation(async (id) => {
+      if (id === first.id) throw new Error('No longer canonical');
+      return {
+        session: id === saved.id ? saved : phone,
+        events: [
+          {
+            type: 'text_delta',
+            session_id: id,
+            text: id === saved.id ? 'Desktop reply' : 'Phone reply',
+          },
+        ],
+      };
+    });
+    draft('desktop request');
+    click('Send');
+    await screen.findByText('Desktop reply');
+    expect(api.readSession).toHaveBeenLastCalledWith(saved.id, 1, first.id);
+    draft('replacement draft');
+    await act(async () => stale.resolve([first, phone]));
+
+    expect(screen.getByTestId('head')).toHaveTextContent(saved.id);
+    expect(screen.getByRole('log')).toHaveTextContent('Desktop reply');
+    expect(screen.getByRole('textbox')).toHaveValue('replacement draft');
+    click('Other familiar');
+    await screen.findByText('Phone reply');
+    expect(screen.getByTestId('head')).toHaveTextContent(phone.id);
+    click('First familiar');
+    await screen.findByText('Desktop reply');
+    expect(screen.getByRole('textbox')).toHaveValue('replacement draft');
+  });
+
   it('keeps Reload chat off a phone listing failure', async () => {
     const api = runtime();
     const finish = await readyForSync(api);
