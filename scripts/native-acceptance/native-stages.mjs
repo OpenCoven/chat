@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 
-const allowed = new Set([
+export const MAX_SPANS = 2048;
+export const MAX_LINE_BYTES = 96;
+
+export const ALLOWED_STAGES = new Set([
   'sdk_health',
   'engine_status',
   'adapter_list',
@@ -46,26 +49,33 @@ export function nativeStages(clock = () => performance.now()) {
   let line = '';
   let invalid = false;
   let overflow = false;
+  let sawCarriageReturn = false;
   let entry;
   function consume() {
-    if (!line.startsWith('chat-stage ')) return;
+    if (line !== 'chat-stage' && !line.startsWith('chat-stage ')) return;
     const match = /^chat-stage (\d{1,4}) ([a-z_]+) (\d{1,15}) (\d{1,15})$/.exec(line);
     if (!match || overflow) {
       invalid = true;
       return;
     }
     const [, id, stage, at, duration] = match;
+    const sequence = Number(id);
     if (
-      !allowed.has(stage) ||
-      +id >= 2047 ||
-      (stage === 'native_entry' && +id !== 0) ||
-      spans.has(+id)
+      !ALLOWED_STAGES.has(stage) ||
+      sequence >= MAX_SPANS - 1 ||
+      (stage === 'native_entry' && sequence !== 0) ||
+      spans.has(sequence)
     ) {
       invalid = true;
       return;
     }
     if (stage === 'native_entry') entry = clock();
-    spans.set(+id, { sequence: +id, stage, offsetUs: +at, durationUs: +duration });
+    spans.set(sequence, {
+      sequence,
+      stage,
+      offsetUs: Number(at),
+      durationUs: Number(duration),
+    });
   }
   return {
     write(chunk) {
@@ -74,11 +84,25 @@ export function nativeStages(clock = () => performance.now()) {
           consume();
           line = '';
           overflow = false;
-        } else if (line.length < 96) line += String.fromCharCode(byte);
-        else overflow = true;
+          sawCarriageReturn = false;
+        } else if (byte === 13 && !sawCarriageReturn) {
+          sawCarriageReturn = true;
+        } else {
+          if (sawCarriageReturn) {
+            if (line.length < MAX_LINE_BYTES) line += '\r';
+            else overflow = true;
+            sawCarriageReturn = false;
+          }
+          if (line.length < MAX_LINE_BYTES) line += String.fromCharCode(byte);
+          else overflow = true;
+        }
       }
     },
     finish(start, expectedTurns) {
+      assert(
+        Number.isSafeInteger(expectedTurns) && expectedTurns >= 0,
+        'Invalid expected turn count',
+      );
       assert(!line.startsWith('chat-stage'), 'Truncated native stage');
       const result = this.snapshot(start);
       const turns = result.spans.filter((s) => s.stage === 'send_turn_with_history');
@@ -86,8 +110,12 @@ export function nativeStages(clock = () => performance.now()) {
       return result;
     },
     snapshot(start) {
-      assert(!invalid && spans.size < 2048, 'Invalid or saturated native profile');
-      assert(spans.get(0)?.stage === 'native_entry' && entry >= start, 'Missing native entry');
+      assert(Number.isFinite(start) && start >= 0, 'Invalid native profile start time');
+      assert(!invalid && spans.size < MAX_SPANS, 'Invalid or saturated native profile');
+      assert(
+        spans.get(0)?.stage === 'native_entry' && Number.isFinite(entry) && entry >= start,
+        'Missing native entry',
+      );
       assert(
         [...spans.values()].some((span) => span.stage === 'native_setup'),
         'Missing native setup',
