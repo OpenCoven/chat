@@ -98,25 +98,14 @@ import {
 } from './rail-shortcuts';
 import type { Location } from './recall';
 import { dayLabel } from './recall-dates';
-import {
-  formatAbsoluteTime,
-  formatElapsed,
-  formatRelativeTime,
-  formatUpdatedCaption,
-} from './relative-time';
+import { formatAbsoluteTime, formatElapsed, formatUpdatedCaption } from './relative-time';
 import { type LoadRfb, ScreenViewer } from './screen-viewer';
 import { isApplePlatform, SettingsDialog, type SettingsSection } from './settings-dialog';
 import { SetupStep } from './setup-step';
 import { buildRoster, matchesFamiliar } from './sidebar/roster';
-import {
-  finishedRuns,
-  isLive,
-  ROW_CAPTION,
-  type RowState,
-  rowName,
-  rowState,
-} from './sidebar/row-state';
+import { finishedRuns, rowState } from './sidebar/row-state';
 import { useCurrentInView, useScrollEdges } from './sidebar/scroll-edges';
+import { type RowActions, SidebarMenuItem } from './sidebar/sidebar-menu-item';
 import { useReveal } from './sidebar/use-reveal';
 import { UpdatesPanel, useUpdateOffered } from './updates-panel';
 import { useNow } from './use-now';
@@ -1042,123 +1031,6 @@ function ShellProviders({
     </PreferencesContext.Provider>
   );
 }
-
-// Draft previews change on every edit. Dates change with the clock or the head.
-const FamiliarTime = memo(function FamiliarTime({
-  updatedAt,
-  now,
-}: {
-  updatedAt: string | undefined;
-  now: number;
-}) {
-  const when = formatRelativeTime(updatedAt, now);
-  return when ? (
-    <time className="fr-conv-time" dateTime={updatedAt} title={formatAbsoluteTime(updatedAt)}>
-      {when}
-    </time>
-  ) : null;
-});
-
-type RowActions = {
-  chooseFamiliar: (id: string) => void;
-  moveRowFocus: (event: ReactKeyboardEvent, from: number) => void;
-};
-
-// A draft or stream update should only redraw rows whose own data changed.
-const CAPTION_CLASS: Readonly<Record<RowState, string>> = {
-  checking: 'coven-agent-live',
-  stopping: 'coven-agent-live',
-  responding: 'coven-agent-live',
-  asks: 'coven-agent-asks',
-  reply: 'coven-agent-done',
-  unfinished: 'coven-agent-done',
-  error: 'coven-agent-done coven-agent-done--error',
-};
-
-const FamiliarRow = memo(function FamiliarRow({
-  item,
-  thread,
-  index,
-  state,
-  draft,
-  rowIdPrefix,
-  selected,
-  disabled,
-  now,
-  actions,
-}: {
-  item: ChatLayoutProps['familiars'][number];
-  thread: ChatLayoutProps['sessions'][number] | undefined;
-  index: number;
-  state: RowState | undefined;
-  draft: string;
-  rowIdPrefix: string;
-  selected: boolean;
-  disabled: boolean | undefined;
-  now: number;
-  actions: RefObject<RowActions>;
-}) {
-  const marked = state !== undefined && !isLive(state);
-  const previewId = `${rowIdPrefix}-${index}-preview`;
-  return (
-    <li>
-      <RowButton
-        className="fr-conv coven-agent-row"
-        style={{ '--coven-row': Math.min(index, 12) } as CSSProperties}
-        aria-label={rowName(item.name, state, Boolean(draft))}
-        // The draft itself, or else the last message, as the row shows it.
-        aria-describedby={previewId}
-        // Folded, the name is out of sight, so the tooltip leads with it.
-        title={item.description ? `${item.name}\n${item.description}` : item.name}
-        aria-current={selected || undefined}
-        disabled={disabled}
-        onKeyDown={(event) => actions.current.moveRowFocus(event, index)}
-        onClick={() => actions.current.chooseFamiliar(item.id)}
-      >
-        <span
-          className="coven-agent-face"
-          data-live={isLive(state) || undefined}
-          data-mark={marked ? state : undefined}
-        >
-          <FamiliarAvatar
-            name={item.name}
-            emblemUrl={item.emblemUrl}
-            avatarUrl={item.avatarUrl}
-            size={36}
-          />
-          {marked ? <span className="coven-agent-mark" aria-hidden="true" /> : null}
-        </span>
-        <span className="coven-agent-copy">
-          <span className="fr-conv-top">
-            <span className="fr-conv-title">{item.name}</span>
-            {state ? (
-              <span className={`fr-conv-time ${CAPTION_CLASS[state]}`}>{ROW_CAPTION[state]}</span>
-            ) : (
-              <FamiliarTime updatedAt={thread?.updatedAt} now={now} />
-            )}
-          </span>
-          {draft ? (
-            <span className="fr-conv-preview">
-              <span className="coven-agent-draft">Draft:</span>
-              <span id={previewId} className="fr-conv-preview-text">
-                {draft}
-              </span>
-            </span>
-          ) : (
-            <span id={previewId} className="fr-conv-preview">
-              {thread?.preview ||
-                (thread
-                  ? 'Continue your conversation'
-                  : isLive(state)
-                    ? 'Starting your conversation'
-                    : 'Start a conversation')}
-            </span>
-          )}
-        </span>
-      </RowButton>
-    </li>
-  );
-});
 
 export function ChatLayout(props: ChatLayoutProps) {
   const tier = useViewportTier();
@@ -2196,7 +2068,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                       done: props.finished?.[item.id],
                     });
                     return (
-                      <FamiliarRow
+                      <SidebarMenuItem
                         key={item.id}
                         item={item}
                         index={index}
