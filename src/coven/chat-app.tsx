@@ -475,11 +475,15 @@ export function ChatApp({
         if (!ownsSync() || activeRun.current) return;
         if (result.session.cliArchived) setSessions(markCliArchive(result.session.id));
         setEvents(result.events);
-        setRunOutputs((previous) => {
-          const next = { ...previous };
-          delete next[draftKey(current)];
-          return next;
-        });
+        // Listing already retires output for a replaced head. A refresh
+        // triggered elsewhere does not settle this chat's failed send.
+        if (value.familiarId === current.familiarId) {
+          setRunOutputs((previous) => {
+            const next = { ...previous };
+            delete next[draftKey(current)];
+            return next;
+          });
+        }
         setPartial(Boolean(result.hasMore));
         setError(clearHistoryError);
       } catch (failure) {

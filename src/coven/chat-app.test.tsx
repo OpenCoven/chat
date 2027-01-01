@@ -2560,6 +2560,38 @@ describe('phone run synchronization', () => {
     expect(screen.getByTestId('last-run')).toHaveTextContent('none');
   });
 
+  it('preserves a desktop retry when a different phone conversation refreshes the same head', async () => {
+    localStorage.clear();
+    const api = runtime();
+    let receive!: (event: import('../lib/companion-runs').CompanionRunEvent) => void;
+    const observe = vi.fn(async (callback: typeof receive) => {
+      receive = callback;
+      return () => {};
+    });
+    await act(async () => {
+      render(<ChatApp runtime={api} observePhoneRuns={observe} />);
+    });
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    vi.mocked(api.send).mockRejectedValueOnce(new Error('Desktop rejected'));
+    draft('Try when connected');
+    click('Send');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Desktop rejected');
+    const run = { runId: 'other', familiarId: 'g' };
+    await act(async () => receive({ ...run, status: 'running' }));
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    await act(async () => receive({ ...run, status: 'completed' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+    expect(screen.getByRole('alert')).toHaveTextContent('Desktop rejected');
+    expect(screen.getByRole('textbox')).toHaveValue('Try when connected');
+    expect(api.send).toHaveBeenCalledTimes(1);
+    click('Try again');
+    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.send).mock.calls[1]?.[0]).toMatchObject({
+      prompt: 'Try when connected',
+      familiarId: 'f',
+    });
+  });
+
   it('marks exhausted phone work unfinished without announcing a reply or provider failure', async () => {
     localStorage.clear();
     const api = runtime();
