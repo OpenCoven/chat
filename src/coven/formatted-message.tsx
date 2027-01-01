@@ -139,10 +139,13 @@ export const TOOL_FOLD_AT = 10;
 /** How many of the newest calls a folded run keeps in view. */
 export const TOOL_FOLD_KEEP = 6;
 
-/** The fold control's label, naming what it hides and how much of it failed. */
-export function toolFoldLabel(hidden: number, failed: number): string {
+/** The fold control's label, naming what it hides and which calls are still running or failed. */
+export function toolFoldLabel(hidden: number, failed: number, running = 0): string {
   const calls = `${hidden} earlier tool ${hidden === 1 ? 'call' : 'calls'}`;
-  return failed ? `Show ${calls} (${failed} failed)` : `Show ${calls}`;
+  const details = [];
+  if (running) details.push(`${running} running`);
+  if (failed) details.push(`${failed} failed`);
+  return details.length ? `Show ${calls} (${details.join(', ')})` : `Show ${calls}`;
 }
 
 /** How much a reported result holds, so a collapsed row says whether it is worth opening. */
@@ -288,12 +291,16 @@ const ToolRows = memo(function ToolRows({ rows }: { rows: readonly ToolRow[] }) 
   }, [folds]);
   const first = folds ? rows.length - TOOL_FOLD_KEEP : 0;
   const hiddenFailed = rows.slice(0, first).filter((row) => row.isError).length;
+  let hiddenRunning = 0;
+  for (let i = 0; i < first; i++) {
+    if (rows[i]?.running) hiddenRunning++;
+  }
   return (
     <ul className="coven-tools" aria-label="Tool activity">
       {folds ? (
         <li className="coven-tools-fold">
           <Disclosure
-            label={toolFoldLabel(first, hiddenFailed)}
+            label={toolFoldLabel(first, hiddenFailed, hiddenRunning)}
             open={open}
             onOpenChange={setOpen}
             className="coven-tools-fold-disclosure"
