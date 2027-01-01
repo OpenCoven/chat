@@ -1219,6 +1219,10 @@ export function ChatApp({
       const finishedAt = Date.now();
       if (lifetime.current === life) {
         setReconciling(true);
+        // A terminal-only notification may also arrive between Send and its
+        // result. Protect this result while letting an observed phone run finish.
+        if (!phoneRunRef.current)
+          lastDesktopTurn.current.set(current.familiarId, ++desktopRevision.current);
         if (!completed && outcome !== 'unfinished' && !turn.keepsDraft && !providerInterrupted) {
           const latest = navigationRef.current;
           const untouched = (draftVersions.current[key] ?? 0) === draftVersion;

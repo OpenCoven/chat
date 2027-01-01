@@ -2480,7 +2480,8 @@ describe('phone run synchronization', () => {
       );
     });
     await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
-    return () => act(async () => receive({ runId: 'remote', familiarId, status: 'completed' }));
+    return (runId = 'remote') =>
+      act(async () => receive({ runId, familiarId, status: 'completed' }));
   }
 
   it('keeps a deleted head out of the composer when an older phone listing returns', async () => {
@@ -2641,6 +2642,37 @@ describe('phone run synchronization', () => {
       });
     },
   );
+
+  it('keeps the desktop result when the phone notification arrives during Send', async () => {
+    const api = runtime();
+    const finish = await readyForSync(api, 'f');
+    const send = deferred<CovenRunResult>();
+    const stale = deferred<CovenSession[]>();
+    vi.mocked(api.send).mockReturnValueOnce(send.promise);
+    vi.mocked(api.listSessions).mockReturnValueOnce(stale.promise);
+    draft('pending desktop request');
+    click('Send');
+    await screen.findByRole('button', { name: 'Stop' });
+    await finish();
+    await waitFor(() => expect(api.listSessions).toHaveBeenCalledTimes(2));
+    await act(async () => send.reject(new Error('Desktop refused')));
+    await screen.findByRole('button', { name: 'Try again' });
+    await act(async () => stale.resolve([first, second]));
+    expect(screen.getByTestId('error')).toHaveTextContent('Desktop refused');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+
+    // A later phone reply really has moved this chat on. Keep the draft, not the old retry.
+    const newer = { ...first, id: 'phone-next' };
+    vi.mocked(api.listSessions).mockResolvedValueOnce([newer, second]);
+    vi.mocked(api.readSession).mockResolvedValueOnce({
+      session: newer,
+      events: [{ type: 'text_delta', session_id: newer.id, text: 'Later phone reply' }],
+    });
+    await finish('later');
+    await screen.findByText('Later phone reply');
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.getByRole('textbox')).toHaveValue('pending desktop request');
+  });
 
   it('keeps Reload chat off a phone listing failure', async () => {
     const api = runtime();
