@@ -16,6 +16,13 @@ import { expectedUpdaterArtifacts } from './release-smoke.mjs';
  * word, so a gap fails the release instead.
  */
 export function buildUpdaterManifest({ releaseDir, version, tag, repo, notes, pubDate }) {
+  // Match the signed-tag workflow and SemVer's numeric prerelease rules.
+  const release =
+    /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*))?$/;
+  const match = typeof version === 'string' && release.exec(version);
+  if (!match || match[4]?.split('.').some((part) => /^0\d+$/.test(part)))
+    throw new Error('Updater version must be a release version such as 1.2.3 or 1.2.3-rc.1.');
+  if (tag !== `v${version}`) throw new Error(`Updater tag must be v${version}.`);
   const base = `https://github.com/${repo}/releases/download/${tag}`;
   const platforms = {};
   for (const [name, keys] of expectedUpdaterArtifacts(version)) {

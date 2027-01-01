@@ -1,0 +1,44 @@
+// @vitest-environment node
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, expect, it } from 'vitest';
+import { expectedUpdaterArtifacts } from '../scripts/release-smoke.mjs';
+import { buildUpdaterManifest } from '../scripts/updater-manifest.mjs';
+
+const directories: string[] = [];
+afterEach(() => {
+  for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function stage(version = '1.2.3') {
+  const releaseDir = mkdtempSync(join(tmpdir(), 'updater-feed-'));
+  directories.push(releaseDir);
+  for (const name of expectedUpdaterArtifacts(version).keys()) {
+    writeFileSync(join(releaseDir, name), name);
+    writeFileSync(join(releaseDir, `${name}.sig`), `signed ${name}\n`);
+  }
+  return {
+    releaseDir,
+    version,
+    tag: `v${version}`,
+    repo: 'OpenCoven/chat',
+    notes: 'Release notes',
+    pubDate: '2026-12-01T12:00:00Z',
+  };
+}
+
+it('keeps prerelease downloads on the exact release tag', () => {
+  const options = stage('1.2.3-rc.1');
+  expect(buildUpdaterManifest(options).platforms['linux-x86_64']?.url).toBe(
+    'https://github.com/OpenCoven/chat/releases/download/v1.2.3-rc.1/Coven.Chat_1.2.3-rc.1_amd64.AppImage',
+  );
+  expect(() => buildUpdaterManifest({ ...options, tag: 'v1.2.3' })).toThrow(/tag.*v1\.2\.3-rc\.1/i);
+});
+
+it.each(['01.2.3', '1.2', '1.2.3-01', '1.2.3+build'])(
+  'rejects an unusable release version %s',
+  (version) => {
+    expect(() => buildUpdaterManifest(stage(version))).toThrow(/version/i);
+  },
+);
