@@ -89,7 +89,6 @@ import {
   useRailShortcuts,
   useSearchShortcut,
   useSettingsShortcut,
-  useStepShortcut,
   useTypeToCompose,
   useWindowEscape,
 } from './rail-shortcuts';
@@ -99,15 +98,9 @@ import { formatAbsoluteTime, formatElapsed, formatUpdatedCaption } from './relat
 import { type LoadRfb, ScreenViewer } from './screen-viewer';
 import { isApplePlatform, SettingsDialog, type SettingsSection } from './settings-dialog';
 import { SetupStep } from './setup-step';
-import { buildRoster, matchesFamiliar } from './sidebar/roster';
-import { finishedRuns, rowState } from './sidebar/row-state';
-import { SidebarContent } from './sidebar/sidebar-content';
-import { emptyReason, SidebarEmpty } from './sidebar/sidebar-empty';
-import { SidebarHeader } from './sidebar/sidebar-header';
-import type { RowActions } from './sidebar/sidebar-menu-item';
-import { SidebarSearch } from './sidebar/sidebar-search';
+import { FamiliarSidebar } from './sidebar/familiar-sidebar';
+import { finishedRuns } from './sidebar/row-state';
 import { useReveal } from './sidebar/use-reveal';
-import { stepFrom, useRowFocus } from './sidebar/use-row-focus';
 import { UpdatesPanel, useUpdateOffered } from './updates-panel';
 import { useNow } from './use-now';
 import { useViewportTier } from './viewport';
@@ -1051,7 +1044,6 @@ export function ChatLayout(props: ChatLayoutProps) {
     if (tier !== 'wide') setInspector(false);
     setDrawerOpen(false);
   }
-  const [query, setQuery] = useState('');
   const [visits, setVisits] = useState<Location[]>([]);
   const visit = visits.at(-1);
   const reviewing = visit?.familiar === props.familiarId && Boolean(props.sessionId);
@@ -1246,11 +1238,6 @@ export function ChatLayout(props: ChatLayoutProps) {
     setSettings((open) => open ?? 'general');
   }, []);
   useSettingsShortcut(onSettingsShortcut);
-  /** Picking a familiar from the list answers the search that found it. */
-  function chooseFamiliar(id: string) {
-    setQuery('');
-    showFamiliar(id);
-  }
   function showFamiliar(id: string) {
     props.onFamiliar(id);
     setComposerFocus((previous) => ({
@@ -1771,43 +1758,6 @@ export function ChatLayout(props: ChatLayoutProps) {
     runHere && !checking && !(lastMessage?.role === 'assistant' && lastMessage.text);
   // Keep the first matching head, as for selection. Typing only changes the
   // draft preview, never the roster's order or the timestamps used to sort it.
-  const archivedFilter = Boolean(props.archivedFilter);
-  const { heads, listed } = useMemo(
-    () => buildRoster(props.familiars, props.sessions, archivedFilter),
-    [props.sessions, props.familiars, archivedFilter],
-  );
-  const agents = useMemo(
-    () => listed.filter((item) => matchesFamiliar(item, query)),
-    [listed, query],
-  );
-  const first = agents[0];
-  const listRef = useRef<HTMLUListElement>(null);
-  const rows = agents.map((item) => ({
-    item,
-    chat: heads.get(item.id),
-    state: rowState({
-      live: props.busy && item.id === runFamiliarId,
-      checking,
-      cancelling: props.cancelling,
-      asks: Boolean(props.approvals?.some((approval) => approval.familiarId === item.id)),
-      done: props.finished?.[item.id],
-    }),
-    draft: props.drafts?.[item.id]?.trim() ?? '',
-  }));
-  // Cmd/Ctrl+[ and ] walk the list as it is shown: same filter, same order.
-  useStepShortcut((direction) => {
-    if (props.lifecycleBusy || !agents.length) return;
-    const at = agents.findIndex((item) => item.id === props.familiarId);
-    const target = agents[stepFrom(at, direction, agents.length)];
-    if (target) showFamiliar(target.id);
-  });
-  const { focusFirst, moveRowFocus } = useRowFocus(listRef);
-  // Event handlers use the latest committed selection and drawer state
-  // without changing the props of every row on each keystroke.
-  const rowActions = useRef<RowActions>({ chooseFamiliar, moveRowFocus });
-  useLayoutEffect(() => {
-    rowActions.current = { chooseFamiliar, moveRowFocus };
-  });
   // A turn's error follows that turn. One about loading history belongs at the top,
   // by the control that asked for it.
   const historyError = Boolean(props.onReloadChat);
@@ -1929,62 +1879,35 @@ export function ChatLayout(props: ChatLayoutProps) {
             </span>
           </RowButton>
         ) : null}
-        <aside
+        <FamiliarSidebar
           ref={sidebarRef}
-          id="coven-familiars-sidebar"
-          className="fr-sidebar"
-          aria-label="Familiars sidebar"
-          aria-hidden={(drawers && !sidebar) || undefined}
-          inert={drawers && !sidebar}
-          data-peek={reveal.revealed || undefined}
-          data-filtered={Boolean(query.trim()) || undefined}
-          {...reveal.handlers}
-        >
-          <div className="fr-sidebar-inner">
-            <SidebarHeader
-              drawer={drawers}
-              open={sidebar}
-              pendingRuns={pendingRuns}
-              updateOffered={updateOffered}
-              onOpenChange={setSidebar}
-              onOpenSettings={openSettings}
-            />
-            <SidebarSearch
-              ref={searchRef}
-              query={query}
-              count={agents.length}
-              onQueryChange={setQuery}
-              onEnterList={focusFirst}
-              onChooseFirst={
-                first && !props.lifecycleBusy ? () => chooseFamiliar(first.id) : undefined
-              }
-            />
-            <SidebarContent
-              rows={rows}
-              current={props.familiarId}
-              settled={!query}
-              disabled={props.lifecycleBusy}
-              now={now}
-              listRef={listRef}
-              actions={rowActions}
-              empty={
-                <SidebarEmpty
-                  reason={emptyReason({
-                    connected: props.connected,
-                    loading: props.loading,
-                    searching: Boolean(query),
-                    archived: archivedFilter,
-                  })}
-                  searching={Boolean(query)}
-                  canRefresh={props.connected || !props.setup}
-                  refreshBlocked={refreshBlocked}
-                  onClearSearch={() => setQuery('')}
-                  onRefresh={props.onRefresh}
-                />
-              }
-            />
-          </div>
-        </aside>
+          searchRef={searchRef}
+          drawer={drawers}
+          open={sidebar}
+          reveal={reveal}
+          familiars={props.familiars}
+          chats={props.sessions}
+          current={props.familiarId}
+          archived={Boolean(props.archivedFilter)}
+          connected={props.connected}
+          loading={props.loading}
+          runFamiliarId={runFamiliarId}
+          checking={checking}
+          cancelling={props.cancelling}
+          approvals={props.approvals}
+          finished={props.finished}
+          drafts={props.drafts}
+          pendingRuns={pendingRuns}
+          updateOffered={updateOffered}
+          locked={props.lifecycleBusy}
+          canRefresh={props.connected || !props.setup}
+          refreshBlocked={refreshBlocked}
+          now={now}
+          onOpenChange={setSidebar}
+          onChoose={showFamiliar}
+          onOpenSettings={openSettings}
+          onRefresh={props.onRefresh}
+        />
         {/* Outside the chat, so a run is still announced while a drawer makes the chat inert. */}
         <output className="coven-sr-only" aria-live="polite" aria-label="Run announcements">
           {announcement.n ? <span key={announcement.n}>{announcement.text}</span> : null}
