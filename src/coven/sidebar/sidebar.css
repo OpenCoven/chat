@@ -401,10 +401,6 @@
   transition-duration: 90ms;
 }
 
-.coven-agent-face .fr-avatar {
-  margin-top: 1px;
-}
-
 /* The chosen familiar keeps a ring, folded or not. */
 .coven-agent-row[aria-current="true"] .coven-agent-face {
   box-shadow:

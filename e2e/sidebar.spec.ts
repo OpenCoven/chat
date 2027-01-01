@@ -11,9 +11,20 @@ const COLUMN = 60;
 const REVEAL = 272;
 const DRAWER = 340;
 
-async function open(page: Page, { width = 1440, height = 900, familiars = 5, rtl = false } = {}) {
+type Opening = {
+  width?: number;
+  height?: number;
+  familiars?: number;
+  names?: string[];
+  rtl?: boolean;
+};
+
+async function open(
+  page: Page,
+  { width = 1440, height = 900, familiars = 5, names, rtl = false }: Opening = {},
+) {
   await page.setViewportSize({ width, height });
-  await installRuntimeFixture(page, { population: familiars });
+  await installRuntimeFixture(page, { population: familiars, ...(names ? { names } : {}) });
   await page.goto('/');
   // Once the page is parsed: an element marked before that is thrown away.
   if (rtl) await page.evaluate(() => document.documentElement.setAttribute('dir', 'rtl'));
@@ -139,6 +150,22 @@ for (const rtl of [false, true]) {
     }
   });
 }
+
+test('an avatar sits in the middle of its ring', async ({ page }) => {
+  await open(page);
+  const off = await page.evaluate(() =>
+    [...document.querySelectorAll('.coven-agent-face')].map((face) => {
+      const ring = face.getBoundingClientRect();
+      const avatar = face.querySelector('.fr-avatar')?.getBoundingClientRect();
+      if (!avatar) return [Number.NaN, Number.NaN];
+      return [
+        avatar.x + avatar.width / 2 - (ring.x + ring.width / 2),
+        avatar.y + avatar.height / 2 - (ring.y + ring.height / 2),
+      ];
+    }),
+  );
+  expect(off).toEqual(off.map(() => [0, 0]));
+});
 
 test('high contrast still shows who is chosen, and a filter left on', async ({
   page,
