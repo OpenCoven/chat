@@ -445,6 +445,7 @@ export function ChatApp({
           lifecycleRevision.current === revision &&
           (!request ||
             (readId.current === request &&
+              !newerTurn(selected) &&
               navigationRef.current.familiarId === selected &&
               navigationRef.current.sessionId === requestedHead))
         );
@@ -487,7 +488,9 @@ export function ChatApp({
         setPartial(Boolean(result.hasMore));
         setError(clearHistoryError);
       } catch (failure) {
-        if (!ownsSync()) return;
+        // A list failure has no read ID. It cannot replace the desktop
+        // turn's newer notice even when that turn kept the same session.
+        if (!ownsSync() || (!request && newerTurn(navigationRef.current.familiarId))) return;
         // Only a read that took ownership of this chat can be retried by Reload chat.
         if (!request) setError(errorText(failure));
         else {

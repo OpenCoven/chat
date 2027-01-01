@@ -2465,7 +2465,7 @@ describe('phone run synchronization', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  async function readyForSync(api: CovenRuntime) {
+  async function readyForSync(api: CovenRuntime, familiarId = 'g') {
     localStorage.clear();
     let receive: (value: import('../lib/companion-runs').CompanionRunEvent) => void = () => {};
     await act(async () => {
@@ -2480,8 +2480,7 @@ describe('phone run synchronization', () => {
       );
     });
     await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
-    return () =>
-      act(async () => receive({ runId: 'remote', familiarId: 'g', status: 'completed' }));
+    return () => act(async () => receive({ runId: 'remote', familiarId, status: 'completed' }));
   }
 
   it('keeps a deleted head out of the composer when an older phone listing returns', async () => {
@@ -2606,6 +2605,42 @@ describe('phone run synchronization', () => {
     await screen.findByText('Desktop reply');
     expect(screen.getByRole('textbox')).toHaveValue('replacement draft');
   });
+
+  it.each(['history', 'history error', 'listing error'])(
+    'preserves a newer desktop retry when an older phone %s arrives',
+    async (response) => {
+      const api = runtime();
+      const finish = await readyForSync(api, 'f');
+      const listing = deferred<CovenSession[]>();
+      const read = deferred<CovenSessionRead>();
+      if (response === 'listing error')
+        vi.mocked(api.listSessions).mockReturnValueOnce(listing.promise);
+      else vi.mocked(api.readSession).mockReturnValueOnce(read.promise);
+      await finish();
+      if (response === 'listing error')
+        await waitFor(() => expect(api.listSessions).toHaveBeenCalledTimes(2));
+      else await waitFor(() => expect(api.readSession).toHaveBeenCalledWith(first.id, 1));
+
+      vi.mocked(api.send).mockRejectedValueOnce(new Error('Desktop refused'));
+      draft('retry this message');
+      click('Send');
+      await screen.findByRole('button', { name: 'Try again' });
+      await act(async () => {
+        if (response === 'listing error') listing.reject(new Error('Earlier list failed'));
+        else if (response === 'history error') read.reject(new Error('Earlier read failed'));
+        else read.resolve({ session: first, events: [] });
+      });
+
+      expect(screen.getByTestId('error')).toHaveTextContent('Desktop refused');
+      expect(screen.getByRole('textbox')).toHaveValue('retry this message');
+      click('Try again');
+      await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+      expect(vi.mocked(api.send).mock.calls[1]?.[0]).toMatchObject({
+        prompt: 'retry this message',
+        sessionId: first.id,
+      });
+    },
+  );
 
   it('keeps Reload chat off a phone listing failure', async () => {
     const api = runtime();
