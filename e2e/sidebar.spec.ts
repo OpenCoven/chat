@@ -467,3 +467,39 @@ test.describe('right to left', () => {
       .toBe(960 - COLUMN - 8);
   });
 });
+
+test.describe('by touch', () => {
+  test.use({ hasTouch: true });
+
+  test('a tap chooses without opening the list, and the search and the pin open it', async ({
+    page,
+  }) => {
+    await open(page, { width: 1180, height: 780, familiars: 40 });
+    const chosen = page.locator('.coven-agent-row[aria-current="true"]');
+    const tap = (x: number, y: number) => page.touchscreen.tap(x, y);
+    const second = (await faces(page))[1];
+    if (!second) throw new Error('No second avatar in view.');
+    await tap(second.x, second.y);
+    await expect(chosen).toHaveAttribute('aria-label', 'Familiar 1');
+    // Long enough for a resting mouse to have revealed it.
+    await page.waitForTimeout(400);
+    await expect.poll(() => listAt(page, 200, second.y)).toBe(false);
+
+    // The glyph opens the list; a name in it is chosen, and the list goes.
+    const glyph = await page.locator('.coven-agent-search > svg').boundingBox();
+    if (!glyph) throw new Error('No search glyph.');
+    await tap(glyph.x + 7, glyph.y + 7);
+    await expect(page.getByRole('searchbox', { name: 'Search familiars' })).toBeFocused();
+    await expect.poll(() => listAt(page, 200, second.y)).toBe(true);
+    await tap(150, second.y + 57);
+    await expect(chosen).toHaveAttribute('aria-label', 'Familiar 2');
+    await expect.poll(() => listAt(page, 200, second.y)).toBe(false);
+
+    // Pinned, it stays out while familiars are chosen from it.
+    await tap(COLUMN / 2, 30);
+    await expect.poll(() => listAt(page, 200, second.y)).toBe(true);
+    await tap(150, second.y);
+    await expect(chosen).toHaveAttribute('aria-label', 'Familiar 1');
+    await expect.poll(() => listAt(page, 200, second.y)).toBe(true);
+  });
+});
