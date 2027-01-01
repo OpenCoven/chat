@@ -215,11 +215,13 @@ describe('a search', () => {
 
   it('keeps its matches while Cmd/Ctrl+] steps through them', () => {
     const p = props();
-    const view = render(<ChatLayout {...p} />);
-    type('a');
-    view.rerender(<ChatLayout {...p} familiarId="b" />);
+    render(<ChatLayout {...p} />);
+    // Astra is chosen, and Bram, who comes next, doesn't match.
+    type('cass');
+    expect(rows()).toEqual(['Cass']);
     fireEvent.keyDown(window, { key: ']', code: 'BracketRight', metaKey: true });
-    expect(search()).toHaveValue('a');
+    expect(p.onFamiliar).toHaveBeenLastCalledWith('c');
+    expect(search()).toHaveValue('cass');
   });
 
   it('is not in play until there is more than spaces in it', () => {
@@ -423,16 +425,28 @@ describe('revealing the folded list', () => {
 });
 
 describe('an update that is ready', () => {
-  it('shows on the settings button in view, folded or pinned', () => {
+  const offered = () =>
     vi.spyOn(defaultUpdateStore, 'state').mockReturnValue({
       kind: 'available',
       version: '9.9.9',
       currentVersion: '0.1.0',
     } as ReturnType<typeof defaultUpdateStore.state>);
+
+  it('shows on the settings button in the chat while the list is folded', () => {
+    offered();
     render(<ChatLayout {...props()} />);
     // Folded, the list's own button is out of sight, so the chat's carries it.
     const main = within(screen.getByRole('main'));
     fireEvent.click(main.getByRole('button', { name: 'Open settings, update available' }));
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toHaveTextContent('9.9.9');
+  });
+
+  it('shows in the list while that is pinned, and opens the same page', () => {
+    localStorage.setItem(PREFERENCES_KEY, JSON.stringify({ sidebarPinned: true }));
+    offered();
+    render(<ChatLayout {...props()} />);
+    expect(screen.queryByRole('button', { name: /^Open settings/ })).not.toBeInTheDocument();
+    fireEvent.click(within(sidebar()).getByRole('button', { name: 'Settings, update available' }));
     expect(screen.getByRole('dialog', { name: 'Settings' })).toHaveTextContent('9.9.9');
   });
 });
