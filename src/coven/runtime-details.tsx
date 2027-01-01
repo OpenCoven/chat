@@ -78,7 +78,10 @@ export function RuntimeDetails({ label, hint }: Readonly<{ label?: string; hint?
             </p>
           ) : null}
           {info.daemonCheck === 'blocked' ? (
-            <p>Check the running Coven daemon before continuing.</p>
+            <p className="coven-runtime-failed">
+              Chat could not verify the running Coven daemon. Leave active sessions running. Check
+              the daemon’s status and try again.
+            </p>
           ) : null}
           {info.matchesLaunchPath === false ? (
             <p>
