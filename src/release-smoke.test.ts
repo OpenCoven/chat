@@ -302,6 +302,21 @@ describe('release smoke test', () => {
     expect(failures.some((failure) => /line \d+ is not a SHA-256 entry/.test(failure))).toBe(true);
   });
 
+  it('rejects SHA256SUMS from an earlier staging pass checksummed as its own asset', () => {
+    const dir = release();
+    const path = join(dir, 'SHA256SUMS');
+    const original = readFileSync(path, 'utf8');
+    const digest = createHash('sha256').update(original).digest('hex');
+    const stale = `${original}${digest}  SHA256SUMS\n`;
+    writeFileSync(path, stale);
+    expect(smoke(dir).failures).toContain(
+      'SHA256SUMS line 7 lists itself. Regenerate it using only the other release assets.',
+    );
+    expect(() => releaseTools.resolvePublishedInstaller(stale, VERSION, 'x64.dmg')).toThrow(
+      /lists itself/,
+    );
+  });
+
   it('fails a missing SHA256SUMS', () => {
     const dir = release();
     rmSync(join(dir, 'SHA256SUMS'));

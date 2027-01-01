@@ -119,6 +119,12 @@ export function parseChecksums(text) {
       problems.push(`${CHECKSUMS} line ${index + 1} is not a SHA-256 entry.`);
       continue;
     }
+    if (match[2] === CHECKSUMS) {
+      problems.push(
+        `${CHECKSUMS} line ${index + 1} lists itself. Regenerate it using only the other release assets.`,
+      );
+      continue;
+    }
     if (entries.has(match[2])) {
       problems.push(`${CHECKSUMS} lists ${match[2]} more than once.`);
       continue;
