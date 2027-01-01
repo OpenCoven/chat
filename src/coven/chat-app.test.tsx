@@ -2531,6 +2531,35 @@ describe('phone run synchronization', () => {
     expect(api.send).not.toHaveBeenCalled();
   });
 
+  it('retires a phone failure only after deletion of its conversation succeeds', async () => {
+    localStorage.clear();
+    const api = runtime();
+    let receive!: (event: import('../lib/companion-runs').CompanionRunEvent) => void;
+    const observe = vi.fn(async (callback: typeof receive) => {
+      receive = callback;
+      return () => {};
+    });
+    await act(async () => {
+      render(<ChatApp runtime={api} observePhoneRuns={observe} />);
+    });
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    const run = { runId: 'failed-phone', familiarId: 'f' };
+    await act(async () => receive({ ...run, status: 'running' }));
+    await act(async () => receive({ ...run, status: 'failed', error: 'Interrupted on phone' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+    expect(screen.getByRole('alert')).toHaveTextContent('Interrupted on phone');
+    vi.mocked(api.changeChatLifecycle).mockRejectedValueOnce(new Error('Busy storage'));
+    click('Confirmed delete');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Busy storage'));
+    click('Dismiss');
+    expect(screen.getByRole('alert')).toHaveTextContent('Interrupted on phone');
+    click('Confirmed delete');
+    await waitFor(() => expect(screen.getByTestId('head')).toBeEmptyDOMElement());
+    expect(screen.getByTestId('familiar')).toHaveTextContent('f');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByTestId('last-run')).toHaveTextContent('none');
+  });
+
   it('marks exhausted phone work unfinished without announcing a reply or provider failure', async () => {
     localStorage.clear();
     const api = runtime();

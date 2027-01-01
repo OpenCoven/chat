@@ -1458,6 +1458,12 @@ export function ChatApp({
       const drafts = { ...latest.drafts };
       const suffix = `,${JSON.stringify(current.sessionId)}]`;
       if (next === 'deleted') {
+        reportPhoneFailure(current.familiarId);
+        setLastRuns((previous) => {
+          if (previous[current.familiarId]?.ms !== null) return previous;
+          const { [current.familiarId]: _deleted, ...remaining } = previous;
+          return remaining;
+        });
         delete drafts[draftKey(current)];
         delete attachmentRef.current[draftKey(current)];
         // Canonical draft keys are [familiarId, sessionId] JSON tuples.
