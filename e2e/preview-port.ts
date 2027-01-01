@@ -8,5 +8,11 @@ export function readPreviewPort(name: 'COVEN_E2E_PORT' | 'COVEN_REVIEW_PORT', fa
       `${name} must be a decimal port from 1 to 65535. Unset ${name} to use ${fallback}.`,
     );
   }
+  // WebKit rejects this common worktree choice even when the listener is free.
+  if (port === 4190) {
+    console.warn(
+      `${name}=4190 is blocked by WebKit. Choose another port or unset ${name} to use ${fallback}.`,
+    );
+  }
   return port;
 }

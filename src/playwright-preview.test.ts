@@ -31,4 +31,14 @@ describe.each([
       });
     },
   );
+
+  it('warns about WebKit on 4190 but keeps the port usable for Chromium', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubEnv(name, '4190');
+    const config = (await load()).default;
+    expect(config.use?.baseURL).toBe('http://127.0.0.1:4190');
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringMatching(new RegExp(`${name}.*4190.*WebKit.*${defaultPort}`)),
+    );
+  });
 });
