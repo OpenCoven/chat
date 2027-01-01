@@ -222,6 +222,20 @@ describe('a familiar row', () => {
     for (const item of items) expect(within(item).getAllByRole('button')).toHaveLength(1);
   });
 
+  it('moves focus with a plain arrow key, and leaves one held with another key alone', () => {
+    render(<ChatLayout {...props()} />);
+    const [first, second] = within(screen.getByRole('list', { name: 'Familiars' })).getAllByRole(
+      'button',
+    ) as [HTMLElement, HTMLElement];
+    first.focus();
+    for (const held of ['shiftKey', 'altKey', 'ctrlKey', 'metaKey']) {
+      fireEvent.keyDown(first, { key: 'ArrowDown', [held]: true });
+      expect(first).toHaveFocus();
+    }
+    fireEvent.keyDown(first, { key: 'ArrowDown' });
+    expect(second).toHaveFocus();
+  });
+
   it('is not promised by a list when there is none to show', () => {
     render(<ChatLayout {...props({ familiars: [], familiarId: '' })} />);
     expect(within(sidebar()).queryByRole('list')).not.toBeInTheDocument();

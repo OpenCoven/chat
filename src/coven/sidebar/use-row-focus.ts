@@ -26,6 +26,7 @@ export function useRowFocus(list: RefObject<HTMLElement | null>) {
   return {
     focusFirst: () => rows()[0]?.focus(),
     moveRowFocus(event: KeyboardEvent, from: number) {
+      if (isModified(event)) return;
       const buttons = rows();
       const next = rowAfter(event.key, from, buttons.length);
       if (next === undefined) return;
