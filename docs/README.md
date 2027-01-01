@@ -60,6 +60,8 @@ row in [release-notes/README.md](release-notes/README.md) links its record.
 | --- | --- | --- |
 | [Missions on Coven 0.5.3](verification/2026-12-16-missions-scoped-read.md) | 2026-12-16 | The published mission contract, the app driven against it, and the paid check that is still open |
 | [Recall and runtime](verification/2026-12-12-recall-runtime.md) | 2026-12-12 | Draft preservation, CLI compatibility and remaining release checks |
+| [v0.1.14](verification/2026-12-31-release-v0.1.14.md) | 2026-12-31 | Reply following, Coven 0.5.5 in setup, setup from nothing on four systems, signed installers and Debian upgrades |
+| [v0.1.13](verification/2026-12-31-release-v0.1.13.md) | 2026-12-31 | The new look, all six installers beside Coven 0.5.5, signed installers and Debian upgrades |
 | [v0.1.12](verification/2026-12-17-release-v0.1.12.md) | 2026-12-17 | Familiar handoffs, Missions on Coven 0.5.3, local-day Recall filters, signed installers and Debian upgrades |
 | [v0.1.11](verification/2026-12-16-release-v0.1.11.md) | 2026-12-16 | Recall and Missions, the 30-minute message limit, signed installers and Debian upgrades |
 | [v0.1.10](verification/2026-12-14-release-v0.1.10.md) | 2026-12-14 | CLI selection, Fedora startup, signed installers and updater verification |
