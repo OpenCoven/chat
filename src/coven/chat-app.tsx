@@ -434,6 +434,7 @@ export function ChatApp({
       pending = undefined;
       const life = lifetime.current;
       const revision = lifecycleRevision.current;
+      const listingRead = readId.current;
       let request = 0;
       let selected = '';
       let requestedHead = '';
@@ -492,8 +493,10 @@ export function ChatApp({
         // turn's newer notice even when that turn kept the same session.
         if (!ownsSync() || (!request && newerTurn(navigationRef.current.familiarId))) return;
         // Only a read that took ownership of this chat can be retried by Reload chat.
-        if (!request) setError(errorText(failure));
-        else {
+        if (!request) {
+          // A newer selection or reload owns its own recovery controls.
+          if (readId.current === listingRead) setError(errorText(failure));
+        } else {
           const text = failure instanceof Error ? failure.message : failure;
           setError({
             history:

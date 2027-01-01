@@ -2698,6 +2698,22 @@ describe('phone run synchronization', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('keeps a newer history failure when an older phone listing fails', async () => {
+    const api = runtime();
+    const finish = await readyForSync(api);
+    const stale = deferred<CovenSession[]>();
+    vi.mocked(api.listSessions).mockReturnValueOnce(stale.promise);
+    await finish();
+    await waitFor(() => expect(api.listSessions).toHaveBeenCalledTimes(2));
+    vi.mocked(api.readSession).mockRejectedValueOnce(new Error('Other history offline'));
+    click('Other familiar');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Other history offline');
+    await act(async () => stale.reject(new Error('Old listing failed')));
+    expect(screen.getByRole('alert')).toHaveTextContent('Other history offline');
+    click('Reload chat');
+    expect(api.readSession).toHaveBeenLastCalledWith(second.id);
+  });
+
   it('keeps Reload chat off a phone listing failure', async () => {
     const api = runtime();
     const finish = await readyForSync(api);
