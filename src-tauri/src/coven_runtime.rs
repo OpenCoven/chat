@@ -1217,15 +1217,8 @@ fn selected_json_with_timeout(
     timeout: impl Into<CommandBudget>,
 ) -> Result<Value, String> {
     #[cfg(feature = "desktop-profile")]
-    let _query = crate::desktop_profile::begin(match args {
-        ["engine", "status", ..] => "engine_status",
-        ["adapter", "list", ..] => "adapter_list",
-        ["familiars", ..] => "familiar_list",
-        ["sessions", "show", ..] => "session_show",
-        ["sessions", ..] => "session_list",
-        ["config", "paths", ..] => "config_paths",
-        _ => "other_query",
-    });
+    let _query =
+        crate::desktop_profile::begin_stage(crate::desktop_profile::Stage::for_cli_query(args));
     let args: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
     let command = prepare_selected_command(program, &args, None, None)?;
     let bytes = execute_command_bounded(command, cancel, timeout, None, OUTPUT_LIMIT, None)?;
@@ -7821,5 +7814,13 @@ esac
         });
         stash_familiars(&slot, reading, payload);
         assert_eq!(take_familiars(&slot, &cli), None);
+    }
+
+    #[cfg(not(feature = "desktop-profile"))]
+    #[test]
+    fn profile_stage_macro_compiles_to_noop_in_default_builds() {
+        profile_stage!(native_entry);
+        profile_stage!(cli_selection);
+        profile_stage!(send_turn_with_history);
     }
 }

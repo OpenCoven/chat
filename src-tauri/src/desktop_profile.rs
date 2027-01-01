@@ -291,6 +291,10 @@ pub(crate) fn begin(stage: &'static str) -> Option<Span> {
     global().begin_named(stage)
 }
 
+pub(crate) fn begin_stage(stage: Stage) -> Option<Span> {
+    global().begin(stage)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{format_span_line, Stage, StageRecorder, LIMIT, OVERFLOW_MARKER};
@@ -300,18 +304,19 @@ mod tests {
         thread,
     };
 
+    type CapturedLines = Arc<Mutex<Vec<String>>>;
+    type CapturedSink = Box<dyn Fn(&str) + Send + Sync>;
+
     fn captured_recorder(
         enabled: bool,
         limit: usize,
-    ) -> (
-        Arc<StageRecorder<impl Fn(&str) + Send + Sync>>,
-        Arc<Mutex<Vec<String>>>,
-    ) {
+    ) -> (Arc<StageRecorder<CapturedSink>>, CapturedLines) {
         let lines = Arc::new(Mutex::new(Vec::new()));
         let sink = Arc::clone(&lines);
-        let recorder = Arc::new(StageRecorder::new(enabled, limit, move |line: &str| {
+        let emit: CapturedSink = Box::new(move |line: &str| {
             sink.lock().expect("lock lines").push(line.to_owned());
-        }));
+        });
+        let recorder = Arc::new(StageRecorder::new(enabled, limit, emit));
         (recorder, lines)
     }
 
