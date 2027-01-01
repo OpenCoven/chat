@@ -944,36 +944,6 @@
   }
 }
 
-/* The footer's shortcut reference, folded until asked for. */
-/* Keep utility controls in the header; the familiar list has no settings footer. */
-.coven-sidebar-heading {
-  flex: none;
-  display: flex;
-  align-items: center;
-  position: relative;
-}
-.coven-sidebar-heading > .fr-rail-toggle {
-  flex: 1;
-}
-.coven-sidebar-settings {
-  margin-inline-end: 8px;
-}
-/* An update is ready: a dot on the gear, which opens About › Updates (#356). */
-.coven-sidebar-settings--update {
-  position: relative;
-}
-.coven-sidebar-settings--update::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  inset-inline-end: 2px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent-presence);
-  box-shadow: 0 0 0 2px var(--bg-panel);
-}
-
 /* ------------------------------------------------------------- composer */
 
 /*
@@ -1510,58 +1480,6 @@
 
 .coven-chat:not([data-tier="compact"])[data-sidebar="open"] .fr-sidebar::before {
   opacity: 0;
-}
-
-/* The heading: the pin sits over the avatar column; the rest fades in. */
-.coven-chat:not([data-tier="compact"]) .coven-sidebar-heading {
-  padding-inline: 6px 4px;
-}
-
-.coven-chat:not([data-tier="compact"]) .coven-rail-pin {
-  grid-template-columns: 48px minmax(0, 1fr) auto;
-  gap: 0;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-lg);
-}
-
-.coven-rail-pin-icon {
-  position: relative;
-  display: grid;
-  place-items: center;
-}
-
-.coven-rail-pin-dot {
-  position: absolute;
-  top: -4px;
-  inset-inline-end: 11px;
-  width: 10px;
-  height: 10px;
-  border: 2px solid var(--coven-frame-bg);
-  border-radius: var(--radius-pill);
-  background: var(--accent-presence);
-}
-
-.coven-rail-pin-state {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-md);
-  color: var(--text-muted);
-  transition:
-    color 160ms ease,
-    transform 240ms var(--coven-ease-spring);
-}
-
-.coven-rail-pin:hover .coven-rail-pin-state {
-  color: var(--text-primary);
-}
-
-.coven-rail-pin[aria-pressed="true"] .coven-rail-pin-state {
-  color: var(--accent-presence);
-  transform: rotate(-45deg);
 }
 
 /* Search: folded, only its glyph shows, centred over the avatars. */

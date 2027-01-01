@@ -7,6 +7,117 @@
  * stay out when it is pinned. In a compact window it is a drawer.
  */
 
+/* ------------------------------------------------------------------- header */
+
+.coven-sidebar-heading {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+
+/* The title is the control: it closes the drawer, or pins the list open. */
+.fr-rail-toggle {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 44px;
+  padding-inline: 16px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  text-align: start;
+  cursor: pointer;
+}
+
+.fr-rail-toggle:hover {
+  color: var(--text-primary);
+}
+
+.fr-rail-toggle:focus-visible {
+  outline: var(--ring-width) solid var(--ring-focus);
+  outline-offset: -2px;
+}
+
+.fr-rail-toggle-label {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* The pin sits over the avatar column; the rest of the heading fades in. */
+.coven-chat:not([data-tier="compact"]) .coven-sidebar-heading {
+  padding-inline: 6px 4px;
+}
+
+.coven-chat:not([data-tier="compact"]) .coven-rail-pin {
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 0;
+  padding: 0;
+  border-radius: var(--radius-lg);
+}
+
+.coven-rail-pin-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.coven-rail-pin-dot {
+  position: absolute;
+  top: -4px;
+  inset-inline-end: 11px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--coven-frame-bg);
+  border-radius: var(--radius-pill);
+  background: var(--accent-presence);
+}
+
+.coven-rail-pin-state {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md);
+  color: var(--text-muted);
+  transition:
+    color 160ms ease,
+    transform 240ms var(--coven-ease-spring);
+}
+
+.coven-rail-pin:hover .coven-rail-pin-state {
+  color: var(--text-primary);
+}
+
+.coven-rail-pin[aria-pressed="true"] .coven-rail-pin-state {
+  color: var(--accent-presence);
+  transform: rotate(-45deg);
+}
+
+.coven-sidebar-settings {
+  margin-inline-end: 8px;
+}
+
+/* An update is ready: a dot on the gear, which opens About › Updates (#356). */
+.coven-sidebar-settings--update {
+  position: relative;
+}
+
+.coven-sidebar-settings--update::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  inset-inline-end: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-presence);
+  box-shadow: 0 0 0 2px var(--bg-panel);
+}
+
 /* ------------------------------------------------------------------ content */
 
 /*

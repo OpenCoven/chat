@@ -1499,36 +1499,6 @@
   overflow: hidden;
 }
 
-.fr-rail-toggle {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  height: 44px;
-  flex: none;
-  padding-inline: 16px 12px;
-  border: 0;
-  background: transparent;
-  color: var(--text-secondary);
-  text-align: start;
-  cursor: pointer;
-}
-
-.fr-rail-toggle:hover {
-  color: var(--text-primary);
-}
-
-.fr-rail-toggle:focus-visible {
-  outline: var(--ring-width) solid var(--ring-focus);
-  outline-offset: -2px;
-}
-
-.fr-rail-toggle-label {
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
 .fr-sidebar-empty {
   padding: 20px 12px;
   display: grid;
