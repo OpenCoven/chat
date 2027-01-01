@@ -121,7 +121,7 @@ export function checkAgentDocPaths(root = process.cwd()) {
   for (const file of tracked) {
     for (let path = file; !paths.has(path); path = posix.dirname(path)) paths.add(path);
   }
-  const basenames = new Set(tracked.map((file) => posix.basename(file)));
+  const basenames = Map.groupBy(tracked, (file) => posix.basename(file));
   const docs = [
     ...AGENT_DOCS,
     ...tracked.filter((file) => file.startsWith('docs/agents/') && file.endsWith('.md')),
@@ -143,12 +143,15 @@ export function checkAgentDocPaths(root = process.cwd()) {
         } else if (!paths.has(resolved.replace(/\/$/, ''))) {
           problems.push({ doc, line: ref.line, path: ref.path, reason: `${label} is untracked` });
         }
-      } else if (!basenames.has(ref.path)) {
+      } else {
+        // The index still lists a file after an unstaged deletion.
+        const matches = basenames.get(ref.path);
+        if (matches?.some((file) => existsSync(at(file)))) continue;
         problems.push({
           doc,
           line: ref.line,
           path: ref.path,
-          reason: 'no tracked file has this name',
+          reason: matches ? 'tracked file is missing' : 'no tracked file has this name',
         });
       }
     }

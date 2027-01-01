@@ -120,4 +120,17 @@ describe('agent doc paths', () => {
       { doc: 'AGENTS.md', line: 2, path: 'src/drafts/', reason: 'path is untracked' },
     ]);
   });
+
+  test('requires a bare filename to have at least one surviving tracked copy', () => {
+    const root = checkout('See `moved.ts` and `shared.ts`.', [
+      'src/moved.ts',
+      'src/shared.ts',
+      'lib/shared.ts',
+    ]);
+    rmSync(join(root, 'src/moved.ts'));
+    rmSync(join(root, 'src/shared.ts'));
+    expect(checkAgentDocPaths(root)).toEqual([
+      { doc: 'AGENTS.md', line: 1, path: 'moved.ts', reason: 'tracked file is missing' },
+    ]);
+  });
 });
