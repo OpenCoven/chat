@@ -1233,7 +1233,9 @@ export function Recall({
       {/* With no results the card below says so on screen; this says it aloud. */}
       <output
         className={
-          page && !page.hits.length && !pending && !progress ? 'coven-sr-only' : 'fr-field-hint'
+          page && !page.hits.length && !page.more && !pending && !progress
+            ? 'coven-sr-only'
+            : 'fr-field-hint'
         }
       >
         {progress ||
@@ -1243,7 +1245,9 @@ export function Recall({
               ? 'Searching…'
               : page.hits.length
                 ? summary(page.hits.length, query, page.more)
-                : `No results${query.trim() ? ` for “${query.trim()}”` : ''}`)}
+                : page.more
+                  ? 'Some messages were skipped. Choose Load more to keep looking.'
+                  : `No results${query.trim() ? ` for “${query.trim()}”` : ''}`)}
       </output>
       {longQuery ? (
         <p className="fr-field-error" role="alert">

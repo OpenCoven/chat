@@ -453,6 +453,8 @@ it('loads past a first batch the host skipped entirely', async () => {
       : undefined,
   );
   expect(screen.queryByText('No matches')).toBeNull();
+  expect(screen.getByRole('status')).toHaveTextContent('Choose Load more');
+  expect(screen.getByRole('status')).not.toHaveTextContent('No results');
   fireEvent.click(loadMore());
   await settle();
   expect(shownRows()).toHaveLength(10);
