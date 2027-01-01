@@ -83,3 +83,25 @@ it('does not copy replacement characters from a damaged signature into the feed'
   writeFileSync(join(options.releaseDir, `${installer}.sig`), Buffer.from([0xff]));
   expect(() => buildUpdaterManifest(options)).toThrow(`${installer}.sig is not valid UTF-8`);
 });
+
+it.each([
+  'now',
+  '2025-02-29T00:00:00Z',
+  '2024-04-31T23:00:00+02:00',
+  '2026-01-01T24:00:00Z',
+  '2026-12-01T12:00:00',
+  '2026-12-01T00:00:00+24:01',
+])('rejects ambiguous or invalid publication time %s', (pubDate) => {
+  expect(() => buildUpdaterManifest({ ...stage(), pubDate })).toThrow(/pub_date.*RFC 3339/);
+});
+
+it('retains a valid leap day with fractional seconds and an offset', () => {
+  const pubDate = '2024-02-29T23:59:59.123456-05:00';
+  expect(buildUpdaterManifest({ ...stage(), pubDate }).pub_date).toBe(pubDate);
+});
+
+it('requires notes to serialize as text', () => {
+  expect(() => buildUpdaterManifest({ ...stage(), notes: [] as unknown as string })).toThrow(
+    /notes.*string/,
+  );
+});

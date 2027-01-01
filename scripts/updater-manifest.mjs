@@ -18,6 +18,17 @@ function stagedFile(path, missing) {
   return stat;
 }
 
+function isPublicationTime(value) {
+  if (typeof value !== 'string') return false;
+  const timestamp =
+    /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/i;
+  const date = timestamp.exec(value)?.[1];
+  if (!date) return false;
+  // Date.parse normalizes February 30. Check the original day before applying the offset.
+  const day = new Date(date);
+  return Number.isFinite(day.getTime()) && day.toISOString().startsWith(date);
+}
+
 /**
  * Every artifact must be present with a non-empty signature: a feed missing a
  * platform would leave that platform's installs on the old version without a
@@ -48,6 +59,9 @@ export function buildUpdaterManifest({ releaseDir, version, tag, repo, notes, pu
     for (const key of keys)
       platforms[key] = { signature, url: `${base}/${encodeURIComponent(name)}` };
   }
+  if (!isPublicationTime(pubDate))
+    throw new Error('Updater pub_date must be an RFC 3339 timestamp with a time zone.');
+  if (typeof notes !== 'string') throw new Error('Updater notes must be a string.');
   return { version, notes, pub_date: pubDate, platforms };
 }
 
