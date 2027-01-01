@@ -94,3 +94,30 @@ it('keeps a rebuild single-flight through the last index step', async () => {
   await settle();
   expect(rebuild).toBeEnabled();
 });
+
+it.each(['rebuild', 'step'])(
+  'retries the failed %s without losing completed index work',
+  async (failed) => {
+    let started = false;
+    let refused = false;
+    const actions = await mount((action) => {
+      if (action === 'rebuild') started = true;
+      if (!started || refused) return;
+      if (action === failed) {
+        refused = true;
+        throw Error('Index busy');
+      }
+      if (action === 'rebuild') return { more: true, partial: false };
+    });
+    fireEvent.click(button('Local history'));
+    fireEvent.click(button('Rebuild index'));
+    await settle();
+    expect(screen.getByRole('alert')).toHaveTextContent('Index busy');
+    fireEvent.click(button('Retry Recall'));
+    await settle();
+    expect(actions.filter((action) => action === 'step' || action === 'rebuild')).toEqual(
+      failed === 'rebuild' ? ['step', 'rebuild', 'rebuild'] : ['step', 'rebuild', 'step', 'step'],
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+  },
+);

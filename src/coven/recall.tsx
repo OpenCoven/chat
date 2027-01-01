@@ -607,12 +607,14 @@ export function Recall({
       setProgress(retry ? 'Checking saved chats…' : 'Preparing history…');
       do {
         const action = rebuild.current ? 'rebuild' : 'step';
-        rebuild.current = false;
         const { more, partial } = await recall<{ more: boolean; partial: boolean }>(
           { familiar, head },
           action,
         );
         if (cancelled) return;
+        // A refused rebuild did not commit the first batch. Retry it in full,
+        // then resume later failures from the host's saved cursor.
+        rebuild.current = false;
         setProgress(more ? 'Indexing earlier chats…' : '');
         setPartialHistory(!more && partial);
         if (!more || n++ % 10 === 0) setTick((x) => x + 1);
@@ -773,7 +775,7 @@ export function Recall({
   }
   function retryIndex(full: boolean) {
     resetPage();
-    rebuild.current = full;
+    if (full) rebuild.current = true;
     setTick(0);
     setRetry((x) => x + 1);
   }
