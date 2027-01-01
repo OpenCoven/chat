@@ -103,6 +103,11 @@ source = "git+https://github.com/OpenCoven/coven-threads?rev=${threads}#${thread
     { models: 'pub const PROTOCOL_VERSION: &str = "coven.daemon.v99";' },
     { engine: fixture.engine.replace(engineDefault, '0.0.1') },
     { engine: fixture.engine.replace('contract = 1', 'contract = 2') },
+    { engine: fixture.engine.replace('[sha256]', '[other]') },
+    { engine: fixture.engine.replace('[sha256]', '[sha256]\n[other]') },
+    { engine: fixture.engine.replace('[sha256]', 'contract = 2\n[sha256]') },
+    { engine: fixture.engine.replace('[sha256]', 'version = "0.0.1"\n[sha256]') },
+    { engine: `[other]\n${fixture.engine}` },
     { engine: fixture.engine.replace('b'.repeat(64), 'c'.repeat(64)) },
     { engineRelease: { ...fixture.engineRelease, assets: assets.slice(1) } },
   ])

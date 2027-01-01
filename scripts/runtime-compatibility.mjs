@@ -132,8 +132,24 @@ export function verifySource(m, version, { commit, cargo, models, engine, engine
   assert.equal(definitions.length, 1, 'Expected one reviewed daemon protocol definition');
   const protocol = definitions[0].match(/^pub const PROTOCOL_VERSION: &str = "([^"]+)";$/m)?.[1];
   assert.ok(m.daemon.includes(protocol), 'Unreviewed daemon protocol');
-  assert.equal(engine.match(/^version = "([^"]+)"$/m)?.[1], source.engineDefault);
-  assert.match(engine, /^contract = 1$/m);
+  // Match the generated engine.lock format. A digest in another TOML table
+  // does not pin an engine download, even if the asset name is correct.
+  const lines = engine
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'));
+  assert.deepEqual(
+    lines.slice(0, 3),
+    [`version = "${source.engineDefault}"`, 'contract = 1', '[sha256]'],
+    'Expected the reviewed engine version, contract and checksum table',
+  );
+  const digests = new Map();
+  for (const line of lines.slice(3)) {
+    const match = /^"([^"]+)" = "([0-9a-f]{64})"$/.exec(line);
+    assert.ok(match, 'Unexpected entry in engine.lock checksum table');
+    assert.ok(!digests.has(match[1]), `Duplicate engine digest for ${match[1]}`);
+    digests.set(match[1], match[2]);
+  }
   assert.equal(engineRelease.tag_name, `v${source.engineDefault}`);
   assert.equal(engineRelease.draft, false);
   assert.equal(engineRelease.prerelease, false);
@@ -143,8 +159,7 @@ export function verifySource(m, version, { commit, cargo, models, engine, engine
     const rows = engineRelease.assets.filter((row) => row.name === asset);
     assert.equal(rows.length, 1, asset);
     assert.match(rows[0].digest, /^sha256:[0-9a-f]{64}$/);
-    const pins = engine.split('\n').filter((line) => line.startsWith(`"${asset}"`));
-    assert.deepEqual(pins, [`"${asset}" = "${rows[0].digest.slice(7)}"`], asset);
+    assert.equal(digests.get(asset), rows[0].digest.slice(7), asset);
   }
 }
 
