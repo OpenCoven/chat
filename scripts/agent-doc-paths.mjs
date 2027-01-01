@@ -115,6 +115,12 @@ function trackedFiles(root) {
  */
 export function checkAgentDocPaths(root = process.cwd()) {
   const tracked = trackedFiles(root);
+  // Git tracks files, so a directory only survives a fresh checkout if it
+  // contains a tracked entry.
+  const paths = new Set(['.']);
+  for (const file of tracked) {
+    for (let path = file; !paths.has(path); path = posix.dirname(path)) paths.add(path);
+  }
   const basenames = new Set(tracked.map((file) => posix.basename(file)));
   const docs = [
     ...AGENT_DOCS,
@@ -128,14 +134,14 @@ export function checkAgentDocPaths(root = process.cwd()) {
       continue;
     }
     for (const ref of extractReferences(readFileSync(at(doc), 'utf8'))) {
-      if (ref.kind === 'link') {
-        const resolved = posix.normalize(posix.join(posix.dirname(doc), ref.path));
+      if (ref.kind === 'link' || ref.path.includes('/')) {
+        const link = ref.kind === 'link';
+        const resolved = posix.join(link ? posix.dirname(doc) : '.', ref.path);
+        const label = link ? 'link target' : 'path';
         if (!existsSync(at(resolved))) {
-          problems.push({ doc, line: ref.line, path: ref.path, reason: 'link target not found' });
-        }
-      } else if (ref.path.includes('/')) {
-        if (!existsSync(at(ref.path))) {
-          problems.push({ doc, line: ref.line, path: ref.path, reason: 'path not found' });
+          problems.push({ doc, line: ref.line, path: ref.path, reason: `${label} not found` });
+        } else if (!paths.has(resolved.replace(/\/$/, ''))) {
+          problems.push({ doc, line: ref.line, path: ref.path, reason: `${label} is untracked` });
         }
       } else if (!basenames.has(ref.path)) {
         problems.push({

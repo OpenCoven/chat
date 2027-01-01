@@ -1,9 +1,37 @@
-import { describe, expect, test } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { describe, expect, onTestFinished, test } from 'vitest';
 import {
+  AGENT_DOCS,
   checkAgentDocPaths,
   codeSpanPath,
   extractReferences,
 } from '../scripts/agent-doc-paths.mjs';
+
+function checkout(markdown: string, files: string[]) {
+  const root = mkdtempSync(join(tmpdir(), 'chat-docs-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const git = (...args: string[]) =>
+    execFileSync('git', args, {
+      cwd: root,
+      env: {
+        ...process.env,
+        GIT_DIR: undefined,
+        GIT_WORK_TREE: undefined,
+        GIT_INDEX_FILE: undefined,
+        GIT_COMMON_DIR: undefined,
+      },
+    });
+  git('init', '-q');
+  for (const file of [...AGENT_DOCS, ...files]) {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), file === 'AGENTS.md' ? markdown : '');
+  }
+  git('add', '-f', '.');
+  return root;
+}
 
 describe('agent doc paths', () => {
   test('every path the agent docs name exists', () => {
@@ -71,6 +99,25 @@ describe('agent doc paths', () => {
     ].join('\n');
     expect(extractReferences(markdown)).toEqual([
       { kind: 'link', line: 11, path: 'docs/guide.md' },
+    ]);
+  });
+
+  test('flags local-only links and directories that a clean checkout would lack', () => {
+    const root = checkout(
+      [
+        '[draft](docs/draft.md)',
+        '`src/local.ts` and `src/drafts/`',
+        '[tracked](docs/) and `src/`',
+      ].join('\n'),
+      ['src/tracked.ts'],
+    );
+    writeFileSync(join(root, 'docs/draft.md'), 'draft');
+    writeFileSync(join(root, 'src/local.ts'), 'local');
+    mkdirSync(join(root, 'src/drafts'));
+    expect(checkAgentDocPaths(root)).toEqual([
+      { doc: 'AGENTS.md', line: 1, path: 'docs/draft.md', reason: 'link target is untracked' },
+      { doc: 'AGENTS.md', line: 2, path: 'src/local.ts', reason: 'path is untracked' },
+      { doc: 'AGENTS.md', line: 2, path: 'src/drafts/', reason: 'path is untracked' },
     ]);
   });
 });
