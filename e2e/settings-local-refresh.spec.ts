@@ -56,3 +56,52 @@ test('About keeps the keyboard retry through local refresh failure and recovery'
     ),
   ).toHaveLength(2);
 });
+
+test('Access identifies an older grant list until local data recovers', async ({ page }) => {
+  await installRuntimeFixture(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  const about = dialog.getByRole('button', { name: 'About', exact: true });
+  const access = dialog.getByRole('button', { name: 'Access', exact: true });
+  const refresh = dialog.getByRole('button', { name: 'Refresh local data' });
+  const projectRefresh = dialog.getByRole('button', { name: 'Refresh project access' });
+  await page.evaluate(() => {
+    type Host = { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
+    const host = (window as unknown as { __TAURI_INTERNALS__: Host }).__TAURI_INTERNALS__;
+    const invoke = host.invoke;
+    let first = true;
+    host.invoke = async (command, args) => {
+      if (command === 'coven_runtime_status' && first) {
+        first = false;
+        throw new Error('Workspace unavailable');
+      }
+      const result = await invoke(command, args);
+      if (command !== 'coven_runtime_familiars') return result;
+      return (result as Record<string, unknown>[]).map((familiar) => ({
+        ...familiar,
+        projectAccess: first ? [{ name: 'Old grant', path: '/fixture/old', access: 'write' }] : [],
+      }));
+    };
+  });
+  const grant = dialog.getByText('Old grant');
+  const warning = dialog.getByText(/Local data may be out of date/);
+  await access.click();
+  await projectRefresh.click();
+  await expect(grant).toBeVisible();
+  await expect(warning).toHaveCount(0);
+  await about.click();
+  await refresh.click();
+  await expect(dialog.getByText(/Coven could not be loaded/)).toBeVisible();
+  await access.click();
+  await expect(grant).toBeVisible();
+  await expect(warning).toBeVisible();
+  await expect(projectRefresh).toBeEnabled();
+  await about.click();
+  await refresh.click();
+  await expect(dialog.getByText('Connected', { exact: true })).toBeVisible();
+  await access.click();
+  await expect(grant).toHaveCount(0);
+  await expect(warning).toHaveCount(0);
+  await expect(dialog.getByText('No projects yet')).toBeVisible();
+});

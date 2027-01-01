@@ -738,6 +738,12 @@ function onAntigravity({
 function AccessSection(props: SettingsDialogProps) {
   return (
     <>
+      {props.familiar && !props.connected && !props.refreshDisabled ? (
+        <Notice tone="warning" title="Local data may be out of date" alert>
+          Chat could not reload the workspace. Check project access here or refresh local data in
+          About.
+        </Notice>
+      ) : null}
       <FamiliarAccess {...props} />
       {props.onPermissionLog ? <PermissionLog {...props} /> : null}
     </>
