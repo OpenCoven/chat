@@ -2528,6 +2528,39 @@ describe('phone run synchronization', () => {
     expect(screen.getByRole('button', { name: 'First familiar' })).toBeInTheDocument();
   });
 
+  it('keeps a newer background chat and rechecks its draft files when archive settles', async () => {
+    const api = runtime();
+    const finish = await readyForSync(api);
+    click('Other familiar');
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    draft('original draft');
+    await attachNote();
+    draft('edited draft');
+    click('First familiar');
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+
+    const archive = deferred<void>();
+    const successor = { ...second, id: 'new-head' };
+    vi.mocked(api.changeChatLifecycle).mockReturnValueOnce(archive.promise);
+    vi.mocked(api.listSessions).mockResolvedValue([first, successor]);
+    vi.mocked(api.readSession)
+      .mockClear()
+      .mockImplementation(async (id) => {
+        if (id === second.id) throw new Error('No longer canonical');
+        return { session: id === first.id ? first : successor, events: [] };
+      });
+    click('Archive');
+    await finish();
+    await waitFor(() => expect(api.readSession).toHaveBeenCalledWith(first.id, 1));
+    await act(async () => archive.resolve());
+
+    expect(api.readSession).toHaveBeenLastCalledWith(successor.id);
+    expect(api.readSession).not.toHaveBeenCalledWith(second.id);
+    expect(screen.getByTestId('head')).toHaveTextContent(successor.id);
+    expect(screen.getByRole('textbox')).toHaveValue('edited draft');
+    expect(screen.getByRole('button', { name: 'Use files' })).toBeInTheDocument();
+  });
+
   it('keeps Reload chat off a phone listing failure', async () => {
     const api = runtime();
     const finish = await readyForSync(api);

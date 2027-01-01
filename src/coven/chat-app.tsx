@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   type CompanionRunEvent,
   type ObserveCompanionRuns,
@@ -149,7 +149,14 @@ export function ChatApp({
   const [navigation, setNavigation] = useState(saved.navigation);
   const navigationRef = useRef(navigation);
   const [familiars, setFamiliars] = useState<CovenFamiliar[]>([]);
-  const [sessions, setSessions] = useState<CovenSessionHead[]>([]);
+  const [sessions, renderSessions] = useState<CovenSessionHead[]>([]);
+  // Lifecycle actions can settle after a phone listing, even in the same render batch.
+  const sessionsRef = useRef(sessions);
+  function setSessions(update: SetStateAction<CovenSessionHead[]>) {
+    const next = typeof update === 'function' ? update(sessionsRef.current) : update;
+    sessionsRef.current = next;
+    renderSessions(next);
+  }
   const selectedSession = sessions.find((session) => session.id === navigation.sessionId);
   const cliArchived = Boolean(selectedSession?.cliArchived);
   const chatUnavailable = selectedSession?.unavailable === true;
@@ -1401,8 +1408,8 @@ export function ChatApp({
       ++lifecycleRevision.current;
       const nextSessions =
         next === 'deleted'
-          ? sessions.filter((item) => item.id !== current.sessionId)
-          : sessions.map((item) =>
+          ? sessionsRef.current.filter((item) => item.id !== current.sessionId)
+          : sessionsRef.current.map((item) =>
               item.id === current.sessionId ? { ...item, archived: next === 'archived' } : item,
             );
       publishListing(nextSessions);
