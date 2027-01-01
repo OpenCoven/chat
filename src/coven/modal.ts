@@ -1,5 +1,5 @@
 /** Closed a moment ago, with the `close` event still on its way. */
-const closing = new WeakSet<HTMLDialogElement>();
+const closing = new WeakMap<HTMLDialogElement, (event: Event) => void>();
 
 /**
  * Opens a `<dialog>` as a modal. Hosts without `showModal` (jsdom) get the
@@ -7,13 +7,8 @@ const closing = new WeakSet<HTMLDialogElement>();
  */
 export function openModal(dialog: HTMLDialogElement) {
   if (dialog.hasAttribute('open')) return;
-  // A development build opens, closes and reopens every new dialog at once. The
-  // first close's event comes later, and would shut the dialog that is open now.
-  if (closing.has(dialog))
-    dialog.addEventListener('close', (event) => event.stopImmediatePropagation(), {
-      capture: true,
-      once: true,
-    });
+  // A queued close from the previous opening must not dismiss this one.
+  closing.delete(dialog);
   if (typeof dialog.showModal === 'function') {
     try {
       dialog.showModal();
@@ -29,8 +24,16 @@ export function openModal(dialog: HTMLDialogElement) {
 export function closeModal(dialog: HTMLDialogElement) {
   if (!dialog.hasAttribute('open')) return;
   if (typeof dialog.close === 'function') {
-    closing.add(dialog);
-    queueMicrotask(() => closing.delete(dialog));
+    // Native close events arrive in order, potentially after several reopens.
+    // Consume one event per close and leave nested dialogs' events alone.
+    const delivered = (event: Event) => {
+      if (event.target !== dialog) return;
+      dialog.removeEventListener('close', delivered, true);
+      if (closing.get(dialog) === delivered) closing.delete(dialog);
+      else event.stopImmediatePropagation();
+    };
+    closing.set(dialog, delivered);
+    dialog.addEventListener('close', delivered, true);
     dialog.close();
     return;
   }
