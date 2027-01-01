@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import {
   syncPins,
@@ -9,7 +12,9 @@ import {
   verifySource,
 } from './runtime-compatibility.mjs';
 
-const policy = JSON.parse(readFileSync('runtime-compatibility.json', 'utf8'));
+const policy = JSON.parse(
+  readFileSync(new URL('../runtime-compatibility.json', import.meta.url), 'utf8'),
+);
 test('offline policy agrees with both installers', () => syncPins(policy));
 test('incompatible or malformed policies cannot authorize a runtime', () => {
   for (const patch of [
@@ -114,4 +119,43 @@ test('a newer reviewed npm CLI can coexist with the managed GitHub release', () 
       assert.throws(() => verifyDistribution(policy, channel, version), /unqualified/);
     }
   }
+});
+
+function checkout(t) {
+  const root = mkdtempSync(join(tmpdir(), 'chat-pins-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const file of [
+    'scripts/runtime-compatibility.mjs',
+    'runtime-compatibility.json',
+    'package.json',
+    'src-tauri/Cargo.toml',
+    'src-tauri/src/coven_install.rs',
+    'src-tauri/src/setup.rs',
+  ]) {
+    const path = join(root, file);
+    mkdirSync(dirname(path), { recursive: true });
+    copyFileSync(new URL(`../${file}`, import.meta.url), path);
+  }
+  return root;
+}
+
+test('a pin refresh changes only the checkout containing the invoked script', (t) => {
+  const owner = checkout(t);
+  const other = checkout(t);
+  const path = 'src-tauri/src/coven_install.rs';
+  const original = readFileSync(join(owner, path), 'utf8');
+  const stale = original.replace(
+    `COVEN_VERSION: &str = "${policy.recommended}"`,
+    'COVEN_VERSION: &str = "0.0.0"',
+  );
+  assert.notEqual(stale, original);
+  for (const root of [owner, other]) writeFileSync(join(root, path), stale);
+  const result = spawnSync(
+    process.execPath,
+    [join(owner, 'scripts/runtime-compatibility.mjs'), '--write'],
+    { cwd: other, encoding: 'utf8' },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(join(other, path), 'utf8'), stale);
+  assert.equal(readFileSync(join(owner, path), 'utf8'), original);
 });

@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
 
-const read = (path) => readFileSync(path, 'utf8');
+// Use the policy and both installers beside this script, even from a sibling worktree.
+const local = (path) => new URL(`../${path}`, import.meta.url);
+const read = (path) => readFileSync(local(path), 'utf8');
 const targets = ['macos-aarch64', 'macos-x86_64', 'linux-x86_64', 'windows-x86_64'];
 const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
@@ -85,7 +86,7 @@ export function syncPins(m, write = false) {
           : `{\n            Some("${row.sha256}")`;
       next = next.slice(0, offset + start.length) + rest.replace(pattern, pin);
     }
-    if (write) writeFileSync(path, next);
+    if (write) writeFileSync(local(path), next);
     else
       assert.ok(
         source === next,
@@ -149,7 +150,7 @@ export function verifyDistribution(m, channel, version) {
   );
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
   const m = JSON.parse(read('runtime-compatibility.json'));
   syncPins(m, process.argv.includes('--write'));
   if (process.argv.includes('--live')) {
