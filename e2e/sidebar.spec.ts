@@ -203,6 +203,18 @@ test('a long name keeps its beginning, whichever way it reads', async ({ page })
   ]);
 });
 
+test('the lit search glyph is for the folded list, where the words are out of sight', async ({
+  page,
+}) => {
+  await open(page);
+  const glyph = page.locator('.coven-agent-search > svg');
+  const plain = await glyph.evaluate((svg) => getComputedStyle(svg).boxShadow);
+  await page.getByRole('searchbox').fill('Familiar 1');
+  await expect(glyph).toHaveCSS('box-shadow', plain);
+  await page.getByRole('textbox', { name: /^Message / }).focus();
+  await expect(glyph).not.toHaveCSS('box-shadow', plain);
+});
+
 test('high contrast still shows who is chosen, and a filter left on', async ({
   page,
   browserName,
@@ -217,6 +229,7 @@ test('high contrast still shows who is chosen, and a filter left on', async ({
   const glyph = page.locator('.coven-agent-search > svg');
   await expect(glyph).toHaveCSS('outline-style', 'none');
   await page.getByRole('searchbox').fill('1');
+  await page.getByRole('textbox', { name: /^Message / }).focus();
   await expect(glyph).toHaveCSS('outline-style', 'solid');
 });
 

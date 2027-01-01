@@ -272,7 +272,12 @@
 }
 
 /* Folded, a filter left on would hide familiars unseen: its glyph is lit. */
-.fr-sidebar[data-filtered] .coven-agent-search > svg {
+.coven-chat:not([data-tier="compact"], [data-sidebar="open"]) .fr-sidebar[data-filtered]:not(
+    [data-peek],
+    :has(:focus-visible)
+  )
+  .coven-agent-search
+  > svg {
   border-radius: var(--radius-xs);
   background: var(--selected-bg);
   box-shadow: 0 0 0 6px var(--selected-bg);
@@ -653,7 +658,10 @@
     forced-color-adjust: none;
   }
 
-  .fr-sidebar[data-filtered] .coven-agent-search > svg {
+  .coven-chat:not([data-tier="compact"], [data-sidebar="open"])
+    .fr-sidebar[data-filtered]:not([data-peek], :has(:focus-visible))
+    .coven-agent-search
+    > svg {
     outline: 2px solid Highlight;
     outline-offset: 4px;
   }
