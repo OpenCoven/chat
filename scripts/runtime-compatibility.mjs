@@ -61,7 +61,7 @@ export function validate(m) {
 }
 
 // Generate only the pin literals. Preserve the installer's executable allowlists.
-export function syncPins(m, write = false) {
+function planPins(m, write) {
   validate(m);
   const changes = [];
   for (const [kind, path, constant, version] of [
@@ -106,7 +106,11 @@ export function syncPins(m, write = false) {
         `Stale pins in ${path}. Run node scripts/runtime-compatibility.mjs --write`,
       );
   }
-  replacePins(changes);
+  return changes;
+}
+
+export function syncPins(m, write = false) {
+  replacePins(planPins(m, write));
 }
 
 // Both installers share a directory, so each rename stays on one filesystem.
@@ -233,7 +237,7 @@ if (import.meta.main) {
     process.exit(2);
   }
   const m = JSON.parse(read('runtime-compatibility.json'));
-  syncPins(m, flags.includes('--write'));
+  const changes = planPins(m, flags.includes('--write'));
   if (flags.includes('--live')) {
     const release = (repo, ref) =>
       JSON.parse(
@@ -274,6 +278,7 @@ if (import.meta.main) {
       });
     }
   }
+  replacePins(changes);
   console.log(
     `${flags.includes('--live') ? 'Live' : 'Offline'} check: Chat ${m.chat} / Coven ${m.recommended} / engine ${m.engine.chatMinimum} pins agree.`,
   );

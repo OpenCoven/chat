@@ -333,3 +333,23 @@ test('a failed engine replacement restores the CLI and leaves both originals ava
   assert.deepEqual(readdirSync(dirname(files[0])).sort(), ['coven_install.rs', 'setup.rs']);
   assert.equal(refresh(root).status, 0);
 });
+
+test('a failed live check cannot promote unverified pins', (t) => {
+  const root = checkout(t);
+  const path = join(root, 'src-tauri/src/coven_install.rs');
+  const stale = readFileSync(path, 'utf8').replace(policy.recommended, '0.0.0');
+  writeFileSync(path, stale);
+  const result = spawnSync(
+    process.execPath,
+    ['scripts/runtime-compatibility.mjs', '--live', '--write'],
+    {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 10000,
+      env: { ...process.env, PATH: root },
+    },
+  );
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /gh ENOENT/);
+  assert.equal(readFileSync(path, 'utf8'), stale);
+});
