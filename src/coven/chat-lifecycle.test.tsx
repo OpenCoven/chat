@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ChatLifecycleActions, ChatLifecycleControls } from './chat-lifecycle';
 
@@ -42,6 +42,49 @@ describe('ChatLifecycleControls and ChatLifecycleActions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Restore chat' }));
     expect(onChange).toHaveBeenCalledWith('active');
   });
+
+  it.each([false, true])(
+    'identifies the pending action only on its own request (archived = %s)',
+    (archived) => {
+      const onChange = vi.fn();
+      const Control = archived ? ChatLifecycleControls : ChatLifecycleActions;
+      const renderAction = (pending: boolean) => (
+        <Control
+          id="one"
+          title="First head"
+          archived={archived}
+          pending={pending}
+          disabled={pending}
+          onChange={onChange}
+          error=""
+        />
+      );
+      const { rerender } = render(renderAction(true));
+      const action = screen.getByRole('button', {
+        name: archived ? 'Restore chat' : 'Archive chat',
+      });
+      expect(action).toBeDisabled();
+      expect(action).not.toHaveAttribute('aria-busy', 'true');
+      rerender(renderAction(false));
+      // ChatApp publishes pending in the same event as the request.
+      act(() => {
+        fireEvent.click(action);
+        rerender(renderAction(true));
+      });
+      expect(action).toHaveAttribute('aria-busy', 'true');
+      expect(action).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(action);
+      expect(onChange).toHaveBeenCalledExactlyOnceWith(archived ? 'active' : 'archived');
+      rerender(renderAction(false));
+      expect(action).not.toHaveAttribute('aria-busy', 'true');
+      // An ignored request must not claim a later operation.
+      fireEvent.click(action);
+      expect(onChange).toHaveBeenCalledTimes(2);
+      rerender(renderAction(true));
+      expect(action).toBeDisabled();
+      expect(action).not.toHaveAttribute('aria-busy', 'true');
+    },
+  );
 
   it('offers Archive and Delete as buttons for an active chat', () => {
     const onChange = vi.fn();

@@ -16,10 +16,41 @@ type LifecycleProps = {
   onChange: (next: ChatLifecycle) => void;
 };
 
+function ArchiveButton({
+  restore,
+  disabled,
+  pending,
+  onChange,
+}: Pick<LifecycleProps, 'disabled' | 'pending' | 'onChange'> & { restore: boolean }) {
+  // Pending is shared with Delete. Only the initiating button stays focusable.
+  const [requested, setRequested] = useState(false);
+  useEffect(() => {
+    if (requested && !pending) setRequested(false);
+  }, [pending, requested]);
+  const running = requested && pending;
+  return (
+    <FamButton
+      size="sm"
+      busy={running}
+      aria-busy={running || undefined}
+      aria-disabled={running || undefined}
+      disabled={!running && (disabled || pending)}
+      onClick={() => {
+        if (disabled || pending) return;
+        setRequested(true);
+        onChange(restore ? 'active' : 'archived');
+      }}
+    >
+      {restore ? 'Restore chat' : 'Archive chat'}
+    </FamButton>
+  );
+}
+
 /** The header's share of the lifecycle: restore a locally archived chat to the sidebar. */
 export function ChatLifecycleControls({
   archived,
   cliArchived,
+  pending,
   disabled,
   onChange,
 }: LifecycleProps) {
@@ -29,9 +60,7 @@ export function ChatLifecycleControls({
       <span className="coven-archived-label">
         {cliArchived ? 'Restore to sidebar · stays read-only' : 'Archived'}
       </span>
-      <FamButton size="sm" disabled={disabled} onClick={() => onChange('active')}>
-        Restore chat
-      </FamButton>
+      <ArchiveButton restore disabled={disabled} pending={pending} onChange={onChange} />
     </div>
   );
 }
@@ -76,9 +105,12 @@ export function ChatLifecycleActions({
     <div className="coven-lifecycle-actions">
       <div className="coven-lifecycle-buttons">
         {!archived && (
-          <FamButton size="sm" disabled={disabled} onClick={() => onChange('archived')}>
-            Archive chat
-          </FamButton>
+          <ArchiveButton
+            restore={false}
+            disabled={disabled}
+            pending={pending}
+            onChange={onChange}
+          />
         )}
         <FamButton
           ref={trigger}

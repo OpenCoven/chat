@@ -87,6 +87,9 @@ test.beforeEach(async ({ page }) => {
             case 'coven_runtime_chat_lifecycle':
               if (!args.lifecycle) throw new Error('Missing lifecycle');
               if (args.id !== session.id) throw new Error('Lifecycle targeted the wrong head');
+              await (
+                window as Window & { beforeLifecycle?: () => Promise<void> }
+              ).beforeLifecycle?.();
               localStorage.setItem('fixture-lifecycle', args.lifecycle);
               return null;
             default:
@@ -140,6 +143,54 @@ test('archives and restores across reload through the archived view', async ({ p
   await expect(page.getByRole('textbox', { name: /^Message Lifecycle familiar/ })).toBeEnabled();
   await expect(page.getByText('Retained local history.')).toBeVisible();
 });
+
+for (const restore of [false, true]) {
+  const action = restore ? 'Restore chat' : 'Archive chat';
+  test(`${action} keeps its keyboard target through a refused request`, async ({ page }) => {
+    await expect(page.getByText('Retained local history.')).toBeVisible();
+    if (restore) {
+      await page.getByRole('button', { name: 'Archive chat' }).click();
+      await showArchived(page, true);
+      await page
+        .getByRole('button', { name: 'Lifecycle familiar', exact: true })
+        .locator('.coven-agent-face')
+        .click();
+    }
+
+    let calls = 0;
+    let refuse!: () => void;
+    const first = new Promise<void>((resolve) => {
+      refuse = resolve;
+    });
+    await page.exposeFunction('beforeLifecycle', async () => {
+      if (++calls === 1) {
+        await first;
+        throw Error('Library busy');
+      }
+    });
+    const control = page.getByRole('button', { name: action, exact: true });
+    await control.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => calls).toBe(1);
+    await expect(control).toBeDisabled();
+    await expect(control).toBeFocused();
+    await page.keyboard.press('Enter');
+    refuse();
+    await expect(page.getByText(/Library busy/)).toBeVisible();
+    await expect(control).toBeEnabled();
+    await expect(control).toBeFocused();
+    expect(calls).toBe(1);
+    await page.keyboard.press('Enter');
+    await expect(control).toHaveCount(0);
+    expect(calls).toBe(2);
+    if (restore) {
+      await expect(page.getByText('Retained local history.')).toBeVisible();
+      await expect(
+        page.getByRole('textbox', { name: /^Message Lifecycle familiar/ }),
+      ).toBeEnabled();
+    }
+  });
+}
 
 test('confirms app-local delete and never lists tombstones', async ({ page }) => {
   await expect(page.getByRole('textbox', { name: 'Message Lifecycle familiar' })).toBeEnabled();
