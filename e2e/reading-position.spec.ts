@@ -149,3 +149,92 @@ test('opens another familiar at its latest message, not at the old position', as
   await expect(page.getByText(passage(1, 29), { exact: true })).toBeInViewport();
   await expect(page.getByRole('button', { name: /^Jump to latest/ })).toHaveCount(0);
 });
+
+test('keeps a reader in place when scrolling up in the same turn a reply streams without waiting for onScroll', async ({
+  page,
+}) => {
+  await send(page, 1);
+  await stream(page, 1);
+  await save(page, 1);
+
+  const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
+  await expect(composer).toBeEnabled();
+  await composer.fill('Question 2');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Stop run', exact: true })).toBeEnabled();
+  await expect(page.getByText('Here is what I found.', { exact: true })).toHaveCount(2);
+
+  const reading = passage(1, 12);
+  const delta = Array.from({ length: 30 }, (_, line) => passage(2, line)).join('\n\n');
+  // Scroll up and append streamed text in one synchronous turn before onScroll fires.
+  const before = await log(page).evaluate(
+    (list, { target, text }) => {
+      const row = Array.from(list.querySelectorAll('p')).find((p) => p.textContent === target);
+      if (!row) throw new Error(`"${target}" is missing.`);
+      list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top - 60;
+      const anchorOffset = row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      window.__covenFixture.appendDelta?.(`\n\n${text}`);
+      return anchorOffset;
+    },
+    { target: reading, text: delta },
+  );
+
+  await expect(page.getByText(passage(2, 29), { exact: true })).toBeAttached();
+  await settle(page);
+  expect(Math.abs((await offset(page, reading)) - before)).toBeLessThanOrEqual(1);
+  await expect(page.getByRole('button', { name: /^Jump to latest/ })).toBeVisible();
+
+  await save(page, 2);
+  expect(Math.abs((await offset(page, reading)) - before)).toBeLessThanOrEqual(1);
+
+  await page.getByRole('button', { name: /^Jump to latest/ }).click();
+  await expect(page.getByRole('button', { name: /^Jump to latest/ })).toHaveCount(0);
+  await expect(log(page)).toBeFocused();
+  await expect(page.getByText(passage(2, 29), { exact: true })).toBeInViewport();
+});
+
+test('anchors the passage when scrolling up in the same turn a bounded save evicts the oldest turn', async ({
+  page,
+}) => {
+  for (const turn of [1, 2]) {
+    await send(page, turn);
+    await stream(page, turn);
+    await save(page, turn);
+  }
+  await send(page, 3);
+  await stream(page, 3);
+  await settle(page);
+
+  await page.evaluate(() => {
+    type Host = { invoke(command: string, args?: unknown): Promise<unknown> };
+    const host = (window as unknown as { __TAURI_INTERNALS__: Host }).__TAURI_INTERNALS__;
+    const invoke = host.invoke.bind(host);
+    host.invoke = async (command, args) => {
+      if (command !== 'coven_runtime_read') return invoke(command, args);
+      const answer = await invoke(command, { ...(args as object), tailOnly: false });
+      const read = answer as { events: Record<string, unknown>[] };
+      const second = read.events.findIndex((event) =>
+        JSON.stringify(event).includes('"text":"Question 2"'),
+      );
+      return { ...read, events: read.events.slice(second) };
+    };
+  });
+
+  const reading = passage(2, 12);
+  // Scroll up from the bottom and finish the run in one synchronous turn before onScroll fires.
+  const before = await log(page).evaluate((list, target) => {
+    const row = Array.from(list.querySelectorAll('p')).find((p) => p.textContent === target);
+    if (!row) throw new Error(`"${target}" is missing.`);
+    list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top - 60;
+    const anchorOffset = row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    window.__covenFixture.finish?.('head-saved-3');
+    return anchorOffset;
+  }, reading);
+
+  await expect(page.getByRole('button', { name: 'Stop run', exact: true })).toHaveCount(0);
+  await expect(page.getByText('Checking…')).toHaveCount(0);
+  await expect(page.getByText(passage(1, 0), { exact: true })).toHaveCount(0);
+  await settle(page);
+  expect(Math.abs((await offset(page, reading)) - before)).toBeLessThanOrEqual(1);
+  await expect(page.getByRole('button', { name: /^Jump to latest/ })).toBeVisible();
+});

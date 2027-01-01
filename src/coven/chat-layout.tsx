@@ -90,6 +90,15 @@ import {
   useTypeToCompose,
   useWindowEscape,
 } from './rail-shortcuts';
+import {
+  adjustSeenCountForEviction,
+  classifySessionTransition,
+  countPrependedMessages,
+  findUniquePassageAnchor,
+  isNearBottom,
+  type PassageAnchor,
+  readScrollGeometry,
+} from './reading-anchor';
 import type { Location } from './recall';
 import { dayLabel } from './recall-dates';
 import { formatAbsoluteTime, formatElapsed, formatUpdatedCaption } from './relative-time';
@@ -946,26 +955,39 @@ type PassageProps = Pick<
   'messages' | 'sessionId' | 'familiarId' | 'verifiedParent'
 > & {
   transcript: RefObject<HTMLDivElement | null>;
-  reading: boolean;
+  follower: EndFollower;
+  reviewing: boolean;
+  onDetachedBeforeCommit: (far: boolean) => void;
 };
-type Passage = { id: string; offset: number };
+type PassageSnapshot = {
+  passage: PassageAnchor | null;
+  detachedFar?: boolean;
+};
 
 // The bounded history can evict a prefix and renumber every event. React's
-// snapshot lifecycle lets us inspect the old DOM only at this transition,
-// without a geometry read on scroll, keystrokes or streaming frames.
+// snapshot lifecycle lets us inspect live scroll geometry and the old DOM only
+// at this transition, without a geometry read on scroll, keystrokes or streaming frames.
 class ReadingPosition extends PureComponent<PassageProps> {
-  getSnapshotBeforeUpdate(previous: PassageProps): Passage | null {
-    const { transcript, reading, familiarId, sessionId, verifiedParent, messages } = this.props;
+  getSnapshotBeforeUpdate(previous: PassageProps): PassageSnapshot | null {
+    const { transcript, follower, reviewing, familiarId, sessionId, verifiedParent, messages } =
+      this.props;
     const log = transcript.current;
     if (
-      !reading ||
-      !previous.reading ||
+      reviewing ||
+      previous.reviewing ||
       !log ||
-      previous.familiarId !== familiarId ||
-      previous.sessionId === sessionId ||
-      previous.sessionId !== verifiedParent
+      classifySessionTransition(
+        { familiarId: previous.familiarId, sessionId: previous.sessionId },
+        { familiarId, sessionId, verifiedParent },
+      ) !== 'verified-successor'
     )
       return null;
+    let detachedFar: boolean | undefined;
+    if (follower.following) {
+      const { following, far } = follower.look(log);
+      if (following) return null;
+      detachedFar = far;
+    }
     const bounds = log.getBoundingClientRect();
     const rows = log.querySelectorAll<HTMLElement>('[data-block-id]');
     let low = 0;
@@ -977,33 +999,36 @@ class ReadingPosition extends PureComponent<PassageProps> {
       else high = mid;
     }
     const row = rows[low];
-    if (!row) return null;
-    const top = row.getBoundingClientRect().top;
-    if (top >= bounds.bottom) return null;
-    const old = previous.messages.find((m) => m.id === row.dataset.blockId);
-    if (!old?.text || old.tool) return null;
-    const same = (m: ChatMessage) => m.role === old.role && m.text === old.text;
-    const match = messages.find(same);
-    // Repeated replies are ambiguous. Keep the current offset in that case.
-    if (
-      !match ||
-      messages.findLast(same) !== match ||
-      previous.messages.find(same) !== old ||
-      previous.messages.findLast(same) !== old
-    )
-      return null;
-    return { id: match.id, offset: top - bounds.top };
+    const top = row?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY;
+    const passage =
+      row && top < bounds.bottom
+        ? findUniquePassageAnchor(
+            previous.messages,
+            messages,
+            row.dataset.blockId,
+            top - bounds.top,
+          )
+        : null;
+    return detachedFar !== undefined ? { passage, detachedFar } : { passage };
   }
 
-  componentDidUpdate(_previous: PassageProps, _state: unknown, passage?: Passage | null) {
+  componentDidUpdate(_previous: PassageProps, _state: unknown, snapshot?: PassageSnapshot | null) {
     const log = this.props.transcript.current;
-    if (!passage || !log) return;
-    const row = Array.from(log.querySelectorAll<HTMLElement>('[data-block-id]')).find(
-      (r) => r.dataset.blockId === passage.id,
-    );
-    if (row)
-      log.scrollTop +=
-        row.getBoundingClientRect().top - log.getBoundingClientRect().top - passage.offset;
+    if (!snapshot || !log) return;
+    if (snapshot.detachedFar !== undefined) {
+      this.props.onDetachedBeforeCommit(snapshot.detachedFar);
+    }
+    if (snapshot.passage) {
+      const row = Array.from(log.querySelectorAll<HTMLElement>('[data-block-id]')).find(
+        (r) => r.dataset.blockId === snapshot.passage?.id,
+      );
+      if (row)
+        log.scrollTop +=
+          row.getBoundingClientRect().top -
+          log.getBoundingClientRect().top -
+          snapshot.passage.offset;
+    }
+    this.props.follower.record(log);
   }
 
   render() {
@@ -1556,8 +1581,17 @@ export function ChatLayout(props: ChatLayoutProps) {
     disabled: Boolean(composerDisabled || props.busy),
   });
   const [follower] = useState(() => new EndFollower());
+  // Records when ReadingPosition detected an unreported upward scroll before DOM mutation.
+  const detachedBeforeCommit = useRef<{ far: boolean } | null>(null);
+  const onDetachedBeforeCommit = useCallback((far: boolean) => {
+    detachedBeforeCommit.current = { far };
+  }, []);
   // Distance from the bottom to hold while older turns load above the reader.
-  const keepFromBottom = useRef<{ distance: number; count: number } | null>(null);
+  const keepFromBottom = useRef<{
+    distance: number;
+    messages: readonly ChatMessage[];
+    sawLoading: boolean;
+  } | null>(null);
   // Freeze the baseline only when leaving the bottom. Prepending older
   // messages shifts this baseline without adding unread replies.
   const [seenCount, setSeenCount] = useState<number | null>(null);
@@ -1566,7 +1600,12 @@ export function ChatLayout(props: ChatLayoutProps) {
   const showLatest = seenCount !== null && endFar;
   /** Someone who can see the end wants to see what they send. */
   const showSent = () => {
-    if (!showLatest) follower.restart();
+    if (showLatest) return;
+    const transcript = transcriptRef.current;
+    if (transcript) follower.followFrom(transcript);
+    else follower.restart();
+    setSeenCount(null);
+    setEndFar(false);
   };
   const previousSession = useRef({
     familiar: props.familiarId,
@@ -1595,22 +1634,66 @@ export function ChatLayout(props: ChatLayoutProps) {
     return () => observer.disconnect();
   }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: live content changes height; letting go of a quotation is no reason to scroll.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (reviewing) return;
     const previous = previousSession.current;
-    if (previous.familiar !== props.familiarId || previous.id !== props.sessionId) {
+    const transition = classifySessionTransition(
+      { familiarId: previous.familiar, sessionId: previous.id },
+      {
+        familiarId: props.familiarId,
+        sessionId: props.sessionId,
+        verifiedParent: props.verifiedParent,
+      },
+    );
+    const transcript = transcriptRef.current;
+    if (transition !== 'same-session') {
       keepFromBottom.current = null;
-      if (previous.familiar !== props.familiarId || previous.id !== props.verifiedParent) {
+      const detached = detachedBeforeCommit.current;
+      detachedBeforeCommit.current = null;
+      if (transition === 'navigation') {
         follower.restart();
         setSeenCount(null);
-      } else if (!follower.following && props.messages.length < previous.count) {
-        // A bounded saved history can drop its oldest rows. Shift the
-        // baseline by the same amount, without losing unread arrivals.
-        const removed = previous.count - props.messages.length;
-        setSeenCount((count) => (count === null ? null : Math.max(0, count - removed)));
+        setEndFar(false);
+      } else if (!follower.following) {
+        if (detached || props.messages.length < previous.count) {
+          // A bounded saved history can drop its oldest rows. Shift the
+          // baseline by the same amount, without losing unread arrivals.
+          setSeenCount((count) =>
+            adjustSeenCountForEviction(count, previous.count, props.messages.length),
+          );
+        }
+        if (detached) {
+          const farNow = transcript ? !isNearBottom(readScrollGeometry(transcript)) : false;
+          setEndFar((shown) => shown || detached.far || farNow);
+        }
       }
     }
-    const transcript = transcriptRef.current;
+    const held = keepFromBottom.current;
+    if (held) {
+      if (props.loading) {
+        held.sawLoading = true;
+        previousSession.current = {
+          familiar: props.familiarId,
+          id: props.sessionId,
+          count: props.messages.length,
+        };
+        return;
+      }
+      if (held.sawLoading || props.messages !== held.messages) {
+        keepFromBottom.current = null;
+        if (transcript) {
+          follower.moveTo(transcript, transcript.scrollHeight - held.distance);
+          const prepended = countPrependedMessages(held.messages, props.messages);
+          if (prepended) setSeenCount((count) => (count === null ? null : count + prepended));
+        }
+        previousSession.current = {
+          familiar: props.familiarId,
+          id: props.sessionId,
+          count: props.messages.length,
+        };
+        return;
+      }
+    }
     // Never move the list over scrolling that hasn't been reported yet.
     if (transcript && follower.following) lookAtEnd(transcript);
     // A saved chat replaces the messages, and Chat puts the passage back itself.
@@ -1621,14 +1704,6 @@ export function ChatLayout(props: ChatLayoutProps) {
       count: props.messages.length,
     };
     if (!transcript) return;
-    const held = keepFromBottom.current;
-    if (held && !props.loading) {
-      follower.moveTo(transcript, transcript.scrollHeight - held.distance);
-      keepFromBottom.current = null;
-      const added = Math.max(0, props.messages.length - held.count);
-      if (added) setSeenCount((count) => (count === null ? null : count + added));
-      return;
-    }
     if (follower.following && !quote.holding)
       // With no messages there is no end to follow; what's wrong comes first.
       follower.moveTo(transcript, props.messages.length ? transcript.scrollHeight : 0);
@@ -2174,6 +2249,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                       follower.restart();
                       setVisits([]);
                       setSeenCount(null);
+                      setEndFar(false);
                       transcriptRef.current?.focus();
                     }}
                   >
@@ -2221,7 +2297,8 @@ export function ChatLayout(props: ChatLayoutProps) {
                           if (transcript)
                             keepFromBottom.current = {
                               distance: transcript.scrollHeight - transcript.scrollTop,
-                              count: props.messages.length,
+                              messages: props.messages,
+                              sawLoading: false,
                             };
                           if (matches.length) findFromEnd.current = matches.length - findAt;
                           props.onLoadEarlier?.();
@@ -2252,7 +2329,9 @@ export function ChatLayout(props: ChatLayoutProps) {
               {historyError ? errorCard : null}
               <ReadingPosition
                 transcript={transcriptRef}
-                reading={seenCount !== null && !reviewing}
+                follower={follower}
+                reviewing={reviewing}
+                onDetachedBeforeCommit={onDetachedBeforeCommit}
                 familiarId={props.familiarId}
                 sessionId={props.sessionId}
                 verifiedParent={props.verifiedParent}
@@ -2378,6 +2457,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                       transcript.focus({ preventScroll: true });
                     }
                     setSeenCount(null);
+                    setEndFar(false);
                   }}
                 >
                   Jump to latest
