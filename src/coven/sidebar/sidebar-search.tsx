@@ -23,6 +23,7 @@ export function SidebarSearch({
   /** Enter takes the first match. Absent when there is none, or when nothing may be chosen. */
   onChooseFirst: (() => void) | undefined;
 }>) {
+  const searching = Boolean(query.trim());
   return (
     <>
       <SearchField
@@ -64,12 +65,12 @@ export function SidebarSearch({
         }
       />
       <output
-        className={query && count ? 'coven-search-results' : 'coven-sr-only'}
+        className={searching && count ? 'coven-search-results' : 'coven-sr-only'}
         aria-label="Familiar search results"
         aria-live="polite"
         aria-atomic="true"
       >
-        {query ? `${count} ${count === 1 ? 'familiar' : 'familiars'}` : ''}
+        {searching ? `${count} ${count === 1 ? 'familiar' : 'familiars'}` : ''}
       </output>
     </>
   );

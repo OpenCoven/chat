@@ -66,7 +66,7 @@ export function FamiliarSidebar(props: FamiliarSidebarProps) {
     () => listed.filter((item) => matchesFamiliar(item, query)),
     [listed, query],
   );
-  const searching = Boolean(query);
+  const searching = Boolean(query.trim());
   const first = matches[0];
   const listRef = useRef<HTMLUListElement>(null);
   const { focusFirst, moveRowFocus } = useRowFocus(listRef);
@@ -112,7 +112,7 @@ export function FamiliarSidebar(props: FamiliarSidebarProps) {
       aria-hidden={(drawer && !open) || undefined}
       inert={drawer && !open}
       data-peek={reveal.revealed || undefined}
-      data-filtered={Boolean(query.trim()) || undefined}
+      data-filtered={searching || undefined}
       {...reveal.handlers}
       onKeyDown={(event) => {
         // Keyboard focus keeps the folded list out over the chat, so Escape from

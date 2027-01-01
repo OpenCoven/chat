@@ -194,6 +194,18 @@ describe('a search', () => {
     expect(search()).toHaveValue('a');
   });
 
+  it('is not in play until there is more than spaces in it', () => {
+    render(<ChatLayout {...props({ familiars: [], sessions: [] })} />);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search familiars' }), {
+      target: { value: '  ' },
+    });
+    expect(screen.getByRole('status', { name: 'Familiar search results' })).toBeEmptyDOMElement();
+    expect(screen.queryByText('No matching familiars.')).not.toBeInTheDocument();
+    expect(screen.getByText(/^No active familiars\./)).toBeInTheDocument();
+    // The spaces can still be cleared.
+    expect(screen.getByRole('button', { name: 'Clear familiar search' })).toBeInTheDocument();
+  });
+
   it('still in play is marked on the folded column', () => {
     render(<ChatLayout {...props()} />);
     expect(sidebar()).not.toHaveAttribute('data-filtered');
