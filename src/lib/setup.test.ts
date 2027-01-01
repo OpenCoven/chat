@@ -192,4 +192,21 @@ describe('setup bridge', () => {
     invoke.mockResolvedValueOnce({ id: '', displayName: 'Astra' });
     await expect(setup.createFamiliar?.('Astra')).rejects.toThrow('invalid familiar');
   });
+
+  it('counts streamed progress in Unicode characters like the native setup command', async () => {
+    const text = `📦${'x'.repeat(511)}`;
+    const invoke = vi.fn(async (_command: string, args?: Record<string, unknown>) => {
+      if (!(args?.onEvent instanceof Channel)) throw new Error('Missing event channel');
+      args.onEvent.onmessage({ type: 'line', text });
+      args.onEvent.onmessage({ type: 'line', text: `${text}!` });
+      args.onEvent.onmessage({ type: 'line', text: '📦'.repeat(513) });
+    });
+    const events: unknown[] = [];
+    await createSetup({ available: () => true, invoke }).run?.(
+      'setup-unicode',
+      'install_engine',
+      (event) => events.push(event),
+    );
+    expect(events).toEqual([{ type: 'line', text }]);
+  });
 });
