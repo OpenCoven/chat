@@ -53,7 +53,7 @@ export function AttachmentCard({ name, size, text, onRead, onRemove }: Attachmen
         </span>
         <span className="coven-attachment-copy">
           <span className="coven-attachment-name" title={name}>
-            {name}
+            <AttachmentName name={name} />
           </span>
           <span className="coven-attachment-meta">{meta}</span>
         </span>
@@ -63,7 +63,7 @@ export function AttachmentCard({ name, size, text, onRead, onRemove }: Attachmen
           icon="x"
           size="xs"
           label={`Remove ${name}`}
-          title="Remove"
+          title={`Remove ${name}`}
           className="coven-attachment-remove"
           onClick={onRemove}
         />
@@ -182,5 +182,24 @@ function AttachmentPeek({
         )}
       </DialogBody>
     </Dialog>
+  );
+}
+
+const segments =
+  typeof Intl.Segmenter === 'function'
+    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    : null;
+
+function AttachmentName({ name }: { name: string }) {
+  // Similar revisions often differ only just before the extension. Allow
+  // the start to shrink first, keeping the original name in the DOM.
+  const characters =
+    name.length > 12 && segments ? Array.from(segments.segment(name), (part) => part.segment) : [];
+  if (characters.length <= 12) return name;
+  return (
+    <>
+      <span className="coven-attachment-prefix">{characters.slice(0, -8).join('')}</span>
+      <span>{characters.slice(-8).join('')}</span>
+    </>
   );
 }
