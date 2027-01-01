@@ -513,7 +513,7 @@ export function Recall({
   const [partialHistory, setPartialHistory] = useState(false);
   // A search can unmount and restore the same editor before its write finishes.
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
-  const [saveError, setSaveError] = useState({ key: '', text: '' });
+  const [saveErrors, setSaveErrors] = useState<ReadonlyMap<string, string>>(new Map());
   const [error, setError] = useState('');
   const [page, setPage] = useState<Page>();
   // A new search is on its way: the last results stay, dimmed, until it lands.
@@ -846,7 +846,13 @@ export function Recall({
     const key = resultKey(hit);
     if (saving.has(key)) return;
     setSaving((current) => new Set(current).add(key));
-    setSaveError({ key: '', text: '' });
+    // Keep other editors' feedback. A new write also retires notices for rows
+    // that have left the list, so we don't collect failures across searches.
+    setSaveErrors((errors) => {
+      if (!errors.size) return errors;
+      const visible = new Set(shown?.hits.map(resultKey));
+      return new Map([...errors].filter(([id]) => id !== key && visible.has(id)));
+    });
     try {
       await recall(scope, 'remember', { ...reference(hit), kind, body, state, subject, expires });
       writes.current++;
@@ -861,7 +867,7 @@ export function Recall({
       setPage((current) => current && afterWrite(current, hit, saved));
       setTick((x) => x + 1);
     } catch (e) {
-      setSaveError({ key, text: String(e) });
+      setSaveErrors((errors) => new Map(errors).set(key, String(e)));
     } finally {
       setSaving((current) => {
         const next = new Set(current);
@@ -885,7 +891,7 @@ export function Recall({
         archived={archived}
         included={quoted && draftQuote(draft, quoteRecall(hit, today)).included}
         saving={saving.has(resultKey(hit))}
-        saveError={saveError.key === resultKey(hit) ? saveError.text : ''}
+        saveError={saveErrors.get(resultKey(hit)) ?? ''}
         actions={actions}
       />
     );
@@ -1210,8 +1216,10 @@ export function Recall({
         </Disclosure>
       )}
       {/* Another view or search can take away the result it belongs to. */}
-      {saveError.text && !page?.hits.some((hit) => resultKey(hit) === saveError.key) && (
-        <SaveError text={saveError.text} />
+      {Array.from(saveErrors, ([id, text]) =>
+        shown?.hits.some((hit) => resultKey(hit) === id) ? null : (
+          <SaveError key={id} text={text} />
+        ),
       )}
       {partialHistory && (
         <small className="fr-field-hint">Some earlier chats can’t be searched.</small>
