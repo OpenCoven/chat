@@ -2465,15 +2465,17 @@ export function ChatLayout(props: ChatLayoutProps) {
                     if (event.key !== 'Escape' || event.defaultPrevented) return;
                     // An open drawer takes Escape before the run does; the run keeps going.
                     if (scrim) event.preventDefault();
-                    // So does the find bar, and focus stays in this field.
+                    // So do a list laid over the chat and the find bar, in that order,
+                    // and focus stays in this field.
                     else if (
-                      findOpen &&
+                      (revealed || findOpen) &&
                       !event.repeat &&
                       !event.nativeEvent.isComposing &&
                       event.keyCode !== 229
                     ) {
                       event.preventDefault();
-                      setFindOpen(false);
+                      if (revealed) reveal.dismiss();
+                      else setFindOpen(false);
                     }
                   }}
                   className="coven-compact-composer"

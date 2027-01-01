@@ -311,6 +311,22 @@ describe('revealing the folded list', () => {
     expect(sidebar()).toHaveAttribute('data-peek', 'true');
   });
 
+  it('is put away by Escape from the message box too, and the run goes on', () => {
+    const p = props({ busy: true, runFamiliarId: 'a' });
+    render(<ChatLayout {...p} />);
+    const message = screen.getByRole('textbox', { name: 'Message Astra' });
+    message.focus();
+    fireEvent.pointerEnter(sidebar(), mouse);
+    rest();
+    expect(sidebar()).toHaveAttribute('data-peek', 'true');
+    fireEvent.keyDown(message, { key: 'Escape' });
+    expect(sidebar()).not.toHaveAttribute('data-peek');
+    expect(message).toHaveFocus();
+    expect(p.onCancel).not.toHaveBeenCalled();
+    fireEvent.keyDown(message, { key: 'Escape' });
+    expect(p.onCancel).toHaveBeenCalledOnce();
+  });
+
   it('hands focus back to the message box on Escape when the keyboard opened it', () => {
     const p = props({ busy: true, runFamiliarId: 'a' });
     render(<ChatLayout {...p} />);
