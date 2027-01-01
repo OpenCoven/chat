@@ -34,3 +34,24 @@ test.each([
   fireEvent.click(screen.getByText(name));
   expect(changed).toHaveBeenCalledTimes(1);
 });
+
+test('the unavailable archive filter explains the lock and how to return to active chats', () => {
+  const onArchivedFilter = vi.fn();
+  const { rerender } = render(
+    settings('chats', { onArchivedFilter, archivedFilterDisabled: true }),
+  );
+  const filter = screen.getByRole('checkbox', { name: 'Show archived chats' });
+  expect(filter).toBeDisabled();
+  expect(filter).toHaveAccessibleDescription(/chat change/);
+  rerender(settings('chats', { onArchivedFilter }));
+  expect(filter).toBeEnabled();
+  expect(filter).toHaveAccessibleDescription(/only archived chats/);
+  expect(filter).not.toHaveAccessibleDescription(/chat change/);
+  fireEvent.click(filter);
+  expect(onArchivedFilter).toHaveBeenCalledWith(true);
+  rerender(settings('chats', { onArchivedFilter, archivedFilter: true }));
+  expect(filter).toBeChecked();
+  expect(filter).toHaveAccessibleDescription(/return to active chats/);
+  fireEvent.click(filter);
+  expect(onArchivedFilter).toHaveBeenLastCalledWith(false);
+});

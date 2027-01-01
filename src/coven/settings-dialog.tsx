@@ -606,6 +606,9 @@ function ChatsSection({
 }: SettingsDialogProps) {
   const archivedId = useId();
   const archivedHint = useId();
+  const hint = archivedFilter
+    ? 'The sidebar lists only archived chats. Turn this off to return to active chats.'
+    : 'List only archived chats in the familiars sidebar so you can open and restore them.';
   return (
     <Group>
       {onArchivedFilter ? (
@@ -613,7 +616,11 @@ function ChatsSection({
           label="Show archived chats"
           htmlFor={archivedId}
           hintId={archivedHint}
-          hint="List archived chats in the familiars sidebar so you can open and restore them."
+          hint={
+            archivedFilterDisabled
+              ? 'Wait for the current chat change to finish before switching views.'
+              : hint
+          }
           control={
             <Switch
               id={archivedId}
