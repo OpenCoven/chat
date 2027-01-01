@@ -139,6 +139,7 @@ function checkout(t) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const file of [
     'scripts/runtime-compatibility.mjs',
+    'scripts/runtime-compatibility-versions.mjs',
     'runtime-compatibility.json',
     'package.json',
     'src-tauri/Cargo.toml',
@@ -220,4 +221,30 @@ test('qualification distinguishes CLI identity from version prefixes and embedde
     setupNames('This computer has coven v0.5.5. Chat supports Coven 0.5.30.', expected, '0.5.3'),
     false,
   );
+});
+
+test('engine qualification matches setup stable u64 triples, even when a prerelease looks newer', async () => {
+  const { engineMeetsMinimum } = await import('./runtime-compatibility-versions.mjs');
+  for (const version of [
+    '0.9.3',
+    '1.0.0-rc.1',
+    '1.0.0+dev',
+    '1.0.0.1',
+    '1.03.1',
+    '1',
+    '1..0',
+    '18446744073709551616.0.0',
+    null,
+  ]) {
+    assert.equal(engineMeetsMinimum(version, '0.9.4'), false, String(version));
+  }
+  for (const version of ['0.9.4', ' v0.10.0 ', '1.0.0', '18446744073709551615.0.0']) {
+    assert.equal(engineMeetsMinimum(version, '0.9.4'), true, version);
+  }
+  assert.equal(engineMeetsMinimum('9007199254740992.0.0', '9007199254740993.0.0'), false);
+  const overflow = '0.9.18446744073709551616';
+  assert.throws(() => validate({ ...policy, engine: { chatMinimum: overflow } }));
+  const changed = structuredClone(policy);
+  changed.reviewedSources[policy.recommended].engineDefault = overflow;
+  assert.throws(() => validate(changed));
 });

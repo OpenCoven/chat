@@ -33,7 +33,7 @@ import { homedir, release, tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { isCoven, setupNames } from '../runtime-compatibility-versions.mjs';
+import { engineMeetsMinimum, isCoven, setupNames } from '../runtime-compatibility-versions.mjs';
 import {
   App,
   Native,
@@ -816,12 +816,6 @@ async function withoutNetwork(row) {
   row.check('Chat quit normally', await quit());
 }
 
-const newer = (version, minimum) => {
-  const [a, b] = [version, minimum].map((each) => each.split('.').map(Number));
-  for (let index = 0; index < 3; index += 1) if (a[index] !== b[index]) return a[index] > b[index];
-  return true;
-};
-
 async function engine(row) {
   const status = (cli) => json(cli, ['engine', 'status']);
   const [mine, theirs] = [status(managed()), status(candidate)];
@@ -830,7 +824,7 @@ async function engine(row) {
   row.expect('both start the same engine', theirs.path, mine.path);
   row.check(
     `the engine is ${enginePolicy.chatMinimum} or newer`,
-    newer(mine.version ?? '0.0.0', enginePolicy.chatMinimum),
+    engineMeetsMinimum(mine.version, enginePolicy.chatMinimum),
     mine.version,
   );
   // A terminal user may run the plain install, which takes that Coven's own pin.
@@ -838,7 +832,7 @@ async function engine(row) {
   const after = status(managed());
   row.note('engine afterwards', { version: after.version, path: after.path });
   await open();
-  if (newer(after.version ?? '0.0.0', enginePolicy.chatMinimum)) await chatScreen();
+  if (engineMeetsMinimum(after.version, enginePolicy.chatMinimum)) await chatScreen();
   else {
     await setupScreen(/Chat needs .* or newer/, 'the older engine message');
     shot('engine-older');
@@ -848,7 +842,7 @@ async function engine(row) {
     const repaired = status(managed());
     row.check(
       'Chat put a supported engine back',
-      newer(repaired.version ?? '0.0.0', enginePolicy.chatMinimum),
+      engineMeetsMinimum(repaired.version, enginePolicy.chatMinimum),
       repaired.version,
     );
   }

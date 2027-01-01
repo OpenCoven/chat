@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { stableTriple } from './runtime-compatibility-versions.mjs';
 
 // Use the policy and both installers beside this script, even from a sibling worktree.
 const local = (path) => new URL(`../${path}`, import.meta.url);
@@ -30,7 +31,7 @@ export function validate(m) {
   for (const source of Object.values(m.reviewedSources)) {
     assert.match(source.commit, /^[0-9a-f]{40}$/);
     assert.match(source.threads, /^[0-9a-f]{40}$/);
-    assert.match(source.engineDefault, stable);
+    assert.ok(stableTriple(source.engineDefault), 'Invalid reviewed engine version');
   }
   const threads = read('src-tauri/Cargo.toml').match(
     /^coven-threads-core = .*rev = "([0-9a-f]{40})"/m,
@@ -42,7 +43,8 @@ export function validate(m) {
   );
   const versions = [...m.qualified, ...m.incompatible];
   assert.equal(new Set(versions).size, versions.length);
-  for (const version of [...versions, m.engine.chatMinimum]) assert.match(version, stable);
+  for (const version of versions) assert.match(version, stable);
+  assert.ok(stableTriple(m.engine.chatMinimum), 'Invalid minimum engine version');
   assert.deepEqual(Object.keys(m.targets).sort(), [...targets].sort());
   for (const target of targets) {
     const { cli, engine } = m.targets[target];
