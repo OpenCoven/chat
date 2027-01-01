@@ -97,6 +97,7 @@ describe('worktree audit', () => {
       { protected: true },
       { dependents: [12] },
       { missing: true, locked: true },
+      { missing: null },
     ]) {
       expect(classifyWorktree({ ...landedAndIdle, ...change }).verdict).toBe('keep');
     }
@@ -338,6 +339,17 @@ fi`,
       };
       return { run, root, dir, script, git };
     }
+
+    test('does not call a dangling registration symlink a missing directory', () => {
+      const { run, root, dir } = setupAudit();
+      renameSync(dir, join(root, 'moved'));
+      symlinkSync(join(root, 'missing'), dir);
+      expect(run()).toMatchObject({
+        prunable: true,
+        verdict: 'keep',
+        facts: { missing: false },
+      });
+    }, 30000);
 
     test('audits real Git registration before accepting an unrelated clone at the same path', () => {
       const { run, root, dir, git } = setupAudit();

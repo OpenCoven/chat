@@ -20,7 +20,7 @@
 //   node scripts/agent-worktrees.mjs --inventory  # include paths and branches outside the roster
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, readdirSync, statSync } from 'node:fs';
+import { lstatSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -62,6 +62,8 @@ export function parseCwdList(lsofOutput) {
 export function classifyWorktree(facts, { idleDays = 3 } = {}) {
   const reasons = [];
   if (facts.primary) return { verdict: 'primary', reasons: ['the primary checkout; never remove'] };
+  if (facts.missing === null)
+    return { verdict: 'keep', reasons: ['checkout path inspection unavailable'] };
   if (facts.missing) {
     if (facts.locked) return { verdict: 'keep', reasons: ['missing but locked'] };
     return { verdict: 'prunable', reasons: ['directory is gone; verify ownership before pruning'] };
@@ -294,6 +296,16 @@ export function coordinationNames(path, primaryPath, home = '') {
   return home && path.startsWith(`${home}/`) ? [`~${path.slice(home.length)}`, path] : [path];
 }
 
+function missingRegistration(path) {
+  // Git can mark an inaccessible checkout prunable. A dangling symlink is
+  // still a directory entry and may point at an unmounted volume.
+  try {
+    return !lstatSync(path, { throwIfNoEntry: false });
+  } catch {
+    return null;
+  }
+}
+
 function primaryCheckout(root, common, listed) {
   // The first record is always the primary. With --separate-git-dir Git may
   // list its metadata directory instead of its working directory.
@@ -322,7 +334,7 @@ function audit({ root = process.cwd(), offline = false, idleDays = 3 } = {}) {
   const now = Date.now();
   const rows = entries.map((worktree, index) => {
     const primary = index === 0;
-    const missing = worktree.prunable && !existsSync(worktree.path);
+    const missing = worktree.prunable && missingRegistration(worktree.path);
     const facts = {
       primary,
       missing,
