@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -107,11 +107,12 @@ it('requires notes to serialize as text', () => {
   );
 });
 
-function command(options: ReturnType<typeof stage>, extra: string[] = []) {
+function command(options: ReturnType<typeof stage>, extra: string[] = [], nodeArgs: string[] = []) {
   const { releaseDir, version, tag, repo } = options;
   return spawnSync(
     process.execPath,
     [
+      ...nodeArgs,
       join(import.meta.dirname, '../scripts/updater-manifest.mjs'),
       '--dir',
       releaseDir,
@@ -143,4 +144,44 @@ it.each([
   expect(result.stderr).toContain(flag);
   expect(result.stdout).toBe('');
   expect(readFileSync(path, 'utf8')).toBe('previous');
+});
+
+it('publishes a complete replacement identical to stdout', () => {
+  const options = stage();
+  const path = join(options.releaseDir, 'latest.json');
+  writeFileSync(path, 'previous');
+  const files = readdirSync(options.releaseDir);
+  const result = command(options);
+  expect(result.status, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout).version).toBe(options.version);
+  expect(readFileSync(path, 'utf8')).toBe(result.stdout);
+  expect(readdirSync(options.releaseDir)).toEqual(files);
+});
+
+it('keeps the last feed and cleans staging after a short write', () => {
+  const options = stage();
+  const path = join(options.releaseDir, 'latest.json');
+  writeFileSync(path, 'previous');
+  const files = readdirSync(options.releaseDir);
+  // Inject a disk failure in this subprocess alone, after the first byte.
+  const fault = `
+    import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    const write = fs.writeFileSync;
+    fs.writeFileSync = (path, data, options) => {
+      write(path, data.slice(0, 1), options);
+      throw new Error('disk full');
+    };
+    syncBuiltinESMExports();
+  `;
+  const result = command(
+    options,
+    [],
+    ['--import', `data:text/javascript,${encodeURIComponent(fault)}`],
+  );
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain('disk full');
+  expect(result.stdout).toBe('');
+  expect(readFileSync(path, 'utf8')).toBe('previous');
+  expect(readdirSync(options.releaseDir)).toEqual(files);
 });

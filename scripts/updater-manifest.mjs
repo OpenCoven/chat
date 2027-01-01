@@ -5,8 +5,8 @@
 // result against the same table (expectedUpdaterArtifacts), and the publish
 // job copies it to the `updater` pointer release that installed apps read.
 import { isUtf8 } from 'node:buffer';
-import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { lstatSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { expectedUpdaterArtifacts } from './release-smoke.mjs';
@@ -94,6 +94,18 @@ function parseArguments(argv) {
   return options;
 }
 
+function publishManifest(out, contents) {
+  // Stage on the destination filesystem so readers see either complete feed.
+  const staging = mkdtempSync(join(dirname(out), '.updater-'));
+  try {
+    const temporary = join(staging, 'latest.json');
+    writeFileSync(temporary, contents, { flush: true });
+    renameSync(temporary, out);
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+}
+
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const options = parseArguments(process.argv.slice(2));
@@ -102,8 +114,9 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(
       notes: `Coven Chat ${options.version}: https://github.com/${options.repo}/releases/tag/${options.tag}`,
       pubDate: new Date().toISOString(),
     });
-    writeFileSync(options.out, `${JSON.stringify(manifest, null, 2)}\n`);
-    process.stdout.write(`${JSON.stringify(manifest, null, 2)}\n`);
+    const contents = `${JSON.stringify(manifest, null, 2)}\n`;
+    publishManifest(options.out, contents);
+    process.stdout.write(contents);
   } catch (error) {
     process.stderr.write(`::error::${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;
