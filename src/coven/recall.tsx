@@ -1269,7 +1269,10 @@ export function Recall({
                 if (!error && page?.hits.some((row) => row.awaitingMemory)) setTick((x) => x + 1);
                 else if (!error && searchError?.shownBefore !== undefined)
                   resetPage(batch.offset, searchError.shownBefore);
-                else retryIndex(false);
+                else {
+                  retryIndex(false);
+                  search.current?.focus();
+                }
               }}
             >
               Retry Recall

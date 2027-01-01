@@ -406,6 +406,28 @@ it('shows each result once when the host skips changed messages', async () => {
   expect(new Set(shownRows()).size).toBe(28);
 });
 
+it('returns focus to the current query when retrying a failed replacement', async () => {
+  let fail = true;
+  await showRecall((q) => {
+    if (q.action === 'search' && q.query && fail) throw Error('History unavailable');
+    return undefined;
+  });
+  const search = screen.getByRole('searchbox');
+  change(search, 'decision');
+  await settle();
+  const retry = button('Retry Recall');
+  retry.focus();
+  fail = false;
+  fireEvent.click(retry);
+  await settle();
+  await settle();
+  expect(search).toHaveFocus();
+  expect(search).toHaveValue('decision');
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(button(/Original decision/)).toHaveFocus();
+});
+
 it('loads past a first batch the host skipped entirely', async () => {
   const rows = rowsOf(30);
   await showRecall((q) =>
