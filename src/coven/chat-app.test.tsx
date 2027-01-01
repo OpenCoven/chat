@@ -2745,6 +2745,24 @@ describe('phone run synchronization', () => {
     expect(api.readSession).toHaveBeenLastCalledWith(second.id);
   });
 
+  it('reports an archive refusal after a successful same-chat phone refresh', async () => {
+    const api = runtime();
+    const finish = await readyForSync(api);
+    const archive = deferred<void>();
+    vi.mocked(api.changeChatLifecycle).mockReturnValueOnce(archive.promise);
+    vi.mocked(api.readSession).mockResolvedValueOnce({
+      session: first,
+      events: [{ type: 'text_delta', session_id: first.id, text: 'Refreshed history' }],
+    });
+    click('Archive');
+    await finish();
+    await screen.findByText('Refreshed history');
+    await act(async () => archive.reject(new Error('Archive refused')));
+    expect(screen.getByRole('alert')).toHaveTextContent('Archive refused');
+    expect(screen.queryByRole('button', { name: 'Reload chat' })).toBeNull();
+    expect(screen.getByText('Refreshed history')).toBeVisible();
+  });
+
   it('keeps Reload chat off a phone listing failure', async () => {
     const api = runtime();
     const finish = await readyForSync(api);

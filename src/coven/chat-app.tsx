@@ -1507,8 +1507,10 @@ export function ChatApp({
       // resurrect its recovery action if a newer read has taken ownership.
       if (request === readId.current && typeof notice !== 'string' && 'history' in notice) {
         setError({ history: `${reason}\nChat history is still unavailable.` });
-      } else if (request === readId.current) {
-        setError(reason);
+      } else {
+        // A successful phone read can supersede the history request without
+        // settling the lifecycle change. Keep a newer failure if one arrived.
+        setError((latest) => latest || reason);
       }
     } finally {
       if (lifecyclePending.current === operation) lifecyclePending.current = null;
