@@ -238,12 +238,14 @@ function Group({ title, children }: Readonly<{ title?: string; children: ReactNo
 function Row({
   label,
   hint,
+  hintId,
   control,
   htmlFor,
   stacked,
 }: Readonly<{
   label: string;
   hint?: ReactNode;
+  hintId?: string;
   control?: ReactNode;
   htmlFor?: string;
   /** Puts a wide control under its label instead of beside it. */
@@ -261,7 +263,11 @@ function Row({
         ) : (
           <p className="coven-settings-row-label">{label}</p>
         )}
-        {hint ? <p className="coven-settings-row-hint">{hint}</p> : null}
+        {hint ? (
+          <p id={hintId} className="coven-settings-row-hint">
+            {hint}
+          </p>
+        ) : null}
       </div>
       {control ? <div className="coven-settings-row-control">{control}</div> : null}
     </div>
@@ -270,6 +276,7 @@ function Row({
 
 function GeneralSection({ preferences, onPreferences }: SettingsDialogProps) {
   const groupId = useId();
+  const groupHint = useId();
   const widthId = useId();
   return (
     <>
@@ -330,10 +337,12 @@ function GeneralSection({ preferences, onPreferences }: SettingsDialogProps) {
         <Row
           label="Group tool calls"
           htmlFor={groupId}
+          hintId={groupHint}
           hint="Fold two or more calls in a row into one line, such as “Ran 4 commands and read 2 files”. Click the line to see each call."
           control={
             <Switch
               id={groupId}
+              aria-describedby={groupHint}
               checked={preferences.groupTools}
               onChange={(event) => onPreferences({ groupTools: event.target.checked })}
             />
@@ -414,6 +423,7 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
   const customId = useId();
   const modelErrorId = useId();
   const thinkId = useId();
+  const thinkHint = useId();
   const budgetId = useId();
   const budgetErrorId = useId();
   const maxTurns = preferences.maxTurns ?? DEFAULT_MAX_TURNS;
@@ -549,10 +559,12 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
         <Row
           label="Think longer"
           htmlFor={thinkId}
+          hintId={thinkHint}
           hint="Ask for deeper reasoning."
           control={
             <Switch
               id={thinkId}
+              aria-describedby={thinkHint}
               checked={preferences.think}
               onChange={(event) => onPreferences({ think: event.target.checked })}
             />
@@ -593,16 +605,19 @@ function ChatsSection({
   archivedFilterDisabled,
 }: SettingsDialogProps) {
   const archivedId = useId();
+  const archivedHint = useId();
   return (
     <Group>
       {onArchivedFilter ? (
         <Row
           label="Show archived chats"
           htmlFor={archivedId}
+          hintId={archivedHint}
           hint="List archived chats in the familiars sidebar so you can open and restore them."
           control={
             <Switch
               id={archivedId}
+              aria-describedby={archivedHint}
               checked={Boolean(archivedFilter)}
               disabled={archivedFilterDisabled}
               onChange={(event) => onArchivedFilter(event.target.checked)}
