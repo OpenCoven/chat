@@ -459,13 +459,6 @@
   text-underline-offset: 0.2em;
 }
 
-.coven-agent-search {
-  width: auto;
-  height: 36px;
-  flex: none;
-  margin: 8px 12px;
-}
-
 /* The header's last-activity caption sits after the name and yields to it. */
 .coven-chat .coven-thread-updated {
   flex: none;
@@ -1349,16 +1342,6 @@
   }
 }
 
-/* Calm surfaces and consistent controls across the desktop shell. */
-
-.coven-search-results {
-  display: block;
-  padding: 0 16px 8px;
-  color: var(--text-muted);
-  font-size: var(--type-caption);
-  font-variant-numeric: tabular-nums;
-}
-
 @media (pointer: coarse) {
   .coven-chat :is(.fr-btn, .fr-icon-btn) {
     min-width: 44px;
@@ -1482,27 +1465,6 @@
   opacity: 0;
 }
 
-/* Search: folded, only its glyph shows, centred over the avatars. */
-.coven-chat:not([data-tier="compact"]) .coven-agent-search {
-  margin-block: 6px 8px;
-  /* The rows' own inset, so the box and the rows share both edges when revealed. */
-  margin-inline: 6px;
-  padding-inline-start: 16px;
-  border-color: transparent;
-  background: transparent;
-  transition:
-    background-color var(--coven-dur-close) ease,
-    border-color var(--coven-dur-close) ease;
-}
-
-/* Folded, a filter left on would hide familiars unseen: its glyph is lit. */
-.fr-sidebar[data-filtered] .coven-agent-search > svg {
-  border-radius: var(--radius-xs);
-  background: var(--selected-bg);
-  box-shadow: 0 0 0 6px var(--selected-bg);
-  color: var(--accent-presence);
-}
-
 /*
  * High contrast modes drop shadows and replace fills, which is all the chosen
  * ring, the marks and the lit search glyph are. Borders and outlines survive.
@@ -1581,14 +1543,6 @@
   transition:
     opacity 240ms ease calc(40ms + var(--coven-row, 0) * 16ms),
     transform 320ms var(--coven-ease-out) calc(40ms + var(--coven-row, 0) * 16ms);
-}
-
-/* Revealed, the rows and search box take their surfaces back. */
-.coven-chat:not([data-tier="compact"]) .fr-sidebar:is([data-peek], :has(:focus-visible))
-  .coven-agent-search,
-.coven-chat:not([data-tier="compact"])[data-sidebar="open"] .fr-sidebar .coven-agent-search {
-  border-color: var(--border-control);
-  background: var(--bg-base);
 }
 
 /* Layers 2 and 3, wide tier: details on the left, the chat card in front. */

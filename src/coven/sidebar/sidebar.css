@@ -118,6 +118,51 @@
   box-shadow: 0 0 0 2px var(--bg-panel);
 }
 
+/* ------------------------------------------------------------------- search */
+
+.coven-agent-search {
+  flex: none;
+  width: auto;
+  height: 36px;
+  margin: 8px 12px;
+}
+
+/* The rows' own inset, so the box and the rows share both edges when revealed. */
+.coven-chat:not([data-tier="compact"]) .coven-agent-search {
+  margin-block: 6px 8px;
+  margin-inline: 6px;
+  padding-inline-start: 16px;
+  border-color: transparent;
+  background: transparent;
+  transition:
+    background-color var(--coven-dur-close) ease,
+    border-color var(--coven-dur-close) ease;
+}
+
+/* Folded, only its glyph shows, centred over the avatars. Revealed, it is a field again. */
+.coven-chat:not([data-tier="compact"]) .fr-sidebar:is([data-peek], :has(:focus-visible))
+  .coven-agent-search,
+.coven-chat:not([data-tier="compact"])[data-sidebar="open"] .fr-sidebar .coven-agent-search {
+  border-color: var(--border-control);
+  background: var(--bg-base);
+}
+
+/* Folded, a filter left on would hide familiars unseen: its glyph is lit. */
+.fr-sidebar[data-filtered] .coven-agent-search > svg {
+  border-radius: var(--radius-xs);
+  background: var(--selected-bg);
+  box-shadow: 0 0 0 6px var(--selected-bg);
+  color: var(--accent-presence);
+}
+
+.coven-search-results {
+  display: block;
+  padding: 0 16px 8px;
+  color: var(--text-muted);
+  font-size: var(--type-caption);
+  font-variant-numeric: tabular-nums;
+}
+
 /* ------------------------------------------------------------------ content */
 
 /*
