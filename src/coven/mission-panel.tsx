@@ -274,6 +274,8 @@ type Tracked = {
   answer: MissionAnswer;
   /** Why Chat can't check it now. Until it can, `answer` may be out of date. */
   unchecked?: string;
+  /** A rejected watch needs a manual retry, unlike a single unsuccessful read. */
+  watchStopped?: boolean;
 };
 
 function viewOf(answer: MissionAnswer): MissionView | undefined {
@@ -373,6 +375,14 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
 
   // All cards in this panel depend on the same selected Coven store.
   const ownerGeneration = useRef(0);
+  // A late submit, cancel or refresh must not start a watch after teardown.
+  // The host replaces any live watch for the same mission, even on a new tab.
+  // Keep this separate from the list effect, which also restarts on retry.
+  useEffect(() => {
+    return () => {
+      ownerGeneration.current += 1;
+    };
+  }, []);
   const pendingReads = useRef(new Set<string>());
   // The saved missions in the host's order. One sent since isn't in it.
   const order = useRef<string[]>([]);
@@ -433,7 +443,15 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
           if (active()) record(missionId, answer);
         })
         .catch((reason: unknown) => {
-          if (active()) setNotice(message(reason));
+          if (!active()) return;
+          const unchecked = message(reason);
+          setTracked((list) =>
+            list.map((item) =>
+              item.missionId === missionId && watching(item.answer)
+                ? { ...item, unchecked, watchStopped: true }
+                : item,
+            ),
+          );
         })
         .finally(() => {
           if (watched.current.get(missionId) === token) watched.current.delete(missionId);
@@ -949,10 +967,11 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
       ) : null}
       {tracked.length ? (
         <ul className="coven-missions-list" aria-label="Missions">
-          {tracked.map(({ missionId, answer, unchecked }) => (
+          {tracked.map(({ missionId, answer, unchecked, watchStopped }) => (
             <MissionCard
               key={missionId}
               answer={answer}
+              watchStopped={watchStopped}
               unchecked={unchecked}
               name={name}
               ready={ready}
@@ -1122,6 +1141,7 @@ function TechnicalDetails({ detail }: { detail: string[] }) {
 
 function MissionCard({
   answer,
+  watchStopped,
   unchecked,
   name,
   ready,
@@ -1131,6 +1151,7 @@ function MissionCard({
   onRemove,
 }: {
   answer: MissionAnswer;
+  watchStopped: boolean | undefined;
   unchecked: string | undefined;
   name: string;
   /** What Coven needs to start a mission, to explain one it couldn't. */
@@ -1174,7 +1195,14 @@ function MissionCard({
     </div>
   );
   if (!view) {
-    const [pill, tone] = KIND_PILL[answer.kind] ?? ['Mission', 'neutral'];
+    const [pill, tone] = watchStopped
+      ? UNCHECKED_PILL
+      : (KIND_PILL[answer.kind] ?? ['Mission', 'neutral']);
+    const detail = watchStopped
+      ? unchecked
+      : answer.kind === 'unreachable'
+        ? answer.message
+        : undefined;
     const text =
       answer.kind === 'unreachable'
         ? 'Chat can’t check this mission with Coven right now. Chat will keep asking.'
@@ -1192,8 +1220,15 @@ function MissionCard({
         <div className="coven-mission-head">
           <StatusPill tone={tone}>{pill}</StatusPill>
         </div>
-        <p className="coven-mission-reason">{text}</p>
-        {answer.kind === 'unreachable' ? <TechnicalDetails detail={[answer.message]} /> : null}
+        {watchStopped ? (
+          <output className="coven-mission-reason">
+            {answer.kind === 'checking' ? 'Coven hasn’t confirmed receipt. ' : ''}
+            Automatic updates stopped. Choose Check again to resume.
+          </output>
+        ) : (
+          <p className="coven-mission-reason">{text}</p>
+        )}
+        {detail !== undefined ? <TechnicalDetails detail={[detail]} /> : null}
         {answer.kind === 'gone' ? (
           removeAction
         ) : (
@@ -1329,7 +1364,10 @@ function MissionCard({
       {stale ? (
         <output className="coven-mission-reason">
           Chat can’t check this mission with Coven right now. It was last seen as “
-          {STATE_LABEL[view.state]}”, which may be out of date. Chat will keep asking.
+          {STATE_LABEL[view.state]}”, which may be out of date.{' '}
+          {watchStopped
+            ? 'Automatic updates stopped. Choose Check again to resume.'
+            : 'Chat will keep asking.'}
         </output>
       ) : stopUnconfirmed ? (
         <output className="coven-mission-reason">
