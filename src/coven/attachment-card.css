@@ -58,6 +58,20 @@
   margin: 0 8px 0 -8px;
 }
 
+/* Allow controls and content to share a short window even with a wrapped filename. */
+.fr-dialog.coven-file-preview {
+  overflow-y: auto;
+}
+
+.fr-dialog.coven-file-preview > * {
+  flex-shrink: 0;
+}
+
+.fr-dialog.coven-file-preview > .coven-peek-body {
+  flex-shrink: 1;
+  min-height: 8em;
+}
+
 /* Keep the original line numbers on each page. */
 .fr-dialog-body.coven-peek-body {
   display: block;
@@ -89,6 +103,36 @@
   color: var(--text-muted);
   text-align: right;
   user-select: none;
+}
+
+.coven-line-jump,
+.coven-line-jump label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--type-small);
+}
+
+.coven-line-jump {
+  flex-wrap: wrap;
+}
+
+.coven-line-jump .fr-input {
+  width: 9ch;
+  min-height: 28px;
+  padding: 3px 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.coven-peek-body li[aria-current] {
+  background: var(--selected-bg);
+  box-shadow: inset 3px 0 var(--accent-presence);
+  scroll-margin-block-start: 3em;
+}
+
+.coven-peek-body li[aria-current]:focus-visible {
+  outline: var(--ring-width) solid var(--ring-focus);
+  outline-offset: calc(-1 * var(--ring-width));
 }
 
 .coven-peek-status {
