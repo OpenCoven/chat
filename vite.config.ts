@@ -4,6 +4,7 @@ import { devPort } from './scripts/dev-port.mjs';
 
 // Vitest shares the transforms without starting the desktop dev server.
 export const sharedConfig = defineConfig({
+  root: import.meta.dirname,
   plugins: [react()],
   preview: {
     host: '127.0.0.1',
