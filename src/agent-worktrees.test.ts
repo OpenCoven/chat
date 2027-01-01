@@ -419,6 +419,17 @@ fi`,
       expect(history([{ ...merged, base: { ref: 'other' } }]).facts.prState).toBe('none');
     }, 30000);
 
+    test('requires an actual GitHub origin before querying live evidence', () => {
+      const { run, git } = setupAudit();
+      git('remote', 'set-url', 'origin', 'https://notgithub.com/example/chat.git');
+      expect(run()).toMatchObject({
+        verdict: 'check',
+        facts: { prState: 'unknown', protected: null },
+      });
+      git('remote', 'set-url', 'origin', 'git@github.com:example/chat.git');
+      expect(run().verdict).toBe('removable');
+    }, 30000);
+
     test('does not call a dangling registration symlink a missing directory', () => {
       const { run, root, dir } = setupAudit();
       renameSync(dir, join(root, 'moved'));

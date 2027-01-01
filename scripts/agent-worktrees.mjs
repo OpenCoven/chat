@@ -365,7 +365,10 @@ function audit({ root = process.cwd(), offline = false, idleDays = 3 } = {}) {
   const primaryPath = primaryCheckout(root, common, entries[0]?.path);
   if (primaryPath && entries[0]) entries[0].path = primaryPath;
   const remote = tryGit(root, ['remote', 'get-url', 'origin']) ?? '';
-  const repo = /github\.com[:/](.+?)(?:\.git)?$/.exec(remote)?.[1] ?? '';
+  const repo =
+    /^(?:https?:\/\/github\.com\/|(?:git@)?github\.com:|ssh:\/\/(?:git@)?github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(
+      remote,
+    )?.[1] ?? '';
   const coordinationText = tryGit(root, [
     'show',
     'refs/remotes/origin/main:docs/project-coordination.md',
