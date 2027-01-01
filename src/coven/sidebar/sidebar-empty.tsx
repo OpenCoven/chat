@@ -59,8 +59,13 @@ export function SidebarEmpty({
           Clear search
         </FamButton>
       ) : reason !== 'archived' && canRefresh ? (
-        // The copy says to refresh; the control to do it is right here.
-        <FamButton size="sm" disabled={refreshBlocked} onClick={onRefresh}>
+        // The copy says to refresh; the control to do it is right here. Disabled
+        // outright it would lose the reader's focus for as long as Coven takes.
+        <FamButton
+          size="sm"
+          aria-disabled={refreshBlocked || undefined}
+          onClick={refreshBlocked ? undefined : onRefresh}
+        >
           {connected ? 'Check for familiars' : 'Check again'}
         </FamButton>
       ) : null}

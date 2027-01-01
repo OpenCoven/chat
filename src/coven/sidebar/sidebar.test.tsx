@@ -317,13 +317,18 @@ describe('the empty list', () => {
     expect(within(sidebar()).getByText('Looking for your familiars…')).toBeInTheDocument();
     expect(sidebar()).not.toHaveTextContent('Connect to your local Coven CLI');
     // The button just pressed must not vanish from under the reader.
-    expect(within(sidebar()).getByRole('button', { name: 'Check again' })).toBeDisabled();
+    expect(within(sidebar()).getByRole('button', { name: 'Check again' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
   });
 
   it('says to connect only once Coven has not answered', () => {
     empty({ connected: false, ready: false });
     expect(sidebar()).toHaveTextContent('Connect to your local Coven CLI to see your familiars.');
-    expect(within(sidebar()).getByRole('button', { name: 'Check again' })).toBeEnabled();
+    expect(within(sidebar()).getByRole('button', { name: 'Check again' })).not.toHaveAttribute(
+      'aria-disabled',
+    );
   });
 });
 

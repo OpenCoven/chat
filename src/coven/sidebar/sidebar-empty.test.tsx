@@ -36,6 +36,16 @@ describe('the empty list', () => {
     expect(onRefresh).toHaveBeenCalledOnce();
   });
 
+  it('keeps its button in reach while Coven is asked, and asks once', () => {
+    const { onRefresh } = show('none', { refreshBlocked: true });
+    const check = screen.getByRole('button', { name: 'Check for familiars' });
+    // A browser takes focus from a control that is disabled outright.
+    expect(check).toBeEnabled();
+    expect(check).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(check);
+    expect(onRefresh).not.toHaveBeenCalled();
+  });
+
   it('clears a search instead of asking Coven again', () => {
     const { onClearSearch, onRefresh } = show('search', { searching: true });
     fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
