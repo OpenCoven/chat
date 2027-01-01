@@ -11,7 +11,7 @@ To make them again, run `e2e/design-review/sidebar.review.ts` with `e2e/design-r
 | Forty familiars | Folded, revealed and pinned, and five folded for comparison | [before](2026-12-31-familiar-sidebar/before-forty.png) | [after](2026-12-31-familiar-sidebar/after-forty.png) |
 | Whole window | Folded, revealed and pinned at 1680x1000 | [before](2026-12-31-familiar-sidebar/before-window.png) | [after](2026-12-31-familiar-sidebar/after-window.png) |
 | Compact, closed | 480x520, dark and light | [before](2026-12-31-familiar-sidebar/before-compact-closed.png) | [after](2026-12-31-familiar-sidebar/after-compact-closed.png) |
-| The app | Folded; opened from the keyboard; pinned after a relaunch; a run that failed | | [app](2026-12-31-familiar-sidebar/app.png) |
+| The app | Folded and pinned; then opened from the keyboard over the details, and after one Escape | | [app](2026-12-31-familiar-sidebar/app.png) |
 
 The look was already on `main`, so the differences are small:
 
@@ -21,4 +21,4 @@ The look was already on `main`, so the differences are small:
 
 The other fixes are in behaviour that a still picture can't show; the tests cover those.
 
-The app sheet is the real desktop app at `8cc2a009`, before the pin's turn was fixed, with Coven 0.5.5, in a scratch home with no network and no model sign-in. That is why its run failed.
+The app sheet is the real desktop app at `bca43233` with Coven 0.5.5, in a scratch home with no network and no model sign-in.
