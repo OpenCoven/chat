@@ -535,3 +535,13 @@ test('moves focus with the inspected control without stealing focus from the dra
   rerender(calls(12));
   expect(draft).toHaveFocus();
 });
+
+test('returns focus to the visible group when a closed row folds under it', () => {
+  const first = { id: 'a', name: 'Read', args: 'first.txt' };
+  const { rerender } = render(<ToolActivity rows={[first]} />);
+  screen.getByRole('button', { name: 'Read tool arguments: Read' }).focus();
+  rerender(<ToolActivity rows={[first, { id: 'b', name: 'Read', args: 'next.txt' }]} />);
+  const group = screen.getByRole('button', { name: /Read 2 files/i });
+  expect(group).toHaveAttribute('aria-expanded', 'false');
+  expect(group).toHaveFocus();
+});

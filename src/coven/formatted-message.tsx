@@ -265,7 +265,16 @@ const ToolRowItem = memo(function ToolRowItem({
       const pending = focus.current;
       if (pending?.call === call && document.activeElement === document.body) {
         focus.current = null;
-        node.querySelectorAll('button')[pending.index]?.focus({ preventScroll: true });
+        // A focused but collapsed call can move under a closed disclosure.
+        // Keep it closed and focus the outermost visible trigger instead.
+        let target: HTMLButtonElement | null | undefined =
+          node.querySelectorAll('button')[pending.index];
+        while (target) {
+          const hidden: Element | null = target.closest('.fr-disclosure-panel[hidden]');
+          if (!hidden) break;
+          target = hidden.parentElement?.querySelector<HTMLButtonElement>(':scope > button');
+        }
+        target?.focus({ preventScroll: true });
       }
       return () => {
         if (!node.contains(document.activeElement)) return;

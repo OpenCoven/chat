@@ -27,3 +27,18 @@ test('keeps keyboard focus on the inspected tool when a reply groups and folds c
   await expect(copy).toBeFocused();
   await page.evaluate(() => window.__covenFixture.finish?.());
 });
+
+test('keeps a focused closed call folded and moves focus to the new summary', async ({ page }) => {
+  await installRuntimeFixture(page, true, 'unused', 1, [
+    { type: 'text_delta', text: '⚒ Read(first.txt)' },
+  ]);
+  await page.goto('/');
+  await page.getByRole('textbox', { name: 'Message Local familiar' }).fill('Inspect');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.getByRole('button', { name: 'Read tool arguments: Read' }).focus();
+  await page.evaluate(() => window.__covenFixture.appendDelta?.('⚒ Read(second.txt)'));
+  const summary = page.getByRole('button', { name: /Read 2 files/i });
+  await expect(summary).toBeFocused();
+  await expect(summary).toHaveAttribute('aria-expanded', 'false');
+  await page.evaluate(() => window.__covenFixture.finish?.());
+});
