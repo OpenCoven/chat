@@ -714,4 +714,161 @@ describe('first-run setup', () => {
     expect(signedOutStep).toHaveTextContent(/Gemini 4 Neon, Gemini 4 Carbon, and Orchestrator/);
     expect(signedOutStep.textContent).not.toContain('one.google.com');
   });
+
+  it('does not start an unused engine install when the Coven check finds an override', async () => {
+    const run = vi.fn(async () => {});
+    await renderWith({
+      ...setupReturning(
+        report({ coven: { ok: false }, engine: { ok: false } }),
+        report({ engine: { ok: false, installed: true, override: true } }),
+      ),
+      run,
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Install Coven' }));
+    });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(step('Coven engine')).toHaveTextContent('COVEN_ENGINE_BIN');
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeEnabled();
+  });
+
+  it('keeps Chat open when a manual check returns after Continue to Chat', async () => {
+    const missing = report({ familiar: { ok: false, count: 0 } });
+    const pending = deferred<SetupReport>();
+    const check = vi.fn().mockResolvedValueOnce(missing).mockReturnValueOnce(pending.promise);
+    await renderWith({ check });
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to Chat' }));
+    const chat = screen.getByText('The chat');
+    await act(async () => pending.resolve(missing));
+    expect(chat).toBeInTheDocument();
+  });
+
+  it('does not launch an install or create a familiar from a report being refreshed', async () => {
+    const missing = report({ engine: { ok: false }, familiar: { ok: false, count: 0 } });
+    const pending = deferred<SetupReport>();
+    const run = vi.fn();
+    const createFamiliar = vi.fn();
+    await renderWith({
+      check: vi.fn().mockResolvedValueOnce(missing).mockReturnValueOnce(pending.promise),
+      run,
+      createFamiliar,
+    });
+    const input = screen.getByRole('textbox', { name: 'Familiar name' });
+    fireEvent.change(input, { target: { value: 'Astra' } });
+    const install = screen.getByRole('button', { name: 'Install the engine' });
+    const create = screen.getByRole('button', { name: 'Create familiar' });
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(install).toBeDisabled();
+    expect(create).toBeDisabled();
+    fireEvent.submit(create.closest('form') as HTMLFormElement);
+    expect(createFamiliar).not.toHaveBeenCalled();
+    await act(async () => pending.resolve(missing));
+    expect(install).toBeEnabled();
+    expect(create).toBeEnabled();
+    expect(input).toHaveValue('Astra');
+  });
+
+  it('keeps creation exclusive until the new familiar has been checked', async () => {
+    const missing = report({
+      familiar: { ok: false, count: 0 },
+      signIn: { ...report().signIn, ok: false, claude: 'signed-out' },
+    });
+    const created = deferred<{ id: string; displayName: string }>();
+    const checked = deferred<SetupReport>();
+    const createFamiliar = vi.fn(() => created.promise);
+    await renderWith({
+      check: vi.fn().mockResolvedValueOnce(missing).mockReturnValueOnce(checked.promise),
+      run: vi.fn(),
+      createFamiliar,
+    });
+    const input = screen.getByRole('textbox', { name: 'Familiar name' });
+    fireEvent.change(input, { target: { value: 'Astra' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create familiar' }));
+    expect(input).toHaveAttribute('readonly');
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Sign in with Claude' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Continue to Chat' })).toBeNull();
+    await act(async () => created.resolve({ id: 'astra', displayName: 'Astra' }));
+    expect(screen.getByRole('button', { name: 'Creating…' })).toBeDisabled();
+    fireEvent.submit(input.closest('form') as HTMLFormElement);
+    expect(createFamiliar).toHaveBeenCalledTimes(1);
+    await act(async () => checked.resolve(report()));
+    expect(screen.getByText('The chat')).toBeInTheDocument();
+  });
+
+  it('lets a failed cancellation be retried without starting another install', async () => {
+    const install = deferred<void>();
+    const run = vi.fn(() => install.promise);
+    const cancel = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Unavailable'))
+      .mockResolvedValue(undefined);
+    await renderWith({
+      ...setupReturning(report({ engine: { ok: false } }), report()),
+      run,
+      cancel,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Install the engine' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('Try Cancel again');
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    const stopping = screen.getByRole('button', { name: 'Stopping…' });
+    expect(stopping).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(stopping);
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(cancel.mock.calls[1]).toEqual(cancel.mock.calls[0]);
+    expect(run).toHaveBeenCalledTimes(1);
+    await act(async () => install.resolve());
+    expect(screen.getByText('The chat')).toBeInTheDocument();
+  });
+
+  it('does not start the engine if Coven finishes as the user cancels', async () => {
+    const install = deferred<void>();
+    const run = vi.fn(() => install.promise);
+    await renderWith({
+      ...setupReturning(
+        report({ coven: { ok: false }, engine: { ok: false } }),
+        report({ engine: { ok: false } }),
+      ),
+      run,
+      cancel: vi.fn(async () => {}),
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Install Coven' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await act(async () => install.resolve());
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Install the engine' })).toBeEnabled();
+  });
+
+  it('describes the submitted name error only until the name is edited', async () => {
+    const reason = 'You already have a familiar with that name. Choose another name.';
+    const createFamiliar = vi
+      .fn()
+      .mockRejectedValueOnce(new Error(reason))
+      .mockResolvedValue({ id: 'ivy', displayName: 'Ivy' });
+    await renderWith({
+      ...setupReturning(report({ familiar: { ok: false, count: 0 } }), report()),
+      createFamiliar,
+    });
+    const input = screen.getByRole('textbox', { name: 'Familiar name' });
+    fireEvent.change(input, { target: { value: 'Astra' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Create familiar' }));
+    });
+    expect(input).toHaveAccessibleDescription(reason);
+    expect(input).not.toHaveAttribute('readonly');
+    fireEvent.change(input, { target: { value: 'Ivy' } });
+    expect(input).not.toHaveAttribute('aria-describedby');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Create familiar' }));
+    });
+    expect(createFamiliar).toHaveBeenLastCalledWith('Ivy');
+    expect(screen.getByText('The chat')).toBeInTheDocument();
+  });
 });

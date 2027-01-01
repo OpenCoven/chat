@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import chatIconUrl from '../../assets/brand/chat-app-icon-rounded.svg';
 import { CopyButton } from '../coven/copy-button';
 import { RuntimeDetails } from '../coven/runtime-details';
@@ -32,6 +32,7 @@ type Run = {
   step: SetupRunStep;
   id: string;
   checking?: boolean;
+  cancellation?: 'pending' | 'failed';
   stage?: 'download' | 'install';
   received?: number;
   total?: number;
@@ -43,8 +44,9 @@ type Runner = {
   run: Run | null;
   failure: { step: SetupRunStep; message: string } | null;
   start: (step: SetupRunStep) => void;
-  stop: () => void;
+  stop: (() => void) | undefined;
   available: boolean;
+  busy: boolean;
 };
 
 /**
@@ -87,10 +89,12 @@ export function Onboarding({
 }) {
   const [phase, setPhase] = useState<Phase>({ kind: 'checking' });
   const [rechecking, setRechecking] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [run, setRun] = useState<Run | null>(null);
   const [failure, setFailure] = useState<Runner['failure']>(null);
   const latest = useRef(0);
   const running = useRef(false);
+  const stopRequested = useRef<string | null>(null);
   const check = useCallback(async (): Promise<SetupReport | null> => {
     const id = ++latest.current;
     setRechecking(true);
@@ -143,8 +147,15 @@ export function Onboarding({
         // step may start automatically, without another user action.
         setRun({ step: current, id, checking: true });
         const report = await check();
-        // Installing Coven continues straight on to its engine.
-        if (current === 'install_coven' && report?.coven.ok && !report.engine.ok) {
+        // The installer may finish successfully just as Cancel is pressed.
+        // Check what landed, but never start another step after that request.
+        if (
+          current === 'install_coven' &&
+          stopRequested.current !== id &&
+          report?.coven.ok &&
+          !report.engine.ok &&
+          !report.engine.override
+        ) {
           next = 'install_engine';
         }
       }
@@ -157,10 +168,21 @@ export function Onboarding({
     run,
     failure,
     start: (step) => void start(step),
-    stop: () => {
-      if (run && setup.cancel) void setup.cancel(run.id).catch(() => undefined);
-    },
+    stop: setup.cancel
+      ? () => {
+          if (!run || run.cancellation === 'pending' || !setup.cancel) return;
+          const update = (cancellation: NonNullable<Run['cancellation']>) => {
+            setRun((value) =>
+              value?.id === run.id && !value.checking ? { ...value, cancellation } : value,
+            );
+          };
+          stopRequested.current = run.id;
+          update('pending');
+          void setup.cancel(run.id).catch(() => update('failed'));
+        }
+      : undefined,
     available: Boolean(setup.run),
+    busy: rechecking || creating || run !== null,
   };
 
   if (phase.kind === 'chat') return children;
@@ -202,9 +224,12 @@ export function Onboarding({
                 <SignInStep report={phase.report} runner={runner} place={place(2)} />
                 <FamiliarStep
                   report={phase.report}
-                  setup={setup}
+                  create={setup.createFamiliar}
+                  creating={creating}
+                  setCreating={setCreating}
+                  busy={runner.busy}
                   place={place(3)}
-                  onCreated={() => void check()}
+                  onCreated={check}
                 />
               </>
             )}
@@ -214,7 +239,7 @@ export function Onboarding({
           <footer className="coven-onboarding-actions">
             <FamButton
               variant={onlyCheck ? 'primary' : 'secondary'}
-              disabled={run !== null}
+              disabled={creating || run !== null}
               aria-disabled={rechecking || undefined}
               onClick={() => {
                 // Native disabling drops keyboard focus during a manual recheck.
@@ -223,8 +248,18 @@ export function Onboarding({
             >
               {rechecking ? 'Checking…' : 'Check again'}
             </FamButton>
-            {run === null && (phase.kind === 'failed' || chatReachable(phase.report)) ? (
-              <FamButton onClick={() => setPhase({ kind: 'chat' })}>Continue to Chat</FamButton>
+            {!creating &&
+            run === null &&
+            (phase.kind === 'failed' || chatReachable(phase.report)) ? (
+              <FamButton
+                onClick={() => {
+                  // A manual check may still be pending. It must never unmount an open chat.
+                  latest.current++;
+                  setPhase({ kind: 'chat' });
+                }}
+              >
+                Continue to Chat
+              </FamButton>
             ) : null}
           </footer>
         )}
@@ -345,9 +380,20 @@ function RunControls({
             <output className="coven-onboarding-run-status">{describe(active)}</output>
           </>
         )}
-        <FamButton size="sm" onClick={runner.stop}>
-          Cancel
-        </FamButton>
+        {runner.stop ? (
+          <FamButton
+            size="sm"
+            aria-disabled={active.cancellation === 'pending' || undefined}
+            onClick={runner.stop}
+          >
+            {active.cancellation === 'pending' ? 'Stopping…' : 'Cancel'}
+          </FamButton>
+        ) : null}
+        {active.cancellation === 'failed' ? (
+          <p className="coven-onboarding-failure" role="alert">
+            Chat could not stop this step. Try Cancel again or wait for it to finish.
+          </p>
+        ) : null}
         {active.link ? (
           <div className="coven-onboarding-link">
             <p>If your browser did not open, copy this link into it:</p>
@@ -368,7 +414,7 @@ function RunControls({
       ) : null}
       <FamButton
         variant={lead ? 'primary' : 'secondary'}
-        disabled={runner.run !== null}
+        disabled={runner.busy}
         onClick={() => runner.start(step)}
       >
         {failure ? 'Try again' : label}
@@ -686,18 +732,24 @@ function SignInStep({ report, runner, place }: StepProps) {
 
 function FamiliarStep({
   report,
-  setup,
+  create,
+  creating,
+  setCreating,
+  busy,
   place,
   onCreated,
 }: {
   report: SetupReport;
-  setup: Setup;
+  create: Setup['createFamiliar'];
+  creating: boolean;
+  setCreating: (creating: boolean) => void;
+  busy: boolean;
   place: Place;
-  onCreated: () => void;
+  onCreated: () => Promise<SetupReport | null>;
 }) {
   const { count, ok } = report.familiar;
+  const failureId = useId();
   const [name, setName] = useState('');
-  const [creating, setCreating] = useState(false);
   const [failure, setFailure] = useState('');
   if (ok) {
     return (
@@ -706,7 +758,7 @@ function FamiliarStep({
       </Step>
     );
   }
-  if (!setup.createFamiliar || !report.coven.ok) {
+  if (!create || !report.coven.ok) {
     return (
       <Step title="A familiar" place={place}>
         <p>
@@ -717,7 +769,6 @@ function FamiliarStep({
       </Step>
     );
   }
-  const create = setup.createFamiliar;
   return (
     <Step title="A familiar" place={place}>
       <p>A familiar is who you chat with. Give your first one a name.</p>
@@ -725,7 +776,7 @@ function FamiliarStep({
         className="coven-onboarding-familiar"
         onSubmit={(event) => {
           event.preventDefault();
-          if (creating) return;
+          if (busy || !name.trim()) return;
           setCreating(true);
           setFailure('');
           create(name)
@@ -740,23 +791,28 @@ function FamiliarStep({
       >
         <TextInput
           aria-label="Familiar name"
+          aria-describedby={failure ? failureId : undefined}
+          readOnly={creating}
           autoComplete="off"
           maxLength={64}
           placeholder="Astra"
           value={name}
-          onChange={(event) => setName(event.target.value)}
+          onChange={(event) => {
+            setName(event.target.value);
+            setFailure('');
+          }}
         />
         <FamButton
           variant={place.next ? 'primary' : 'secondary'}
           type="submit"
           busy={creating}
-          disabled={creating || !name.trim()}
+          disabled={busy || !name.trim()}
         >
           {creating ? 'Creating…' : 'Create familiar'}
         </FamButton>
       </form>
       {failure ? (
-        <p className="coven-onboarding-failure" role="alert">
+        <p className="coven-onboarding-failure" id={failureId} role="alert">
           {failure}
         </p>
       ) : null}
