@@ -497,6 +497,27 @@ describe('release smoke test', () => {
       expect(failures).toContain(`Signature ${dmg}.sig matches no updater artifact.`);
     });
 
+    it('checks the full release URL even when the download suffix and digest match', () => {
+      const { dir, names, manifest } = updaterRelease();
+      const key = 'windows-x86_64-msi';
+      const entry = manifest.platforms[key];
+      if (!entry) throw new Error('Missing MSI fixture');
+      for (const base of [
+        'https://github.com/Other/chat',
+        'https://mirror.example/OpenCoven/chat',
+        'http://github.com/OpenCoven/chat',
+      ]) {
+        const url = entry.url.replace('https://github.com/OpenCoven/chat', base);
+        rewrite(dir, names, {
+          ...manifest,
+          platforms: { ...manifest.platforms, [key]: { ...entry, url } },
+        });
+        expect(smoke(dir, { root: withUpdater(), tag: TAG, updater: 'on' }).failures).toEqual([
+          `latest.json ${key} does not point at Coven.Chat_${VERSION}_x64_en-US.msi in this release.`,
+        ]);
+      }
+    });
+
     it('fails a feed that omits a platform, points elsewhere or carries another signature', () => {
       const { dir, names, manifest } = updaterRelease();
       const exe = `Coven.Chat_${VERSION}_x64-setup.exe`;

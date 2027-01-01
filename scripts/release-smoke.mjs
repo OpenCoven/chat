@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { UPDATER_ENDPOINT } from './verify-package.mjs';
 
 export const PRODUCT_NAME = 'Coven Chat';
 export const IDENTIFIER = 'ai.opencoven.chat';
@@ -267,8 +268,12 @@ export function smokeTestRelease({
             continue;
           }
           platforms.push(key);
-          const path = `/${tag ?? `v${version}`}/${encodeURIComponent(name)}`;
-          if (typeof entry.url !== 'string' || !entry.url.endsWith(`/releases/download${path}`))
+          // The versioned release sits beside the app's fixed updater pointer.
+          const expectedUrl = new URL(
+            `../${tag ?? `v${version}`}/${encodeURIComponent(name)}`,
+            UPDATER_ENDPOINT,
+          ).href;
+          if (entry.url !== expectedUrl)
             fail(`${UPDATER_MANIFEST} ${key} does not point at ${name} in this release.`);
           if (signature !== undefined && entry.signature !== signature)
             fail(`${UPDATER_MANIFEST} ${key} signature differs from ${name}.sig.`);
