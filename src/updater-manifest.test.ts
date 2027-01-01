@@ -42,3 +42,22 @@ it.each(['01.2.3', '1.2', '1.2.3-01', '1.2.3+build'])(
     expect(() => buildUpdaterManifest(stage(version))).toThrow(/version/i);
   },
 );
+
+it.each([
+  'chat',
+  'owner/../chat',
+  'https://github.com/OpenCoven/chat',
+  'owner/chat#readme',
+  'owner/chat?tab=code',
+  'owner/..',
+])('refuses a repository that breaks download paths (%s)', (repo) => {
+  expect(() => buildUpdaterManifest({ ...stage(), repo })).toThrow(/owner\/name/);
+});
+
+it('supports forks with punctuation in the project name', () => {
+  const { platforms } = buildUpdaterManifest({ ...stage(), repo: 'my-team/chat_desktop.test' });
+  for (const { url } of Object.values(platforms))
+    expect(url).toMatch(
+      /^https:\/\/github\.com\/my-team\/chat_desktop\.test\/releases\/download\/v1\.2\.3\//,
+    );
+});

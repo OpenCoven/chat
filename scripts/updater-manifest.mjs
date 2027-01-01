@@ -23,6 +23,8 @@ export function buildUpdaterManifest({ releaseDir, version, tag, repo, notes, pu
   if (!match || match[4]?.split('.').some((part) => /^0\d+$/.test(part)))
     throw new Error('Updater version must be a release version such as 1.2.3 or 1.2.3-rc.1.');
   if (tag !== `v${version}`) throw new Error(`Updater tag must be v${version}.`);
+  if (typeof repo !== 'string' || !/^[A-Za-z0-9_-]+\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/.test(repo))
+    throw new Error('Updater repository must be owner/name, for example OpenCoven/chat.');
   const base = `https://github.com/${repo}/releases/download/${tag}`;
   const platforms = {};
   for (const [name, keys] of expectedUpdaterArtifacts(version)) {
