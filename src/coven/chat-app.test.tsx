@@ -2674,6 +2674,18 @@ describe('phone run synchronization', () => {
     expect(screen.getByRole('textbox')).toHaveValue('pending desktop request');
   });
 
+  it('keeps history recoverable when archive also fails', async () => {
+    const api = runtime();
+    vi.mocked(api.readSession).mockRejectedValueOnce(new Error('History offline'));
+    vi.mocked(api.changeChatLifecycle).mockRejectedValueOnce(new Error('Archive refused'));
+    await ready(api);
+    click('Archive');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Archive refused'));
+    click('Reload chat');
+    await waitFor(() => expect(api.readSession).toHaveBeenCalledTimes(2));
+    expect(api.readSession).toHaveBeenLastCalledWith(first.id);
+  });
+
   it('keeps Reload chat off a phone listing failure', async () => {
     const api = runtime();
     const finish = await readyForSync(api);

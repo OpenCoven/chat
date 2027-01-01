@@ -1423,7 +1423,7 @@ export function ChatApp({
     lifecyclePending.current = operation;
     setChangingLifecycle(true);
     const life = lifetime.current;
-    ++readId.current;
+    const request = ++readId.current;
     setError('');
     try {
       await runtime.changeChatLifecycle(current.sessionId, next);
@@ -1492,7 +1492,16 @@ export function ChatApp({
       }
       navigate(selected);
     } catch (failure) {
-      if (lifetime.current === life) setError(errorText(failure));
+      if (lifetime.current !== life || navigationRef.current.sessionId !== current.sessionId)
+        return;
+      const reason = errorText(failure);
+      // A refused change leaves the same unread history in place. Do not
+      // resurrect its recovery action if a newer read has taken ownership.
+      if (request === readId.current && typeof notice !== 'string' && 'history' in notice) {
+        setError({ history: `${reason}\nChat history is still unavailable.` });
+      } else if (request === readId.current) {
+        setError(reason);
+      }
     } finally {
       if (lifecyclePending.current === operation) lifecyclePending.current = null;
       if (lifetime.current === life) setChangingLifecycle(false);
