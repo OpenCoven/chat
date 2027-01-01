@@ -1,12 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Icon } from '../design/minimal-icons';
+import { type CSSProperties, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Dialog, DialogFooter, DialogHeader } from '../design/dialog';
+import { cx, FamButton, FamIconButton, RowButton } from '../design/familiars-ui';
 import { formatAttachmentSize } from './attachments';
 import { CopyButton } from './copy-button';
 import { closeModal, openModal } from './modal';
 import './attachment-card.css';
-
-/** How many leading lines the card's miniature page draws. */
-const THUMB_LINES = 18;
 
 /** The file's extension as a short badge ("TS", "JSON"), or "TXT" when it has none. */
 export function attachmentBadge(name: string): string {
@@ -15,9 +13,18 @@ export function attachmentBadge(name: string): string {
   return (ext || 'txt').slice(0, 4).toUpperCase();
 }
 
+const PAGE_SIZE = 500;
+
+function previewLines(text: string) {
+  if (!text) return [];
+  const lines = text.split(/\r\n|[\r\n]/);
+  if (lines.at(-1) === '') lines.pop();
+  return lines;
+}
+
 /** "84 lines": what a reader opening the file is in for. */
 export function lineCount(text: string): string {
-  const lines = text === '' ? 0 : text.replace(/\n$/, '').split('\n').length;
+  const lines = previewLines(text).length;
   return `${lines} ${lines === 1 ? 'line' : 'lines'}`;
 }
 
@@ -30,70 +37,57 @@ export type AttachmentCardProps = Readonly<{
 }>;
 
 /**
- * One attached file as a small card: a miniature of its first lines on a
- * paper tile, its type, size and length. The card opens a Quick Look
- * sheet with the whole file (click, or Space while focused, as in Finder).
+ * One attached file as a small card: its type, name, size and length. The card
+ * opens a sheet with the whole file (click, or Space while focused, as in Finder).
  */
 export function AttachmentCard({ name, size, text, onRead, onRemove }: AttachmentCardProps) {
   const [peek, setPeek] = useState<{ read?: (() => Promise<string>) | undefined } | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
-  const badge = attachmentBadge(name);
-  const thumb = useMemo(
-    () => (text === undefined ? undefined : text.split('\n').slice(0, THUMB_LINES).join('\n')),
-    [text],
+  const meta = useMemo(
+    () =>
+      text === undefined
+        ? formatAttachmentSize(size)
+        : `${formatAttachmentSize(size)} · ${lineCount(text)}`,
+    [size, text],
   );
-  const meta = [formatAttachmentSize(size), text === undefined ? null : lineCount(text)]
-    .filter(Boolean)
-    .join(' · ');
-  const face = (
-    <>
-      <span className="coven-attachment-paper" aria-hidden="true">
-        {thumb ? (
-          <pre className="coven-attachment-thumb">{thumb}</pre>
-        ) : (
-          <span className="coven-attachment-glyph">
-            <Icon name="file-text" size={16} />
-          </span>
-        )}
-        <span className="coven-attachment-badge">{badge}</span>
-      </span>
-      <span className="coven-attachment-copy">
-        <span className="coven-attachment-name" title={name}>
-          {name}
-        </span>
-        <span className="coven-attachment-meta">{meta}</span>
-      </span>
-    </>
-  );
+  const metaId = useId();
   return (
-    <span className="coven-attachment-card" data-preview={true}>
-      <button
+    <span className="fr-card coven-attachment-card" data-preview={true}>
+      <RowButton
         ref={opener}
-        type="button"
         className="coven-attachment-face"
         aria-label={`Preview ${name}`}
+        aria-describedby={metaId}
         aria-haspopup="dialog"
         aria-keyshortcuts="Space"
         title="Preview (Space)"
         onClick={() => setPeek({ read: onRead })}
       >
-        {face}
-      </button>
+        <span className="coven-attachment-badge" aria-hidden="true">
+          {attachmentBadge(name)}
+        </span>
+        <span className="coven-attachment-copy">
+          <span className="coven-attachment-name" title={name}>
+            {name}
+          </span>
+          <span id={metaId} className="coven-attachment-meta">
+            {meta}
+          </span>
+        </span>
+      </RowButton>
       {onRemove ? (
-        <button
-          type="button"
-          className="coven-attachment-remove"
-          aria-label={`Remove ${name}`}
+        <FamIconButton
+          icon="x"
+          size="xs"
+          label={`Remove ${name}`}
           title="Remove"
+          className="coven-attachment-remove"
           onClick={onRemove}
-        >
-          <Icon name="x" size={11} />
-        </button>
+        />
       ) : null}
       {peek ? (
         <AttachmentPeek
           name={name}
-          badge={badge}
           meta={meta}
           initialText={text}
           read={peek.read}
@@ -110,7 +104,6 @@ export function AttachmentCard({ name, size, text, onRead, onRemove }: Attachmen
 
 function AttachmentPeek({
   name,
-  badge,
   meta,
   initialText,
   read,
@@ -118,30 +111,36 @@ function AttachmentPeek({
   onClose,
 }: Readonly<{
   name: string;
-  badge: string;
   meta: string;
   initialText: string | undefined;
   read: (() => Promise<string>) | undefined;
   onRemove?: (() => void) | undefined;
   onClose: () => void;
 }>) {
+  const titleId = useId();
+  const descriptionId = useId();
   const [text, setText] = useState(initialText);
+  const [request, setRequest] = useState(() => ({ read }));
   const [failed, setFailed] = useState(initialText === undefined && !read);
   useEffect(() => {
-    if (initialText !== undefined || !read) return;
+    const load = request.read;
+    if (initialText !== undefined || !load) return;
     let open = true;
-    read().then(
-      (contents) => {
-        if (open) setText(contents);
-      },
-      () => {
-        if (open) setFailed(true);
-      },
-    );
+    Promise.resolve()
+      .then(() => (open ? load() : undefined))
+      .then(
+        (contents) => {
+          if (open) setText(contents);
+        },
+        () => {
+          if (open) setFailed(true);
+        },
+      );
     return () => {
       open = false;
     };
-  }, [initialText, read]);
+  }, [initialText, request]);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const node = dialog.current;
@@ -150,64 +149,132 @@ function AttachmentPeek({
       if (node) closeModal(node);
     };
   }, []);
-  const lines = text?.replace(/\n$/, '').split('\n');
+  const lines = useMemo(() => (text === undefined ? undefined : previewLines(text)), [text]);
+  const body = useRef<HTMLElement>(null);
+  const [offset, setOffset] = useState(0);
+  const total = lines?.length ?? 0;
+  const end = Math.min(total, offset + PAGE_SIZE);
+  function changePage(start: number) {
+    setOffset(start);
+    if (body.current) {
+      body.current.scrollTop = 0;
+      body.current.focus({ preventScroll: true });
+    }
+  }
   return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: a click on the backdrop closes; Escape is the keyboard path, handled by the native dialog.
-    <dialog
+    // A click on the backdrop closes; Escape is the keyboard path, handled by the native dialog.
+    <Dialog
       ref={dialog}
-      className="coven-peek"
-      aria-labelledby="coven-peek-title"
+      size="lg"
+      aria-labelledby={titleId}
+      aria-describedby={descriptionId}
       onClose={onClose}
       onClick={(event) => {
         // A click on the backdrop lands on the dialog itself.
         if (event.target === event.currentTarget) closeModal(event.currentTarget);
       }}
     >
-      <header className="coven-peek-head">
-        <span className="coven-attachment-badge coven-peek-badge">{badge}</span>
-        <span className="coven-peek-title-wrap">
-          <h2 id="coven-peek-title" className="coven-peek-title">
-            {name}
-          </h2>
-          <span className="coven-peek-meta">{meta}</span>
-        </span>
-        {text !== undefined && <CopyButton text={text} label={`Copy ${name}`} />}
-        {onRemove ? (
-          <button
-            type="button"
-            className="fr-btn fr-btn--secondary coven-peek-remove"
-            onClick={() => {
-              if (dialog.current) closeModal(dialog.current);
-              onRemove();
-            }}
+      <DialogHeader
+        divided
+        title={name}
+        titleId={titleId}
+        descriptionId={descriptionId}
+        description={
+          initialText === undefined && text !== undefined ? `${meta} · ${lineCount(text)}` : meta
+        }
+        actions={
+          <>
+            {text && <CopyButton text={text} label={`Copy ${name}`} />}
+            {onRemove ? (
+              <FamButton
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  if (dialog.current) closeModal(dialog.current);
+                  onRemove();
+                }}
+              >
+                Remove
+              </FamButton>
+            ) : null}
+          </>
+        }
+        closeLabel="Close preview"
+        closeRef={closeButton}
+        onClose={() => dialog.current && closeModal(dialog.current)}
+      />
+      <section
+        ref={body}
+        aria-label="File contents"
+        className={cx('fr-dialog-body', lines && 'coven-peek-body')}
+        tabIndex={total ? 0 : undefined}
+      >
+        {lines?.length === 0 ? (
+          <output className="coven-peek-status">This file is empty.</output>
+        ) : lines ? (
+          // The gutter is as wide as the last line's number.
+          <ol
+            start={offset + 1}
+            style={
+              { '--peek-start': offset, '--peek-digits': String(total).length } as CSSProperties
+            }
           >
-            Remove
-          </button>
-        ) : null}
-        <button
-          type="button"
-          className="coven-peek-close"
-          aria-label="Close preview"
-          onClick={() => dialog.current && closeModal(dialog.current)}
+            {lines.slice(offset, end).map((line, index) => (
+              // Lines are positional; the file does not change while shown.
+              // biome-ignore lint/suspicious/noArrayIndexKey: positional lines
+              <li key={index}>{line || ' '}</li>
+            ))}
+          </ol>
+        ) : (
+          <>
+            <output className="coven-peek-status">
+              {failed
+                ? 'The saved copy isn’t available. Close this preview and attach the original file again in an active chat.'
+                : 'Opening the saved copy…'}
+            </output>
+            {failed && read && (
+              <FamButton
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  closeButton.current?.focus({ preventScroll: true });
+                  setFailed(false);
+                  setRequest({ read });
+                }}
+              >
+                Retry preview
+              </FamButton>
+            )}
+          </>
+        )}
+      </section>
+      {total > PAGE_SIZE && (
+        <DialogFooter
+          divided
+          note={
+            <output>
+              Lines {offset + 1}–{end} of {total}
+            </output>
+          }
         >
-          <Icon name="x" size={14} />
-        </button>
-      </header>
-      {lines ? (
-        <ol className="coven-peek-body">
-          {lines.map((line, index) => (
-            // Lines are positional; the file does not change while shown.
-            // biome-ignore lint/suspicious/noArrayIndexKey: positional lines
-            <li key={index}>{line || ' '}</li>
-          ))}
-        </ol>
-      ) : (
-        <output className="coven-peek-status">
-          {failed
-            ? 'The saved copy isn’t available. Close this preview and attach the original file again in an active chat.'
-            : 'Opening the saved copy…'}
-        </output>
+          <FamButton
+            variant="ghost"
+            size="sm"
+            disabled={offset === 0}
+            onClick={() => changePage(offset - PAGE_SIZE)}
+          >
+            Previous
+          </FamButton>
+          <FamButton
+            variant="ghost"
+            size="sm"
+            disabled={end === total}
+            onClick={() => changePage(end)}
+          >
+            Next
+          </FamButton>
+        </DialogFooter>
       )}
-    </dialog>
+    </Dialog>
   );
 }

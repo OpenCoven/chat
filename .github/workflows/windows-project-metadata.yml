@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'src-tauri/src/familiar_projects*.rs'
+      - 'src-tauri/src/coven_install.rs'
       - '.github/workflows/windows-project-metadata.yml'
   workflow_dispatch:
 
@@ -27,9 +28,17 @@ jobs:
         run: |
           cargo test --manifest-path src-tauri/Cargo.toml --locked --lib familiar_projects -- --test-threads=1 2>&1 | Tee-Object -FilePath windows-metadata-tests.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test setup while another program holds its files
+        shell: pwsh
+        run: |
+          cargo test --manifest-path src-tauri/Cargo.toml --locked --lib coven_install -- --test-threads=1 2>&1 | Tee-Object -FilePath windows-setup-tests.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path windows-setup-tests.log -Pattern 'windows_setup_waits_for_a_program_using_the_files ... ok' -SimpleMatch)) { throw 'The held-file test did not run.' }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: windows-project-metadata-${{ github.sha }}
-          path: windows-metadata-tests.log
+          path: |
+            windows-metadata-tests.log
+            windows-setup-tests.log
           if-no-files-found: error

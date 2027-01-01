@@ -66,8 +66,11 @@ test('folds a long mission error into one card that wraps inside the panel and k
           familiarId: String(args?.familiarId ?? ''),
           rootId: `familiar:${'a'.repeat(32)}`,
           revisionId: `familiar-revision:${'a'.repeat(32)}:1`,
-          envelopeId: 'r0-read.1',
+          envelopeId: 'r0-read.2',
           envelopeDigest: 'b'.repeat(64),
+          claudeNeeded: '2.1.305',
+          claudeFound: '2.1.305',
+          claudeInstall: 'claude install 2.1.305',
         };
       }
       return invoke(command, args);
@@ -589,7 +592,7 @@ test('sends actual attachment bytes and retains them after cancellation', async 
     attachments: [{ name: 'context.md', bytes: Array.from(Buffer.from('Actual context bytes.')) }],
   });
   await page.getByRole('button', { name: 'Stop run', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('cancelled');
+  await expect(page.getByRole('alert')).toContainText('You stopped this run.');
   await expect(page.getByRole('region', { name: 'Message composer' })).toContainText('context.md');
   await expect(page.getByRole('region', { name: 'Message composer' })).toContainText('21 bytes');
   await page.getByRole('button', { name: 'Remove context.md' }).click();
@@ -768,7 +771,7 @@ test('cancellation retains the submitted draft instead of pretending success', a
   await composer.fill('Keep this draft after cancellation');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await page.getByRole('button', { name: 'Stop run', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('cancelled');
+  await expect(page.getByRole('alert')).toContainText('You stopped this run.');
   await expect(composer).toHaveValue('Keep this draft after cancellation');
   expect(await page.evaluate(() => window.__covenFixture.calls)).toContain('coven_runtime_cancel');
 });
@@ -1075,7 +1078,7 @@ test('keeps cancellation available after switching to another familiar', async (
     .locator('.coven-agent-face')
     .click();
   await expect(composer).toHaveValue('Keep the running familiar draft');
-  await expect(page.getByRole('alert')).toContainText('cancelled');
+  await expect(page.getByRole('alert')).toContainText('You stopped this run.');
   expect(await page.evaluate(() => window.__covenFixture.calls)).toContain('coven_runtime_cancel');
   expect(
     await page.evaluate(() => ({
@@ -1099,7 +1102,7 @@ test.describe('empty transcript states', () => {
     ).toBeVisible();
     // Top bar, transcript and inspector must agree. Each of these used to read
     // "Coven" -- a portrait and a name for a familiar that does not exist.
-    await expect(page.locator('.fr-thread-empty-title')).toHaveText('No familiar selected');
+    await expect(page.locator('.fr-thread-empty-title')).toHaveText('Coven isn’t connected');
     await expect(page.getByRole('button', { name: 'No familiar selected' })).toBeDisabled();
     await expect(page.locator('.fr-inspector-kind')).toHaveText('No familiar selected');
     await expect(page.locator('.fr-inspector-name')).toHaveText('Coven CLI');
@@ -1111,6 +1114,17 @@ test.describe('empty transcript states', () => {
     );
   });
 
+  test('keeps Check again whole above the composer in the smallest window', async ({ page }) => {
+    await page.setViewportSize({ width: 480, height: 520 });
+    await installRuntimeFixture(page, false, undefined, 1, undefined, false, true);
+    await page.goto('/');
+    const again = page.getByRole('main').getByRole('button', { name: 'Check again' });
+    await expect(again).toBeVisible();
+    const button = await again.boundingBox();
+    const composer = await page.locator('.fr-composer-wrap').boundingBox();
+    expect(button && composer && button.y + button.height <= composer.y).toBe(true);
+  });
+
   test('asks for a selection when the runtime is healthy and nothing is chosen', async ({
     page,
   }) => {
@@ -1119,7 +1133,9 @@ test.describe('empty transcript states', () => {
     // With no familiars at all there is nothing to select, so the copy says
     // to configure one rather than pointing at an empty list.
     await expect(
-      page.getByText('No familiars are configured in Coven yet. Configure one, then refresh.'),
+      page.getByText(
+        'No familiars are configured in Coven yet. Reopen Chat to create one in setup, or create one in Coven and choose Check for familiars.',
+      ),
     ).toBeVisible();
     await expect(page.getByText(/Select a familiar from the sidebar/)).toHaveCount(0);
     // The regression this guards: `ready` is false here because nothing is
@@ -1185,12 +1201,12 @@ test('a new install opens on first-run setup, which names each missing step', as
   await expect(
     page.getByRole('region', { name: 'Coven engine' }).getByText('Install Coven first.'),
   ).toBeVisible();
-  // Claude Code is not installed in this fixture, so setup names its installer.
+  // Not its turn yet. Claude Code's installer waits, since ChatGPT may need no terminal.
+  const signIn = page.getByRole('region', { name: 'Model sign-in' });
   await expect(
-    page
-      .getByRole('region', { name: 'Model sign-in' })
-      .getByText('curl -fsSL https://claude.ai/install.sh | bash'),
+    signIn.getByText('Sign in with Claude or ChatGPT once the engine is ready.'),
   ).toBeVisible();
+  await expect(signIn.getByText(/install\.sh/)).toHaveCount(0);
   // Without Coven there is nothing to continue to, and the chat is not mounted.
   await expect(page.getByRole('button', { name: 'Continue to Chat' })).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveCount(0);
@@ -1260,7 +1276,13 @@ test('setup disclosures line their text up with the label, and the setup copy bu
   await installRuntimeFixture(page, false, undefined, 1, undefined, false, true);
   await page.goto('/');
   const trigger = page.getByRole('button', { name: 'Coven setup required' });
-  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  // The setup card below says what to do, so the raw text starts folded (#799).
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await trigger.click();
+  // The chevron turns as it opens; measure it once it is still.
+  await trigger.evaluate((node) =>
+    Promise.all(node.getAnimations({ subtree: true }).map((animation) => animation.finished)),
+  );
   const label = await box(trigger.locator('.fr-disclosure-label'));
   const chevron = await box(trigger.locator('.fr-disclosure-chevron'));
   const status = await box(page.locator('.coven-connection output.coven-status'));
@@ -1289,7 +1311,9 @@ test('the chat still names the missing CLI when Coven goes away after setup', as
   await installRuntimeFixture(page, false, undefined, 1, undefined, false, true);
   await page.goto('/');
   await expect(page.locator('.fr-shell')).toBeVisible();
-  await expect(page.getByText(/Coven CLI is not installed/)).toBeVisible();
+  // Said once, by the card; the raw text is folded above it (#799).
+  await expect(page.getByText(/Coven CLI is not installed/)).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Check again', exact: true })).toHaveCount(1);
   // The empty transcript names the exact command, with a copy control.
   const step = page.getByRole('region', { name: 'Install the Coven CLI' });
   await expect(step.getByText('npm install -g @opencoven/cli')).toBeVisible();
@@ -1329,7 +1353,7 @@ test('renders native PNG avatars in the familiar list, conversation, and inspect
   }
 });
 
-test('reveals familiar card details on hover and keyboard focus without moving their names', async ({
+test('lists familiars as steady rows, and reveals the portrait’s details without moving its name', async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -1339,31 +1363,22 @@ test('reveals familiar card details on hover and keyboard focus without moving t
   await page.getByRole('button', { name: 'Add context', exact: true }).click();
   const search = page.getByRole('combobox', { name: 'Search familiars and workspaces' });
   const first = page.getByRole('option', { name: 'Local familiar fixture-familiar', exact: true });
-  const details = first.locator('.familiar-portrait-panel');
-  const caption = first.locator('.familiar-portrait-name');
-  await expect(caption).toHaveText('Local familiar');
   await expect(first.locator('img')).toBeVisible();
-  await expect(details).toHaveCSS('opacity', '0');
-  const rest = await caption.boundingBox();
-  await first.hover();
-  await expect(details).toHaveCSS('opacity', '1');
-  await expect(details).toContainText('Design steward');
-  expect(await caption.boundingBox()).toEqual(rest);
+  await expect(first).toContainText('Design steward');
   await page.screenshot({
     path: testInfo.outputPath('familiar-roster.png'),
     animations: 'disabled',
   });
 
-  await search.hover();
   await search.press('ArrowDown');
   const second = page.getByRole('option', { name: 'Familiar 1 fixture-familiar-1', exact: true });
-  const secondDetails = second.locator('.familiar-portrait-panel');
   await expect(second).toHaveAttribute('aria-selected', 'true');
-  await expect(details).toHaveCSS('opacity', '0');
-  await expect(secondDetails).toHaveCSS('opacity', '1');
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(secondDetails).toHaveCSS('transition-property', 'none');
-  await expect(secondDetails).toHaveCSS('transform', 'none');
+  // Rows, one under the other, that never grow or move when chosen.
+  const rows = [await first.boundingBox(), await second.boundingBox()];
+  expect(rows[1]?.x).toBe(rows[0]?.x);
+  expect(rows[1]?.y).toBeGreaterThanOrEqual((rows[0]?.y ?? 0) + (rows[0]?.height ?? 0));
+  await second.hover();
+  expect([await first.boundingBox(), await second.boundingBox()]).toEqual(rows);
   await search.press('Enter');
   await expect(composer).toHaveValue('@{Familiar 1} (id: "fixture-familiar-1") ');
   await expect(composer).toBeFocused();
@@ -1382,6 +1397,8 @@ test('reveals familiar card details on hover and keyboard focus without moving t
   await expect(portrait.locator('img')).toBeVisible();
   await expect(portrait.locator('.familiar-portrait-name')).toHaveText('Local familiar');
   await expect(purpose).toHaveCSS('opacity', '0');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(purpose).toHaveCSS('transition-property', 'none');
   const before = await portrait.boundingBox();
   await purpose.focus();
   await expect(purpose).toHaveCSS('opacity', '1');
@@ -1398,21 +1415,21 @@ test('reveals familiar card details on hover and keyboard focus without moving t
   });
 });
 
-test.describe('familiar cards on touch', () => {
+test.describe('familiar rows on touch', () => {
   test.use({ hasTouch: true, viewport: { width: 420, height: 720 } });
 
-  test('keeps details visible and inserts a reference with one tap', async ({ page }, testInfo) => {
+  test('shows details and inserts a reference with one tap', async ({ page }, testInfo) => {
     await installRuntimeFixture(page, true, undefined, 2);
     await page.goto('/');
     await page.getByRole('button', { name: 'Add context', exact: true }).tap();
-    const card = page.getByRole('option', { name: 'Familiar 1 fixture-familiar-1', exact: true });
-    await expect(card.locator('.familiar-portrait-panel')).toHaveCSS('opacity', '1');
-    await expect(card.locator('.familiar-portrait-name')).toBeInViewport();
+    const row = page.getByRole('option', { name: 'Familiar 1 fixture-familiar-1', exact: true });
+    await expect(row).toContainText('A detailed familiar purpose.');
+    await expect(row).toBeInViewport();
     await page.screenshot({
       path: testInfo.outputPath('familiar-roster-touch.png'),
       animations: 'disabled',
     });
-    await card.tap();
+    await row.tap();
     await expect(page.getByRole('textbox', { name: 'Message Local familiar' })).toHaveValue(
       '@{Familiar 1} (id: "fixture-familiar-1") ',
     );
@@ -1656,6 +1673,32 @@ test('keeps every avatar in view, opens details from the header and widens the s
   ).toEqual([true, true]);
 });
 
+test('discards a pending inspector resize when the handle becomes a drawer', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await installRuntimeFixture(page);
+  await page.goto('/');
+  const handle = page.getByRole('separator', { name: 'Resize inspector' });
+  const shell = page.locator('.coven-chat');
+  await expect(handle).toHaveAttribute('aria-valuenow', '360');
+  const box = await handle.boundingBox();
+  if (!box) throw Error('Missing inspector handle');
+  const x = box.x + box.width / 2;
+  await page.mouse.move(x, box.y + 300);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(x + 80, box.y + 300);
+    await expect(handle).toHaveAttribute('aria-valuenow', '440');
+    await page.setViewportSize({ width: 480, height: 700 });
+    await expect(handle).toHaveCount(0);
+    await expect(shell).not.toHaveAttribute('data-resizing', /./);
+  } finally {
+    await page.mouse.up();
+  }
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.getByRole('button', { name: 'Show inspector', exact: true }).click();
+  await expect(handle).toHaveAttribute('aria-valuenow', '360');
+});
+
 test('resizes the inspector by pointer and keyboard within the room the window leaves', async ({
   page,
 }) => {
@@ -1705,6 +1748,8 @@ test('resizes the inspector by pointer and keyboard within the room the window l
     .click();
   await expect.poll(width).toBe(480);
   await expect(handle).toHaveAttribute('aria-valuemax', '480');
+  // A click without movement must not save the temporarily constrained width.
+  await handle.click();
   await page
     .getByRole('button', { name: 'Unpin familiars', exact: true })
     .locator('.coven-rail-pin-icon')
@@ -2072,6 +2117,59 @@ test('reviews an external link before anything opens, then opens only that addre
   expect(outside).toEqual([]);
 });
 
+test('scrolls a wide table across inside its sheet, in a narrow window with larger text', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 480, height: 520 });
+  await page.addInitScript(() => {
+    localStorage.setItem('opencoven.chat.preferences.v1', JSON.stringify({ textSize: 'larger' }));
+  });
+  const table = [
+    '| Release lane | Who owns it | Where it stands | What happens next |',
+    '| --- | --- | --- | --- |',
+    '| Signed updater | Release steward | Waiting on a key | Set the public key |',
+  ].join('\n');
+  await installRuntimeFixture(page, true, `Here it is.\n\n${table}\n\nDone.`);
+  await page.goto('/');
+  const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
+  await expect(composer).toBeEnabled();
+  await composer.fill('Show me the table.');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.getByRole('button', { name: 'Expand table' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Expanded table' });
+  await expect(sheet).toBeVisible();
+  // Each column keeps its natural width, so the sheet moves and the page doesn't.
+  const across = await sheet.locator('.coven-table-dialog-body').evaluate((node) => ({
+    scrolls: node.scrollWidth > node.clientWidth + 1,
+    page: document.documentElement.scrollWidth,
+  }));
+  expect(across).toEqual({ scrolls: true, page: 480 });
+});
+
+test('a long cell wraps in the expanded table, so the last column stays in reach', async ({
+  page,
+}) => {
+  const long = 'a sentence that goes on '.repeat(14).trim();
+  await installRuntimeFixture(
+    page,
+    true,
+    `Here it is.\n\n| Note | Link |\n| --- | --- |\n| ${long} | [Guide](https://docs.example.test/guide) |`,
+  );
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
+  await expect(composer).toBeEnabled();
+  await composer.fill('Show me the table.');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.getByRole('button', { name: 'Expand table' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Expanded table' });
+  await expect(sheet.getByRole('link', { name: 'Guide' })).toBeInViewport();
+  const body = await sheet.locator('.coven-table-dialog-body').evaluate((node) => ({
+    across: node.scrollWidth - node.clientWidth,
+  }));
+  expect(body.across).toBeLessThanOrEqual(1);
+});
+
 // Chromium only: this proves the table controls in a browser, not what a desktop webview does.
 test('expands a table into a snapshot sheet and copies its exact source', async ({
   page,
@@ -2105,6 +2203,9 @@ test('expands a table into a snapshot sheet and copies its exact source', async 
   await expand.click();
   const sheet = page.getByRole('dialog', { name: 'Expanded table' });
   await expect(sheet).toBeVisible();
+  // Tab follows the order they are drawn in: Copy, then Close.
+  await expect(sheet.getByRole('button', { name: 'Copy table Markdown' })).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(sheet.getByRole('button', { name: 'Close' })).toBeFocused();
   await expect(sheet.getByRole('columnheader', { name: 'Field' })).toBeVisible();
   await expect(sheet.getByRole('cell', { name: 'a | b' })).toBeVisible();
@@ -2401,7 +2502,8 @@ for (const colorScheme of ['dark', 'light'] as const) {
     // The screen viewer and find bar render only when open; open both so
     // their fields are in the sweep.
     await openScreenTab(page);
-    await expect(page.locator('.coven-screen-input').first()).toBeEnabled();
+    await page.getByText('Add a connection', { exact: true }).click();
+    await expect(page.getByLabel('Screen address')).toBeEnabled();
     await page.getByRole('log', { name: 'Messages' }).focus();
     await page.keyboard.press('Control+f');
     const find = page.getByRole('searchbox', { name: 'Find in conversation' });
@@ -2657,3 +2759,198 @@ for (const openedBeforeCompletion of [false, true]) {
     expect(await page.evaluate(() => window.__openedLinks ?? [])).toEqual([]);
   });
 }
+
+for (const width of [900, 480]) {
+  test(`narrowing the window to ${width} keeps the writer in their message`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await installRuntimeFixture(page);
+    await page.goto('/');
+    const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
+    await expect(composer).toBeEnabled();
+    const toggle = page.getByRole('button', { name: 'Show inspector' });
+    if (await toggle.isVisible()) await toggle.click();
+    await expect(page.locator('.coven-chat')).toHaveAttribute('data-inspector', 'open');
+    await composer.click();
+    await page.keyboard.type('Half a');
+    await page.setViewportSize({ width, height: 700 });
+    await expect(page.locator('.coven-chat')).toHaveAttribute('data-inspector', 'closed');
+    await expect(composer).toBeFocused();
+    // A space would press whichever button had taken the focus.
+    await page.keyboard.type(' thought');
+    await expect(composer).toHaveValue('Half a thought');
+    await expect(page.locator('.coven-chat')).toHaveAttribute('data-inspector', 'closed');
+  });
+}
+
+for (const width of [480, 1160]) {
+  test(`Stop keeps recovery beside the partial answer at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 480 ? 520 : 760 });
+    await installRuntimeFixture(page, {
+      stream: [{ type: 'text_delta', text: 'The route crosses a footbridge. '.repeat(120) }],
+    });
+    await page.goto('/');
+    const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
+    await composer.fill('Check the route.');
+    await composer.press('Enter');
+    await expect(page.getByText(/The route crosses a footbridge/).first()).toBeVisible();
+    await composer.fill('Keep this draft.');
+    await page.getByRole('button', { name: 'Stop run' }).click();
+    const alert = page.getByRole('alert');
+    await expect(alert).toContainText('You stopped this run.');
+    await expect(alert).toBeInViewport({ ratio: 0.95 });
+    await expect(alert.getByRole('button', { name: 'Dismiss error' })).toBeInViewport();
+    await expect(composer).toHaveValue('Keep this draft.');
+  });
+}
+
+test('Stop keeps recovery offscreen until the reader returns to latest', async ({ page }) => {
+  await page.setViewportSize({ width: 480, height: 520 });
+  await installRuntimeFixture(page, {
+    stream: [{ type: 'text_delta', text: 'The alternate route follows the ridge. '.repeat(120) }],
+  });
+  await page.goto('/');
+  const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
+  await composer.fill('Check the ridge.');
+  await composer.press('Enter');
+  await expect(page.getByText(/The alternate route follows/).first()).toBeVisible();
+  const log = page.getByRole('log', { name: 'Messages' });
+  await log.evaluate((node) => node.scrollTo({ top: 100, behavior: 'instant' }));
+  const jump = page.getByRole('button', { name: /Jump to latest/ });
+  await expect(jump).toBeVisible();
+  // A fresh run creates its first canonical ID before Stop. Hold its first
+  // read long enough to check the transition from live to saved partial text.
+  await page.evaluate(() => {
+    window.__fixtureReadDelayMs = 800;
+  });
+  const passage = page.getByText(/The alternate route follows/).first();
+  const top = () => passage.evaluate((node) => node.getBoundingClientRect().top);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getTiming().iterations === 1)
+        .map((a) => a.finished.catch(() => {})),
+    );
+  });
+  const before = await top();
+  await composer.press('Escape');
+  // The old chat stays on screen while Chat reads what was saved.
+  const checking = page.getByRole('button', { name: 'Send unavailable while checking saved chat' });
+  await expect(checking).toBeVisible();
+  await expect(passage).toBeVisible();
+  await expect(checking).toHaveCount(0);
+  await expect(composer).toHaveValue('Check the ridge.');
+  await expect.poll(top).toBeCloseTo(before, 0);
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('You stopped this run.');
+  await expect(composer).toBeFocused();
+  await expect(alert).not.toBeInViewport();
+  expect(await log.evaluate((node) => node.scrollTop)).toBe(100);
+  await jump.click();
+  await expect(alert).toBeInViewport({ ratio: 0.95 });
+});
+
+test('Stop preserves a resumed reader’s passage through a delayed sibling read', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 480, height: 520 });
+  await installRuntimeFixture(page, {
+    stream: [{ type: 'text_delta', text: 'The marked trail passes an old oak. '.repeat(120) }],
+  });
+  await page.goto('/');
+  const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
+  await composer.fill('Trace the first section.');
+  await composer.press('Enter');
+  const paragraphs = page.getByText(/The marked trail passes/);
+  await expect(paragraphs.first()).toBeVisible();
+  await page.evaluate(() => window.__covenFixture.finish?.());
+  await expect(page.getByRole('button', { name: 'Stop run' })).toHaveCount(0);
+  await page.evaluate(() => {
+    window.__fixtureSiblingId = 'stopped-sibling';
+  });
+  await composer.fill('Trace the second section.');
+  await composer.press('Enter');
+  await expect(paragraphs).toHaveCount(2);
+  const log = page.getByRole('log', { name: 'Messages' });
+  await log.evaluate((node) => node.scrollTo({ top: 160, behavior: 'instant' }));
+  const jump = page.getByRole('button', { name: /Jump to latest/ });
+  await expect(jump).toBeVisible();
+  const top = () => paragraphs.first().evaluate((node) => node.getBoundingClientRect().top);
+  const before = await top();
+  await page.evaluate(() => {
+    window.__fixtureReadDelayMs = 800;
+  });
+  await composer.press('Escape');
+  // The old chat stays on screen while Chat reads what was saved.
+  const checking = page.getByRole('button', { name: 'Send unavailable while checking saved chat' });
+  await expect(checking).toBeVisible();
+  await expect(paragraphs).toHaveCount(2);
+  expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
+  await expect(checking).toHaveCount(0);
+  await expect(jump).toBeVisible();
+  expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
+  await expect(composer).toHaveValue('Trace the second section.');
+  await expect(composer).toBeFocused();
+});
+
+for (const how of ['Escape', 'the Stop button'])
+  test(`typing straight after ${how} survives until the saved chat is read`, async ({ page }) => {
+    await installRuntimeFixture(page, {
+      population: 2,
+      stream: [{ type: 'text_delta', text: 'The lower path is dry.' }],
+    });
+    await page.goto('/');
+    const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
+    await composer.fill('Check the lower path.');
+    await composer.press('Enter');
+    await expect(page.getByText('The lower path is dry.')).toBeVisible();
+    await page.keyboard.type('Pack');
+    await page.evaluate(() => {
+      window.__fixtureReadDelayMs = 800;
+    });
+    if (how === 'Escape') await page.keyboard.press('Escape');
+    else await page.getByRole('button', { name: 'Stop run' }).click();
+    // No wait here: these keys land while the reply is stopping.
+    await page.keyboard.type(' the');
+    const checking = page.getByRole('button', {
+      name: 'Send unavailable while checking saved chat',
+    });
+    await expect(checking).toBeVisible();
+    await page.keyboard.type(' rope');
+    await page.keyboard.press('Enter');
+    await expect(checking).toBeVisible();
+    await expect(checking).toHaveCount(0);
+    await expect(composer).toBeFocused();
+    await page.keyboard.type(' too.');
+    await expect(composer).toHaveValue('Pack the rope too.');
+    expect(await page.evaluate(() => window.__covenFixture.inputs?.length)).toBe(1);
+    // The words belong to this familiar only.
+    const faces = page.locator('.coven-agent-row .coven-agent-face');
+    await faces.nth(1).click();
+    await expect(page.getByRole('textbox', { name: 'Message Familiar 1' })).toHaveValue('');
+    await faces.nth(0).click();
+    await expect(composer).toHaveValue('Pack the rope too.');
+  });
+
+test('edits inline mentions without losing punctuation or sending the draft', async ({ page }) => {
+  await installRuntimeFixture(page, true, undefined, 2);
+  await page.goto('/');
+  const field = page.getByRole('textbox', { name: 'Message Local familiar' });
+  const suggestions = page.getByRole('listbox', { name: 'Context suggestions' });
+  await field.fill('(@Familiar 1)');
+  await field.press('ArrowLeft');
+  await expect(suggestions).toBeVisible();
+  await field.press('Tab');
+  await expect(field).toHaveValue('(@{Familiar 1} (id: "fixture-familiar-1"))');
+  await field.fill('@Familiar 1');
+  await expect(suggestions).toBeVisible();
+  await field.press('Shift+ArrowUp');
+  await expect(suggestions).toHaveCount(0);
+  await field.press('ArrowRight');
+  await expect(suggestions).toBeVisible();
+  await field.press('Shift+Enter');
+  await expect(field).toHaveValue('@Familiar 1\n');
+  await expect(suggestions).toHaveCount(0);
+  expect(await page.evaluate(() => window.__covenFixture.inputs?.length ?? 0)).toBe(0);
+});

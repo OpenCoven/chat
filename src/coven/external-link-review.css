@@ -4,7 +4,7 @@
   text-decoration: underline;
   text-underline-offset: 0.18em;
   cursor: pointer;
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
 }
 
 .coven-link:focus-visible {
@@ -13,82 +13,57 @@
 }
 
 /*
- * The review sits inside the message it came from, so it resets what the
- * reading surface sets (pre-wrap, its type scale) instead of inheriting it.
+ * A sheet opened from a message sits inside that message, so it takes back
+ * what Markdown sets on headings and paragraphs.
  */
-.coven-link-review {
-  color: var(--text-primary);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-strong);
-  border-radius: 16px;
-  padding: 0;
-  width: min(520px, calc(100vw - 32px));
-  max-height: calc(100vh - 32px);
-  font-size: 14px;
-  line-height: 1.5;
-  letter-spacing: 0;
-  white-space: normal;
+.coven-formatted .fr-dialog {
   overflow-wrap: normal;
-  text-align: start;
 }
 
-.coven-link-review::backdrop {
-  background: rgba(6, 6, 8, 0.6);
-  backdrop-filter: blur(6px);
+.coven-formatted .fr-dialog :is(.fr-dialog-title, .fr-dialog-description) {
+  margin: 0;
 }
 
-.coven-link-review-frame {
-  padding: 24px;
-}
-
-.coven-link-review h2 {
-  margin: 0 0 4px;
-  font-size: 20px;
-  line-height: 1.3;
-}
-
-.coven-link-review p {
-  margin: 0 0 12px;
-}
-
-.coven-link-review-lede {
-  color: var(--text-secondary);
+.coven-formatted .fr-dialog .fr-dialog-title {
+  font-size: var(--type-prose);
 }
 
 .coven-link-review-facts {
   display: grid;
   gap: 4px;
-  margin: 16px 0;
+  margin: 0;
 }
 
 .coven-link-review-facts dt {
-  font-size: 12px;
-  color: var(--text-secondary);
+  color: var(--text-muted);
+  font-size: var(--type-small);
 }
 
 .coven-link-review-facts dd {
-  margin: 0 0 8px;
   min-width: 0;
-}
-
-.coven-link-review-host {
-  font-size: 18px;
-  font-weight: 600;
+  margin: 0;
   overflow-wrap: anywhere;
 }
 
-/* Every character of the address, unwrapped by meaning: long paths and queries break anywhere. */
-.coven-link-review-address {
+.coven-link-review-facts dd + dt {
+  margin-top: 8px;
+}
+
+.coven-link-review-facts .coven-link-review-host {
+  font-size: var(--type-prose);
+  font-weight: 600;
+}
+
+/* Every character of the address: long paths and queries break anywhere. */
+.coven-link-review-facts .coven-link-review-address {
   display: block;
-  max-height: 10.5em;
+  max-height: 9lh;
+  padding: 8px 12px;
   overflow: auto;
-  padding: 8px 10px;
   border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-md);
   background: var(--bg-sunken);
-  font-family: var(--font-jetbrains-mono);
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: var(--type-small);
   white-space: pre-wrap;
   word-break: break-all;
   user-select: text;
@@ -99,15 +74,11 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   overflow: hidden;
-  overflow-wrap: anywhere;
 }
 
-.coven-link-review-note {
+.coven-link-review-note,
+.coven-link-review-status {
   color: var(--text-secondary);
-}
-
-.coven-link-review-failed {
-  color: var(--color-danger);
 }
 
 .coven-link-review-status {
@@ -119,27 +90,12 @@
   display: none;
 }
 
-.coven-link-review-status > span {
-  margin-bottom: 8px;
+.coven-link-review-failed {
+  color: var(--color-danger);
 }
 
-.coven-link-review-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.coven-link-review-actions .fr-btn {
-  min-height: 36px;
-}
-
-.coven-link-review-open {
+/* An anchor drawn as the main button, inside a message that colours its links. */
+.coven-formatted .coven-link-review-open {
+  color: var(--text-primary);
   text-decoration: none;
-}
-
-.coven-link-review-open[aria-disabled="true"] {
-  opacity: 0.5;
-  cursor: default;
 }

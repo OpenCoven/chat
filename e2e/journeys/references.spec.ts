@@ -12,7 +12,7 @@ test('references: build a message with familiar and project references, then sen
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const problems = watchConsole(page);
-  await installRuntimeFixture(page, { population: 2 });
+  await installRuntimeFixture(page, { population: 2, orders: ['supreme', 'weaver'] });
   const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
   const local = page.locator('.coven-agent-row', { hasText: 'Local familiar' });
   const familiarRef = '@{Familiar 1} (id: "fixture-familiar-1") ';
@@ -25,6 +25,16 @@ test('references: build a message with familiar and project references, then sen
     await composer.fill('Plan the redesign with ');
     await page.getByRole('button', { name: 'Add context', exact: true }).click();
     const search = page.getByRole('combobox', { name: 'Search familiars and workspaces' });
+    for (const tile of ['supreme', 'weaver']) {
+      const selector = `img[src="/familiar-orders/${tile}.webp"]`;
+      for (const surface of ['.coven-agent-row', '[role=option]']) {
+        const image = page.locator(`${surface} ${selector}`);
+        await expect(image).toBeVisible();
+        await expect
+          .poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth))
+          .toBeGreaterThan(0);
+      }
+    }
     await search.fill('@Familiar 1');
     await search.press('Enter');
     await expect(composer).toHaveValue(`Plan the redesign with ${familiarRef}`);

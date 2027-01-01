@@ -1,0 +1,92 @@
+{
+  "format": 1,
+  "chat": "0.1.16",
+  "channel": "stable",
+  "recommended": "0.5.5",
+  "minimum": "0.5.3",
+  "qualified": [
+    "0.5.3",
+    "0.5.5"
+  ],
+  "incompatible": [
+    "0.5.1",
+    "0.5.2"
+  ],
+  "daemon": [
+    "coven.daemon.v1"
+  ],
+  "runBudget": 1,
+  "wardAudit": {
+    "migrateFrom": [
+      "0.1.3",
+      "0.2.0"
+    ],
+    "readWrite": "0.3.0",
+    "downgrade": false
+  },
+  "engine": {
+    "chatMinimum": "0.9.4"
+  },
+  "targets": {
+    "macos-aarch64": {
+      "cli": {
+        "asset": "coven-v0.5.5-macos-aarch64.tar.gz",
+        "size": 48803899,
+        "sha256": "993a749b3cd1f276b872f9817953b2da197b556228582cc539496b15759bd17b"
+      },
+      "engine": {
+        "asset": "coven-code-macos-aarch64.tar.gz",
+        "size": 16868988,
+        "sha256": "6f8fa0c0c7a2b910046dc793b86b217c81817409ca819e3c065aea34c03bb266"
+      }
+    },
+    "macos-x86_64": {
+      "cli": {
+        "asset": "coven-v0.5.5-macos-x64.tar.gz",
+        "size": 49492072,
+        "sha256": "50dcee16db2755ca6f5f5bed23bd5581c9a8e5c8b587cc894ae469a0c435f11f"
+      },
+      "engine": {
+        "asset": "coven-code-macos-x86_64.tar.gz",
+        "size": 17528275,
+        "sha256": "af2d6ef2808926ccbf110c7a164e8735d2436dd153609e9ae062b64be5ab20af"
+      }
+    },
+    "linux-x86_64": {
+      "cli": {
+        "asset": "coven-v0.5.5-linux-x64.tar.gz",
+        "size": 48406674,
+        "sha256": "47f2b79e13f31d43a7daa5df90e49778ce6cb9d3b30c7949417a7e1f6cd249be"
+      },
+      "engine": {
+        "asset": "coven-code-linux-x86_64.tar.gz",
+        "size": 20666439,
+        "sha256": "ee57c47ef504def94aaefa156873d02adc7e98c8499d96f7d22bdd14ffba38af"
+      }
+    },
+    "windows-x86_64": {
+      "cli": {
+        "asset": "coven-v0.5.5-windows-x64.zip",
+        "size": 85356148,
+        "sha256": "ae9b3d24079cbef8c2eb3f74a6144a16f05d6fac97a6e7455e75823eab3c3628"
+      },
+      "engine": {
+        "asset": "coven-code-windows-x86_64.zip",
+        "size": 16326661,
+        "sha256": "916ab830848a936e216e90d36724e84830e755e1a604b5e39d4c35a5630ab573"
+      }
+    }
+  },
+  "reviewedSources": {
+    "0.5.3": {
+      "commit": "f3b069537dcedd410b6b59ac037b50bacc1ba45a",
+      "threads": "9484d5b65e1fbac695c293858e10635521fe819f",
+      "engineDefault": "0.9.3"
+    },
+    "0.5.5": {
+      "commit": "db1430e981ae210ff166f88afd8193b8d279f748",
+      "threads": "5a4f2321419b079ce97f822b7ed3bf97d7b25017",
+      "engineDefault": "0.9.4"
+    }
+  }
+}

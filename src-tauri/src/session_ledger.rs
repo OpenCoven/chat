@@ -22,8 +22,19 @@ const OVERSIZED: &str = "A Coven session record exceeded the local safety limit.
 pub(super) fn read(
     retain: impl FnMut(&Value) -> Result<bool, String> + Send,
 ) -> Result<Value, String> {
+    read_with_program(None, retain)
+}
+
+pub(super) fn read_with_program(
+    program: Option<&std::path::Path>,
+    retain: impl FnMut(&Value) -> Result<bool, String> + Send,
+) -> Result<Value, String> {
     let args = ["sessions", "--all", "--json"].map(str::to_owned);
-    read_command(prepare_runtime_command(&args, None, None)?, retain).map(|sessions| {
+    let command = match program {
+        Some(path) => super::prepare_selected_command(path, &args, None, None)?,
+        None => prepare_runtime_command(&args, None, None)?,
+    };
+    read_command(command, retain).map(|sessions| {
         Value::Object(
             [("sessions".into(), Value::Array(sessions))]
                 .into_iter()
@@ -36,7 +47,8 @@ fn read_command(
     command: Command,
     mut retain: impl FnMut(&Value) -> Result<bool, String> + Send,
 ) -> Result<Vec<Value>, String> {
-    let (reader, mut writer) = io::pipe().map_err(|_| "Cannot open Coven session listing.")?;
+    let (reader, mut writer) =
+        super::child_env::pipe().map_err(|_| "Cannot open Coven session listing.")?;
     thread::scope(|scope| {
         let parser = thread::Builder::new()
             .spawn_scoped(scope, move || parse(BufReader::new(reader), &mut retain))

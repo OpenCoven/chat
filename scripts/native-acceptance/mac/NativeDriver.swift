@@ -124,11 +124,13 @@ func mainWindow() -> AXUIElement? {
   return windows().first
 }
 
-func find(_ element: AXUIElement, role: String, depth: Int = 60) -> AXUIElement? {
-  if (attribute(element, kAXRoleAttribute) as? String) == role { return element }
+func find(_ element: AXUIElement, role: String, label: String? = nil, depth: Int = 60) -> AXUIElement? {
+  if (attribute(element, kAXRoleAttribute) as? String) == role,
+    label == nil || label == attribute(element, kAXDescriptionAttribute) as? String
+      || label == attribute(element, kAXTitleAttribute) as? String { return element }
   guard depth > 0 else { return nil }
   for child in children(element) {
-    if let found = find(child, role: role, depth: depth - 1) { return found }
+    if let found = find(child, role: role, label: label, depth: depth - 1) { return found }
   }
   return nil
 }
@@ -348,6 +350,20 @@ func run(_ command: [String: Any]) -> [String: Any] {
     AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
     AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
     return ["ok": target > 0]
+  // Performance measurements target only the test process. Do not post
+  // keyboard or mouse input to whichever window happens to be in front.
+  case "editDraft", "pressButton":
+    let edit = name == "editDraft"
+    guard let label = command["label"] as? String, !label.isEmpty,
+      let web = webArea(),
+      let control = find(web, role: edit ? "AXTextArea" : "AXButton", label: label)
+    else { return ["ok": false, "error": "control unavailable"] }
+    if edit {
+      guard let text = command["text"] as? String else { return ["ok": false] }
+      AXUIElementSetAttributeValue(control, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+      return ["ok": AXUIElementSetAttributeValue(control, kAXValueAttribute as CFString, text as CFString) == .success]
+    }
+    return ["ok": AXUIElementPerformAction(control, kAXPressAction as CFString) == .success]
   case "activate":
     let app = NSRunningApplication(processIdentifier: target)
     let done = app?.activate(options: [.activateAllWindows]) ?? false

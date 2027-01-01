@@ -6,12 +6,15 @@ import {
   useContext,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
 } from 'react';
 import { canOpenReviewedLinks, openReviewedLink } from '../lib/link-opener';
 import { copyText } from './copy-text';
 import './external-link-review.css';
+import { Dialog, DialogBody, DialogFooter, DialogHeader } from '../design/dialog';
+import { FamButton } from '../design/familiars-ui';
 import { closeModal, openModal } from './modal';
 
 /** The longest address, in UTF-8 bytes, that Chat shows for review and will open or copy. */
@@ -82,13 +85,34 @@ export const LinkReviewContext = createContext<LinkReviewContextValue>({
 });
 
 type ReviewRequest = (destination: string, label: string, origin: HTMLElement) => void;
-const RequestContext = createContext<ReviewRequest | null>(null);
+type ReviewScopeApi = Readonly<{
+  request: ReviewRequest;
+  onHostUnmount: (host: Element) => void;
+}>;
+const RequestContext = createContext<ReviewScopeApi | null>(null);
+
+/**
+ * Registers a message container with an ancestor `LinkReviewScope` so any review
+ * opened from a link inside that message closes synchronously if the message
+ * leaves the transcript (while staying open if a link redraws inside the same
+ * message). Returns `true` when an ancestor scope exists.
+ */
+export function useLinkReviewHost(hostRef: { current: Element | null }): boolean {
+  const scope = useContext(RequestContext);
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!scope || !host) return;
+    return () => scope.onHostUnmount(host);
+  }, [scope, hostRef]);
+  return scope !== null;
+}
 
 type Pending = Readonly<{
   review: AddressReview;
   destination: string;
   label: string;
   origin: HTMLElement;
+  originHost: Element | null;
   key: string;
   fallback: () => HTMLElement | null;
 }>;
@@ -111,19 +135,24 @@ export function LinkReviewScope({ children }: Readonly<{ children: ReactNode }>)
             destination,
             label,
             origin,
+            originHost: origin.closest('.coven-formatted'),
             key: context.key,
             fallback: context.fallback,
           },
       ),
     [context],
   );
+  const onHostUnmount = useCallback((host: Element) => {
+    setPending((current) => (current?.originHost === host ? null : current));
+  }, []);
+  const scope = useMemo(() => ({ request, onHostUnmount }), [request, onHostUnmount]);
   // Another conversation never inherits this one's review.
   useEffect(() => {
     setPending((current) => (current && current.key !== context.key ? null : current));
   }, [context.key]);
   const current = pending?.key === context.key ? pending : null;
   return (
-    <RequestContext.Provider value={request}>
+    <RequestContext.Provider value={scope}>
       {children}
       {current ? <LinkReviewDialog pending={current} onDone={() => setPending(null)} /> : null}
     </RequestContext.Provider>
@@ -211,7 +240,7 @@ function LinkReviewDialog({ pending, onDone }: Readonly<{ pending: Pending; onDo
     review.kind === 'ready' && label && label !== pending.destination && label !== review.address;
 
   return (
-    <dialog
+    <Dialog
       ref={dialog}
       className="coven-link-review"
       aria-labelledby={titleId}
@@ -229,7 +258,14 @@ function LinkReviewDialog({ pending, onDone }: Readonly<{ pending: Pending; onDo
           // Only the topmost flow closes: a dialog behind this one stays open.
           event.preventDefault();
           event.stopPropagation();
-          finish();
+          // A held Escape may have just dismissed a dialog above this one.
+          if (!event.repeat && !event.nativeEvent.isComposing && event.keyCode !== 229) finish();
+          return;
+        }
+        // The Enter that opened this review may still be held: it must not press
+        // the control that just took focus.
+        if (event.key === 'Enter' && event.repeat) {
+          event.preventDefault();
           return;
         }
         if (event.key !== 'Tab') return;
@@ -249,13 +285,15 @@ function LinkReviewDialog({ pending, onDone }: Readonly<{ pending: Pending; onDo
         }
       }}
     >
-      <div className="coven-link-review-frame">
-        {review.kind === 'ready' ? (
-          <>
-            <h2 id={titleId}>Open this link?</h2>
-            <p id={descriptionId} className="coven-link-review-lede">
-              Check where it goes first.
-            </p>
+      {review.kind === 'ready' ? (
+        <>
+          <DialogHeader
+            title="Open this link?"
+            titleId={titleId}
+            description="Check where it goes first."
+            descriptionId={descriptionId}
+          />
+          <DialogBody>
             <dl className="coven-link-review-facts">
               <dt>Site</dt>
               <dd className="coven-link-review-host">{review.host}</dd>
@@ -304,87 +342,79 @@ function LinkReviewDialog({ pending, onDone }: Readonly<{ pending: Pending; onDo
                 </span>
               ) : null}
             </output>
-            <div className="coven-link-review-actions">
-              <button
-                ref={first}
-                type="button"
-                className="fr-btn fr-btn--secondary"
-                onClick={finish}
-              >
-                {pressed ? 'Close' : 'Cancel'}
-              </button>
-              <button
-                type="button"
-                className="fr-btn fr-btn--secondary"
-                onClick={() => {
-                  setCopy('idle');
-                  void copyText(review.address).then((ok) => {
-                    if (!finished.current) setCopy(ok ? 'copied' : 'failed');
-                  });
-                }}
-              >
-                Copy address
-              </button>
-              {desktop ? (
-                // The host checks the address again and refuses a sign-in name,
-                // so such a link is only offered to copy.
-                review.signIn ? null : (
-                  <button
-                    type="button"
-                    className="fr-btn fr-btn--primary coven-link-review-open"
-                    aria-disabled={sent !== 'idle' || undefined}
-                    onClick={send}
-                  >
-                    Open
-                  </button>
-                )
-              ) : (
-                // In a browser build, the same hand-off a Markdown link made
-                // before review: an anchor the browser opens outside the page.
-                <a
-                  className="fr-btn fr-btn--primary coven-link-review-open"
-                  href={review.address}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  referrerPolicy="no-referrer"
-                  aria-disabled={requested || undefined}
-                  onClick={open}
-                  onAuxClick={(event) => {
-                    if (event.button === 1) open(event);
-                  }}
+          </DialogBody>
+          <DialogFooter>
+            <FamButton ref={first} variant="ghost" onClick={finish}>
+              {pressed ? 'Close' : 'Cancel'}
+            </FamButton>
+            <FamButton
+              onClick={() => {
+                setCopy('idle');
+                void copyText(review.address).then((ok) => {
+                  if (!finished.current) setCopy(ok ? 'copied' : 'failed');
+                });
+              }}
+            >
+              Copy address
+            </FamButton>
+            {desktop ? (
+              // The host checks the address again and refuses a sign-in name,
+              // so such a link is only offered to copy.
+              review.signIn ? null : (
+                <FamButton
+                  variant="primary"
+                  aria-disabled={sent !== 'idle' || undefined}
+                  onClick={send}
                 >
                   Open
-                </a>
-              )}
-            </div>
-          </>
-        ) : (
-          <>
-            <h2 id={titleId}>
-              {review.kind === 'too-long'
+                </FamButton>
+              )
+            ) : (
+              // In a browser build, the same hand-off a Markdown link made
+              // before review: an anchor the browser opens outside the page.
+              <a
+                className="fr-btn fr-btn--primary coven-link-review-open"
+                href={review.address}
+                target="_blank"
+                rel="noopener noreferrer"
+                referrerPolicy="no-referrer"
+                aria-disabled={requested || undefined}
+                onClick={open}
+                onAuxClick={(event) => {
+                  if (event.button === 1) open(event);
+                }}
+              >
+                Open
+              </a>
+            )}
+          </DialogFooter>
+        </>
+      ) : (
+        <>
+          <DialogHeader
+            title={
+              review.kind === 'too-long'
                 ? 'This link is too long to review'
-                : "Chat can't read this link"}
-            </h2>
-            <p id={descriptionId}>
+                : "Chat can't read this link"
+            }
+            titleId={titleId}
+          />
+          <DialogBody>
+            <p id={descriptionId} className="coven-link-review-note">
               {review.kind === 'too-long'
                 ? `Its address is ${review.bytes.toLocaleString('en-US')} bytes. Chat reviews addresses up to ${REVIEW_ADDRESS_LIMIT.toLocaleString('en-US')} bytes, so it won't open or copy this one.`
                 : "Its address isn't a complete web address, so Chat won't open or copy it."}{' '}
               Copy on the reply copies its full text, link included.
             </p>
-            <div className="coven-link-review-actions">
-              <button
-                ref={first}
-                type="button"
-                className="fr-btn fr-btn--secondary"
-                onClick={finish}
-              >
-                Close
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-    </dialog>
+          </DialogBody>
+          <DialogFooter>
+            <FamButton ref={first} variant="ghost" onClick={finish}>
+              Close
+            </FamButton>
+          </DialogFooter>
+        </>
+      )}
+    </Dialog>
   );
 }
 
@@ -407,11 +437,11 @@ export function ReviewLink({
   destination,
   children,
 }: Readonly<{ destination: string; children: ReactNode }>) {
-  const request = useContext(RequestContext);
-  if (!request) return <span>{children}</span>;
+  const scope = useContext(RequestContext);
+  if (!scope) return <span>{children}</span>;
   const activate = (event: SyntheticEvent<HTMLElement>) => {
     event.preventDefault();
-    request(destination, event.currentTarget.textContent ?? '', event.currentTarget);
+    scope.request(destination, event.currentTarget.textContent ?? '', event.currentTarget);
   };
   return (
     // biome-ignore lint/a11y/useSemanticElements: an <a href> would let the webview open the address without review.
@@ -433,7 +463,14 @@ export function ReviewLink({
         if (event.button === 1) event.preventDefault();
       }}
       onKeyDown={(event) => {
-        if (event.key === 'Enter' && !event.nativeEvent.isComposing) activate(event);
+        if (
+          event.key === 'Enter' &&
+          !event.defaultPrevented &&
+          !event.repeat &&
+          !event.nativeEvent.isComposing &&
+          event.keyCode !== 229
+        )
+          activate(event);
       }}
     >
       {children}

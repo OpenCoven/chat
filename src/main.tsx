@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client';
 import { ChatApp } from './coven/chat-app';
 import { Onboarding } from './onboarding/onboarding';
 import './styles.css';
+import './design/display-type.css';
 import './ui/ui.css';
 
 const rootElement = document.getElementById('root');

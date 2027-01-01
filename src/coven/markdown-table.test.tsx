@@ -127,6 +127,16 @@ describe('tableSource', () => {
     });
   });
 
+  it('preserves lone carriage returns and mixed Markdown row endings', () => {
+    for (const text of ['| a |\r|---|\r| 1 |', '| a |\r\n|---|\r| 1 |']) {
+      expect(tableSource(text, tableNode(0, text.length, 1, 1))).toMatchObject({
+        kind: 'ready',
+        source: text,
+      });
+      expect(tableSource(text, tableNode(0, text.length, 1, 2))).toEqual({ kind: 'unavailable' });
+    }
+  });
+
   it('accepts a header-only table', () => {
     const text = '| a | b |\n|---|---|';
     expect(tableSource(text, tableNode(0, text.length, 2, 0))).toMatchObject({
@@ -289,15 +299,16 @@ describe('table controls in a message', () => {
     // The snapshot holds the table alone, not the prose around it.
     expect(dialog).not.toHaveTextContent('More');
     const close = within(dialog).getByRole('button', { name: 'Close' });
-    expect(close).toHaveFocus();
     const copy = within(dialog).getByRole('button', { name: 'Copy table Markdown' });
-    fireEvent.keyDown(close, { key: 'Tab', shiftKey: true });
-    expect(document.activeElement).not.toBe(close);
+    // Tab follows the order they are drawn in: Copy, then Close.
+    expect(copy).toHaveFocus();
+    expect(copy.compareDocumentPosition(close)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    fireEvent.keyDown(copy, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).not.toBe(copy);
     expect(dialog).toContainElement(document.activeElement as HTMLElement);
     const last = document.activeElement as HTMLElement;
     fireEvent.keyDown(last, { key: 'Tab' });
-    expect(close).toHaveFocus();
-    expect(copy).toBeInTheDocument();
+    expect(copy).toHaveFocus();
     fireEvent.keyDown(close, { key: 'Escape' });
     expect(screen.queryByRole('dialog', EXPANDED)).toBeNull();
     expect(expand).toHaveFocus();
@@ -386,6 +397,11 @@ describe('table controls in a message', () => {
     expect(screen.queryByRole('dialog', REVIEW)).toBeNull();
     expect(expanded()).toBeInTheDocument();
     expect(link).toHaveFocus();
+    for (const signal of [{ repeat: true }, { isComposing: true }, { keyCode: 229 }]) {
+      fireEvent.keyDown(link, { key: 'Escape', ...signal });
+      expect(expanded()).toBeInTheDocument();
+      expect(link).toHaveFocus();
+    }
     fireEvent.click(link);
     fireEvent.click(within(screen.getByRole('dialog', REVIEW)).getByRole('link', { name: 'Open' }));
     expect(navigation.opened).toEqual([address]);

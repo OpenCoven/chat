@@ -1,3 +1,14 @@
+#[cfg(feature = "desktop-profile")]
+mod desktop_profile;
+
+// Identifier-only probes compile away in normal builds.
+macro_rules! profile_stage {
+    ($stage:ident) => {
+        #[cfg(feature = "desktop-profile")]
+        let _profile = crate::desktop_profile::begin(stringify!($stage));
+    };
+}
+
 mod cave;
 mod chat_approvals;
 mod chat_canonical;
@@ -269,7 +280,9 @@ impl NativeConnectionState {
 fn builder() -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
         .setup(|app| {
+            profile_stage!(native_setup);
             context_menu::install(app);
+            tauri::async_runtime::spawn(companion::restore_on_launch(app.handle().clone()));
             Ok(())
         })
         .manage(NativeConnectionState::default())
@@ -283,6 +296,7 @@ fn builder() -> tauri::Builder<tauri::Wry> {
             companion::companion_enable,
             companion::companion_disable,
             companion::companion_forget,
+            companion::companion_set_network,
             companion::companion_active_run,
             coven_runtime::coven_runtime_status,
             coven_runtime::coven_runtime_familiars,
@@ -297,7 +311,9 @@ fn builder() -> tauri::Builder<tauri::Wry> {
             coven_runtime::coven_runtime_allow,
             coven_runtime::coven_runtime_decline,
             coven_runtime::coven_runtime_permission_log,
+            coven_runtime::coven_runtime_handoffs,
             coven_runtime::missions::mission_prepare,
+            coven_runtime::missions::mission_readable,
             coven_runtime::missions::mission_list,
             coven_runtime::missions::mission_remove,
             coven_runtime::missions::mission_submit,
@@ -308,6 +324,14 @@ fn builder() -> tauri::Builder<tauri::Wry> {
             screen_relay::coven_screen_connect,
             screen_relay::coven_screen_send,
             screen_relay::coven_screen_disconnect,
+            screen_relay::peers::coven_screen_devices,
+            screen_relay::peers::coven_screen_saved_devices,
+            screen_relay::peers::coven_screen_credentials,
+            screen_relay::cloud::coven_screen_account,
+            screen_relay::cloud::coven_screen_sign_in,
+            screen_relay::cloud::coven_screen_cancel_sign_in,
+            screen_relay::cloud::coven_screen_sign_out,
+            screen_relay::cloud::coven_screen_subscription,
             setup::setup_check,
             setup::setup_run,
             setup::setup_cancel,
@@ -340,6 +364,9 @@ fn builder() -> tauri::Builder<tauri::Wry> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    {
+        profile_stage!(native_entry);
+    }
     builder()
         .build(tauri::generate_context!())
         .expect("error while building Coven Chat")

@@ -315,6 +315,12 @@
           "markdownDescription": "Enables the companion_forget command without any pre-configured scope."
         },
         {
+          "description": "Enables the companion_set_network command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-companion-set-network",
+          "markdownDescription": "Enables the companion_set_network command without any pre-configured scope."
+        },
+        {
           "description": "Enables the companion_status command without any pre-configured scope.",
           "type": "string",
           "const": "allow-companion-status",
@@ -363,6 +369,12 @@
           "markdownDescription": "Enables the coven_runtime_familiars command without any pre-configured scope."
         },
         {
+          "description": "Enables the coven_runtime_handoffs command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-coven-runtime-handoffs",
+          "markdownDescription": "Enables the coven_runtime_handoffs command without any pre-configured scope."
+        },
+        {
           "description": "Enables the coven_runtime_permission_log command without any pre-configured scope.",
           "type": "string",
           "const": "allow-coven-runtime-permission-log",
@@ -405,10 +417,34 @@
           "markdownDescription": "Enables the coven_runtime_status command without any pre-configured scope."
         },
         {
+          "description": "Enables the coven_screen_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-coven-screen-account",
+          "markdownDescription": "Enables the coven_screen_account command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the coven_screen_cancel_sign_in command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-coven-screen-cancel-sign-in",
+          "markdownDescription": "Enables the coven_screen_cancel_sign_in command without any pre-configured scope."
+        },
+        {
           "description": "Enables the coven_screen_connect command without any pre-configured scope.",
           "type": "string",
           "const": "allow-coven-screen-connect",
           "markdownDescription": "Enables the coven_screen_connect command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the coven_screen_credentials command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-coven-screen-credentials",
+          "markdownDescription": "Enables the coven_screen_credentials command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the coven_screen_devices command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-coven-screen-devices",
+          "markdownDescription": "Enables the coven_screen_devices command without any pre-configured scope."
         },
         {
           "description": "Enables the coven_screen_disconnect command without any pre-configured scope.",
@@ -417,10 +453,34 @@
           "markdownDescription": "Enables the coven_screen_disconnect command without any pre-configured scope."
         },
         {
+          "description": "Enables the coven_screen_saved_devices command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-coven-screen-saved-devices",
+          "markdownDescription": "Enables the coven_screen_saved_devices command without any pre-configured scope."
+        },
+        {
           "description": "Enables the coven_screen_send command without any pre-configured scope.",
           "type": "string",
           "const": "allow-coven-screen-send",
           "markdownDescription": "Enables the coven_screen_send command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the coven_screen_sign_in command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-coven-screen-sign-in",
+          "markdownDescription": "Enables the coven_screen_sign_in command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the coven_screen_sign_out command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-coven-screen-sign-out",
+          "markdownDescription": "Enables the coven_screen_sign_out command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the coven_screen_subscription command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-coven-screen-subscription",
+          "markdownDescription": "Enables the coven_screen_subscription command without any pre-configured scope."
         },
         {
           "description": "Enables the mission_cancel command without any pre-configured scope.",
@@ -445,6 +505,12 @@
           "type": "string",
           "const": "allow-mission-prepare",
           "markdownDescription": "Enables the mission_prepare command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the mission_readable command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-mission-readable",
+          "markdownDescription": "Enables the mission_readable command without any pre-configured scope."
         },
         {
           "description": "Enables the mission_remove command without any pre-configured scope.",
@@ -651,6 +717,12 @@
           "markdownDescription": "Denies the companion_forget command without any pre-configured scope."
         },
         {
+          "description": "Denies the companion_set_network command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-companion-set-network",
+          "markdownDescription": "Denies the companion_set_network command without any pre-configured scope."
+        },
+        {
           "description": "Denies the companion_status command without any pre-configured scope.",
           "type": "string",
           "const": "deny-companion-status",
@@ -699,6 +771,12 @@
           "markdownDescription": "Denies the coven_runtime_familiars command without any pre-configured scope."
         },
         {
+          "description": "Denies the coven_runtime_handoffs command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-coven-runtime-handoffs",
+          "markdownDescription": "Denies the coven_runtime_handoffs command without any pre-configured scope."
+        },
+        {
           "description": "Denies the coven_runtime_permission_log command without any pre-configured scope.",
           "type": "string",
           "const": "deny-coven-runtime-permission-log",
@@ -741,10 +819,34 @@
           "markdownDescription": "Denies the coven_runtime_status command without any pre-configured scope."
         },
         {
+          "description": "Denies the coven_screen_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-coven-screen-account",
+          "markdownDescription": "Denies the coven_screen_account command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the coven_screen_cancel_sign_in command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-coven-screen-cancel-sign-in",
+          "markdownDescription": "Denies the coven_screen_cancel_sign_in command without any pre-configured scope."
+        },
+        {
           "description": "Denies the coven_screen_connect command without any pre-configured scope.",
           "type": "string",
           "const": "deny-coven-screen-connect",
           "markdownDescription": "Denies the coven_screen_connect command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the coven_screen_credentials command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-coven-screen-credentials",
+          "markdownDescription": "Denies the coven_screen_credentials command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the coven_screen_devices command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-coven-screen-devices",
+          "markdownDescription": "Denies the coven_screen_devices command without any pre-configured scope."
         },
         {
           "description": "Denies the coven_screen_disconnect command without any pre-configured scope.",
@@ -753,10 +855,34 @@
           "markdownDescription": "Denies the coven_screen_disconnect command without any pre-configured scope."
         },
         {
+          "description": "Denies the coven_screen_saved_devices command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-coven-screen-saved-devices",
+          "markdownDescription": "Denies the coven_screen_saved_devices command without any pre-configured scope."
+        },
+        {
           "description": "Denies the coven_screen_send command without any pre-configured scope.",
           "type": "string",
           "const": "deny-coven-screen-send",
           "markdownDescription": "Denies the coven_screen_send command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the coven_screen_sign_in command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-coven-screen-sign-in",
+          "markdownDescription": "Denies the coven_screen_sign_in command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the coven_screen_sign_out command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-coven-screen-sign-out",
+          "markdownDescription": "Denies the coven_screen_sign_out command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the coven_screen_subscription command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-coven-screen-subscription",
+          "markdownDescription": "Denies the coven_screen_subscription command without any pre-configured scope."
         },
         {
           "description": "Denies the mission_cancel command without any pre-configured scope.",
@@ -781,6 +907,12 @@
           "type": "string",
           "const": "deny-mission-prepare",
           "markdownDescription": "Denies the mission_prepare command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the mission_readable command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-mission-readable",
+          "markdownDescription": "Denies the mission_readable command without any pre-configured scope."
         },
         {
           "description": "Denies the mission_remove command without any pre-configured scope.",

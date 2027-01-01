@@ -1,14 +1,6 @@
-import {
-  createContext,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import { Icon } from '../design/minimal-icons';
+import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Dialog, DialogHeader } from '../design/dialog';
+import { FamIconButton } from '../design/familiars-ui';
 import { CopyButton } from './copy-button';
 import { LinkReviewContext, LinkReviewScope } from './external-link-review';
 import './markdown-table.css';
@@ -34,6 +26,8 @@ export type TableNode = Readonly<{
         end: Readonly<{ offset?: number | undefined }>;
       }>
     | undefined;
+  /** Holds `source`, the text the positions count from. */
+  data?: object | undefined;
   children?: readonly TableNode[] | undefined;
 }>;
 
@@ -104,7 +98,7 @@ export function analyzeTableSlice(slice: string, shape: TableShape): TableSource
     slice.length !== end - start
   )
     return { kind: 'unavailable' };
-  const lines = slice.split('\n');
+  const lines = slice.split(/\r\n?|\n/);
   if (!columns || lines.length !== rows + 2) return { kind: 'unavailable' };
   if (!lines[0]?.trim() || delimiterColumns(lines[1] ?? '') !== columns)
     return { kind: 'unavailable' };
@@ -138,9 +132,6 @@ export function tableNote(source: Exclude<TableSource, { kind: 'ready' }>): stri
   }
 }
 
-/** The exact prose segment the surrounding Markdown was parsed from, so positions resolve against it. */
-export const ProseSourceContext = createContext<string>('');
-
 /** Which table holds the one expanded snapshot, across every message on screen. */
 let expandedOwner: symbol | null = null;
 
@@ -165,7 +156,7 @@ export function MarkdownTable({
   node?: TableNode | undefined;
   children?: ReactNode;
 }>) {
-  const text = useContext(ProseSourceContext);
+  const text = (node?.data as { source?: string } | undefined)?.source ?? '';
   const context = useContext(LinkReviewContext);
   const owner = useRef<symbol>(Symbol('table'));
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -202,16 +193,13 @@ export function MarkdownTable({
       <div className="coven-table-bar">
         {source.kind === 'ready' ? (
           <>
-            <button
-              type="button"
-              className="coven-copy coven-table-expand"
-              aria-label="Expand table"
+            <FamIconButton
+              icon="arrows-out"
+              size="xs"
+              label="Expand table"
               aria-haspopup="dialog"
-              title="Expand table"
               onClick={(event) => expand(event.currentTarget)}
-            >
-              <Icon name="arrows-out" size={14} />
-            </button>
+            />
             <CopyButton text={source.source} label="Copy table Markdown" />
           </>
         ) : (
@@ -238,7 +226,6 @@ function ExpandedTable({
 }>) {
   const { source, origin, fallback } = snapshot;
   const dialog = useRef<HTMLDialogElement>(null);
-  const first = useRef<HTMLButtonElement>(null);
   const finished = useRef(false);
   const titleId = useId();
   const descriptionId = useId();
@@ -250,7 +237,7 @@ function ExpandedTable({
     finished.current = false;
     expandedOwner = owner;
     openModal(node);
-    first.current?.focus();
+    node.querySelector('button')?.focus();
     return () => {
       if (finished.current) return;
       // The table's message or conversation went away while it was expanded.
@@ -273,7 +260,7 @@ function ExpandedTable({
   };
 
   return (
-    <dialog
+    <Dialog
       ref={dialog}
       className="coven-table-dialog"
       aria-labelledby={titleId}
@@ -296,7 +283,8 @@ function ExpandedTable({
           // Only the topmost flow closes: a link review above this stays its own.
           event.preventDefault();
           event.stopPropagation();
-          finish();
+          // A held Escape may have just dismissed a dialog above this one.
+          if (!event.repeat && !event.nativeEvent.isComposing && event.keyCode !== 229) finish();
           return;
         }
         if (event.key !== 'Tab') return;
@@ -319,39 +307,26 @@ function ExpandedTable({
         }
       }}
     >
-      <div className="coven-table-dialog-frame">
-        <header className="coven-table-dialog-head">
-          <div className="coven-table-dialog-titles">
-            <h2 id={titleId}>Expanded table</h2>
-            <p id={descriptionId}>
-              The table as it read when you expanded it. If the reply has changed since, close this
-              and expand it again.
-            </p>
-          </div>
-          <div className="coven-table-dialog-actions">
-            <button
-              ref={first}
-              type="button"
-              className="fr-btn fr-btn--secondary fr-btn--sm"
-              onClick={finish}
-            >
-              Close
-            </button>
-            <CopyButton text={source} label="Copy table Markdown" />
-          </div>
-        </header>
-        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the snapshot scrolls both ways and needs keyboard scrolling. */}
-        <section className="coven-table-dialog-body" aria-label="Table" tabIndex={0}>
-          {/* Links in the snapshot review inside this dialog, so the review stacks above it. */}
-          <div className="coven-formatted">
-            <LinkReviewScope>
-              <section className="coven-markdown-table">
-                <table>{snapshot.children}</table>
-              </section>
-            </LinkReviewScope>
-          </div>
-        </section>
-      </div>
-    </dialog>
+      <DialogHeader
+        divided
+        title="Expanded table"
+        titleId={titleId}
+        description="The table as it read when you expanded it. If the reply has changed since, close this and expand it again."
+        descriptionId={descriptionId}
+        actions={<CopyButton text={source} label="Copy table Markdown" />}
+        onClose={finish}
+      />
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the snapshot scrolls both ways and needs keyboard scrolling. */}
+      <section className="fr-dialog-body coven-table-dialog-body" aria-label="Table" tabIndex={0}>
+        {/* Links in the snapshot review inside this dialog, so the review stacks above it. */}
+        <div className="coven-formatted">
+          <LinkReviewScope>
+            <section className="coven-markdown-table">
+              <table>{snapshot.children}</table>
+            </section>
+          </LinkReviewScope>
+        </div>
+      </section>
+    </Dialog>
   );
 }

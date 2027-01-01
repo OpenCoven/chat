@@ -10,6 +10,47 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 
 describe('Coven runtime', () => {
+  it('lists handoffs for one familiar and refuses anything the host did not write', async () => {
+    const good = {
+      runId: 'run-1',
+      fromFamiliarId: 'astra',
+      fromSessionId: null,
+      toFamiliarId: 'cody',
+      toSessionId: 'cody-1',
+      startedMs: 1,
+      status: 'finished',
+      events: [{ type: 'user' }],
+    };
+    const invoke = vi.fn().mockResolvedValueOnce({ handoffs: [good] });
+    const runtime = createCovenRuntime({ available: () => true, invoke });
+    expect(await runtime.listHandoffs('astra')).toEqual([good]);
+    expect(invoke).toHaveBeenCalledWith('coven_runtime_handoffs', { familiarId: 'astra' });
+    const token = 'a'.repeat(64);
+    invoke.mockResolvedValueOnce({ resetToken: token });
+    await expect(runtime.listHandoffs('astra')).rejects.toMatchObject({ token });
+    invoke.mockResolvedValueOnce({ backup: 'chat-handoffs-abcdef.bak' });
+    expect(await runtime.listHandoffs('astra', token)).toEqual([]);
+    expect(invoke).toHaveBeenLastCalledWith('coven_runtime_handoffs', {
+      familiarId: 'astra',
+      resetUnreadable: token,
+    });
+    for (const bad of [
+      { ...good, missing: 'yes' },
+      { ...good, startedMs: 8_640_000_000_000_001 },
+      { ...good, startedMs: -1 },
+      { ...good, startedMs: 0.5 },
+      { ...good, status: 'done' },
+      { ...good, toFamiliarId: '' },
+      { ...good, tooLarge: false },
+      { ...good, events: 'text' },
+    ]) {
+      invoke.mockResolvedValueOnce({ handoffs: [bad] });
+      await expect(runtime.listHandoffs('astra')).rejects.toThrow('invalid native result');
+    }
+    invoke.mockResolvedValueOnce([]);
+    await expect(runtime.listHandoffs('astra')).rejects.toThrow('invalid native result');
+  });
+
   it('names only the request when allowing it, leaving the permission and the chat to the host', async () => {
     const invoke = vi.fn().mockResolvedValue({ runId: 'run', events: [] });
     const runtime = createCovenRuntime({ available: () => true, invoke });
@@ -33,15 +74,31 @@ describe('Coven runtime', () => {
     const invoke = vi.fn().mockResolvedValue([request]);
     const runtime = createCovenRuntime({ available: () => true, invoke });
     expect(await runtime.pendingApprovals()).toEqual([request]);
-    for (const bad of [{ ...request, summary: 7 }, { ...request, id: null }, 'x']) {
+    for (const bad of [
+      { ...request, summary: 7 },
+      { ...request, requestedAt: -1 },
+      { ...request, requestedAt: 0.5 },
+      { ...request, requestedAt: 3 },
+      { ...request, expiresAt: 1 },
+      { ...request, expiresAt: Number.POSITIVE_INFINITY },
+      { ...request, id: null },
+      'x',
+    ]) {
       invoke.mockResolvedValue([bad]);
       await expect(runtime.pendingApprovals()).rejects.toThrow('invalid native result');
     }
     const line = { at: 1, event: 'allowed', approvalId: 'a', familiarId: 'nova', device: 'iphone' };
     invoke.mockResolvedValue([line]);
     expect(await runtime.permissionLog()).toEqual([line]);
+    for (const at of [0, 8_640_000_000_000_000]) {
+      invoke.mockResolvedValue([{ ...line, at }]);
+      expect(await runtime.permissionLog()).toEqual([{ ...line, at }]);
+    }
     for (const bad of [
       { ...line, event: 'forged' },
+      { ...line, at: Number.NaN },
+      { ...line, at: Number.POSITIVE_INFINITY },
+      { ...line, at: 8_640_000_000_000_001 },
       { ...line, device: 'tablet' },
     ]) {
       invoke.mockResolvedValue([bad]);
@@ -188,6 +245,8 @@ describe('Coven runtime', () => {
     { description: {} },
     { emoji: ['🔮'] },
     { workspace: 42 },
+    { order: {} },
+    { pronouns: ['they'] },
     { description: 'x'.repeat(4097) },
   ])('rejects non-string or oversized optional familiar metadata', async (extra) => {
     const runtime = createCovenRuntime({
@@ -202,6 +261,10 @@ describe('Coven runtime', () => {
   it.each([
     { available: false, error: {} },
     { available: true, version: 3 },
+    { available: true, workspace: null },
+    { available: false, workspace: { familiars: [], sessions: [] } },
+    { available: true, workspace: { familiars: [], sessions: [{}] } },
+    { available: true, workspace: { familiars: [{}], sessions: [] } },
     { available: true, sdkHealth: 'fine' },
     { available: true, transport: 'ipc' },
     { available: false, setup: 'install-node' },
@@ -213,6 +276,24 @@ describe('Coven runtime', () => {
     await expect(runtime.status()).rejects.toThrow('invalid');
   });
 
+  it('asks for workspace data only on request and reads fresh status on every call', async () => {
+    const workspace = { familiars: [], sessions: [] };
+    const invoke = vi
+      .fn()
+      .mockResolvedValueOnce({ available: true, workspace })
+      .mockResolvedValueOnce({ available: false, setup: 'install-cli' })
+      .mockResolvedValueOnce({ available: true });
+    const api = createCovenRuntime({ available: () => true, invoke });
+    expect(await api.status({ workspace: true })).toEqual({ available: true, workspace });
+    expect((await api.status({ workspace: true })).available).toBe(false);
+    expect(await api.status()).toEqual({ available: true });
+    expect(invoke.mock.calls).toEqual([
+      ['coven_runtime_status', { workspace: true }],
+      ['coven_runtime_status', { workspace: true }],
+      ['coven_runtime_status'],
+    ]);
+  });
+
   it('accepts a fully populated native status', async () => {
     const status = { available: true, version: '1.2.3', sdkHealth: 'ok', transport: 'cli' };
     const runtime = createCovenRuntime({
@@ -222,21 +303,26 @@ describe('Coven runtime', () => {
     expect(await runtime.status()).toEqual(status);
   });
 
-  it.each(['install-cli', 'install-engine'])('accepts the %s setup step', async (setup) => {
-    const status = { available: false, error: 'Missing.', setup };
-    const runtime = createCovenRuntime({
-      available: () => true,
-      invoke: vi.fn().mockResolvedValue(status),
-    });
-    expect(await runtime.status()).toEqual(status);
-  });
+  it.each(['install-cli', 'install-engine', 'check-again'])(
+    'accepts the %s setup step',
+    async (setup) => {
+      const status = { available: false, error: 'Missing.', setup };
+      const runtime = createCovenRuntime({
+        available: () => true,
+        invoke: vi.fn().mockResolvedValue(status),
+      });
+      expect(await runtime.status()).toEqual(status);
+    },
+  );
 
-  it('preserves optional native PNG thumbnails', async () => {
+  it('preserves Order metadata alongside native PNG thumbnails', async () => {
     const familiars = [
       {
         id: 'sage',
         name: 'sage',
         displayName: 'Sage',
+        order: 'weaver',
+        pronouns: 'they/them',
         avatarUrl: 'data:image/png;base64,iVBORw0KGgo=',
       },
       { id: 'nova', name: 'nova', displayName: 'Nova' },
@@ -321,6 +407,13 @@ describe('Coven runtime', () => {
     });
 
     expect(invoke).toHaveBeenCalledWith('coven_runtime_read', { id: 'session-1' });
+    await runtime.readSession('session-1', 1, 'prior');
+    expect(invoke).toHaveBeenLastCalledWith('coven_runtime_read', {
+      id: 'session-1',
+      parent: 'prior',
+    });
+    await runtime.readSession('session-1', 1, '');
+    expect(invoke).toHaveBeenLastCalledWith('coven_runtime_read', { id: 'session-1', parent: '' });
     // Reading further back passes the depth; the usual read keeps its old shape.
     await runtime.readSession('session-1', 3).catch(() => undefined);
     expect(invoke).toHaveBeenLastCalledWith('coven_runtime_read', { id: 'session-1', depth: 3 });

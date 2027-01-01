@@ -80,8 +80,8 @@ const committedHarnessAuthority = JSON.parse(
   readFileSync(resolve(projectRoot, 'phase1-conformance.lock.json'), 'utf8'),
 ).harnessAuthority;
 const expectedBehaviorAuthority = {
-  revision: '0a859de4ffa47d23ffca5edba86f78e0ec646667',
-  tree: '1d3165d62118410757b79ab2738e3c677222dab2',
+  revision: '2cd3bc85cc38bff41e8f7a535d0c4590c2017c21',
+  tree: 'f285ffb5c644a5b777556e6b811845e2bb3f9fb4',
   files: [
     {
       path: 'scripts/owned-temp-directory.mjs',
@@ -90,8 +90,8 @@ const expectedBehaviorAuthority = {
     },
     {
       path: 'scripts/phase1-conformance.mjs',
-      blob: '47825da877b5285fc0936a4884b1e4918117fcd2',
-      sha256: '8f045e44cbe31377d7bb0697a398c27606c6505d2b3ff2ca23f8932809cb205c',
+      blob: '96132f01ebd089d3c00881bd41f0b07940ec39dd',
+      sha256: '232aa2c39c47b5dbd80dafe4d318531074e84146c70a201d552b6a10fc6de233',
     },
     {
       path: 'scripts/phase1-conformance-lock.mjs',
@@ -105,8 +105,8 @@ const expectedBehaviorAuthority = {
     },
     {
       path: 'scripts/phase1-schema-v2-producer.mjs',
-      blob: '20b6f63c0fdb2b0a2f6d0558ecbe5624ac7fea1b',
-      sha256: '24c0750ebdc917d653e76ec929372f5abfe5dbfc52e11e685fb64f4766b82ba7',
+      blob: 'f74a5dcb869344c253686f71d546f791d4b1187a',
+      sha256: '439d5585907c44e7307b646ab34c24341382aaadc2992f7d7841dc8c59766688',
     },
     {
       path: 'scripts/phase1-artifact-secret-scan.mjs',
@@ -135,13 +135,13 @@ const expectedBehaviorAuthority = {
     },
     {
       path: '.github/workflows/ci.yml',
-      blob: '60cf6856207f23be30bc49962911b4affa2715cd',
-      sha256: 'c0ae5405786337914fef82fb63f0d83c092e94252af9846be9c18b1ec7735f20',
+      blob: 'adb5f1e194551ceeb0e76420d833232fd0ffcfd0',
+      sha256: 'c5dd91f736ed7cb3fe6fe4e7ccf12cdf9f5096e3c36f97d6508a3e34adfb86df',
     },
     {
       path: '.github/workflows/client-v1-conformance.yml',
-      blob: '86dae1feb8f98904f3a7767a19c661dcf45e341c',
-      sha256: '65bfabe1685aa6f6efb9aa7d33e244735fc6230308ac62bc22e7b6f101d0afd4',
+      blob: '6950707cdf4aaaa35f033de85a68f3ef07773b17',
+      sha256: '568b4ba4bae71b3838e9e74f687a070fac0b3ca6413749a21c056d8a63f7dd2c',
     },
     {
       path: 'scripts/process-owned-artifact-root.mjs',

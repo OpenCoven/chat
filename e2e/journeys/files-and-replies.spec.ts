@@ -63,9 +63,38 @@ test('files and formatted replies: drop, send, inspect the tool, table and link,
   const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
   const request = 'Summarize my agenda.';
 
-  await test.step('Drop a file onto the conversation to attach it', async () => {
+  await test.step('Pick a file, navigate its preview by keyboard and remove it before sending', async () => {
     await page.goto('/');
     await expect(composer).toBeEnabled();
+    const choosing = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Attach file', exact: true }).click();
+    await (await choosing).setFiles({
+      name: 'draft.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('note\r\n'.repeat(500).concat('final note')),
+    });
+    const card = page.getByRole('button', { name: 'Preview draft.txt' });
+    await expect(card).toBeVisible();
+    await expect(card).toHaveAccessibleDescription(/501 lines/);
+    await card.press('Space');
+    const preview = page.getByRole('dialog', { name: 'draft.txt' });
+    await expect(preview).toBeVisible();
+    const contents = preview.getByRole('region', { name: 'File contents' });
+    await contents.focus();
+    await contents.press('End');
+    await expect.poll(() => contents.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+    await preview.getByRole('button', { name: 'Next' }).press('Enter');
+    await expect(contents).toBeFocused();
+    await expect(contents).toHaveText('final note');
+    await expect(contents).toHaveJSProperty('scrollTop', 0);
+    await page.keyboard.press('Escape');
+    await expect(card).toBeFocused();
+    await page.getByRole('button', { name: 'Remove draft.txt' }).click();
+    await expect(card).toHaveCount(0);
+    expect(await sends(page)).toHaveLength(0);
+  });
+
+  await test.step('Drop a file onto the conversation to attach it', async () => {
     const transfer = await page.evaluateHandle(() => {
       const data = new DataTransfer();
       data.items.add(new File(['Agenda: ship v1.'], 'agenda.md', { type: 'text/markdown' }));
@@ -106,7 +135,25 @@ test('files and formatted replies: drop, send, inspect the tool, table and link,
   await test.step('The reply renders Markdown, and wide code stays inside the message', async () => {
     await expect(page.getByRole('heading', { name: 'Agenda summary', level: 2 })).toBeVisible();
     await expect(page.locator('.coven-formatted strong')).toHaveText('ship v1');
-    await expect(page.getByRole('button', { name: 'Copy ts code' })).toBeVisible();
+    const copy = page.getByRole('button', { name: 'Copy ts code' });
+    await expect(copy).toBeVisible();
+    const block = page.locator('.coven-code pre').first();
+    const source = await block.textContent();
+    const wrap = page.getByRole('button', { name: 'Wrap lines' }).first();
+    await wrap.focus();
+    await page.keyboard.press('Space');
+    await expect(wrap).toHaveAttribute('aria-pressed', 'true');
+    expect(await block.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    expect(await block.textContent()).toBe(source);
+    if (!isWebKit(page)) {
+      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+      await copy.click();
+      await expect
+        .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+        .toBe(source?.replace(/\n$/, ''));
+    }
+    await wrap.click();
+    await expect(wrap).toHaveAttribute('aria-pressed', 'false');
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
@@ -131,6 +178,21 @@ test('files and formatted replies: drop, send, inspect the tool, table and link,
       await copy.click();
       await expect(copy).toHaveText(/Copied/);
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(table);
+    }
+    const link = sheet.getByRole('link', { name: 'Guide', exact: true });
+    await link.focus();
+    await page.keyboard.press('Enter');
+    const nested = page.getByRole('dialog', { name: 'Open this link?' });
+    await expect(nested).toBeVisible();
+    await page.keyboard.down('Escape');
+    try {
+      await expect(nested).toBeHidden();
+      await expect(link).toBeFocused();
+      await page.keyboard.down('Escape');
+      await expect(sheet).toBeVisible();
+      await expect(link).toBeFocused();
+    } finally {
+      await page.keyboard.up('Escape');
     }
     await page.keyboard.press('Escape');
     await expect(sheet).toBeHidden();
@@ -177,4 +239,28 @@ test('files and formatted replies: drop, send, inspect the tool, table and link,
   });
 
   await endJourney(page, problems, [request, 'Agenda: ship v1.', 'Agenda summary']);
+});
+
+test('recovers after an outside file drop and attaches only the next file', async ({ page }) => {
+  await installRuntimeFixture(page, {});
+  await page.goto('/');
+  await expect(page.getByRole('textbox', { name: 'Message Local familiar' })).toBeEnabled();
+  const thread = page.locator('main.fr-thread');
+  const transfer = (name: string) =>
+    page.evaluateHandle((filename) => {
+      const data = new DataTransfer();
+      data.items.add(new File(['hello'], filename, { type: 'text/plain' }));
+      return data;
+    }, name);
+  const outside = await transfer('outside.txt');
+  await thread.dispatchEvent('dragenter', { dataTransfer: outside });
+  await expect(thread).toHaveAttribute('data-dragging', 'true');
+  await page.locator('body').dispatchEvent('drop', { dataTransfer: outside });
+  await expect(thread).not.toHaveAttribute('data-dragging', 'true');
+  const inside = await transfer('inside.txt');
+  await thread.dispatchEvent('dragenter', { dataTransfer: inside });
+  await thread.dispatchEvent('drop', { dataTransfer: inside });
+  await expect(page.getByRole('button', { name: 'Preview inside.txt' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Preview outside.txt' })).toHaveCount(0);
+  expect(await sends(page)).toHaveLength(0);
 });

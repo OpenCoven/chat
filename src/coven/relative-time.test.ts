@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   activityTime,
   formatAbsoluteTime,
@@ -15,6 +15,46 @@ const now = Date.parse('2026-09-20T12:00:00Z');
 const local = (...parts: [number, number, number, number, number]) =>
   new Date(...parts).toISOString();
 const localNow = new Date(2026, 8, 20, 12, 0).getTime();
+
+describe('a list of dated chats', () => {
+  it('reuses the two local formats in a render and reads the time zone afresh next turn', async () => {
+    const early = local(2026, 8, 1, 0, 30);
+    const late = local(2026, 8, 1, 23, 30);
+    const expected = [early, late].map((value) =>
+      new Date(value).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
+    );
+    await Promise.resolve();
+    // Each toLocale* call formats from scratch. Count those and explicit
+    // formatters without depending on elapsed time or machine speed.
+    const day = vi.spyOn(Date.prototype, 'toLocaleDateString');
+    const timestamp = vi.spyOn(Date.prototype, 'toLocaleString');
+    const original = Intl.DateTimeFormat;
+    let created = 0;
+    Intl.DateTimeFormat = new Proxy(original, {
+      construct(target, args) {
+        created++;
+        return Reflect.construct(target, args);
+      },
+    });
+    const count = () => created + day.mock.calls.length + timestamp.mock.calls.length;
+    try {
+      for (let row = 0; row < 100; row++) {
+        const value = row % 2 === 0 ? early : late;
+        expect(formatRelativeTime(value, localNow)).toBe('Sep 1');
+        expect(formatUpdatedCaption(value, localNow)).toBe('Updated Sep 1');
+        expect(formatAbsoluteTime(value)).toBe(expected[row % 2]);
+      }
+      expect(count()).toBe(2);
+      await Promise.resolve();
+      expect(formatAbsoluteTime(late)).toBe(expected[1]);
+      expect(count()).toBeGreaterThan(2);
+    } finally {
+      Intl.DateTimeFormat = original;
+      day.mockRestore();
+      timestamp.mockRestore();
+    }
+  });
+});
 
 describe('formatRelativeTime', () => {
   it('scales from seconds to days', () => {

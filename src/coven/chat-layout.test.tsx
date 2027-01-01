@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScreenChannel, ScreenRelay } from '../lib/screen-relay';
 import {
   activityCounts,
@@ -17,6 +17,7 @@ import {
   PEEK_DELAY_MS,
   PEEK_MOVE_PX,
   PROMPT_LIMIT_BYTES,
+  pathEnd,
   RUNNING_PLACEHOLDER,
   runStatusText,
   sameBlock,
@@ -24,6 +25,7 @@ import {
   UNBUDGETED_TEXT,
 } from './chat-layout';
 import type { ChatMessage } from './events';
+import * as recency from './relative-time';
 import type { RfbClass } from './screen-viewer';
 
 /** Opens Settings from the thread header and moves to a section. */
@@ -130,6 +132,34 @@ describe('empty transcript copy', () => {
     expect(within(step).getByText(/choose Check again/)).toBeInTheDocument();
     // The control the step names is on screen next to it.
     expect(screen.getAllByRole('button', { name: 'Check again' }).length).toBeGreaterThan(0);
+  });
+
+  it('asks for another check when Coven was slow, and never to install it (#1141)', () => {
+    const slow =
+      "Coven didn't answer in time. This computer may be busy. Wait a moment, then try again.";
+    render(<ChatLayout {...layoutProps()} ready={false} status={slow} setup="check-again" />);
+    const step = screen.getByRole('region', { name: "Coven didn't answer in time" });
+    expect(within(step).getByText(/choose Check again/)).toBeVisible();
+    expect(screen.getAllByRole('button', { name: 'Check again' }).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/npm install|setup required/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Copy command' })).toBeNull();
+  });
+
+  it('says why a refresh failed when the chat on screen hides the card (#1141)', () => {
+    const slow =
+      "Coven didn't answer in time. This computer may be busy. Wait a moment, then try again.";
+    render(
+      <ChatLayout
+        {...layoutProps()}
+        messages={[{ id: 'm', role: 'assistant', text: 'An earlier reply' }]}
+        ready={false}
+        status={slow}
+        setup="check-again"
+      />,
+    );
+    expect(screen.queryByRole('region', { name: "Coven didn't answer in time" })).toBeNull();
+    expect(screen.getByText(slow)).toBeVisible();
+    expect(screen.queryByText(/setup required/)).toBeNull();
   });
 
   it('drops the setup step once Coven is connected', () => {
@@ -495,6 +525,21 @@ describe('production Familiars layout', () => {
     expect(screen.getByRole('button', { name: 'Copy setup details' })).toBeVisible();
   });
 
+  it('says Coven is missing once: the card, with the raw text folded and one Check again (#799)', () => {
+    const missing = 'Coven CLI is not installed. Install Coven CLI, then retry.';
+    const p = { ...layoutProps(), ready: false, status: missing };
+    const { rerender } = render(<ChatLayout {...p} />);
+    expect(screen.getByText(missing)).toBeVisible();
+    // Coven names the step after the status: the open text folds then too.
+    rerender(<ChatLayout {...p} setup="install-cli" />);
+    expect(screen.getByRole('region', { name: 'Install the Coven CLI' })).toBeVisible();
+    expect(screen.getByText(missing)).not.toBeVisible();
+    expect(screen.getAllByRole('button', { name: 'Check again' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Coven setup required' }));
+    expect(screen.getByText(missing)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Copy setup details' })).toBeVisible();
+  });
+
   it('toggles both rails with keyboard shortcuts without changing the draft', () => {
     const props = { ...layoutProps(), ready: true, draft: 'Keep this draft' };
     const { container } = render(<ChatLayout {...props} />);
@@ -604,6 +649,27 @@ describe('production Familiars layout', () => {
     expect(props.onFamiliar).toHaveBeenCalledWith('g');
   });
 
+  it('requires a file choice before Enter and restores focus after confirmation', () => {
+    const props = layoutProps();
+    const confirm = vi.fn();
+    render(
+      <ChatLayout
+        {...props}
+        ready
+        draft="replacement"
+        onConfirmFiles={confirm}
+        attachments={[{ id: 'file', name: 'notes.md', bytes: [65], needsReview: true }]}
+      />,
+    );
+    const input = screen.getByRole('textbox');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(props.onSend).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Use files' }));
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(input).toHaveFocus();
+  });
+
   it('uses file cards and a compact plus attachment affordance', () => {
     const onAttach = vi.fn();
     const { container } = render(
@@ -673,6 +739,32 @@ describe('production Familiars layout', () => {
     fireEvent.click(first);
     expect(await screen.findByText(/attach the original file again/)).toBeInTheDocument();
     expect(screen.queryByText('first contents')).toBeNull();
+  });
+
+  it('distinguishes a CLI archive from a local chat that can be restored', () => {
+    render(<ChatLayout {...layoutProps()} readOnly cliArchived ready={false} />);
+    expect(screen.getByText(/Coven archived this session/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Restore chat' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: /Message/ })).toBeDisabled();
+  });
+
+  it('explains the scope of local Restore when the CLI session is also archived', () => {
+    render(
+      <ChatLayout
+        {...layoutProps()}
+        readOnly
+        cliArchived
+        selectedArchived
+        onLifecycle={vi.fn()}
+        familiarId="f"
+        sessionId="s"
+        familiars={[{ id: 'f', name: 'Finch' }]}
+        sessions={[{ id: 's', familiarId: 'f', title: 'Notes', archived: true }]}
+      />,
+    );
+    expect(screen.getByText('Restore to sidebar · stays read-only')).toBeVisible();
+    expect(screen.queryByText(/restore to send/i)).toBeNull();
+    expect(screen.getByText('Archived in Coven')).toBeVisible();
   });
 
   it('keeps cancellation available while viewing an archived chat during a run', () => {
@@ -788,6 +880,21 @@ describe('production Familiars layout', () => {
     expect(openSettingsAt('Access')).toHaveTextContent(
       'Familiar chats run with full access as your user account.',
     );
+  });
+
+  it('keeps the attach control in place, greyed out, while files can’t be added', () => {
+    const props = { ...layoutProps(), familiarId: 'f', ready: true, onAttach: vi.fn() };
+    const { rerender } = render(<ChatLayout {...props} />);
+    const attach = screen.getByRole('button', { name: 'Attach file' });
+    expect(attach).toBeEnabled();
+    rerender(<ChatLayout {...props} busy runFamiliarId="f" />);
+    expect(screen.getByRole('button', { name: 'Attach file' })).toBe(attach);
+    expect(attach).toBeDisabled();
+    rerender(<ChatLayout {...props} attaching />);
+    expect(attach).toBeInTheDocument();
+    expect(attach).toBeDisabled();
+    rerender(<ChatLayout {...props} />);
+    expect(attach).toBeEnabled();
   });
 
   it('collapses rails and forwards sends without attachment or command affordances', () => {
@@ -1131,6 +1238,62 @@ describe('inspector metadata rows', () => {
 describe('sidebar recency', () => {
   const now = Date.parse('2026-09-20T12:00:00Z');
 
+  it('does not reread ordinary replies when a draft changes the research callback', () => {
+    const read = vi.fn(() => 'Earlier answer');
+    const props = {
+      ...layoutProps(),
+      ready: true,
+      messages: [
+        {
+          id: 'old',
+          role: 'assistant' as const,
+          get text() {
+            return read();
+          },
+        },
+        { id: 'new', role: 'user' as const, text: 'Next' },
+      ],
+    };
+    const view = render(<ChatLayout {...props} onResumeResearch={vi.fn()} />);
+    expect(read).toHaveBeenCalled();
+    read.mockClear();
+    view.rerender(<ChatLayout {...props} draft="typing" onResumeResearch={vi.fn()} />);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('keeps the first head and reuses the order while typing', () => {
+    const props = {
+      ...layoutProps(),
+      connected: true,
+      familiars: [
+        { id: 'a', name: 'Alder' },
+        { id: 'b', name: 'Birch' },
+      ],
+      sessions: [
+        { id: 'old', familiarId: 'a', title: 'a', updatedAt: '2026-09-01' },
+        { id: 'other', familiarId: 'a', title: 'other', updatedAt: '2026-09-20' },
+        { id: 'new', familiarId: 'b', title: 'b', updatedAt: '2026-09-10' },
+      ],
+    };
+    const captions = vi.spyOn(recency, 'formatRelativeTime');
+    const activity = vi.spyOn(recency, 'activityTime');
+    try {
+      const view = render(<ChatLayout {...props} />);
+      expect(view.container.querySelector('.coven-agent-row')).toHaveTextContent('Birch');
+      expect(captions).toHaveBeenCalled();
+      captions.mockClear();
+      activity.mockClear();
+      view.rerender(<ChatLayout {...props} draft="typing" />);
+      expect(activity).not.toHaveBeenCalled();
+      expect(captions).not.toHaveBeenCalled();
+      view.rerender(<ChatLayout {...props} sessions={props.sessions.slice(1)} />);
+      expect(view.container.querySelector('.coven-agent-row')).toHaveTextContent('Alder');
+    } finally {
+      captions.mockRestore();
+      activity.mockRestore();
+    }
+  });
+
   it('orders familiars by latest activity, captions each with its age, and keeps undated ones last', () => {
     vi.useFakeTimers({ now });
     try {
@@ -1209,6 +1372,9 @@ describe('familiar list keyboard navigation', () => {
     const props = renderList();
     const search = screen.getByRole('searchbox', { name: 'Search familiars' });
     fireEvent.change(search, { target: { value: 'ced' } });
+    // WebKit sends the Enter that accepts a composed word with only its legacy code.
+    fireEvent.keyDown(search, { key: 'Enter', keyCode: 229 });
+    expect(props.onFamiliar).not.toHaveBeenCalled();
     fireEvent.keyDown(search, { key: 'Enter' });
     expect(props.onFamiliar).toHaveBeenCalledWith('c');
     fireEvent.keyDown(search, { key: 'Escape' });
@@ -1217,6 +1383,54 @@ describe('familiar list keyboard navigation', () => {
     fireEvent.change(search, { target: { value: 'zzz' } });
     fireEvent.keyDown(search, { key: 'Enter' });
     expect(props.onFamiliar).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('after a chat is deleted', () => {
+  // jsdom has no modal dialogs.
+  const proto = HTMLDialogElement.prototype as unknown as Record<string, unknown>;
+  beforeEach(() => {
+    proto.showModal = function showModal(this: HTMLDialogElement) {
+      this.open = true;
+    };
+    proto.close = function close(this: HTMLDialogElement) {
+      this.open = false;
+    };
+  });
+  afterEach(() => {
+    delete proto.showModal;
+    delete proto.close;
+  });
+  const chat = () => ({
+    ...layoutProps(),
+    ready: true,
+    connected: true,
+    familiarId: 'nova',
+    familiars: [{ id: 'nova', name: 'Nova' }],
+    sessionId: 'chat',
+    sessions: [{ id: 'chat', title: 'Chat', projectRoot: '/p' }],
+    onLifecycle: vi.fn(),
+  });
+
+  it('moves the keyboard to the composer, not out of the window', () => {
+    const all = chat();
+    const view = render(<ChatLayout {...all} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete from Chat' }));
+    expect(all.onLifecycle).toHaveBeenCalledWith('deleted');
+    view.rerender(<ChatLayout {...all} lifecycleBusy />);
+    view.rerender(<ChatLayout {...all} sessions={[]} sessionId="" messages={[]} />);
+    expect(screen.getByRole('textbox', { name: /^Message / })).toHaveFocus();
+  });
+
+  it('leaves the keyboard in the dialog when Coven refuses', () => {
+    const all = chat();
+    const view = render(<ChatLayout {...all} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete from Chat' }));
+    view.rerender(<ChatLayout {...all} lifecycleBusy />);
+    view.rerender(<ChatLayout {...all} error="Coven is busy." />);
+    expect(screen.getByRole('button', { name: 'Keep chat' })).toHaveFocus();
   });
 });
 
@@ -1281,10 +1495,290 @@ describe('live run row', () => {
     view.rerender(<ChatLayout {...props()} cancelling messages={[tool('1', 'Bash')]} />);
     // The sidebar row marks the run as stopping too; this asserts the live row.
     expect(within(screen.getByRole('log')).getByText('Stopping…')).toBeVisible();
+    view.rerender(<ChatLayout {...props()} reconciling messages={[tool('1', 'Bash')]} />);
+    expect(screen.queryByText('running')).toBeNull();
   });
 });
 
 describe('jump to latest', () => {
+  function readingBack() {
+    const props = {
+      ...layoutProps(),
+      sessionId: 'old',
+      messages: [{ id: '1', role: 'assistant', text: 'One' }],
+      partialHistory: true,
+      onLoadEarlier: vi.fn(),
+    };
+    const view = render(<ChatLayout {...props} />);
+    const transcript = screen.getByRole('log');
+    Object.defineProperties(transcript, {
+      scrollHeight: { configurable: true, value: 1000 },
+      clientHeight: { configurable: true, value: 300 },
+    });
+    transcript.scrollTop = 100;
+    fireEvent.scroll(transcript);
+    return { props, view, transcript };
+  }
+
+  it('holds the reading position through a verified successor but resets on navigation', () => {
+    const { props, view, transcript } = readingBack();
+    view.rerender(<ChatLayout {...props} sessionId="saved" verifiedParent="old" />);
+    expect(transcript.scrollTop).toBe(100);
+    expect(screen.getByRole('button', { name: /Jump to latest/ })).toBeVisible();
+    view.rerender(
+      <ChatLayout {...props} familiarId="different" sessionId="other" verifiedParent="saved" />,
+    );
+    expect(transcript.scrollTop).toBe(1000);
+    expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+  });
+
+  it('anchors a surviving passage when a bounded successor drops the oldest turn', () => {
+    const { props, view, transcript } = readingBack();
+    const passage = { id: '2', role: 'user', text: 'The passage being read' };
+    view.rerender(<ChatLayout {...props} messages={[...props.messages, passage]} />);
+    const geometry = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const top = this.dataset.blockId === '2' ? -10 : -70;
+        if (this === transcript) return { top: 0, bottom: 300 } as DOMRect;
+        return { top, bottom: top + 60 } as DOMRect;
+      });
+    try {
+      view.rerender(
+        <ChatLayout
+          {...props}
+          sessionId="saved"
+          verifiedParent="old"
+          messages={[{ ...passage, id: '1' }]}
+        />,
+      );
+      expect(transcript.scrollTop).toBe(40);
+    } finally {
+      geometry.mockRestore();
+    }
+  });
+
+  it('anchors a surviving passage when the reader scrolls up right as a bounded successor saves without onScroll', () => {
+    const passage = { id: '2', role: 'user', text: 'The passage being read' };
+    const props = {
+      ...layoutProps(),
+      sessionId: 'old',
+      messages: [{ id: '1', role: 'assistant', text: 'Oldest' }, passage],
+    };
+    const view = render(<ChatLayout {...props} />);
+    const transcript = screen.getByRole('log');
+    Object.defineProperties(transcript, {
+      scrollHeight: { configurable: true, value: 1000 },
+      clientHeight: { configurable: true, value: 300 },
+    });
+    transcript.scrollTop = 700;
+    fireEvent.scroll(transcript);
+
+    // Reader scrolls up without firing onScroll right before a bounded successor drops the oldest turn.
+    transcript.scrollTop = 100;
+    const geometry = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const top = this.dataset.blockId === '2' ? -10 : -70;
+        if (this === transcript) return { top: 0, bottom: 300 } as DOMRect;
+        return { top, bottom: top + 60 } as DOMRect;
+      });
+    try {
+      view.rerender(
+        <ChatLayout
+          {...props}
+          sessionId="saved"
+          verifiedParent="old"
+          messages={[{ ...passage, id: '1' }]}
+        />,
+      );
+      expect(transcript.scrollTop).toBe(40);
+      expect(screen.getByRole('button', { name: /Jump to latest/ })).toHaveTextContent(
+        /^Jump to latest$/,
+      );
+    } finally {
+      geometry.mockRestore();
+    }
+  });
+
+  it('resets to the end when sessionId changes without a matching verifiedParent', () => {
+    const { props, view, transcript } = readingBack();
+    view.rerender(<ChatLayout {...props} sessionId="unrelated" verifiedParent={undefined} />);
+    expect(transcript.scrollTop).toBe(1000);
+    expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+  });
+
+  it('keeps new messages counted when the saved history evicts the oldest passage', () => {
+    const { props, view } = readingBack();
+    const arriving = [
+      { id: '2', role: 'user', text: 'Question' },
+      { id: '3', role: 'assistant', text: 'Answer' },
+    ];
+    view.rerender(<ChatLayout {...props} messages={[...props.messages, ...arriving]} />);
+    const jump = screen.getByRole('button', { name: /Jump to latest/ });
+    expect(jump).toHaveTextContent('2 new messages');
+    view.rerender(
+      <ChatLayout {...props} sessionId="saved" verifiedParent="old" messages={arriving} />,
+    );
+    expect(jump).toHaveTextContent('2 new messages');
+  });
+
+  it('excludes older turns from the unread count when restoring the viewport', () => {
+    const { props, view, transcript } = readingBack();
+    fireEvent.click(screen.getByRole('button', { name: 'Load earlier turns' }));
+    view.rerender(<ChatLayout {...props} loading />);
+    Object.defineProperty(transcript, 'scrollHeight', { value: 1200 });
+    const messages = [{ id: '0', role: 'assistant', text: 'Earlier' }, ...props.messages];
+    view.rerender(<ChatLayout {...props} messages={messages} />);
+    expect(transcript.scrollTop).toBe(300);
+    expect(screen.getByRole('button', { name: /Jump to latest/ })).toHaveTextContent(
+      /^Jump to latest$/,
+    );
+    view.rerender(
+      <ChatLayout
+        {...props}
+        messages={[...messages, { id: '2', role: 'assistant', text: 'Next' }]}
+      />,
+    );
+    expect(screen.getByRole('button', { name: /Jump to latest/ })).toHaveTextContent(
+      '1 new message',
+    );
+  });
+
+  it('retains viewport anchoring across an intermediate render before loading starts and counts concurrent arrivals separately from prepended turns', () => {
+    const { props, view, transcript } = readingBack();
+    fireEvent.click(screen.getByRole('button', { name: 'Load earlier turns' }));
+    // An unrelated re-render before loading becomes true must not discard the anchor.
+    view.rerender(<ChatLayout {...props} error="" />);
+    view.rerender(<ChatLayout {...props} loading />);
+    Object.defineProperty(transcript, 'scrollHeight', { configurable: true, value: 1350 });
+    const messages = [
+      { id: '1', role: 'user', text: 'Earlier question' },
+      { id: '2', role: 'assistant', text: 'Earlier answer' },
+      { id: '3', role: 'assistant', text: 'One' },
+      { id: '4', role: 'assistant', text: 'Arrived while loading' },
+    ];
+    view.rerender(<ChatLayout {...props} messages={messages} />);
+    expect(transcript.scrollTop).toBe(450);
+    expect(screen.getByRole('button', { name: /Jump to latest/ })).toHaveTextContent(
+      '1 new message',
+    );
+  });
+
+  /** At the end of a chat with one message, then nudged up a little. */
+  function nudged(extra: Partial<Parameters<typeof ChatLayout>[0]> = {}) {
+    const message = (id: string) => ({ id, role: 'assistant' as const, text: `Message ${id}` });
+    const props = {
+      ...layoutProps(),
+      connected: true,
+      ready: true,
+      draft: 'Next',
+      messages: [message('1')],
+      ...extra,
+    };
+    const view = render(<ChatLayout {...props} />);
+    const transcript = screen.getByRole('log');
+    const height = (value: number) =>
+      Object.defineProperty(transcript, 'scrollHeight', { configurable: true, value });
+    Object.defineProperty(transcript, 'clientHeight', { configurable: true, value: 300 });
+    height(1000);
+    transcript.scrollTop = 700;
+    fireEvent.scroll(transcript);
+    transcript.scrollTop = 690;
+    fireEvent.scroll(transcript);
+    const show = (count: number, scrollHeight: number) => {
+      height(scrollHeight);
+      const messages = Array.from({ length: count }, (_, at) => message(String(at + 1)));
+      view.rerender(<ChatLayout {...props} messages={messages} />);
+    };
+    return { transcript, show };
+  }
+
+  it('counts every message since the reader left, not since the end went out of sight', () => {
+    const { transcript, show } = nudged();
+    expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+    show(2, 1040);
+    fireEvent.scroll(transcript);
+    show(3, 1300);
+    fireEvent.scroll(transcript);
+    expect(transcript.scrollTop).toBe(690);
+    expect(screen.getByRole('button', { name: /Jump to latest/ })).toHaveTextContent(
+      '2 new messages',
+    );
+  });
+
+  it.each(['Try again', 'Continue saved work'])(
+    'shows what %s sends when the reader had only nudged the list',
+    (name) => {
+      const { transcript, show } = nudged({
+        error: 'The reply stopped.',
+        onRetry: vi.fn(),
+        onContinue: vi.fn(),
+        budget: {
+          consumed: 8,
+          limit: 8,
+          source: 'explicit',
+          unfinished: true,
+          canContinue: true,
+          sessionId: 's',
+        },
+      });
+      fireEvent.click(screen.getByRole('button', { name }));
+      show(2, 1140);
+      expect(transcript.scrollTop).toBe(1140);
+    },
+  );
+
+  it('shows what the reader sends when they had only nudged the list', () => {
+    const { transcript, show } = nudged();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    show(2, 1140);
+    expect(transcript.scrollTop).toBe(1140);
+    expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+  });
+
+  it('does not jump back to the bottom when the reader scrolls up immediately after Send without a scroll event', () => {
+    const { transcript, show } = nudged();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    // Reader scrolls up right after Send before any scroll event or streamed reply arrives.
+    transcript.scrollTop = 180;
+    show(2, 1240);
+    expect(transcript.scrollTop).toBe(180);
+    expect(screen.getByRole('button', { name: /Jump to latest/ })).toHaveTextContent(
+      '1 new message',
+    );
+  });
+
+  it('checks live scroll geometry before auto-scrolling when a streamed update arrives ahead of onScroll', () => {
+    const props = {
+      ...layoutProps(),
+      sessionId: 'old',
+      messages: [{ id: '1', role: 'assistant', text: 'One' }],
+    };
+    const view = render(<ChatLayout {...props} />);
+    const transcript = screen.getByRole('log');
+    Object.defineProperties(transcript, {
+      scrollHeight: { configurable: true, value: 1000 },
+      clientHeight: { configurable: true, value: 300 },
+    });
+    transcript.scrollTop = 700;
+    fireEvent.scroll(transcript);
+
+    // Move scrollTop upward without dispatching onScroll, then deliver a new message.
+    transcript.scrollTop = 120;
+    Object.defineProperty(transcript, 'scrollHeight', { configurable: true, value: 1320 });
+    view.rerender(
+      <ChatLayout
+        {...props}
+        messages={[...props.messages, { id: '2', role: 'assistant', text: 'Arrived' }]}
+      />,
+    );
+    expect(transcript.scrollTop).toBe(120);
+    expect(screen.getByRole('button', { name: /Jump to latest/ })).toHaveTextContent(
+      '1 new message',
+    );
+  });
+
   it('counts the messages that arrived while the reader was scrolled back', () => {
     const props = { ...layoutProps(), messages: [{ id: '1', role: 'assistant', text: 'One' }] };
     const view = render(<ChatLayout {...props} />);
@@ -1314,6 +1808,49 @@ describe('jump to latest', () => {
     fireEvent.click(screen.getByRole('button', { name: /Jump to latest/ }));
     expect(screen.queryByRole('button', { name: /Jump to latest/ })).not.toBeInTheDocument();
     expect(transcript.scrollTop).toBe(1000);
+    expect(transcript).toHaveFocus();
+  });
+
+  it('keeps following subsequent updates after Jump to latest and clears stale endFar across jumps and navigation', () => {
+    const { props, view, transcript } = readingBack();
+    expect(transcript).toHaveAttribute('tabindex', '0');
+    fireEvent.click(screen.getByRole('button', { name: /Jump to latest/ }));
+    expect(transcript).toHaveFocus();
+    expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+
+    // Subsequent streaming arrival and verified successor save keep the reader at the end.
+    Object.defineProperty(transcript, 'scrollHeight', { configurable: true, value: 1200 });
+    const nextMessages = [...props.messages, { id: '2', role: 'assistant', text: 'Next reply' }];
+    view.rerender(<ChatLayout {...props} messages={nextMessages} />);
+    expect(transcript.scrollTop).toBe(1200);
+    expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+
+    Object.defineProperty(transcript, 'scrollHeight', { configurable: true, value: 1280 });
+    view.rerender(
+      <ChatLayout {...props} sessionId="saved" verifiedParent="old" messages={nextMessages} />,
+    );
+    expect(transcript.scrollTop).toBe(1280);
+    expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+
+    // A small upward nudge within the near-bottom window must not spuriously re-show Jump to latest.
+    transcript.scrollTop = 975;
+    fireEvent.scroll(transcript);
+    expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+
+    // Scrolling far up, then navigating to another familiar, also clears endFar.
+    transcript.scrollTop = 100;
+    fireEvent.scroll(transcript);
+    expect(screen.getByRole('button', { name: /Jump to latest/ })).toBeVisible();
+    view.rerender(
+      <ChatLayout {...props} familiarId="different" sessionId="other" verifiedParent={undefined} />,
+    );
+    expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+    Object.defineProperty(transcript, 'scrollHeight', { configurable: true, value: 1000 });
+    transcript.scrollTop = 700;
+    fireEvent.scroll(transcript);
+    transcript.scrollTop = 695;
+    fireEvent.scroll(transcript);
+    expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
   });
 });
 
@@ -1369,6 +1906,145 @@ describe('run attribution', () => {
       { id: 's-a', familiarId: 'a', title: 'a' },
       { id: 's-b', familiarId: 'b', title: 'b' },
     ],
+  });
+
+  it('isolates 1s run elapsed ticks from sidebar rows and refreshes timestamps on the minute clock', () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 8, 20) });
+    try {
+      const read = vi.fn();
+      const props = two();
+      render(
+        <ChatLayout
+          {...props}
+          busy
+          runStartedAt={Date.now()}
+          familiarId="a"
+          sessionId="s-a"
+          runFamiliarId="a"
+          familiars={[
+            ...props.familiars,
+            {
+              id: 'c',
+              name: 'Cy',
+              get avatarUrl() {
+                read();
+                return undefined;
+              },
+            },
+          ]}
+          sessions={props.sessions.map((s) => ({
+            ...s,
+            updatedAt: new Date(Date.now() - 59500).toISOString(),
+          }))}
+        />,
+      );
+      const bram = screen.getByRole('button', { name: 'Bram' });
+      expect(bram).toHaveTextContent('now');
+      read.mockClear();
+      // 1-second busy ticks update only the isolated ElapsedTime leaf, not sidebar rows.
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(screen.getByText(/· 1s/)).toBeInTheDocument();
+      expect(read).not.toHaveBeenCalled();
+      // The 60-second minute clock updates visible relative timestamps without revisiting undated rows.
+      act(() => {
+        vi.advanceTimersByTime(59_000);
+      });
+      expect(bram).toHaveTextContent('1m');
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('skips unchanged familiar rows across draft edits and output updates', () => {
+    const rowReads = vi.fn();
+    const props = {
+      ...two(),
+      familiarId: 'a',
+      sessionId: 's-a',
+      busy: true,
+      runFamiliarId: 'a',
+      familiars: [
+        { id: 'a', name: 'Astra' },
+        ...Array.from({ length: 20 }, (_, i) => ({
+          id: `other-${i}`,
+          name: `Other ${i}`,
+          get avatarUrl() {
+            rowReads();
+            return undefined;
+          },
+        })),
+      ],
+    };
+    const view = render(<ChatLayout {...props} />);
+    expect(rowReads.mock.calls.length).toBeGreaterThanOrEqual(20);
+    rowReads.mockClear();
+    const edited = { ...props, draft: 'draft', drafts: { a: 'draft' } };
+    view.rerender(<ChatLayout {...edited} />);
+    expect.soft(rowReads).not.toHaveBeenCalled();
+    rowReads.mockClear();
+    const onFamiliar = vi.fn();
+    view.rerender(
+      <ChatLayout
+        {...edited}
+        onFamiliar={onFamiliar}
+        messages={[{ id: 'active', role: 'assistant', text: 'Incoming text' }]}
+      />,
+    );
+    expect(rowReads).not.toHaveBeenCalled();
+    const other = screen.getByRole('button', { name: 'Other 7' });
+    fireEvent.keyDown(other, { key: 'ArrowDown' });
+    expect(screen.getByRole('button', { name: 'Other 8' })).toHaveFocus();
+    fireEvent.click(other);
+    expect(onFamiliar).toHaveBeenCalledWith('other-7');
+    expect(
+      screen.getByRole('button', { name: 'Astra (responding, unsent draft)' }),
+    ).toHaveTextContent('Draft:');
+  });
+
+  it('keeps the draft editable without Stop or Send while checking a saved chat', () => {
+    const props = {
+      ...two(),
+      familiarId: 'a',
+      sessionId: 's-a',
+      runFamiliarId: 'a',
+      draft: 'next',
+    };
+    const view = render(<ChatLayout {...props} busy reconciling />);
+    const box = screen.getByRole('textbox', { name: 'Message Astra' });
+    box.focus();
+    fireEvent.keyDown(box, { key: 'Escape' });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(props.onCancel).not.toHaveBeenCalled();
+    expect(props.onSend).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Stop run' })).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Send unavailable while checking saved chat' }),
+    ).toBeDisabled();
+    expect(box).toBeEnabled();
+    expect(screen.getByText("Checking Astra's saved chat…")).toBeVisible();
+    expect(screen.queryByText(/Waiting for Astra/)).toBeNull();
+    view.rerender(<ChatLayout {...props} />);
+    expect(box).toHaveFocus();
+    expect(box).toHaveValue('next');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+
+  it('attributes a saved chat check to the original familiar after switching', () => {
+    render(
+      <ChatLayout {...two()} familiarId="b" sessionId="s-b" busy reconciling runFamiliarId="a" />,
+    );
+    expect(screen.getByRole('button', { name: 'Astra (checking saved chat)' })).toHaveTextContent(
+      'Checking…',
+    );
+    expect(screen.getByText("Checking Astra's saved chat…")).toBeVisible();
+    expect(screen.queryByText(/still responding/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
+    expect(screen.getByRole('region', { name: 'Activity' })).toHaveTextContent(
+      "Checking Astra's saved chat",
+    );
   });
 
   it("names the run states without crediting another familiar's run to this one", () => {
@@ -1947,9 +2623,9 @@ describe('sidebar filter', () => {
     expect(
       screen.getByText(/Connect to your local Coven CLI to see your familiars/),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/Configure a familiar/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Create one in Coven/)).not.toBeInTheDocument();
     rerender(<ChatLayout {...layoutProps()} connected />);
-    expect(screen.getByText(/Configure a familiar in Coven/)).toBeInTheDocument();
+    expect(screen.getByText(/Create one in Coven/)).toBeInTheDocument();
   });
 });
 
@@ -2712,18 +3388,16 @@ describe('type to compose and message copy', () => {
 describe('no familiars yet, and oversize drafts', () => {
   it('does not ask to select from an empty list', () => {
     expect(emptyThreadText(true, undefined, false)).toContain('No familiars are configured');
-    expect(composerCopy(true, undefined, false).placeholder).toContain('Configure a familiar');
+    expect(composerCopy(true, undefined, false).placeholder).toContain('Create a familiar');
     render(<ChatLayout {...layoutProps()} connected />);
     // The exact transcript sentence: the inspector's Overview opens the same way.
     expect(
-      screen.getByText('No familiars are configured in Coven yet. Configure one, then refresh.'),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/Select a familiar from the sidebar/)).not.toBeInTheDocument();
-    expect(
-      screen.getByPlaceholderText(
-        'Configure a familiar in Coven, then refresh, to send a message.',
+      screen.getByText(
+        'No familiars are configured in Coven yet. Reopen Chat to create one in setup, or create one in Coven and choose Check for familiars.',
       ),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/Select a familiar from the sidebar/)).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Create a familiar to send a message.')).toBeInTheDocument();
   });
 
   it('warns before sending a message the host would refuse', () => {
@@ -2774,7 +3448,7 @@ describe('inspector overview with no familiar', () => {
 
   it('says to configure a familiar and refresh when Coven is connected with none', () => {
     expect(overviewEmptyText(true, false)).toBe(
-      'No familiars are configured in Coven yet. Configure one, then choose Refresh local data.',
+      'No familiars are configured in Coven yet. Create one, then choose Refresh local data.',
     );
     render(<ChatLayout {...layoutProps()} connected />);
     expect(overviewCard()).toHaveTextContent(overviewEmptyText(true, false));
@@ -2841,7 +3515,7 @@ describe('inspector missions with no familiar', () => {
 
   it('says to configure a familiar and refresh when Coven is connected with none', () => {
     expect(missionsEmptyText(true, false)).toBe(
-      'No familiars are configured in Coven yet. Configure one, then choose Refresh local data to send it a mission.',
+      'No familiars are configured in Coven yet. Create one, then choose Refresh local data to send it a mission.',
     );
     const props = { ...layoutProps(), connected: true };
     render(<ChatLayout {...props} />);
@@ -3108,6 +3782,43 @@ describe('dropping files onto the thread', () => {
     expect(screen.queryByText(/Drop text or code files/)).toBeNull();
   });
 
+  it.each(['drop', 'dragend', 'blur'])('clears pending drag depth on window %s', (type) => {
+    const p = base();
+    const { container } = render(<ChatLayout {...p} />);
+    const thread = container.querySelector('main.fr-thread') as HTMLElement;
+    fireEvent.dragEnter(thread, { dataTransfer: transfer([file]) });
+    fireEvent.dragEnter(thread, { dataTransfer: transfer([file]) });
+    fireEvent(window, new Event(type));
+    expect(thread).not.toHaveAttribute('data-dragging');
+    expect(p.onAttach).not.toHaveBeenCalled();
+    fireEvent.dragEnter(thread, { dataTransfer: transfer([file]) });
+    fireEvent.drop(thread, { dataTransfer: transfer([file]) });
+    expect(p.onAttach).toHaveBeenCalledExactlyOnceWith([file]);
+  });
+
+  it('keeps the prompt between nested elements when the drag no longer reports types', () => {
+    const { container } = render(<ChatLayout {...base()} />);
+    const thread = container.querySelector('main.fr-thread') as HTMLElement;
+    const child = thread.querySelector('header') as HTMLElement;
+    fireEvent.dragEnter(thread, { dataTransfer: transfer([file]) });
+    fireEvent.dragEnter(child, { dataTransfer: transfer([file]) });
+    fireEvent.dragLeave(thread, { dataTransfer: { types: [] } });
+    expect(thread).toHaveAttribute('data-dragging', 'true');
+    fireEvent.dragLeave(child, { dataTransfer: { types: [] } });
+    expect(thread).not.toHaveAttribute('data-dragging');
+  });
+
+  it('clears the prompt when the element under the drag was removed before it left', () => {
+    const { container } = render(<ChatLayout {...base()} />);
+    const thread = container.querySelector('main.fr-thread') as HTMLElement;
+    const gone = thread.appendChild(document.createElement('div'));
+    fireEvent.dragEnter(gone, { dataTransfer: transfer([file]) });
+    gone.remove();
+    fireEvent.dragEnter(thread, { dataTransfer: transfer([file]) });
+    fireEvent.dragLeave(thread, { dataTransfer: transfer([file]) });
+    expect(thread).not.toHaveAttribute('data-dragging');
+  });
+
   it('keeps a stray file drop from navigating the window', () => {
     render(<ChatLayout {...base()} />);
     const stray = new Event('drop', { bubbles: true, cancelable: true });
@@ -3227,6 +3938,144 @@ describe('find in the conversation', () => {
     messages,
   });
 
+  it('does not scroll back to the same message when the reply grows', async () => {
+    const view = render(<ChatLayout {...props()} />);
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true });
+    const find = await screen.findByRole('searchbox', { name: 'Find in conversation' });
+    fireEvent.change(find, { target: { value: 'lint' } });
+    const row = view.container.querySelector<HTMLElement>('[data-block-id="u1"]');
+    if (!row) throw new Error('Missing transcript row');
+    row.scrollIntoView = vi.fn();
+    view.rerender(
+      <ChatLayout
+        {...props()}
+        messages={[...messages, { id: 'a2', role: 'assistant', text: 'More lint output' }]}
+      />,
+    );
+    expect(row).toHaveAttribute('data-find-hit', 'true');
+    expect(row.scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('tracks a stepped result when earlier matches arrive', async () => {
+    const view = render(<ChatLayout {...props()} />);
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true });
+    const find = await screen.findByRole('searchbox', { name: 'Find in conversation' });
+    fireEvent.change(find, { target: { value: 'lint' } });
+    fireEvent.keyDown(find, { key: 'Enter' });
+    view.rerender(
+      <ChatLayout
+        {...props()}
+        messages={[{ id: 'older', role: 'user', text: 'lint' }, ...messages]}
+      />,
+    );
+    expect(view.container.querySelector('[data-find-id="t1"]')).toHaveAttribute(
+      'data-find-hit',
+      'true',
+    );
+    expect(view.container.querySelector('.coven-find-count')).toHaveTextContent('3 of 4');
+  });
+
+  it('matches equivalent Unicode forms in the transcript, tool output and familiar filter', () => {
+    const blocks = [
+      { kind: 'message' as const, message: { id: 'x', role: 'user' as const, text: 'café' } },
+      { kind: 'tools' as const, id: 'y', rows: [{ name: 'List', args: '', result: 'CAFÉ' }] },
+    ];
+    expect(findMatches(blocks, 'café').map((hit) => hit.id)).toEqual(['x', 'y#0']);
+    expect(findMatches(blocks, 'café').map((hit) => hit.id)).toEqual(['x', 'y#0']);
+    expect(matchesFamiliar({ id: 'a', name: 'José' }, 'José')).toBe(true);
+  });
+
+  it('keeps the find bar when Escape only cancels a composition in the composer', async () => {
+    render(<ChatLayout {...props()} />);
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true });
+    const find = await screen.findByRole('searchbox', { name: 'Find in conversation' });
+    const composer = screen.getByRole('textbox', { name: /^Message / });
+    act(() => composer.focus());
+    // WebKit ends the composition first, then sends the key with only its legacy code.
+    fireEvent.keyDown(composer, { key: 'Escape', keyCode: 229 });
+    expect(find).toBeInTheDocument();
+    fireEvent.keyDown(composer, { key: 'Escape' });
+    expect(find).not.toBeInTheDocument();
+  });
+
+  it('leaves composition and modified Enter with the find field', async () => {
+    const view = render(<ChatLayout {...props()} />);
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true });
+    const find = await screen.findByRole('searchbox', { name: 'Find in conversation' });
+    fireEvent.change(find, { target: { value: 'lint' } });
+    for (const signal of [
+      { isComposing: true },
+      { keyCode: 229 },
+      { ctrlKey: true },
+      { metaKey: true },
+      { altKey: true },
+    ]) {
+      fireEvent.keyDown(find, { key: 'Enter', ...signal });
+      expect(view.container.querySelector('.coven-find-count')).toHaveTextContent('1 of 3');
+      fireEvent.keyDown(find, { key: 'Escape', ...signal });
+      expect(find).toBeInTheDocument();
+    }
+  });
+
+  it('keeps a call marked and in view when the next call folds them into one group', async () => {
+    const call = (id: string, args: string) => ({
+      id,
+      role: 'tool',
+      text: 'Bash',
+      tool: { name: 'Bash', args },
+    });
+    const one = [call('1', 'pnpm lint')];
+    const view = render(<ChatLayout {...props()} messages={one} />);
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true });
+    const find = await screen.findByRole('searchbox', { name: 'Find in conversation' });
+    fireEvent.change(find, { target: { value: 'lint' } });
+    view.rerender(<ChatLayout {...props()} messages={[...one, call('2', 'ls')]} />);
+    const row = view.container.querySelector('[data-find-id="1"]');
+    expect(row).toHaveAttribute('data-find-hit', 'true');
+    expect(row?.closest('[hidden]')).toBeNull();
+  });
+
+  it('keeps the selected message when earlier turns renumber every row', async () => {
+    // Row ids are positions in the event list (events.ts), so earlier turns shift them all.
+    const rows = (...texts: string[]) =>
+      texts.map((text, id) => ({ id: String(id), role: 'user', text }));
+    const all = { ...props(), partialHistory: true, onLoadEarlier: vi.fn() };
+    const near = rows('lint one', 'lint two');
+    const far = rows('lint older', 'lint oldish', 'lint one', 'lint two');
+    const view = render(<ChatLayout {...all} messages={near} />);
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true });
+    const find = await screen.findByRole('searchbox', { name: 'Find in conversation' });
+    fireEvent.change(find, { target: { value: 'lint' } });
+    fireEvent.keyDown(find, { key: 'Enter' });
+    const scrolled = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrolled;
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Load earlier turns' }));
+      view.rerender(<ChatLayout {...all} messages={near} loading />);
+      view.rerender(<ChatLayout {...all} messages={far} loading />);
+      view.rerender(<ChatLayout {...all} messages={far} />);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+    expect(view.container.querySelectorAll('[data-find-hit]')).toHaveLength(1);
+    expect(view.container.querySelector('[data-find-hit]')).toHaveTextContent('lint two');
+    expect(view.container.querySelector('.coven-find-count')).toHaveTextContent('4 of 4');
+    expect(scrolled).not.toHaveBeenCalled();
+  });
+
+  it('brings a lone match back into view when the reader asks for it again', async () => {
+    const view = render(<ChatLayout {...props()} />);
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true });
+    const find = await screen.findByRole('searchbox', { name: 'Find in conversation' });
+    fireEvent.change(find, { target: { value: 'thanks' } });
+    const row = view.container.querySelector<HTMLElement>('[data-block-id="u2"]');
+    if (!row) throw new Error('Missing transcript row');
+    row.scrollIntoView = vi.fn();
+    fireEvent.keyDown(find, { key: 'Enter' });
+    expect(row.scrollIntoView).toHaveBeenCalledOnce();
+  });
+
   it('matches message text and tool calls, case-insensitively, oldest first', () => {
     const blocks = [
       { kind: 'message' as const, message: messages[0] as (typeof messages)[0] },
@@ -3326,6 +4175,13 @@ describe('loading earlier turns', () => {
     messages: [{ id: 'a1', role: 'assistant', text: 'the newest reply' }],
   });
 
+  it('does not send readers to the CLI while earlier turns are temporarily unavailable', () => {
+    const view = render(<ChatLayout {...base()} loading />);
+    expect(screen.getByRole('note')).not.toHaveTextContent('Coven CLI');
+    view.rerender(<ChatLayout {...base()} busy />);
+    expect(screen.getByRole('note')).not.toHaveTextContent('Coven CLI');
+  });
+
   it('offers to load earlier turns, and names the CLI once none can be loaded', () => {
     const onLoadEarlier = vi.fn();
     const { rerender } = render(<ChatLayout {...base()} onLoadEarlier={onLoadEarlier} />);
@@ -3364,13 +4220,13 @@ describe('the Screen tab', () => {
     ).toEqual(["Open Astra's familiar card", 'Open settings']);
   });
 
-  it('comes after Overview, Recall, Activity and Missions and shows the viewer', () => {
+  it('comes after Overview, Recall, Activity, Handoffs and Missions and shows the viewer', () => {
     render(<ChatLayout {...props()} familiarId="a" />);
     expect(
       tabs()
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['Overview', 'Recall', 'Activity', 'Missions', 'Screen']);
+    ).toEqual(['Overview', 'Recall', 'Activity', 'Handoffs', 'Missions', 'Screen']);
     expect(document.getElementById('coven-screen-viewer')).toBeNull();
     fireEvent.click(tabs().getByRole('button', { name: 'Screen' }));
     expect(tabs().getByRole('button', { name: 'Screen' })).toHaveAttribute('aria-pressed', 'true');
@@ -3462,8 +4318,8 @@ describe('settings', () => {
     const dialog = screen.getByRole('dialog', { name: 'Settings' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Shortcuts' }));
     const shortcuts = within(dialog).getByRole('region', { name: 'Shortcuts' });
-    expect(shortcuts).toHaveTextContent('Show or hide the familiars rail');
-    expect(shortcuts).toHaveTextContent('Show or hide the inspector rail');
+    expect(shortcuts).toHaveTextContent('Show or hide the familiars sidebar');
+    expect(shortcuts).toHaveTextContent('Show or hide the details panel');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close settings' }));
     expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
   });
@@ -3662,7 +4518,9 @@ describe('inspector resizing', () => {
       'ResizeObserver',
       class {
         constructor(private callback: (entries: { contentRect: { width: number } }[]) => void) {}
-        observe() {
+        observe(target: Element) {
+          // The message list has a watcher of its own.
+          if (target.closest('[role="log"]')) return;
           report = (width: number) => this.callback([{ contentRect: { width } }]);
         }
         unobserve() {}
@@ -3898,7 +4756,7 @@ describe('inspector resizing', () => {
     expect(within(general).getByText('600px').tagName).toBe('P');
     expect(within(general).getByText('Inspector width').tagName).toBe('P');
     expect(
-      within(general).getByText(/^Drag the edge between the inspector and the conversation/)
+      within(general).getByText(/^Drag the edge between the details panel and the conversation/)
         .tagName,
     ).toBe('P');
     const reset = within(general).getByRole('button', { name: 'Reset inspector width' });
@@ -4195,6 +5053,8 @@ describe('model settings', () => {
     expect(field).toHaveAccessibleDescription(
       /Messages won't send until you correct it or clear it/,
     );
+    // The error sits in the field's label, and must not become part of its name.
+    expect(field).toHaveAccessibleName('Custom model ID');
     fireEvent.change(field, { target: { value: '' } });
     expect(field).not.toHaveAttribute('aria-invalid');
     expect(model).toHaveTextContent("use the engine's default");
@@ -4305,6 +5165,16 @@ describe('composer stop key, running copy and details row', () => {
     const stop = screen.getByRole('button', { name: 'Stop run' });
     expect(stop).toHaveAttribute('aria-keyshortcuts', 'Escape');
     expect(stop).toHaveTextContent('esc · stop');
+  });
+
+  it('moves focus to the field when Escape stops the run from the Stop button', () => {
+    const props = running();
+    render(<ChatLayout {...props} />);
+    const stop = screen.getByRole('button', { name: 'Stop run' });
+    act(() => stop.focus());
+    fireEvent.keyDown(stop, { key: 'Escape' });
+    expect(props.onCancel).toHaveBeenCalledOnce();
+    expect(screen.getByRole('textbox', { name: 'Message Astra' })).toHaveFocus();
   });
 
   it('stops the run on Escape while nothing editable has focus', () => {
@@ -4420,6 +5290,41 @@ describe('composer stop key, running copy and details row', () => {
     }
   });
 
+  it('keeps the end of a long project path, whichever way its slashes lean', () => {
+    expect(pathEnd('/Users/sage/code/chat/.worktrees/release')).toBe('…/chat/.worktrees/release');
+    expect(pathEnd('C:\\Users\\sage\\code\\chat')).toBe('…\\sage\\code\\chat');
+    expect(pathEnd('/projects/chat')).toBe('/projects/chat');
+    render(
+      <ChatLayout
+        {...running({ busy: false })}
+        familiars={[{ id: 'f', name: 'Astra', workspace: '/a/b/c/d/e' }]}
+      />,
+    );
+    // Whole in the page for screen readers, and in the tooltip.
+    const details = within(screen.getByRole('group', { name: 'Chat details' }));
+    expect(details.getByText('Familiar workspace: /a/b/c/d/e')).toBeInTheDocument();
+    expect(details.getByTitle('/a/b/c/d/e')).toHaveTextContent('Familiar workspace');
+  });
+
+  it('does not claim full access for an Antigravity chat', () => {
+    const chat = (harness: string) => (
+      <ChatLayout
+        {...running({ busy: false })}
+        sessionId="existing"
+        sessions={[{ id: 'existing', title: 'Astra', harness, familiarId: 'f' }]}
+      />
+    );
+    const { rerender } = render(chat('agy'));
+    const details = screen.getByRole('group', { name: 'Chat details' });
+    expect(details).toHaveTextContent("Astra · Can't run commands");
+    expect(details).not.toHaveTextContent('Full access');
+    expect(
+      within(details).getByTitle(/can change files .* Antigravity doesn't let it run commands/),
+    ).toBeInTheDocument();
+    rerender(chat('claude'));
+    expect(details).toHaveTextContent('Astra · Full access');
+  });
+
   it('shows the real familiar, access, harness, model and workspace under the composer', () => {
     const { rerender } = render(<ChatLayout {...running({ busy: false })} />);
     let details = within(screen.getByRole('group', { name: 'Chat details' }));
@@ -4522,19 +5427,71 @@ describe('composer stop key, running copy and details row', () => {
     expect(props.onCancel).not.toHaveBeenCalled();
   });
 
-  it('puts focus back in the field after Escape stops the run from there', () => {
+  it.each([
+    // A click in the macOS window leaves focus on nothing; elsewhere the button takes it.
+    'nothing',
+    'the button',
+  ])('keeps the field ready while the run stops, after a click that focuses %s', (focused) => {
+    const props = running({ draft: 'next words' });
+    const { rerender } = render(<ChatLayout {...props} />);
+    const field = screen.getByRole('textbox', { name: 'Message Astra' });
+    // The control goes away with the run, so its focus moves to the field at once.
+    const stop = screen.getByRole('button', { name: 'Stop run' });
+    act(() => stop.focus());
+    if (focused === 'nothing') act(() => stop.blur());
+    fireEvent.click(stop);
+    expect(props.onCancel).toHaveBeenCalledOnce();
+    expect(field).toHaveFocus();
+    rerender(<ChatLayout {...props} cancelling />);
+    expect(field).toBeEnabled();
+    fireEvent.change(field, { target: { value: 'next words, more' } });
+    expect(props.onDraft).toHaveBeenCalledWith('next words, more');
+    // One Stop is enough, and nothing sends until the reply has settled.
+    expect(screen.getByRole('button', { name: 'Stop run' })).toBeDisabled();
+    fireEvent.keyDown(field, { key: 'Escape' });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(props.onCancel).toHaveBeenCalledOnce();
+    expect(props.onSend).not.toHaveBeenCalled();
+    rerender(<ChatLayout {...props} cancelling reconciling />);
+    expect(field).toBeEnabled();
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(props.onSend).not.toHaveBeenCalled();
+    rerender(<ChatLayout {...props} busy={false} />);
+    expect(field).toHaveFocus();
+  });
+
+  it('puts a history problem above the conversation and a turn’s problem below it', () => {
+    const props = running({
+      busy: false,
+      error: 'Something went wrong',
+      messages: [{ id: 'm', role: 'assistant' as const, text: 'The reply so far' }],
+    });
+    const { rerender } = render(<ChatLayout {...props} />);
+    const follows = () =>
+      Boolean(
+        screen.getByText('The reply so far').compareDocumentPosition(screen.getByRole('alert')) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+    expect(follows()).toBe(true);
+    rerender(<ChatLayout {...props} onReloadChat={vi.fn()} />);
+    expect(follows()).toBe(false);
+  });
+
+  it('puts focus back in the field after the stopped chat is read again', () => {
     const props = running();
     const { rerender } = render(<ChatLayout {...props} />);
     const field = screen.getByRole('textbox', { name: 'Message Astra' });
     act(() => field.focus());
     fireEvent.keyDown(field, { key: 'Escape' });
     expect(props.onCancel).toHaveBeenCalledOnce();
-    // A browser drops focus from a field that's turned off; jsdom doesn't, and it
-    // ignores blur() on a disabled field, so focus leaves before the field turns off.
-    act(() => field.blur());
-    expect(document.body).toHaveFocus();
-    rerender(<ChatLayout {...props} cancelling />);
+    rerender(<ChatLayout {...props} cancelling reconciling loading />);
     expect(field).toBeDisabled();
+    // A browser drops focus from a field that turns off. jsdom doesn't, and it
+    // ignores blur() there, so a control that goes away takes the focus with it.
+    const passing = document.body.appendChild(document.createElement('button'));
+    passing.focus();
+    passing.remove();
+    expect(document.body).toHaveFocus();
     rerender(<ChatLayout {...props} busy={false} cancelling={false} />);
     expect(field).toBeEnabled();
     expect(field).toHaveFocus();
@@ -4677,6 +5634,9 @@ describe('a familiar asking for permission', () => {
     expect(lines[0]).toContain('allowed turn finished.');
     expect(lines[1]).toContain('used Write: /p.txt');
     expect(lines[2]).toContain('Allowed on iPhone');
+    // The class carries each row's layout; without it the time runs into the text.
+    for (const item of within(log).getAllByRole('listitem'))
+      expect(item).toHaveClass('coven-permission-log-entry');
   });
 
   it('says when the log is empty or unreadable rather than showing nothing', async () => {
@@ -4698,5 +5658,109 @@ describe('a familiar asking for permission', () => {
     const access = openSettingsAt('Access');
     expect(within(access).queryByText('Permission log')).not.toBeInTheDocument();
     expect(within(access).queryByText(/Nothing yet/)).not.toBeInTheDocument();
+  });
+});
+
+describe('handing off (#782)', () => {
+  const familiars = [
+    { id: 'f', name: 'Astra' },
+    { id: 'g', name: 'Cody' },
+  ];
+
+  it('labels a handed-off message and opens the sender’s chat from it', () => {
+    const onFamiliar = vi.fn();
+    render(
+      <ChatLayout
+        {...layoutProps()}
+        familiars={familiars}
+        familiarId="g"
+        connected
+        ready
+        onFamiliar={onFamiliar}
+        messages={[
+          {
+            id: '1',
+            role: 'user',
+            text: 'Fix the build.',
+            handoff: { fromFamiliarId: 'f', fromName: 'Astra' },
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByText('Handoff from Astra')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Astra’s chat' }));
+    expect(onFamiliar).toHaveBeenCalledWith('f');
+  });
+
+  it('opens Hand off… from the composer with the draft as the brief, and sends with the run options', () => {
+    const onHandOff = vi.fn().mockResolvedValue(true);
+    render(
+      <ChatLayout
+        {...layoutProps()}
+        familiars={familiars}
+        familiarId="f"
+        connected
+        ready
+        draft="Please fix the build."
+        onHandOff={onHandOff}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Hand off…' }));
+    const dialog = screen.getByRole('dialog', { name: 'Hand off from Astra' });
+    fireEvent.click(within(dialog).getByRole('radio', { name: /Cody/ }));
+    expect(within(dialog).getByLabelText('Brief')).toHaveValue('Please fix the build.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Review handoff' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send handoff' }));
+    expect(onHandOff).toHaveBeenCalledWith(
+      'g',
+      'Please fix the build.',
+      expect.objectContaining({ harness: expect.any(String) }),
+    );
+  });
+
+  it('offers no Hand off… while a run is going', () => {
+    render(
+      <ChatLayout
+        {...layoutProps()}
+        familiars={familiars}
+        familiarId="f"
+        connected
+        ready
+        busy
+        runFamiliarId="f"
+        onHandOff={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Hand off…' })).toBeDisabled();
+  });
+
+  it('shows Antigravity in composer and inspector, hides attach, and reports init model in Activity', () => {
+    render(
+      <ChatLayout
+        {...layoutProps()}
+        familiars={[{ id: 'f', name: 'Astra', workspace: '/work/astra' }]}
+        sessions={[
+          {
+            id: 's-agy',
+            title: 'Antigravity chat',
+            familiarId: 'f',
+            harness: 'agy',
+            projectRoot: '/work/astra',
+          },
+        ]}
+        familiarId="f"
+        sessionId="s-agy"
+        model="gemini-4-neon-high"
+        connected
+        ready
+        onAttach={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Attach text files' })).not.toBeInTheDocument();
+    expect(screen.getAllByText('Antigravity').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
+    expect(screen.getByRole('region', { name: 'Activity' })).toHaveTextContent(
+      'Modelgemini-4-neon-high',
+    );
   });
 });

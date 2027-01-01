@@ -49,6 +49,7 @@ export function decodeFrame(buffer: ArrayBuffer): RelayFrame {
 export type ScreenChannel = RawChannel & {
   /** The last host-reported problem, for the viewer to show verbatim. */
   readonly lastError: string;
+  readonly relayId?: string;
 };
 
 export type ScreenRelay = Readonly<{
@@ -135,6 +136,9 @@ export function createScreenRelay(
         get readyState() {
           return state;
         },
+        get relayId() {
+          return state === OPEN ? id : undefined;
+        },
         get lastError() {
           return lastError;
         },
@@ -201,7 +205,14 @@ export function createScreenRelay(
         }
       }
       const channel = makeChannel();
+      // Only managed peers may unlock saved credentials. Hold the banner until
+      // the native relay id is available to bind that request.
+      const pending: ArrayBuffer[] = [];
       channel.onmessage = (buffer) => {
+        if (id === undefined && url.startsWith('peer:')) {
+          pending.push(buffer);
+          return;
+        }
         const frame = decodeFrame(buffer);
         switch (frame.kind) {
           case 'open':
@@ -231,6 +242,7 @@ export function createScreenRelay(
             void invokeCommand('coven_screen_disconnect', { id }).catch(() => finish(1006, ''));
             return;
           }
+          for (const buffer of pending.splice(0)) channel.onmessage(buffer);
           for (const bytes of queued.splice(0)) {
             void invokeCommand('coven_screen_send', { id, bytes }).catch((failure: unknown) => {
               fail(failure instanceof Error ? failure.message : String(failure));

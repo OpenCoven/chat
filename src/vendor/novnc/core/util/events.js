@@ -33,7 +33,7 @@ function _captureProxy(e) {
     _captureRecursion = true;
     if (document.captureElement) {
         document.captureElement.dispatchEvent(newEv);
-    } else {
+    } else if (_elementForUnflushedEvents) {
         _elementForUnflushedEvents.dispatchEvent(newEv);
     }
     _captureRecursion = false;
@@ -134,5 +134,17 @@ export function releaseCapture() {
 
         window.removeEventListener('mousemove', _captureProxy);
         window.removeEventListener('mouseup', _captureProxy);
+    }
+}
+
+// OpenCoven #1019: queued context menus can still use a released target
+// until its client disconnects. Never retain a detached framebuffer or
+// interfere with a newer client's capture.
+export function forgetCapture(target) {
+    if (document.captureElement === target) {
+        releaseCapture();
+    }
+    if (_elementForUnflushedEvents === target) {
+        _elementForUnflushedEvents = null;
     }
 }

@@ -1,6 +1,6 @@
 /**
  * The slice of noVNC's RFB class the screen viewer uses. This declaration is
- * an addition alongside the vendored, unmodified `rfb.js`; see `../README.md`.
+ * an addition alongside the vendored `rfb.js`; see `../README.md`.
  */
 
 /** What `Websock.attach` requires of a WebSocket-like object. */

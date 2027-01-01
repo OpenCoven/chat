@@ -8,9 +8,10 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir, release } from 'node:os';
+import { release } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { covenCli } from '../native-acceptance/installed-cli.mjs';
 import { startModelFixture } from './model-fixture.mjs';
 import { registerRecorder } from './platform.mjs';
 import {
@@ -77,12 +78,6 @@ const HAND_RUN = [
   ['515', "The browser's own address bar, with the browser closed and with it running"],
   ['all', 'Every row on macOS (WKWebView has no WebDriver)'],
 ];
-
-function covenCli() {
-  return process.platform === 'win32'
-    ? join(process.env.LOCALAPPDATA ?? '', 'Programs', 'OpenCoven', 'Coven', 'coven.exe')
-    : join(homedir(), '.local', 'bin', 'coven');
-}
 
 function tryRun(command, args) {
   try {

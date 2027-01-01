@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Icon } from '../design/minimal-icons';
+import { FamButton, FamIconButton } from '../design/familiars-ui';
 import type { ChatMessage } from './events';
 import {
   appendQuote,
@@ -117,6 +117,18 @@ export function useQuoteSelection({
         lastInput.current = 'pointer';
     };
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) {
+        // Keep the IME's Escape out of the window-level stop shortcut.
+        if (
+          event.key === 'Escape' &&
+          showing.current &&
+          (actionRef.current?.contains(document.activeElement) ||
+            transcriptRef.current?.contains(document.activeElement))
+        ) {
+          event.stopPropagation();
+        }
+        return;
+      }
       lastInput.current = 'key';
       // The action takes its own Escape, and a dialog such as a link review
       // closes on its own; in the conversation itself, Escape lets go. Letting go
@@ -276,14 +288,20 @@ export function useQuoteSelection({
     <div ref={actionRef} className="coven-quote">
       {visible.kind === 'ready' ? (
         <>
-          <button
-            type="button"
+          <FamButton
+            variant="primary"
+            size="sm"
             className="coven-quote-button"
             // Pressing the action leaves the selection and focus where they are.
             onMouseDown={(event) => event.preventDefault()}
             onClick={quote}
             onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              if (event.key === 'Enter') {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) {
+                  // A focused button also generates a native click on Enter.
+                  event.preventDefault();
+                  return;
+                }
                 event.preventDefault();
                 enterHeld.current = true;
                 quote();
@@ -293,7 +311,7 @@ export function useQuoteSelection({
             }}
           >
             Quote selection
-          </button>
+          </FamButton>
           <span className="coven-quote-source">
             {visible.captured.role === 'user'
               ? 'from your message'
@@ -303,18 +321,17 @@ export function useQuoteSelection({
       ) : (
         <output className="coven-quote-note">{visible.text}</output>
       )}
-      <button
+      <FamIconButton
         ref={dismissRef}
-        type="button"
+        icon="x"
+        size="sm"
         className="coven-quote-dismiss"
-        aria-label="Dismiss quote"
+        label="Dismiss quote"
         title="Dismiss"
         onMouseDown={(event) => event.preventDefault()}
         onClick={dismiss}
         onKeyDown={onActionKeyDown}
-      >
-        <Icon name="x" size={12} />
-      </button>
+      />
     </div>
   ) : null;
 

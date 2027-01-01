@@ -259,6 +259,7 @@ export function runSupervisedCommandForTest(
     env: NodeJS.ProcessEnv;
     timeoutMs?: number;
     outputLimitBytes?: number;
+    forwardCancellation?: boolean;
   },
 ): Promise<unknown>;
 export function parseSupervisorStatusFrame(bytes: Buffer | string): {
@@ -287,6 +288,7 @@ export class CommandExecutionError extends Error {
 export function publicPhase1FailureDiagnostic(error: unknown): string | undefined;
 export function runnerCheckoutFailureDiagnostic(error: unknown): string;
 export function extractVerifiedRunnerDiagnostic(stderr: unknown): string | undefined;
+export function runCaveBuild<T>(build: () => Promise<T>): Promise<T>;
 export function classifyPackagingCommandFailure(baseId: string, error: unknown): string;
 export function diagnoseCovenLifecycleFailure(
   original: unknown,

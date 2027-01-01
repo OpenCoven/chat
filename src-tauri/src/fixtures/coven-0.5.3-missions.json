@@ -1,0 +1,4300 @@
+{
+ "recorded": "Published coven 0.5.3 (macOS arm64, SHA-256 6cebbdd6cf25f615b4deddfb8a0ce34a3c6cdc63bf1699bf41774646b2d189b8) on 2026-12-16, plus 0.5.2 for the 052.* cases. Scratch home, no hosted model call. See docs/verification/2026-12-16-missions-scoped-read.md.",
+ "cases": {
+  "envelopes": {
+   "args": [
+    "missions",
+    "envelopes",
+    "--json"
+   ],
+   "stdin": null,
+   "exit": 0,
+   "stdout": {
+    "envelopes": [
+     {
+      "descriptorDigest": {
+       "algorithm": "sha256",
+       "canonicalization": "jcs-rfc8785",
+       "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+      },
+      "id": "r0-read.2"
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  "submit.valid": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0001"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:27:57.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "README.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "src/app",
+      "access": "read",
+      "recursive": true
+     }
+    ]
+   },
+   "exit": 0,
+   "stdout": {
+    "adoptionKey": "rec:178:0001",
+    "command": "mission.submit.v1",
+    "outcome": "committed",
+    "result": {
+     "mission": {
+      "attempts": [],
+      "envelope": {
+       "descriptorDigest": {
+        "algorithm": "sha256",
+        "canonicalization": "jcs-rfc8785",
+        "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+       },
+       "id": "r0-read.2"
+      },
+      "familiar": {
+       "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0",
+       "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606"
+      },
+      "missionId": "mission-f81c548e0ddad36dec339aadb67a2f3f",
+      "occurrenceId": "occ-mission-f81c548e0ddad36dec339aadb67a2f3f",
+      "principal": {
+       "principalId": "principal:coven-local-owner:54579754ce9051a97eea339034e8f137"
+      },
+      "project": {
+       "cwd": "/scratch/p/demo"
+      },
+      "revision": 1,
+      "scopes": [
+       {
+        "access": "read",
+        "kind": "filesystem",
+        "path": "README.md",
+        "recursive": false,
+        "root": "project"
+       },
+       {
+        "access": "read",
+        "kind": "filesystem",
+        "path": "src/app",
+        "recursive": true,
+        "root": "project"
+       }
+      ],
+      "state": "queued",
+      "submittedAt": "2026-12-16T09:17:57.824Z",
+      "task": {
+       "statement": "What does the demo do?"
+      },
+      "terminal": false,
+      "validUntil": "2026-12-16T09:27:57.000Z"
+     },
+     "missionId": "mission-f81c548e0ddad36dec339aadb67a2f3f",
+     "occurrenceId": "occ-mission-f81c548e0ddad36dec339aadb67a2f3f"
+    },
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "get.valid": {
+   "args": [
+    "missions",
+    "get",
+    "mission-f81c548e0ddad36dec339aadb67a2f3f",
+    "--json"
+   ],
+   "stdin": null,
+   "exit": 0,
+   "stdout": {
+    "attempts": [],
+    "envelope": {
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     },
+     "id": "r0-read.2"
+    },
+    "familiar": {
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0",
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606"
+    },
+    "missionId": "mission-f81c548e0ddad36dec339aadb67a2f3f",
+    "occurrenceId": "occ-mission-f81c548e0ddad36dec339aadb67a2f3f",
+    "principal": {
+     "principalId": "principal:coven-local-owner:54579754ce9051a97eea339034e8f137"
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "reason": "authority_unavailable",
+    "result": {
+     "artifacts": [],
+     "observation": "complete",
+     "outcome": "unavailable",
+     "settledAt": "2026-12-16T09:17:57.825Z",
+     "usage": null
+    },
+    "revision": 2,
+    "scopes": [
+     {
+      "access": "read",
+      "kind": "filesystem",
+      "path": "README.md",
+      "recursive": false,
+      "root": "project"
+     },
+     {
+      "access": "read",
+      "kind": "filesystem",
+      "path": "src/app",
+      "recursive": true,
+      "root": "project"
+     }
+    ],
+    "state": "unavailable",
+    "submittedAt": "2026-12-16T09:17:57.824Z",
+    "task": {
+     "statement": "What does the demo do?"
+    },
+    "terminal": true,
+    "validUntil": "2026-12-16T09:27:57.000Z"
+   },
+   "stderr": ""
+  },
+  "submit.replay": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0001"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:27:57.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "README.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "src/app",
+      "access": "read",
+      "recursive": true
+     }
+    ]
+   },
+   "exit": 0,
+   "stdout": {
+    "adoptionKey": "rec:178:0001",
+    "command": "mission.submit.v1",
+    "outcome": "replayed",
+    "replay": {
+     "firstCommittedAt": "2026-12-16T09:17:57.824Z"
+    },
+    "result": {
+     "mission": {
+      "attempts": [],
+      "envelope": {
+       "descriptorDigest": {
+        "algorithm": "sha256",
+        "canonicalization": "jcs-rfc8785",
+        "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+       },
+       "id": "r0-read.2"
+      },
+      "familiar": {
+       "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0",
+       "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606"
+      },
+      "missionId": "mission-f81c548e0ddad36dec339aadb67a2f3f",
+      "occurrenceId": "occ-mission-f81c548e0ddad36dec339aadb67a2f3f",
+      "principal": {
+       "principalId": "principal:coven-local-owner:54579754ce9051a97eea339034e8f137"
+      },
+      "project": {
+       "cwd": "/scratch/p/demo"
+      },
+      "revision": 1,
+      "scopes": [
+       {
+        "access": "read",
+        "kind": "filesystem",
+        "path": "README.md",
+        "recursive": false,
+        "root": "project"
+       },
+       {
+        "access": "read",
+        "kind": "filesystem",
+        "path": "src/app",
+        "recursive": true,
+        "root": "project"
+       }
+      ],
+      "state": "queued",
+      "submittedAt": "2026-12-16T09:17:57.824Z",
+      "task": {
+       "statement": "What does the demo do?"
+      },
+      "terminal": false,
+      "validUntil": "2026-12-16T09:27:57.000Z"
+     },
+     "missionId": "mission-f81c548e0ddad36dec339aadb67a2f3f",
+     "occurrenceId": "occ-mission-f81c548e0ddad36dec339aadb67a2f3f"
+    },
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "submit.replay.changed-scopes": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0001"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:27:57.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "README.md",
+      "access": "read",
+      "recursive": false
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0001",
+    "command": "mission.submit.v1",
+    "error": {
+     "adoption": {
+      "conflictOutcome": "committed",
+      "key": "rec:178:0001"
+     },
+     "code": "ADOPTION_REPLAY_MISMATCH",
+     "httpStatus": 409,
+     "message": "adoption key was already used for a different request",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "cancel.settled": {
+   "args": [
+    "missions",
+    "cancel",
+    "mission-f81c548e0ddad36dec339aadb67a2f3f",
+    "--json",
+    "--adoption-key",
+    "rec-cancel:0001178"
+   ],
+   "stdin": null,
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec-cancel:0001178",
+    "command": "mission.cancel.v1",
+    "error": {
+     "code": "ILLEGAL_TRANSITION",
+     "details": {
+      "mission": {
+       "attempts": [],
+       "envelope": {
+        "descriptorDigest": {
+         "algorithm": "sha256",
+         "canonicalization": "jcs-rfc8785",
+         "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+        },
+        "id": "r0-read.2"
+       },
+       "familiar": {
+        "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0",
+        "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606"
+       },
+       "missionId": "mission-f81c548e0ddad36dec339aadb67a2f3f",
+       "occurrenceId": "occ-mission-f81c548e0ddad36dec339aadb67a2f3f",
+       "principal": {
+        "principalId": "principal:coven-local-owner:54579754ce9051a97eea339034e8f137"
+       },
+       "project": {
+        "cwd": "/scratch/p/demo"
+       },
+       "reason": "authority_unavailable",
+       "result": {
+        "artifacts": [],
+        "observation": "complete",
+        "outcome": "unavailable",
+        "settledAt": "2026-12-16T09:17:57.825Z",
+        "usage": null
+       },
+       "revision": 2,
+       "scopes": [
+        {
+         "access": "read",
+         "kind": "filesystem",
+         "path": "README.md",
+         "recursive": false,
+         "root": "project"
+        },
+        {
+         "access": "read",
+         "kind": "filesystem",
+         "path": "src/app",
+         "recursive": true,
+         "root": "project"
+        }
+       ],
+       "state": "unavailable",
+       "submittedAt": "2026-12-16T09:17:57.824Z",
+       "task": {
+        "statement": "What does the demo do?"
+       },
+       "terminal": true,
+       "validUntil": "2026-12-16T09:27:57.000Z"
+      }
+     },
+     "httpStatus": 422,
+     "message": "the mission is `unavailable`, with nothing left to cancel",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "get.unknown": {
+   "args": [
+    "missions",
+    "get",
+    "mission-00000000000000000000000000000000",
+    "--json"
+   ],
+   "stdin": null,
+   "exit": 1,
+   "stdout": {
+    "error": {
+     "code": "NOT_FOUND",
+     "httpStatus": 404,
+     "message": "no mission `mission-00000000000000000000000000000000`",
+     "retryable": false
+    },
+    "missionId": "mission-00000000000000000000000000000000"
+   },
+   "stderr": ""
+  },
+  "get.other-owner": {
+   "args": [
+    "missions",
+    "--expected-principal",
+    "principal:coven-local-owner:00000000000000000000000000000000",
+    "get",
+    "mission-f81c548e0ddad36dec339aadb67a2f3f",
+    "--json"
+   ],
+   "stdin": null,
+   "exit": 1,
+   "stdout": {
+    "error": {
+     "code": "AUTHORITY_REQUIRED",
+     "httpStatus": 403,
+     "message": "The reviewed owner store has changed.",
+     "retryable": false
+    },
+    "missionId": "mission-f81c548e0ddad36dec339aadb67a2f3f"
+   },
+   "stderr": ""
+  },
+  "submit.no-scopes": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0004"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:27:58.000Z"
+   },
+   "exit": 0,
+   "stdout": {
+    "adoptionKey": "rec:178:0004",
+    "command": "mission.submit.v1",
+    "outcome": "committed",
+    "result": {
+     "mission": {
+      "attempts": [],
+      "envelope": {
+       "descriptorDigest": {
+        "algorithm": "sha256",
+        "canonicalization": "jcs-rfc8785",
+        "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+       },
+       "id": "r0-read.2"
+      },
+      "familiar": {
+       "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0",
+       "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606"
+      },
+      "missionId": "mission-02480889b895d6e9dcfaaf11944e3606",
+      "occurrenceId": "occ-mission-02480889b895d6e9dcfaaf11944e3606",
+      "principal": {
+       "principalId": "principal:coven-local-owner:54579754ce9051a97eea339034e8f137"
+      },
+      "project": {
+       "cwd": "/scratch/p/demo"
+      },
+      "revision": 1,
+      "state": "queued",
+      "submittedAt": "2026-12-16T09:17:58.517Z",
+      "task": {
+       "statement": "What does the demo do?"
+      },
+      "terminal": false,
+      "validUntil": "2026-12-16T09:27:58.000Z"
+     },
+     "missionId": "mission-02480889b895d6e9dcfaaf11944e3606",
+     "occurrenceId": "occ-mission-02480889b895d6e9dcfaaf11944e3606"
+    },
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "get.no-scopes": {
+   "args": [
+    "missions",
+    "get",
+    "mission-02480889b895d6e9dcfaaf11944e3606",
+    "--json"
+   ],
+   "stdin": null,
+   "exit": 0,
+   "stdout": {
+    "attempts": [],
+    "envelope": {
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     },
+     "id": "r0-read.2"
+    },
+    "familiar": {
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0",
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606"
+    },
+    "missionId": "mission-02480889b895d6e9dcfaaf11944e3606",
+    "occurrenceId": "occ-mission-02480889b895d6e9dcfaaf11944e3606",
+    "principal": {
+     "principalId": "principal:coven-local-owner:54579754ce9051a97eea339034e8f137"
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "reason": "authority_unavailable",
+    "result": {
+     "artifacts": [],
+     "observation": "complete",
+     "outcome": "unavailable",
+     "settledAt": "2026-12-16T09:17:58.519Z",
+     "usage": null
+    },
+    "revision": 2,
+    "state": "unavailable",
+    "submittedAt": "2026-12-16T09:17:58.517Z",
+    "task": {
+     "statement": "What does the demo do?"
+    },
+    "terminal": true,
+    "validUntil": "2026-12-16T09:27:58.000Z"
+   },
+   "stderr": ""
+  },
+  "submit.r0-read.1": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0005"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.1",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:27:58.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "README.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "src/app",
+      "access": "read",
+      "recursive": true
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0005",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "CAPABILITY_UNSUPPORTED",
+     "details": {
+      "supportedEnvelopes": [
+       {
+        "descriptorDigest": {
+         "algorithm": "sha256",
+         "canonicalization": "jcs-rfc8785",
+         "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+        },
+        "id": "r0-read.2"
+       }
+      ]
+     },
+     "httpStatus": 422,
+     "message": "envelope `r0-read.1` is not one this daemon advertises and enforces for missions",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "submit.wrong-digest": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0006"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:27:58.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "README.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "src/app",
+      "access": "read",
+      "recursive": true
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0006",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "CAPABILITY_UNSUPPORTED",
+     "details": {
+      "supportedEnvelopes": [
+       {
+        "descriptorDigest": {
+         "algorithm": "sha256",
+         "canonicalization": "jcs-rfc8785",
+         "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+        },
+        "id": "r0-read.2"
+       }
+      ]
+     },
+     "httpStatus": 422,
+     "message": "envelope `r0-read.2` is not one this daemon advertises and enforces for missions",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "scope.empty": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0007"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:27:58.000Z",
+    "scopes": []
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0007",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "VALIDATION_FAILED",
+     "httpStatus": 400,
+     "message": "scopes must name at least one filesystem scope; omit it for none",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "scope.dot": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0008"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:27:58.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": ".",
+      "access": "read",
+      "recursive": false
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0008",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "VALIDATION_FAILED",
+     "httpStatus": 400,
+     "message": "scopes[0] is not a scope the read service can enforce (grant_unsupported): it must be a closed filesystem scope whose path is relative, not root-wide, and free of `..`, globs and spellings the service does not interpret",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "scope.dot-recursive": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0009"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:27:58.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": ".",
+      "access": "read",
+      "recursive": true
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0009",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "VALIDATION_FAILED",
+     "httpStatus": 400,
+     "message": "scopes[0] is not a scope the read service can enforce (grant_unsupported): it must be a closed filesystem scope whose path is relative, not root-wide, and free of `..`, globs and spellings the service does not interpret",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "scope.top-recursive": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0010"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:27:58.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "src",
+      "access": "read",
+      "recursive": true
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0010",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "VALIDATION_FAILED",
+     "httpStatus": 400,
+     "message": "scopes[0] is not a scope the read service can enforce (grant_unsupported): it must be a closed filesystem scope whose path is relative, not root-wide, and free of `..`, globs and spellings the service does not interpret",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "scope.parent": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0012"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:27:59.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "../x",
+      "access": "read",
+      "recursive": false
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0012",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "VALIDATION_FAILED",
+     "httpStatus": 400,
+     "message": "scopes[0] is not a scope the read service can enforce (grant_unsupported): it must be a closed filesystem scope whose path is relative, not root-wide, and free of `..`, globs and spellings the service does not interpret",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "scope.absolute": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0013"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:27:59.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "/etc/hosts",
+      "access": "read",
+      "recursive": false
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0013",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "VALIDATION_FAILED",
+     "httpStatus": 400,
+     "message": "scopes[0] is not a scope the read service can enforce (grant_unsupported): it must be a closed filesystem scope whose path is relative, not root-wide, and free of `..`, globs and spellings the service does not interpret",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "scope.glob": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0014"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:27:59.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "src/*",
+      "access": "read",
+      "recursive": false
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0014",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "VALIDATION_FAILED",
+     "httpStatus": 400,
+     "message": "scopes[0] is not a scope the read service can enforce (grant_unsupported): it must be a closed filesystem scope whose path is relative, not root-wide, and free of `..`, globs and spellings the service does not interpret",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "scope.write": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0015"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:27:59.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "README.md",
+      "access": "write",
+      "recursive": false
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0015",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "VALIDATION_FAILED",
+     "httpStatus": 400,
+     "message": "scopes[0] must grant `read` access",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "scope.workspace": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0016"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:27:59.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "workspace",
+      "path": "README.md",
+      "access": "read",
+      "recursive": false
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0016",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "VALIDATION_FAILED",
+     "httpStatus": 400,
+     "message": "scopes[0] must be rooted at `project`",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "scope.backslash": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0019"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:27:59.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "src\\app",
+      "access": "read",
+      "recursive": false
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0019",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "VALIDATION_FAILED",
+     "httpStatus": 400,
+     "message": "scopes[0] is not a scope the read service can enforce (grant_unsupported): it must be a closed filesystem scope whose path is relative, not root-wide, and free of `..`, globs and spellings the service does not interpret",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "scope.colon": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0020"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:28:00.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "a:b",
+      "access": "read",
+      "recursive": false
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0020",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "VALIDATION_FAILED",
+     "httpStatus": 400,
+     "message": "scopes[0] is not a scope the read service can enforce (grant_unsupported): it must be a closed filesystem scope whose path is relative, not root-wide, and free of `..`, globs and spellings the service does not interpret",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "scope.dot-prefix": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0021"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:28:00.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "./README.md",
+      "access": "read",
+      "recursive": false
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0021",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "VALIDATION_FAILED",
+     "httpStatus": 400,
+     "message": "scopes[0] is not a scope the read service can enforce (grant_unsupported): it must be a closed filesystem scope whose path is relative, not root-wide, and free of `..`, globs and spellings the service does not interpret",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "scope.trailing-slash": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0022"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:28:00.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "src/app/",
+      "access": "read",
+      "recursive": true
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0022",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "VALIDATION_FAILED",
+     "httpStatus": 400,
+     "message": "scopes[0] is not a scope the read service can enforce (grant_unsupported): it must be a closed filesystem scope whose path is relative, not root-wide, and free of `..`, globs and spellings the service does not interpret",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "scope.extra-field": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0024"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:28:00.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "README.md",
+      "access": "read",
+      "recursive": false,
+      "note": "x"
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0024",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "VALIDATION_FAILED",
+     "httpStatus": 400,
+     "message": "scopes[0] is not a scope the read service can enforce (grant_unsupported): it must be a closed filesystem scope whose path is relative, not root-wide, and free of `..`, globs and spellings the service does not interpret",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "scope.33": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0027"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:28:00.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f0.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f1.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f2.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f3.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f4.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f5.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f6.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f7.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f8.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f9.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f10.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f11.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f12.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f13.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f14.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f15.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f16.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f17.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f18.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f19.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f20.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f21.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f22.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f23.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f24.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f25.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f26.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f27.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f28.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f29.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f30.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f31.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "f32.md",
+      "access": "read",
+      "recursive": false
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0027",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "VALIDATION_FAILED",
+     "httpStatus": 400,
+     "message": "scopes may name at most 32 filesystem scopes",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "scope.top-folder": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0011"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:27:59.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "src",
+      "access": "read",
+      "recursive": false
+     }
+    ]
+   },
+   "exit": 0,
+   "stdout": {
+    "adoptionKey": "rec:178:0011",
+    "command": "mission.submit.v1",
+    "outcome": "committed",
+    "result": {
+     "mission": {
+      "attempts": [],
+      "envelope": {
+       "descriptorDigest": {
+        "algorithm": "sha256",
+        "canonicalization": "jcs-rfc8785",
+        "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+       },
+       "id": "r0-read.2"
+      },
+      "familiar": {
+       "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0",
+       "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606"
+      },
+      "missionId": "mission-cb025a8f6a666498df86f2e8f35becfe",
+      "occurrenceId": "occ-mission-cb025a8f6a666498df86f2e8f35becfe",
+      "principal": {
+       "principalId": "principal:coven-local-owner:54579754ce9051a97eea339034e8f137"
+      },
+      "project": {
+       "cwd": "/scratch/p/demo"
+      },
+      "revision": 1,
+      "scopes": [
+       {
+        "access": "read",
+        "kind": "filesystem",
+        "path": "src",
+        "recursive": false,
+        "root": "project"
+       }
+      ],
+      "state": "queued",
+      "submittedAt": "2026-12-16T09:17:59.165Z",
+      "task": {
+       "statement": "What does the demo do?"
+      },
+      "terminal": false,
+      "validUntil": "2026-12-16T09:27:59.000Z"
+     },
+     "missionId": "mission-cb025a8f6a666498df86f2e8f35becfe",
+     "occurrenceId": "occ-mission-cb025a8f6a666498df86f2e8f35becfe"
+    },
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "scope.missing-on-disk": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0017"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:27:59.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "nope.txt",
+      "access": "read",
+      "recursive": false
+     }
+    ]
+   },
+   "exit": 0,
+   "stdout": {
+    "adoptionKey": "rec:178:0017",
+    "command": "mission.submit.v1",
+    "outcome": "committed",
+    "result": {
+     "mission": {
+      "attempts": [],
+      "envelope": {
+       "descriptorDigest": {
+        "algorithm": "sha256",
+        "canonicalization": "jcs-rfc8785",
+        "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+       },
+       "id": "r0-read.2"
+      },
+      "familiar": {
+       "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0",
+       "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606"
+      },
+      "missionId": "mission-8c8b0ddbb218c79781f145060c2826bb",
+      "occurrenceId": "occ-mission-8c8b0ddbb218c79781f145060c2826bb",
+      "principal": {
+       "principalId": "principal:coven-local-owner:54579754ce9051a97eea339034e8f137"
+      },
+      "project": {
+       "cwd": "/scratch/p/demo"
+      },
+      "revision": 1,
+      "scopes": [
+       {
+        "access": "read",
+        "kind": "filesystem",
+        "path": "nope.txt",
+        "recursive": false,
+        "root": "project"
+       }
+      ],
+      "state": "queued",
+      "submittedAt": "2026-12-16T09:17:59.781Z",
+      "task": {
+       "statement": "What does the demo do?"
+      },
+      "terminal": false,
+      "validUntil": "2026-12-16T09:27:59.000Z"
+     },
+     "missionId": "mission-8c8b0ddbb218c79781f145060c2826bb",
+     "occurrenceId": "occ-mission-8c8b0ddbb218c79781f145060c2826bb"
+    },
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "scope.dotenv": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0018"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:27:59.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "src/app/.env",
+      "access": "read",
+      "recursive": false
+     }
+    ]
+   },
+   "exit": 0,
+   "stdout": {
+    "adoptionKey": "rec:178:0018",
+    "command": "mission.submit.v1",
+    "outcome": "committed",
+    "result": {
+     "mission": {
+      "attempts": [],
+      "envelope": {
+       "descriptorDigest": {
+        "algorithm": "sha256",
+        "canonicalization": "jcs-rfc8785",
+        "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+       },
+       "id": "r0-read.2"
+      },
+      "familiar": {
+       "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0",
+       "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606"
+      },
+      "missionId": "mission-f93bbe12ff2e36e69d8389e8351315dc",
+      "occurrenceId": "occ-mission-f93bbe12ff2e36e69d8389e8351315dc",
+      "principal": {
+       "principalId": "principal:coven-local-owner:54579754ce9051a97eea339034e8f137"
+      },
+      "project": {
+       "cwd": "/scratch/p/demo"
+      },
+      "revision": 1,
+      "scopes": [
+       {
+        "access": "read",
+        "kind": "filesystem",
+        "path": "src/app/.env",
+        "recursive": false,
+        "root": "project"
+       }
+      ],
+      "state": "queued",
+      "submittedAt": "2026-12-16T09:17:59.924Z",
+      "task": {
+       "statement": "What does the demo do?"
+      },
+      "terminal": false,
+      "validUntil": "2026-12-16T09:27:59.000Z"
+     },
+     "missionId": "mission-f93bbe12ff2e36e69d8389e8351315dc",
+     "occurrenceId": "occ-mission-f93bbe12ff2e36e69d8389e8351315dc"
+    },
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "scope.unicode": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0023"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:28:00.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "docs/é.md",
+      "access": "read",
+      "recursive": false
+     }
+    ]
+   },
+   "exit": 0,
+   "stdout": {
+    "adoptionKey": "rec:178:0023",
+    "command": "mission.submit.v1",
+    "outcome": "committed",
+    "result": {
+     "mission": {
+      "attempts": [],
+      "envelope": {
+       "descriptorDigest": {
+        "algorithm": "sha256",
+        "canonicalization": "jcs-rfc8785",
+        "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+       },
+       "id": "r0-read.2"
+      },
+      "familiar": {
+       "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0",
+       "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606"
+      },
+      "missionId": "mission-e3433b57be8439942788f74e24676caf",
+      "occurrenceId": "occ-mission-e3433b57be8439942788f74e24676caf",
+      "principal": {
+       "principalId": "principal:coven-local-owner:54579754ce9051a97eea339034e8f137"
+      },
+      "project": {
+       "cwd": "/scratch/p/demo"
+      },
+      "revision": 1,
+      "scopes": [
+       {
+        "access": "read",
+        "kind": "filesystem",
+        "path": "docs/é.md",
+        "recursive": false,
+        "root": "project"
+       }
+      ],
+      "state": "queued",
+      "submittedAt": "2026-12-16T09:18:00.444Z",
+      "task": {
+       "statement": "What does the demo do?"
+      },
+      "terminal": false,
+      "validUntil": "2026-12-16T09:28:00.000Z"
+     },
+     "missionId": "mission-e3433b57be8439942788f74e24676caf",
+     "occurrenceId": "occ-mission-e3433b57be8439942788f74e24676caf"
+    },
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "scope.duplicate": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0025"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:28:00.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "README.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "README.md",
+      "access": "read",
+      "recursive": false
+     }
+    ]
+   },
+   "exit": 0,
+   "stdout": {
+    "adoptionKey": "rec:178:0025",
+    "command": "mission.submit.v1",
+    "outcome": "committed",
+    "result": {
+     "mission": {
+      "attempts": [],
+      "envelope": {
+       "descriptorDigest": {
+        "algorithm": "sha256",
+        "canonicalization": "jcs-rfc8785",
+        "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+       },
+       "id": "r0-read.2"
+      },
+      "familiar": {
+       "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0",
+       "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606"
+      },
+      "missionId": "mission-a0af15bf52ffc5c7c236c081d7f6bdab",
+      "occurrenceId": "occ-mission-a0af15bf52ffc5c7c236c081d7f6bdab",
+      "principal": {
+       "principalId": "principal:coven-local-owner:54579754ce9051a97eea339034e8f137"
+      },
+      "project": {
+       "cwd": "/scratch/p/demo"
+      },
+      "revision": 1,
+      "scopes": [
+       {
+        "access": "read",
+        "kind": "filesystem",
+        "path": "README.md",
+        "recursive": false,
+        "root": "project"
+       },
+       {
+        "access": "read",
+        "kind": "filesystem",
+        "path": "README.md",
+        "recursive": false,
+        "root": "project"
+       }
+      ],
+      "state": "queued",
+      "submittedAt": "2026-12-16T09:18:00.612Z",
+      "task": {
+       "statement": "What does the demo do?"
+      },
+      "terminal": false,
+      "validUntil": "2026-12-16T09:28:00.000Z"
+     },
+     "missionId": "mission-a0af15bf52ffc5c7c236c081d7f6bdab",
+     "occurrenceId": "occ-mission-a0af15bf52ffc5c7c236c081d7f6bdab"
+    },
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "submit.stale-revision": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0028"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:999"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:28:00.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "README.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "src/app",
+      "access": "read",
+      "recursive": true
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0028",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "REVISION_CONFLICT",
+     "details": {
+      "currentRevisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+     },
+     "httpStatus": 409,
+     "message": "familiar revision `familiar-revision:a8095ea4a1b9e9fb9011b50272827606:999` is not the current active revision of `familiar:a8095ea4a1b9e9fb9011b50272827606`",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "submit.unknown-root": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0029"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:00000000000000000000000000000000",
+     "revisionId": "familiar-revision:00000000000000000000000000000000:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:28:01.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "README.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "src/app",
+      "access": "read",
+      "recursive": true
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0029",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "NOT_FOUND",
+     "httpStatus": 404,
+     "message": "no familiar root `familiar:00000000000000000000000000000000`",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "submit.expired": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0030"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:17:01.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "README.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "src/app",
+      "access": "read",
+      "recursive": true
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0030",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "VALIDATION_FAILED",
+     "httpStatus": 400,
+     "message": "validUntil has already passed",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "submit.too-late": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0031"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:38:01.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "README.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "src/app",
+      "access": "read",
+      "recursive": true
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0031",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "VALIDATION_FAILED",
+     "httpStatus": 400,
+     "message": "validUntil must be at most 15 minutes after the request",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "submit.project-missing": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0032"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/none"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:28:01.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "README.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "src/app",
+      "access": "read",
+      "recursive": true
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0032",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "VALIDATION_FAILED",
+     "httpStatus": 400,
+     "message": "project.cwd `/scratch/p/none` does not exist or cannot be resolved",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "submit.project-file": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0033"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo/README.md"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:28:01.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "README.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "src/app",
+      "access": "read",
+      "recursive": true
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0033",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "VALIDATION_FAILED",
+     "httpStatus": 400,
+     "message": "project.cwd `/scratch/p/demo/README.md` is not a directory",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "submit.project-in-home": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0034"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/c"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:28:01.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "README.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "src/app",
+      "access": "read",
+      "recursive": true
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:178:0034",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "VALIDATION_FAILED",
+     "httpStatus": 400,
+     "message": "project.cwd is inside COVEN_HOME; choose a project directory",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "submit.project-owner-home": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:178:0035"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:28:01.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "README.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "src/app",
+      "access": "read",
+      "recursive": true
+     }
+    ]
+   },
+   "exit": 0,
+   "stdout": {
+    "adoptionKey": "rec:178:0035",
+    "command": "mission.submit.v1",
+    "outcome": "committed",
+    "result": {
+     "mission": {
+      "attempts": [],
+      "envelope": {
+       "descriptorDigest": {
+        "algorithm": "sha256",
+        "canonicalization": "jcs-rfc8785",
+        "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+       },
+       "id": "r0-read.2"
+      },
+      "familiar": {
+       "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0",
+       "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606"
+      },
+      "missionId": "mission-36cfe24426d0acf52c749696a843b954",
+      "occurrenceId": "occ-mission-36cfe24426d0acf52c749696a843b954",
+      "principal": {
+       "principalId": "principal:coven-local-owner:54579754ce9051a97eea339034e8f137"
+      },
+      "project": {
+       "cwd": "/scratch"
+      },
+      "revision": 1,
+      "scopes": [
+       {
+        "access": "read",
+        "kind": "filesystem",
+        "path": "README.md",
+        "recursive": false,
+        "root": "project"
+       },
+       {
+        "access": "read",
+        "kind": "filesystem",
+        "path": "src/app",
+        "recursive": true,
+        "root": "project"
+       }
+      ],
+      "state": "queued",
+      "submittedAt": "2026-12-16T09:18:01.678Z",
+      "task": {
+       "statement": "What does the demo do?"
+      },
+      "terminal": false,
+      "validUntil": "2026-12-16T09:28:01.000Z"
+     },
+     "missionId": "mission-36cfe24426d0acf52c749696a843b954",
+     "occurrenceId": "occ-mission-36cfe24426d0acf52c749696a843b954"
+    },
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "live.running": {
+   "args": [
+    "missions",
+    "get",
+    "mission-fb1d2325a6a0899f07f3f017552d5aae",
+    "--json"
+   ],
+   "stdin": null,
+   "exit": 0,
+   "stdout": {
+    "attempts": [
+     {
+      "attemptId": "attempt-run-54cc454a7e1a488e9f8ab5089b3d8ce5-1",
+      "attemptNumber": 1,
+      "state": "started"
+     }
+    ],
+    "envelope": {
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     },
+     "id": "r0-read.2"
+    },
+    "familiar": {
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0",
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606"
+    },
+    "missionId": "mission-fb1d2325a6a0899f07f3f017552d5aae",
+    "occurrenceId": "occ-mission-fb1d2325a6a0899f07f3f017552d5aae",
+    "principal": {
+     "principalId": "principal:coven-local-owner:54579754ce9051a97eea339034e8f137"
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "revision": 2,
+    "scopes": [
+     {
+      "access": "read",
+      "kind": "filesystem",
+      "path": "README.md",
+      "recursive": false,
+      "root": "project"
+     },
+     {
+      "access": "read",
+      "kind": "filesystem",
+      "path": "src/app",
+      "recursive": true,
+      "root": "project"
+     }
+    ],
+    "state": "running",
+    "submittedAt": "2026-12-16T09:20:17.766Z",
+    "task": {
+     "statement": "What does the demo do?"
+    },
+    "terminal": false,
+    "validUntil": "2026-12-16T09:30:17.000Z"
+   },
+   "stderr": ""
+  },
+  "live.concurrency": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:68887:0001"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:32:00.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "README.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "src/app",
+      "access": "read",
+      "recursive": true
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:68887:0001",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "CONCURRENCY_LIMIT",
+     "httpStatus": 429,
+     "message": "this familiar already has an active mission in this project",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "live.cancel.running": {
+   "args": [
+    "missions",
+    "cancel",
+    "mission-fb1d2325a6a0899f07f3f017552d5aae",
+    "--json",
+    "--adoption-key",
+    "rec-cancel-live:68887"
+   ],
+   "stdin": null,
+   "exit": 0,
+   "stdout": {
+    "adoptionKey": "rec-cancel-live:68887",
+    "command": "mission.cancel.v1",
+    "outcome": "committed",
+    "result": {
+     "cancellation": {
+      "cancellationId": "mc:46289c82bd51fba53ec77aa387a059f18b281362",
+      "outcome": "recovery_required",
+      "requestedAt": "2026-12-16T09:22:00.582Z"
+     },
+     "mission": {
+      "attempts": [
+       {
+        "attemptId": "attempt-run-54cc454a7e1a488e9f8ab5089b3d8ce5-1",
+        "attemptNumber": 1,
+        "state": "started"
+       }
+      ],
+      "cancellation": {
+       "cancellationId": "mc:46289c82bd51fba53ec77aa387a059f18b281362",
+       "outcome": "recovery_required",
+       "requestedAt": "2026-12-16T09:22:00.582Z"
+      },
+      "envelope": {
+       "descriptorDigest": {
+        "algorithm": "sha256",
+        "canonicalization": "jcs-rfc8785",
+        "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+       },
+       "id": "r0-read.2"
+      },
+      "familiar": {
+       "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0",
+       "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606"
+      },
+      "missionId": "mission-fb1d2325a6a0899f07f3f017552d5aae",
+      "occurrenceId": "occ-mission-fb1d2325a6a0899f07f3f017552d5aae",
+      "principal": {
+       "principalId": "principal:coven-local-owner:54579754ce9051a97eea339034e8f137"
+      },
+      "project": {
+       "cwd": "/scratch/p/demo"
+      },
+      "reason": "ambiguous_execution",
+      "revision": 4,
+      "scopes": [
+       {
+        "access": "read",
+        "kind": "filesystem",
+        "path": "README.md",
+        "recursive": false,
+        "root": "project"
+       },
+       {
+        "access": "read",
+        "kind": "filesystem",
+        "path": "src/app",
+        "recursive": true,
+        "root": "project"
+       }
+      ],
+      "state": "reconciling",
+      "submittedAt": "2026-12-16T09:20:17.766Z",
+      "task": {
+       "statement": "What does the demo do?"
+      },
+      "terminal": false,
+      "validUntil": "2026-12-16T09:30:17.000Z"
+     }
+    },
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "live.cancel.replay": {
+   "args": [
+    "missions",
+    "cancel",
+    "mission-fb1d2325a6a0899f07f3f017552d5aae",
+    "--json",
+    "--adoption-key",
+    "rec-cancel-live:68887"
+   ],
+   "stdin": null,
+   "exit": 0,
+   "stdout": {
+    "adoptionKey": "rec-cancel-live:68887",
+    "command": "mission.cancel.v1",
+    "outcome": "replayed",
+    "replay": {
+     "firstCommittedAt": "2026-12-16T09:22:00.582Z"
+    },
+    "result": {
+     "cancellation": {
+      "cancellationId": "mc:46289c82bd51fba53ec77aa387a059f18b281362",
+      "outcome": "recovery_required",
+      "requestedAt": "2026-12-16T09:22:00.582Z"
+     },
+     "mission": {
+      "attempts": [
+       {
+        "attemptId": "attempt-run-54cc454a7e1a488e9f8ab5089b3d8ce5-1",
+        "attemptNumber": 1,
+        "state": "started"
+       }
+      ],
+      "cancellation": {
+       "cancellationId": "mc:46289c82bd51fba53ec77aa387a059f18b281362",
+       "outcome": "recovery_required",
+       "requestedAt": "2026-12-16T09:22:00.582Z"
+      },
+      "envelope": {
+       "descriptorDigest": {
+        "algorithm": "sha256",
+        "canonicalization": "jcs-rfc8785",
+        "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+       },
+       "id": "r0-read.2"
+      },
+      "familiar": {
+       "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0",
+       "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606"
+      },
+      "missionId": "mission-fb1d2325a6a0899f07f3f017552d5aae",
+      "occurrenceId": "occ-mission-fb1d2325a6a0899f07f3f017552d5aae",
+      "principal": {
+       "principalId": "principal:coven-local-owner:54579754ce9051a97eea339034e8f137"
+      },
+      "project": {
+       "cwd": "/scratch/p/demo"
+      },
+      "reason": "ambiguous_execution",
+      "revision": 4,
+      "scopes": [
+       {
+        "access": "read",
+        "kind": "filesystem",
+        "path": "README.md",
+        "recursive": false,
+        "root": "project"
+       },
+       {
+        "access": "read",
+        "kind": "filesystem",
+        "path": "src/app",
+        "recursive": true,
+        "root": "project"
+       }
+      ],
+      "state": "reconciling",
+      "submittedAt": "2026-12-16T09:20:17.766Z",
+      "task": {
+       "statement": "What does the demo do?"
+      },
+      "terminal": false,
+      "validUntil": "2026-12-16T09:30:17.000Z"
+     }
+    },
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "live.after-cancel": {
+   "args": [
+    "missions",
+    "get",
+    "mission-fb1d2325a6a0899f07f3f017552d5aae",
+    "--json"
+   ],
+   "stdin": null,
+   "exit": 0,
+   "stdout": {
+    "attempts": [
+     {
+      "attemptId": "attempt-run-54cc454a7e1a488e9f8ab5089b3d8ce5-1",
+      "attemptNumber": 1,
+      "state": "started"
+     }
+    ],
+    "cancellation": {
+     "cancellationId": "mc:46289c82bd51fba53ec77aa387a059f18b281362",
+     "outcome": "recovery_required",
+     "requestedAt": "2026-12-16T09:22:00.582Z"
+    },
+    "envelope": {
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     },
+     "id": "r0-read.2"
+    },
+    "familiar": {
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0",
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606"
+    },
+    "missionId": "mission-fb1d2325a6a0899f07f3f017552d5aae",
+    "occurrenceId": "occ-mission-fb1d2325a6a0899f07f3f017552d5aae",
+    "principal": {
+     "principalId": "principal:coven-local-owner:54579754ce9051a97eea339034e8f137"
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "reason": "ambiguous_execution",
+    "revision": 4,
+    "scopes": [
+     {
+      "access": "read",
+      "kind": "filesystem",
+      "path": "README.md",
+      "recursive": false,
+      "root": "project"
+     },
+     {
+      "access": "read",
+      "kind": "filesystem",
+      "path": "src/app",
+      "recursive": true,
+      "root": "project"
+     }
+    ],
+    "state": "reconciling",
+    "submittedAt": "2026-12-16T09:20:17.766Z",
+    "task": {
+     "statement": "What does the demo do?"
+    },
+    "terminal": false,
+    "validUntil": "2026-12-16T09:30:17.000Z"
+   },
+   "stderr": ""
+  },
+  "live.cancel.new-key": {
+   "args": [
+    "missions",
+    "cancel",
+    "mission-fb1d2325a6a0899f07f3f017552d5aae",
+    "--json",
+    "--adoption-key",
+    "rec-cancel-live:68887b"
+   ],
+   "stdin": null,
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec-cancel-live:68887b",
+    "command": "mission.cancel.v1",
+    "error": {
+     "code": "ILLEGAL_TRANSITION",
+     "httpStatus": 422,
+     "message": "the occurrence needs recovery; use occurrence.recover.v1",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "restart.before": {
+   "args": [
+    "missions",
+    "get",
+    "mission-e3c7d0b3b65f7c3e1f60b6645522aac9",
+    "--json"
+   ],
+   "stdin": null,
+   "exit": 0,
+   "stdout": {
+    "attempts": [
+     {
+      "attemptId": "attempt-run-60c39ac306644b199adf3cbe59f1875b-1",
+      "attemptNumber": 1,
+      "state": "started"
+     }
+    ],
+    "envelope": {
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     },
+     "id": "r0-read.2"
+    },
+    "familiar": {
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0",
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606"
+    },
+    "missionId": "mission-e3c7d0b3b65f7c3e1f60b6645522aac9",
+    "occurrenceId": "occ-mission-e3c7d0b3b65f7c3e1f60b6645522aac9",
+    "principal": {
+     "principalId": "principal:coven-local-owner:54579754ce9051a97eea339034e8f137"
+    },
+    "project": {
+     "cwd": "/scratch/p/restart"
+    },
+    "revision": 2,
+    "scopes": [
+     {
+      "access": "read",
+      "kind": "filesystem",
+      "path": "README.md",
+      "recursive": false,
+      "root": "project"
+     },
+     {
+      "access": "read",
+      "kind": "filesystem",
+      "path": "src/app",
+      "recursive": true,
+      "root": "project"
+     }
+    ],
+    "state": "running",
+    "submittedAt": "2026-12-16T09:22:40.320Z",
+    "task": {
+     "statement": "What does the demo do?"
+    },
+    "terminal": false,
+    "validUntil": "2026-12-16T09:32:40.000Z"
+   },
+   "stderr": ""
+  },
+  "restart.daemon-down.get": {
+   "args": [
+    "missions",
+    "get",
+    "mission-e3c7d0b3b65f7c3e1f60b6645522aac9",
+    "--json"
+   ],
+   "stdin": null,
+   "exit": 1,
+   "stdout": null,
+   "stderr": "Error: no running Coven daemon was found (selected Coven daemon socket disappeared during discovery: No such file or directory (os error 2)); start it with `coven daemon start`"
+  },
+  "restart.daemon-down.submit": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:daemon-down:1"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606",
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:32:41.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "README.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "src/app",
+      "access": "read",
+      "recursive": true
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": null,
+   "stderr": "Error: no running Coven daemon was found (selected Coven daemon socket disappeared during discovery: No such file or directory (os error 2)); start it with `coven daemon start`"
+  },
+  "restart.daemon-down.cancel": {
+   "args": [
+    "missions",
+    "cancel",
+    "mission-e3c7d0b3b65f7c3e1f60b6645522aac9",
+    "--json",
+    "--adoption-key",
+    "rec-cancel:down:1"
+   ],
+   "stdin": null,
+   "exit": 1,
+   "stdout": null,
+   "stderr": "Error: no running Coven daemon was found (selected Coven daemon socket disappeared during discovery: No such file or directory (os error 2)); start it with `coven daemon start`"
+  },
+  "restart.after": {
+   "args": [
+    "missions",
+    "get",
+    "mission-e3c7d0b3b65f7c3e1f60b6645522aac9",
+    "--json"
+   ],
+   "stdin": null,
+   "exit": 0,
+   "stdout": {
+    "attempts": [
+     {
+      "attemptId": "attempt-run-60c39ac306644b199adf3cbe59f1875b-1",
+      "attemptNumber": 1,
+      "state": "started"
+     }
+    ],
+    "envelope": {
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     },
+     "id": "r0-read.2"
+    },
+    "familiar": {
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0",
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606"
+    },
+    "missionId": "mission-e3c7d0b3b65f7c3e1f60b6645522aac9",
+    "occurrenceId": "occ-mission-e3c7d0b3b65f7c3e1f60b6645522aac9",
+    "principal": {
+     "principalId": "principal:coven-local-owner:54579754ce9051a97eea339034e8f137"
+    },
+    "project": {
+     "cwd": "/scratch/p/restart"
+    },
+    "reason": "ambiguous_execution",
+    "revision": 3,
+    "scopes": [
+     {
+      "access": "read",
+      "kind": "filesystem",
+      "path": "README.md",
+      "recursive": false,
+      "root": "project"
+     },
+     {
+      "access": "read",
+      "kind": "filesystem",
+      "path": "src/app",
+      "recursive": true,
+      "root": "project"
+     }
+    ],
+    "state": "reconciling",
+    "submittedAt": "2026-12-16T09:22:40.320Z",
+    "task": {
+     "statement": "What does the demo do?"
+    },
+    "terminal": false,
+    "validUntil": "2026-12-16T09:32:40.000Z"
+   },
+   "stderr": ""
+  },
+  "restart.cancel-after": {
+   "args": [
+    "missions",
+    "cancel",
+    "mission-e3c7d0b3b65f7c3e1f60b6645522aac9",
+    "--json",
+    "--adoption-key",
+    "rec-cancel:after:74080"
+   ],
+   "stdin": null,
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec-cancel:after:74080",
+    "command": "mission.cancel.v1",
+    "error": {
+     "code": "ILLEGAL_TRANSITION",
+     "httpStatus": 422,
+     "message": "the occurrence needs recovery; use occurrence.recover.v1",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "timeout.after": {
+   "args": [
+    "missions",
+    "get",
+    "mission-599be835c6a42918489033ad2784ce8d",
+    "--json"
+   ],
+   "stdin": null,
+   "exit": 0,
+   "stdout": {
+    "attempts": [
+     {
+      "attemptId": "attempt-run-7690041f11f942d3ae4ca5131ceb8f69-1",
+      "attemptNumber": 1,
+      "state": "started"
+     }
+    ],
+    "envelope": {
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     },
+     "id": "r0-read.2"
+    },
+    "familiar": {
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0",
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606"
+    },
+    "missionId": "mission-599be835c6a42918489033ad2784ce8d",
+    "occurrenceId": "occ-mission-599be835c6a42918489033ad2784ce8d",
+    "principal": {
+     "principalId": "principal:coven-local-owner:54579754ce9051a97eea339034e8f137"
+    },
+    "project": {
+     "cwd": "/scratch/p/t2"
+    },
+    "reason": "ambiguous_execution",
+    "revision": 3,
+    "scopes": [
+     {
+      "access": "read",
+      "kind": "filesystem",
+      "path": "README.md",
+      "recursive": false,
+      "root": "project"
+     },
+     {
+      "access": "read",
+      "kind": "filesystem",
+      "path": "src/app",
+      "recursive": true,
+      "root": "project"
+     }
+    ],
+    "state": "reconciling",
+    "submittedAt": "2026-12-16T09:22:55.733Z",
+    "task": {
+     "statement": "What does the demo do?"
+    },
+    "terminal": false,
+    "validUntil": "2026-12-16T09:32:55.000Z"
+   },
+   "stderr": ""
+  },
+  "natural.after": {
+   "args": [
+    "missions",
+    "get",
+    "mission-82b76df17aaed386d0a64291b601e574",
+    "--json"
+   ],
+   "stdin": null,
+   "exit": 0,
+   "stdout": {
+    "attempts": [
+     {
+      "attemptId": "attempt-run-3e7fcbc8c7be41139adc2c39330650b1-1",
+      "attemptNumber": 1,
+      "state": "started"
+     }
+    ],
+    "envelope": {
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     },
+     "id": "r0-read.2"
+    },
+    "familiar": {
+     "revisionId": "familiar-revision:a8095ea4a1b9e9fb9011b50272827606:0",
+     "rootId": "familiar:a8095ea4a1b9e9fb9011b50272827606"
+    },
+    "missionId": "mission-82b76df17aaed386d0a64291b601e574",
+    "occurrenceId": "occ-mission-82b76df17aaed386d0a64291b601e574",
+    "principal": {
+     "principalId": "principal:coven-local-owner:54579754ce9051a97eea339034e8f137"
+    },
+    "project": {
+     "cwd": "/scratch/p/n2"
+    },
+    "reason": "ambiguous_execution",
+    "revision": 3,
+    "scopes": [
+     {
+      "access": "read",
+      "kind": "filesystem",
+      "path": "README.md",
+      "recursive": false,
+      "root": "project"
+     },
+     {
+      "access": "read",
+      "kind": "filesystem",
+      "path": "src/app",
+      "recursive": true,
+      "root": "project"
+     }
+    ],
+    "state": "reconciling",
+    "submittedAt": "2026-12-16T09:22:54.597Z",
+    "task": {
+     "statement": "What does the demo do?"
+    },
+    "terminal": false,
+    "validUntil": "2026-12-16T09:32:54.000Z"
+   },
+   "stderr": ""
+  },
+  "revoke.running": {
+   "args": [
+    "missions",
+    "get",
+    "mission-85adfd4dd9eb898124f923074e2766b0",
+    "--json"
+   ],
+   "stdin": null,
+   "exit": 0,
+   "stdout": {
+    "attempts": [
+     {
+      "attemptId": "attempt-run-066b223c07434b2a9e16a4069b6e34d4-1",
+      "attemptNumber": 1,
+      "state": "started"
+     }
+    ],
+    "envelope": {
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     },
+     "id": "r0-read.2"
+    },
+    "familiar": {
+     "revisionId": "familiar-revision:3b143e6cdfc4e1868ffc9ecbe2d2459d:0",
+     "rootId": "familiar:3b143e6cdfc4e1868ffc9ecbe2d2459d"
+    },
+    "missionId": "mission-85adfd4dd9eb898124f923074e2766b0",
+    "occurrenceId": "occ-mission-85adfd4dd9eb898124f923074e2766b0",
+    "principal": {
+     "principalId": "principal:coven-local-owner:54579754ce9051a97eea339034e8f137"
+    },
+    "project": {
+     "cwd": "/scratch/p/r2"
+    },
+    "revision": 2,
+    "scopes": [
+     {
+      "access": "read",
+      "kind": "filesystem",
+      "path": "README.md",
+      "recursive": false,
+      "root": "project"
+     },
+     {
+      "access": "read",
+      "kind": "filesystem",
+      "path": "src/app",
+      "recursive": true,
+      "root": "project"
+     }
+    ],
+    "state": "running",
+    "submittedAt": "2026-12-16T09:22:56.855Z",
+    "task": {
+     "statement": "What does the demo do?"
+    },
+    "terminal": false,
+    "validUntil": "2026-12-16T09:32:56.000Z"
+   },
+   "stderr": ""
+  },
+  "revoke.after": {
+   "args": [
+    "missions",
+    "get",
+    "mission-85adfd4dd9eb898124f923074e2766b0",
+    "--json"
+   ],
+   "stdin": null,
+   "exit": 0,
+   "stdout": {
+    "attempts": [
+     {
+      "attemptId": "attempt-run-066b223c07434b2a9e16a4069b6e34d4-1",
+      "attemptNumber": 1,
+      "state": "started"
+     }
+    ],
+    "envelope": {
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     },
+     "id": "r0-read.2"
+    },
+    "familiar": {
+     "revisionId": "familiar-revision:3b143e6cdfc4e1868ffc9ecbe2d2459d:0",
+     "rootId": "familiar:3b143e6cdfc4e1868ffc9ecbe2d2459d"
+    },
+    "missionId": "mission-85adfd4dd9eb898124f923074e2766b0",
+    "occurrenceId": "occ-mission-85adfd4dd9eb898124f923074e2766b0",
+    "principal": {
+     "principalId": "principal:coven-local-owner:54579754ce9051a97eea339034e8f137"
+    },
+    "project": {
+     "cwd": "/scratch/p/r2"
+    },
+    "reason": "familiar_revision_revoked",
+    "revision": 4,
+    "scopes": [
+     {
+      "access": "read",
+      "kind": "filesystem",
+      "path": "README.md",
+      "recursive": false,
+      "root": "project"
+     },
+     {
+      "access": "read",
+      "kind": "filesystem",
+      "path": "src/app",
+      "recursive": true,
+      "root": "project"
+     }
+    ],
+    "state": "reconciling",
+    "submittedAt": "2026-12-16T09:22:56.855Z",
+    "task": {
+     "statement": "What does the demo do?"
+    },
+    "terminal": false,
+    "validUntil": "2026-12-16T09:32:56.000Z"
+   },
+   "stderr": ""
+  },
+  "revoke.submit-withdrawn": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "rec:90002:0001"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:3b143e6cdfc4e1868ffc9ecbe2d2459d",
+     "revisionId": "familiar-revision:3b143e6cdfc4e1868ffc9ecbe2d2459d:0"
+    },
+    "envelope": {
+     "id": "r0-read.2",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "bb98895d2eceb4b926a25b1bc51cbfa03ed311c76dd7eb97f2e1c19beb47c2a2"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "What does the demo do?",
+     "prompt": "Read README.md and say what it contains."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:34:43.000Z",
+    "scopes": [
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "README.md",
+      "access": "read",
+      "recursive": false
+     },
+     {
+      "kind": "filesystem",
+      "root": "project",
+      "path": "src/app",
+      "access": "read",
+      "recursive": true
+     }
+    ]
+   },
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "rec:90002:0001",
+    "command": "mission.submit.v1",
+    "error": {
+     "code": "REVISION_CONFLICT",
+     "httpStatus": 409,
+     "message": "familiar root `familiar:3b143e6cdfc4e1868ffc9ecbe2d2459d` has no active revision",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "revoke.history": {
+   "args": [
+    "familiar-ledger",
+    "history",
+    "moss",
+    "--json"
+   ],
+   "stdin": null,
+   "exit": 0,
+   "stdout": {
+    "roots": [
+     {
+      "createdAt": "2026-12-16T09:17:28.112Z",
+      "familiarId": "moss",
+      "generation": 2,
+      "retiredAt": null,
+      "revisions": [
+       {
+        "bundleDigest": "63984ddeb56532087ba7109a5bfa34b930914f4f3e36dadd21f07f28531422f8",
+        "declarationDigest": "1d8b325f4bbf87ac3181bf3c6dfb07ef1ec98413751e6a62a74cefb7feabda7b",
+        "lineagePosition": 0,
+        "predecessorRevisionId": null,
+        "recordedAt": "2026-12-16T09:17:28.112Z",
+        "relationship": "genesis",
+        "revisionId": "familiar-revision:3b143e6cdfc4e1868ffc9ecbe2d2459d:0",
+        "revocationReason": "recording a withdrawal",
+        "revokedAt": "2026-12-16T09:24:02.053Z",
+        "status": "revoked",
+        "validFrom": "2026-12-16T09:17:28.112Z",
+        "validUntil": "2026-12-16T09:24:02.053Z"
+       }
+      ],
+      "rootId": "familiar:3b143e6cdfc4e1868ffc9ecbe2d2459d"
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  "052.submit": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "chat-mission:11111111-2222-4333-8444-555555555555"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:0021a2fcdf01bbcbc34740c056d5fed3",
+     "revisionId": "familiar-revision:0021a2fcdf01bbcbc34740c056d5fed3:0"
+    },
+    "envelope": {
+     "id": "r0-read.1",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "3cace37dc76d6e28453698da0b925c028075d9c2360b0e220e3dc087b1507e5b"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "Sent before the upgrade",
+     "prompt": "Read README.md."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:34:45.000Z"
+   },
+   "exit": 0,
+   "stdout": {
+    "adoptionKey": "chat-mission:11111111-2222-4333-8444-555555555555",
+    "command": "mission.submit.v1",
+    "outcome": "committed",
+    "result": {
+     "mission": {
+      "attempts": [],
+      "envelope": {
+       "descriptorDigest": {
+        "algorithm": "sha256",
+        "canonicalization": "jcs-rfc8785",
+        "value": "3cace37dc76d6e28453698da0b925c028075d9c2360b0e220e3dc087b1507e5b"
+       },
+       "id": "r0-read.1"
+      },
+      "familiar": {
+       "revisionId": "familiar-revision:0021a2fcdf01bbcbc34740c056d5fed3:0",
+       "rootId": "familiar:0021a2fcdf01bbcbc34740c056d5fed3"
+      },
+      "missionId": "mission-9f1960bcdf50c05ebd9eb6f991141225",
+      "occurrenceId": "occ-mission-9f1960bcdf50c05ebd9eb6f991141225",
+      "principal": {
+       "principalId": "principal:coven-local-owner:e0526d626c78920d4006d55146e0dd3d"
+      },
+      "project": {
+       "cwd": "/scratch/p/demo"
+      },
+      "revision": 1,
+      "state": "queued",
+      "submittedAt": "2026-12-16T09:25:45.196Z",
+      "task": {
+       "statement": "Sent before the upgrade"
+      },
+      "terminal": false,
+      "validUntil": "2026-12-16T09:34:45.000Z"
+     },
+     "missionId": "mission-9f1960bcdf50c05ebd9eb6f991141225",
+     "occurrenceId": "occ-mission-9f1960bcdf50c05ebd9eb6f991141225"
+    },
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "052.get": {
+   "args": [
+    "missions",
+    "get",
+    "mission-9f1960bcdf50c05ebd9eb6f991141225",
+    "--json"
+   ],
+   "stdin": null,
+   "exit": 0,
+   "stdout": {
+    "attempts": [],
+    "envelope": {
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "3cace37dc76d6e28453698da0b925c028075d9c2360b0e220e3dc087b1507e5b"
+     },
+     "id": "r0-read.1"
+    },
+    "familiar": {
+     "revisionId": "familiar-revision:0021a2fcdf01bbcbc34740c056d5fed3:0",
+     "rootId": "familiar:0021a2fcdf01bbcbc34740c056d5fed3"
+    },
+    "missionId": "mission-9f1960bcdf50c05ebd9eb6f991141225",
+    "occurrenceId": "occ-mission-9f1960bcdf50c05ebd9eb6f991141225",
+    "principal": {
+     "principalId": "principal:coven-local-owner:e0526d626c78920d4006d55146e0dd3d"
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "reason": "authority_unavailable",
+    "result": {
+     "artifacts": [],
+     "observation": "complete",
+     "outcome": "unavailable",
+     "settledAt": "2026-12-16T09:25:45.196Z",
+     "usage": null
+    },
+    "revision": 2,
+    "state": "unavailable",
+    "submittedAt": "2026-12-16T09:25:45.196Z",
+    "task": {
+     "statement": "Sent before the upgrade"
+    },
+    "terminal": true,
+    "validUntil": "2026-12-16T09:34:45.000Z"
+   },
+   "stderr": ""
+  },
+  "053.get": {
+   "args": [
+    "missions",
+    "get",
+    "mission-9f1960bcdf50c05ebd9eb6f991141225",
+    "--json"
+   ],
+   "stdin": null,
+   "exit": 0,
+   "stdout": {
+    "attempts": [],
+    "envelope": {
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "3cace37dc76d6e28453698da0b925c028075d9c2360b0e220e3dc087b1507e5b"
+     },
+     "id": "r0-read.1"
+    },
+    "familiar": {
+     "revisionId": "familiar-revision:0021a2fcdf01bbcbc34740c056d5fed3:0",
+     "rootId": "familiar:0021a2fcdf01bbcbc34740c056d5fed3"
+    },
+    "missionId": "mission-9f1960bcdf50c05ebd9eb6f991141225",
+    "occurrenceId": "occ-mission-9f1960bcdf50c05ebd9eb6f991141225",
+    "principal": {
+     "principalId": "principal:coven-local-owner:e0526d626c78920d4006d55146e0dd3d"
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "reason": "authority_unavailable",
+    "result": {
+     "artifacts": [],
+     "observation": "complete",
+     "outcome": "unavailable",
+     "settledAt": "2026-12-16T09:25:45.196Z",
+     "usage": null
+    },
+    "revision": 2,
+    "state": "unavailable",
+    "submittedAt": "2026-12-16T09:25:45.196Z",
+    "task": {
+     "statement": "Sent before the upgrade"
+    },
+    "terminal": true,
+    "validUntil": "2026-12-16T09:34:45.000Z"
+   },
+   "stderr": ""
+  },
+  "053.cancel": {
+   "args": [
+    "missions",
+    "cancel",
+    "mission-9f1960bcdf50c05ebd9eb6f991141225",
+    "--json",
+    "--adoption-key",
+    "chat-mission-cancel:legacy-1"
+   ],
+   "stdin": null,
+   "exit": 1,
+   "stdout": {
+    "adoptionKey": "chat-mission-cancel:legacy-1",
+    "command": "mission.cancel.v1",
+    "error": {
+     "code": "ILLEGAL_TRANSITION",
+     "details": {
+      "mission": {
+       "attempts": [],
+       "envelope": {
+        "descriptorDigest": {
+         "algorithm": "sha256",
+         "canonicalization": "jcs-rfc8785",
+         "value": "3cace37dc76d6e28453698da0b925c028075d9c2360b0e220e3dc087b1507e5b"
+        },
+        "id": "r0-read.1"
+       },
+       "familiar": {
+        "revisionId": "familiar-revision:0021a2fcdf01bbcbc34740c056d5fed3:0",
+        "rootId": "familiar:0021a2fcdf01bbcbc34740c056d5fed3"
+       },
+       "missionId": "mission-9f1960bcdf50c05ebd9eb6f991141225",
+       "occurrenceId": "occ-mission-9f1960bcdf50c05ebd9eb6f991141225",
+       "principal": {
+        "principalId": "principal:coven-local-owner:e0526d626c78920d4006d55146e0dd3d"
+       },
+       "project": {
+        "cwd": "/scratch/p/demo"
+       },
+       "reason": "authority_unavailable",
+       "result": {
+        "artifacts": [],
+        "observation": "complete",
+        "outcome": "unavailable",
+        "settledAt": "2026-12-16T09:25:45.196Z",
+        "usage": null
+       },
+       "revision": 2,
+       "state": "unavailable",
+       "submittedAt": "2026-12-16T09:25:45.196Z",
+       "task": {
+        "statement": "Sent before the upgrade"
+       },
+       "terminal": true,
+       "validUntil": "2026-12-16T09:34:45.000Z"
+      }
+     },
+     "httpStatus": 422,
+     "message": "the mission is `unavailable`, with nothing left to cancel",
+     "retryable": false
+    },
+    "outcome": "rejected",
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "053.replay": {
+   "args": [
+    "missions",
+    "submit",
+    "--json",
+    "-",
+    "--adoption-key",
+    "chat-mission:11111111-2222-4333-8444-555555555555"
+   ],
+   "stdin": {
+    "familiar": {
+     "rootId": "familiar:0021a2fcdf01bbcbc34740c056d5fed3",
+     "revisionId": "familiar-revision:0021a2fcdf01bbcbc34740c056d5fed3:0"
+    },
+    "envelope": {
+     "id": "r0-read.1",
+     "descriptorDigest": {
+      "algorithm": "sha256",
+      "canonicalization": "jcs-rfc8785",
+      "value": "3cace37dc76d6e28453698da0b925c028075d9c2360b0e220e3dc087b1507e5b"
+     }
+    },
+    "project": {
+     "cwd": "/scratch/p/demo"
+    },
+    "task": {
+     "statement": "Sent before the upgrade",
+     "prompt": "Read README.md."
+    },
+    "limits": {
+     "timeoutMinutes": 10
+    },
+    "validUntil": "2026-12-16T09:34:45.000Z"
+   },
+   "exit": 0,
+   "stdout": {
+    "adoptionKey": "chat-mission:11111111-2222-4333-8444-555555555555",
+    "command": "mission.submit.v1",
+    "outcome": "replayed",
+    "replay": {
+     "firstCommittedAt": "2026-12-16T09:25:45.196Z"
+    },
+    "result": {
+     "mission": {
+      "attempts": [],
+      "envelope": {
+       "descriptorDigest": {
+        "algorithm": "sha256",
+        "canonicalization": "jcs-rfc8785",
+        "value": "3cace37dc76d6e28453698da0b925c028075d9c2360b0e220e3dc087b1507e5b"
+       },
+       "id": "r0-read.1"
+      },
+      "familiar": {
+       "revisionId": "familiar-revision:0021a2fcdf01bbcbc34740c056d5fed3:0",
+       "rootId": "familiar:0021a2fcdf01bbcbc34740c056d5fed3"
+      },
+      "missionId": "mission-9f1960bcdf50c05ebd9eb6f991141225",
+      "occurrenceId": "occ-mission-9f1960bcdf50c05ebd9eb6f991141225",
+      "principal": {
+       "principalId": "principal:coven-local-owner:e0526d626c78920d4006d55146e0dd3d"
+      },
+      "project": {
+       "cwd": "/scratch/p/demo"
+      },
+      "revision": 1,
+      "state": "queued",
+      "submittedAt": "2026-12-16T09:25:45.196Z",
+      "task": {
+       "statement": "Sent before the upgrade"
+      },
+      "terminal": false,
+      "validUntil": "2026-12-16T09:34:45.000Z"
+     },
+     "missionId": "mission-9f1960bcdf50c05ebd9eb6f991141225",
+     "occurrenceId": "occ-mission-9f1960bcdf50c05ebd9eb6f991141225"
+    },
+    "schemaVersion": "coven.automations.v1"
+   },
+   "stderr": ""
+  },
+  "key.saved": {
+   "args": [
+    "automations",
+    "api-key",
+    "status",
+    "--json"
+   ],
+   "stdin": null,
+   "exit": 0,
+   "stdout": {
+    "saved": true
+   },
+   "stderr": ""
+  },
+  "key.unreadable": {
+   "args": [
+    "automations",
+    "api-key",
+    "status",
+    "--json"
+   ],
+   "stdin": null,
+   "exit": 1,
+   "stdout": null,
+   "stderr": "Error: refusing the API key in /scratch/c/credentials/anthropic-api-key: it must be a file only this user can read; save it again with `coven automations api-key set`"
+  },
+  "key.missing": {
+   "args": [
+    "automations",
+    "api-key",
+    "status",
+    "--json"
+   ],
+   "stdin": null,
+   "exit": 0,
+   "stdout": {
+    "saved": false
+   },
+   "stderr": ""
+  },
+  "version": {
+   "args": [
+    "--version"
+   ],
+   "stdin": null,
+   "exit": 0,
+   "stdout": "coven v0.5.3 (engine not installed, pinned 0.9.3)",
+   "stderr": ""
+  }
+ }
+}

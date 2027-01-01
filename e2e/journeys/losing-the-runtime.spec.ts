@@ -31,7 +31,15 @@ test('losing the runtime: Coven disappears mid-session, the window says so, then
       window.__fixtureCovenAvailable = false;
     });
     await refresh.click();
-    await expect(page.getByText(/Coven CLI is not installed/).first()).toBeVisible();
+    // Said once, by the setup card below; the raw text waits folded above it (#799).
+    const raw = page.getByText(/Coven CLI is not installed/);
+    await expect(raw).toHaveCount(1);
+    await expect(raw).toBeHidden();
+    await page.getByRole('button', { name: 'Coven setup required' }).click();
+    await expect(raw).toBeVisible();
+    await page.getByRole('button', { name: 'Coven setup required' }).click();
+    await expect(raw).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Check again', exact: true })).toHaveCount(1);
     // The transcript, the composer and the list all blame the same obstacle.
     await expect(
       page.getByText('Connect to your local Coven CLI to see real conversations here.'),
@@ -54,7 +62,7 @@ test('losing the runtime: Coven disappears mid-session, the window says so, then
     await expect(
       page.getByRole('complementary', { name: 'Familiars sidebar' }).getByText(/Select a familiar/),
     ).toHaveCount(0);
-    await expect(page.locator('.fr-thread-empty-title')).toHaveText('No familiar selected');
+    await expect(page.locator('.fr-thread-empty-title')).toHaveText('Coven isn’t connected');
     await expect(page.getByText('Note the deadline', { exact: true })).toHaveCount(0);
   });
 

@@ -17,15 +17,36 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { App, familiarRow, Native, outline, sleep, until, walk } from './driver.mjs';
 import { startModelFixture } from './fixture.mjs';
+import { covenCli } from './installed-cli.mjs';
+import { runPending } from './rows.mjs';
+import { waitForFileChooser, waitForUpgradeSetup } from './upgrade-setup.mjs';
 
 const [phase, binary, directory, cli] = process.argv.slice(2);
 assert.ok(
   process.platform === 'linux' && ['seed', 'verify'].includes(phase) && binary && directory && cli,
-  'Usage: node retained-attachments.mjs seed|verify <packaged executable> <disposable directory> <Coven 0.4.10 CLI>',
+  'Usage: node retained-attachments.mjs seed|verify <packaged executable> <disposable directory> <baseline CLI>',
 );
 // What Chat v0.1.3's own setup leaves behind: Coven 0.4.10 in ~/.local/bin and
 // the managed engine 0.9.1, installed by version and digest (v0.1.3 setup.rs).
 const V013_ENGINE = ['0.9.1', 'f9e426e7fecc01696ff40a0cc2702cd4069b27daad53ff57fe49db49330e1b9f'];
+const baseline = process.env.ATTACHMENT_BASELINE ?? '0.1.3';
+// The Coven each published Chat set up.
+const BASELINE_COVEN = {
+  '0.1.3': '0.4.10',
+  '0.1.9': '0.5.2',
+  '0.1.10': '0.5.3',
+  '0.1.11': '0.5.3',
+  '0.1.12': '0.5.3',
+  '0.1.13': '0.5.3',
+  '0.1.14': '0.5.5',
+  '0.1.15': '0.5.5',
+};
+assert.ok(Object.hasOwn(BASELINE_COVEN, baseline));
+const { qualified } = JSON.parse(
+  readFileSync(new URL('../../runtime-compatibility.json', import.meta.url), 'utf8'),
+);
+// v0.1.9 and later all set up this engine.
+const V019_ENGINE = ['0.9.4', 'ee57c47ef504def94aaefa156873d02adc7e98c8499d96f7d22bdd14ffba38af'];
 const work = resolve(directory),
   home = join(work, 'home'),
   bin = join(home, '.local/bin');
@@ -54,7 +75,7 @@ if (phase === 'seed') {
   mkdirSync(bin, { recursive: true });
   copyFileSync(resolve(cli), join(bin, 'coven'));
   chmodSync(join(bin, 'coven'), 0o755);
-  const [version, sha256] = V013_ENGINE;
+  const [version, sha256] = baseline === '0.1.3' ? V013_ENGINE : V019_ENGINE;
   execFileSync(
     join(bin, 'coven'),
     ['engine', 'install', '--version', version, '--sha256', sha256],
@@ -86,7 +107,7 @@ async function press(role, name) {
   await app.click(target);
 }
 const runtimeFacts = () => {
-  const coven = join(bin, 'coven');
+  const coven = covenCli({ home });
   const run = (exe, args) => execFileSync(exe, args, { env, encoding: 'utf8' }).trim();
   const engine = run(coven, ['engine', 'which']);
   const adapter = JSON.parse(run(coven, ['adapter', 'list', '--json'])).find(
@@ -117,25 +138,11 @@ async function open() {
   );
   app = new App(native, proc.pid);
   await app.activate();
-  // The candidate finds v0.1.3's Coven too old for run budgets, so its setup
-  // offers Update Coven and then the engine. Each step is pressed once.
-  const pressed = new Set();
-  await until(
-    'familiar rail or setup completion',
-    async () => {
-      for (const label of ['Update Coven', 'Update the engine', 'Continue to Chat']) {
-        if (pressed.has(label) || !(await app.all('button', label)).length) continue;
-        pressed.add(label);
-        setupSteps.push(label);
-        console.log('Setup offered ' + label);
-        await press('button', label);
-        return false;
-      }
-      return (
-        (await app.all('button', familiarRow(names[0]))).length ||
-        (await app.all('button', familiarRow(names[1]))).length
-      );
-    },
+  await waitForUpgradeSetup(
+    app,
+    names,
+    press,
+    setupSteps,
     phase === 'verify' ? 20 * 60000 : 150000,
   );
 }
@@ -150,12 +157,13 @@ async function sendAfterUpgrade(i) {
   await until(
     names[i] + ' reply after the upgrade',
     async () => {
-      const text = accessibleText(await app.snapshot());
+      const snapshot = await app.snapshot();
+      const text = accessibleText(snapshot);
       assert.ok(
         !text.includes("can't give Coven Code chats a model-round allowance"),
         'The upgraded Coven refused the run budget',
       );
-      return text.split(reply).length > before && (await app.count('button', 'Stop run')) === 0;
+      return text.split(reply).length > before && ![...walk(snapshot)].some(runPending);
     },
     180000,
   );
@@ -183,7 +191,7 @@ function retainedPath(record) {
   return join(data, 'coven-attachments', record.attachment_run_id, '0-' + filename);
 }
 async function select(i) {
-  await press('button', names[i]);
+  await app.chooseFamiliar(names[i], { timeout: 45000 });
   await app.one('textbox', 'Message ' + names[i], { timeout: 45000 });
 }
 async function send(i) {
@@ -195,14 +203,7 @@ async function send(i) {
   const xdo = (...args) => execFileSync('xdotool', args, { encoding: 'utf8' }).trim();
   const editor = xdo('getactivewindow');
   await press('button', 'Attach file');
-  const chooser = await until(
-    'active GTK file chooser',
-    () => {
-      const id = xdo('getactivewindow');
-      return id !== editor && /open|select|choose/i.test(xdo('getwindowname', id)) && id;
-    },
-    20000,
-  );
+  const chooser = await waitForFileChooser(xdo, editor);
   // GTK first maps its window and only then makes the location entry available.
   await sleep(800);
   xdo('key', '--clearmodifiers', 'ctrl+l');
@@ -222,10 +223,11 @@ async function send(i) {
   await until(
     'saved copy and finished turn',
     async () => {
+      const snapshot = await app.snapshot();
       return (
         savedInputs().length === i + 1 &&
-        (await app.count('button', 'Stop run')) === 0 &&
-        accessibleText(await app.snapshot()).includes(filename)
+        ![...walk(snapshot)].some(runPending) &&
+        accessibleText(snapshot).includes(filename)
       );
     },
     180000,
@@ -234,6 +236,7 @@ async function send(i) {
     savedInputs().some((record) => readFileSync(retainedPath(record), 'utf8') === contents[i]),
     'expected staged bytes',
   );
+  if (baseline !== '0.1.3') return preview(i);
   assert.equal(
     await app.count('button', 'Preview ' + filename),
     0,
@@ -295,11 +298,14 @@ try {
     for (let i = 0; i < 2; i++) await send(i);
     await close();
     writeFileSync(join(work, 'seed-complete'), filename);
-    console.log('v0.1.3 runtime: ' + JSON.stringify(runtimeFacts()));
+    console.log('v' + baseline + ' runtime: ' + JSON.stringify(runtimeFacts()));
   } else {
     const facts = runtimeFacts();
     console.log('Upgraded runtime after ' + setupSteps.join(', ') + ': ' + JSON.stringify(facts));
-    assert.ok(setupSteps.includes('Update Coven'), 'The candidate did not offer Update Coven');
+    // A profile whose Coven this candidate still qualifies has nothing to set up.
+    if (qualified.includes(BASELINE_COVEN[baseline]))
+      assert.deepEqual(setupSteps, [], 'The candidate asked to set up a current runtime');
+    else assert.ok(setupSteps.includes('Update Coven'), 'The candidate did not offer Update Coven');
     assert.deepEqual(facts.runBudget?.version, 1, 'The upgraded Coven declares no run budget');
     for (let i = 0; i < 2; i++) await sendAfterUpgrade(i);
     for (let launch = 0; launch < 2; launch++) {
@@ -317,8 +323,9 @@ try {
     await select(0);
     await preview(0, 'Return');
     await press('button', 'Restore chat');
-    await toggleArchived();
-    await select(0);
+    // Restore returns to the active list and keeps Amber selected (#806).
+    await app.one('button', familiarRow(names[1]), { timeout: 45000 });
+    await app.one('textbox', 'Message ' + names[0], { timeout: 45000 });
     await preview(0);
     const files = savedInputs().map(retainedPath);
     const removed = files.find((p) => readFileSync(p, 'utf8') === contents[0]);

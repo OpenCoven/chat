@@ -120,7 +120,8 @@ EOF
 # starting it by hand left the keys Latin, so it is only recorded here.
 log "Japanese input method processes before the run: $(pgrep -fl JapaneseIM 2>&1 | tr '\n' ';')"
 
-node "$here/run.mjs" --app "$app/Contents/MacOS/opencoven-chat" --out "$out" \
+# LANE_DRIVER names another driver for this lane, such as coven-candidate.mjs (#1046).
+node "$here/${LANE_DRIVER:-run.mjs}" --app "$app/Contents/MacOS/opencoven-chat" --out "$out" \
   --lane "macOS $(sw_vers -productVersion) $(uname -m), ${source_label}" \
   --helper "$out/native-mac" --facts "$out/facts.json" \
   --japanese com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese --latin com.apple.keylayout.ABC \

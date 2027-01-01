@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   CovenRunEvent,
@@ -12,7 +12,11 @@ import { ChatApp } from './chat-app';
 import type { ChatLayoutProps } from './chat-layout';
 import { DEFAULT_PREFERENCES, type RunOptions, runOptions } from './preferences';
 
-const counters = vi.hoisted(() => ({ layoutRenders: 0 }));
+const counters = vi.hoisted(() => ({
+  layoutRenders: 0,
+  observe: vi.fn<(session: string, loading: boolean) => void>(),
+  roster: [] as ChatLayoutProps['familiars'],
+}));
 /** What the mock layout hands `onSend`, as the real one hands the reader's Settings. */
 const choice: { value: RunOptions } = { value: runOptions(DEFAULT_PREFERENCES) };
 
@@ -20,11 +24,15 @@ const choice: { value: RunOptions } = { value: runOptions(DEFAULT_PREFERENCES) }
 vi.mock('./chat-layout', () => ({
   ChatLayout: (props: ChatLayoutProps) => {
     counters.layoutRenders += 1;
+    counters.roster = props.familiars;
     return <MockLayout {...props} />;
   },
 }));
 
 function MockLayout(props: ChatLayoutProps) {
+  useLayoutEffect(() => {
+    counters.observe(props.sessionId, Boolean(props.loading));
+  });
   return (
     <div>
       {props.familiars
@@ -59,9 +67,12 @@ function MockLayout(props: ChatLayoutProps) {
         />
         Show archived
       </label>
-      <output data-testid="head">{props.sessionId}</output>
+      <output data-testid="head" data-parent={props.verifiedParent}>
+        {props.sessionId}
+      </output>
       <output data-testid="familiar">{props.familiarId}</output>
       <output data-testid="run-familiar">{props.busy ? props.runFamiliarId : 'idle'}</output>
+      <output data-testid="checking">{String(props.reconciling)}</output>
       <output data-testid="drafts">{JSON.stringify(props.drafts ?? {})}</output>
       <output data-testid="finished">{JSON.stringify(props.finished ?? {})}</output>
       <output data-testid="last-run">{props.lastRun ? props.lastRun.outcome : 'none'}</output>
@@ -88,6 +99,17 @@ function MockLayout(props: ChatLayoutProps) {
         disabled={!props.ready || props.loading}
         onChange={(event) => props.onDraft(event.target.value)}
       />
+      <button type="button" onClick={() => props.onHandOff?.('g', 'Take this on.', choice.value)}>
+        Hand off to other
+      </button>
+      <button type="button" onClick={() => props.onFamiliar('g')}>
+        Open other from a handoff
+      </button>
+      <output data-testid="handoffs-started">{props.handoffsStarted}</output>
+      <button type="button" onClick={() => props.onFamiliar('gone')}>
+        Open a removed familiar
+      </button>
+      <output data-testid="error">{props.error}</output>
       <button
         type="button"
         onClick={() => props.onSend(choice.value)}
@@ -136,6 +158,11 @@ function MockLayout(props: ChatLayoutProps) {
         aria-label="Attach"
         onChange={(event) => props.onAttach?.(Array.from(event.target.files ?? []))}
       />
+      {props.attachments?.some((file) => file.needsReview) && (
+        <button type="button" onClick={props.onConfirmFiles}>
+          Use files
+        </button>
+      )}
       {props.attachments?.map((file) => (
         <button type="button" key={file.id} onClick={() => props.onRemoveAttachment?.(file.id)}>
           {file.name}
@@ -236,6 +263,7 @@ function runtime(): CovenRuntime {
     allow: vi.fn().mockResolvedValue({ runId: 'allowed', events: [] }),
     decline: vi.fn().mockResolvedValue(undefined),
     permissionLog: vi.fn().mockResolvedValue([]),
+    listHandoffs: vi.fn().mockResolvedValue([]),
   };
 }
 
@@ -273,6 +301,21 @@ describe('canonical familiar controller', () => {
     choice.value = runOptions(DEFAULT_PREFERENCES);
   });
 
+  it('uses one workspace read and still opens only its canonical selection', async () => {
+    const api = runtime();
+    vi.mocked(api.status).mockResolvedValue({
+      available: true,
+      workspace: {
+        familiars: [{ id: 'f', name: 'first', displayName: 'First familiar' }],
+        sessions: [first],
+      },
+    });
+    await ready(api);
+    expect(api.listFamiliars).not.toHaveBeenCalled();
+    expect(api.listSessions).not.toHaveBeenCalled();
+    expect(api.readSession).toHaveBeenCalledExactlyOnceWith('one');
+  });
+
   it('opens only the canonical head, replacing stale navigation without reading the older thread', async () => {
     localStorage.setItem(STORAGE, JSON.stringify({ familiarId: 'f', sessionId: 'older' }));
     const api = runtime();
@@ -295,9 +338,25 @@ describe('canonical familiar controller', () => {
     });
   });
 
+  it('preserves the roster reference across draft edits', async () => {
+    await ready(runtime());
+    const initial = counters.roster;
+    expect(initial).toHaveLength(2);
+    draft('one');
+    expect(counters.roster).toBe(initial);
+    draft('two');
+    expect(counters.roster).toBe(initial);
+  });
+
   it('keeps unsent drafts out of browser storage', async () => {
     await ready(runtime());
-    draft('never persisted');
+    const writes = vi.spyOn(Storage.prototype, 'setItem');
+    try {
+      draft('never persisted');
+      expect(writes.mock.calls.filter(([key]) => key === STORAGE)).toHaveLength(0);
+    } finally {
+      writes.mockRestore();
+    }
     const stored = localStorage.getItem(STORAGE) ?? '';
     expect(stored).not.toContain('never persisted');
     expect(JSON.parse(stored)).toEqual({ familiarId: 'f', sessionId: 'one' });
@@ -346,6 +405,261 @@ describe('canonical familiar controller', () => {
     });
   });
 
+  it('adopts the first confirmed head without scanning the ledger again', async () => {
+    const api = runtime();
+    vi.mocked(api.listSessions).mockResolvedValue([second]);
+    await ready(api);
+    expect(screen.getByTestId('head')).toBeEmptyDOMElement();
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: first.id,
+      events: [{ type: 'system', subtype: 'init', session_id: first.id }],
+    }));
+    draft('first message');
+    click('Send');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent('one'));
+    expect(api.listSessions).toHaveBeenCalledTimes(1);
+    expect(api.readSession).toHaveBeenCalledExactlyOnceWith('one', 1, '');
+    click('Other familiar');
+    click('First familiar');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent('one'));
+  });
+
+  it('does not offer a duplicate retry when a confirmed result beats Stop', async () => {
+    const api = runtime();
+    const response = deferred<CovenRunResult>();
+    const cancellation = deferred<void>();
+    const saved = deferred<CovenSessionRead>();
+    const next = { ...first, id: 'won-race' };
+    await ready(api);
+    vi.mocked(api.send).mockReturnValueOnce(response.promise);
+    vi.mocked(api.cancel).mockReturnValueOnce(cancellation.promise);
+    vi.mocked(api.readSession).mockReturnValueOnce(saved.promise);
+    draft('send once');
+    click('Send');
+    const runId = vi.mocked(api.send).mock.calls[0]?.[0].runId;
+    if (!runId) throw new Error('Expected an active run');
+    click('Stop');
+    await act(async () =>
+      response.resolve({
+        runId,
+        sessionId: next.id,
+        events: [{ type: 'result', is_error: false, session_id: next.id }],
+      }),
+    );
+    await act(async () => cancellation.reject(new Error('No active run')));
+    await act(async () => saved.resolve({ session: next, events: [] }));
+    expect(screen.getByRole('textbox')).toHaveValue('');
+    expect(screen.queryByText('Try again')).not.toBeInTheDocument();
+    expect(screen.getByTestId('head')).toHaveTextContent(next.id);
+    expect(api.send).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the stopped draft when only initialization crossed Stop', async () => {
+    const api = runtime();
+    const response = deferred<CovenRunResult>();
+    await ready(api);
+    vi.mocked(api.send).mockReturnValueOnce(response.promise);
+    draft('unfinished');
+    click('Send');
+    const runId = vi.mocked(api.send).mock.calls[0]?.[0].runId;
+    if (!runId) throw new Error('Expected an active run');
+    click('Stop');
+    await act(async () =>
+      response.resolve({
+        runId,
+        sessionId: 'partial',
+        events: [{ type: 'system', subtype: 'init', session_id: 'partial' }],
+      }),
+    );
+    expect(screen.getByRole('textbox')).toHaveValue('unfinished');
+    expect(api.cancel).toHaveBeenCalledOnce();
+    expect(api.readSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not start a fallback list after unmount during successor verification', async () => {
+    const api = runtime();
+    const saved = deferred<CovenSessionRead>();
+    const view = await ready(api);
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: 'pending',
+      events: [{ type: 'system', subtype: 'init', session_id: 'pending' }],
+    }));
+    vi.mocked(api.readSession).mockReturnValueOnce(saved.promise);
+    draft('finish');
+    click('Send');
+    await waitFor(() => expect(api.readSession).toHaveBeenLastCalledWith('pending', 1, first.id));
+    view.unmount();
+    await act(async () => saved.reject(new Error('unavailable')));
+    expect(api.cancel).not.toHaveBeenCalled();
+    expect(api.listSessions).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores late Stop while verifying the saved successor', async () => {
+    const api = runtime();
+    const saved = deferred<CovenSessionRead>();
+    const next = { ...first, id: 'saved-next' };
+    await ready(api);
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: next.id,
+      events: [{ type: 'system', subtype: 'init', session_id: next.id }],
+    }));
+    vi.mocked(api.readSession).mockReturnValueOnce(saved.promise);
+    draft('first turn');
+    click('Send');
+    await waitFor(() => expect(api.readSession).toHaveBeenLastCalledWith(next.id, 1, first.id));
+    draft('next draft');
+    click('Stop');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    await act(async () => saved.resolve({ session: next, events: [] }));
+    expect.soft(api.cancel).not.toHaveBeenCalled();
+    expect.soft(api.listSessions).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('head')).toHaveTextContent(next.id);
+    expect(screen.getByRole('textbox')).toHaveValue('next draft');
+    click('Send');
+    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.send).mock.calls[1]?.[0].sessionId).toBe(next.id);
+  });
+
+  it('keeps retry text when Stop arrives during a failed turn reload', async () => {
+    const api = runtime();
+    const refreshed = deferred<CovenSession[]>();
+    await ready(api);
+    vi.mocked(api.send).mockRejectedValueOnce(new Error('Unavailable'));
+    vi.mocked(api.listSessions).mockReturnValueOnce(refreshed.promise);
+    draft('restore this');
+    click('Send');
+    await waitFor(() => expect(api.listSessions).toHaveBeenCalledTimes(2));
+    click('Stop');
+    await act(async () => refreshed.resolve([first, second]));
+    expect(api.cancel).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox')).toHaveValue('restore this');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+
+  it('reads only the confirmed successor and immediately resumes it', async () => {
+    const api = runtime();
+    const next = { ...first, id: 'one-next' };
+    await ready(api);
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: next.id,
+      events: [{ type: 'system', subtype: 'init', session_id: next.id }],
+    }));
+    vi.mocked(api.readSession).mockResolvedValueOnce({
+      session: next,
+      events: [
+        { type: 'assistant', message: { content: [{ type: 'text', text: 'Saved reply' }] } },
+      ],
+    });
+    draft('first turn');
+    click('Send');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
+    expect(api.listSessions).toHaveBeenCalledTimes(1);
+    expect(api.readSession).toHaveBeenCalledTimes(2);
+    expect(api.readSession).toHaveBeenLastCalledWith(next.id, 1, first.id);
+    expect(screen.getByText('Saved reply')).toBeVisible();
+    draft('next turn');
+    click('Send');
+    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.send).mock.calls[1]?.[0].sessionId).toBe(next.id);
+  });
+
+  it.each([
+    ['its own parent', 'one'],
+    ['another chat', 'someone-else'],
+  ])('adds a finished turn under the chat on screen only when it names %s', async (_, parent) => {
+    const api = runtime();
+    const next = { ...first, id: 'one-next' };
+    vi.mocked(api.readSession).mockImplementation(async (id, _depth, _parent, options) => {
+      if (options?.tailOnly)
+        return {
+          session: next,
+          events: [{ type: 'output', text: 'New reply', session_id: next.id }],
+          hasMore: false,
+          appendedTo: parent,
+        };
+      return {
+        session: id === next.id ? next : first,
+        events: [
+          { type: 'output', text: 'Earlier reply', session_id: first.id },
+          ...(id === next.id ? [{ type: 'output', text: 'New reply', session_id: next.id }] : []),
+        ],
+      };
+    });
+    await ready(api);
+    vi.mocked(api.listSessions).mockResolvedValue([next, second]);
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: next.id,
+      events: [{ type: 'system', subtype: 'init', session_id: next.id }],
+    }));
+    draft('next turn');
+    click('Send');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
+    expect(api.readSession).toHaveBeenCalledWith(next.id, 1, first.id, { tailOnly: true });
+    // Either way the whole conversation is there, once.
+    await waitFor(() => expect(screen.getByRole('log')).toHaveTextContent('New reply'));
+    expect(screen.getByRole('log').textContent?.match(/Earlier reply/g)).toHaveLength(1);
+    expect(screen.getByRole('log').textContent?.match(/New reply/g)).toHaveLength(1);
+    expect(api.listSessions).toHaveBeenCalledTimes(parent === first.id ? 1 : 2);
+  });
+
+  it('reads the whole chat when a request was open as the message was sent', async () => {
+    const api = runtime();
+    const next = { ...first, id: 'one-next' };
+    // Declined on the phone, and this window has not heard about it yet.
+    let declined = false;
+    vi.mocked(api.pendingApprovals).mockResolvedValue([
+      { id: 'request', familiarId: first.familiarId, sessionId: first.id } as never,
+    ]);
+    vi.mocked(api.readSession).mockImplementation(async (id, _depth, _parent, options) => {
+      const saved = [{ type: 'output', text: 'Earlier reply', session_id: first.id }];
+      if (declined)
+        saved.push({ type: 'output', text: 'You declined this request', session_id: first.id });
+      const turn = { type: 'output', text: 'New reply', session_id: next.id };
+      if (options?.tailOnly)
+        return { session: next, events: [turn], hasMore: false, appendedTo: first.id };
+      return id === next.id
+        ? { session: next, events: [...saved, turn] }
+        : { session: first, events: saved };
+    });
+    await ready(api);
+    declined = true;
+    vi.mocked(api.listSessions).mockResolvedValue([next, second]);
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: next.id,
+      events: [{ type: 'system', subtype: 'init', session_id: next.id }],
+    }));
+    draft('next turn');
+    click('Send');
+    await waitFor(() => expect(screen.getByRole('log')).toHaveTextContent('New reply'));
+    expect(screen.getByRole('log')).toHaveTextContent('You declined this request');
+  });
+
+  it('reconciles the ledger when a candidate successor belongs to another familiar', async () => {
+    const api = runtime();
+    await ready(api);
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: 'candidate',
+      events: [{ type: 'system', subtype: 'init', session_id: 'candidate' }],
+    }));
+    vi.mocked(api.readSession).mockResolvedValueOnce({
+      session: { ...second, id: 'candidate' },
+      events: [{ type: 'text_delta', text: 'Other conversation' }],
+    });
+    vi.mocked(api.listSessions).mockResolvedValueOnce([{ ...first, id: 'actual' }, second]);
+    draft('turn');
+    click('Send');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent('actual'));
+    expect(api.listSessions).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Other conversation')).toBeNull();
+  });
+
   it('continues the durable sibling head and preserves a newer familiar draft', async () => {
     const api = runtime();
     const run = deferred<CovenRunResult>();
@@ -377,64 +691,72 @@ describe('canonical familiar controller', () => {
     });
   });
 
-  it('continues only settled unfinished work through the saved head and preserves the newer draft', async () => {
-    const api = runtime();
-    const pending = deferred<CovenRunResult>();
-    const next = { ...first, id: 'unfinished-head', status: 'failed' };
-    choice.value = { ...choice.value, maxTurns: 10 };
-    const exhausted = {
-      type: 'result',
-      session_id: next.id,
-      harness_session_id: 'engine-1',
-      run_budget_version: 1,
-      num_turns: 10,
-      is_error: true,
-      outcome: 'turn_budget_exhausted',
-      turn_budget: { max_turns: 10, consumed: 10, source: 'explicit' },
-      continuation: { session_id: 'engine-1', resumable: true },
-    };
-    const events = [
-      { type: 'system', subtype: 'init', session_id: next.id },
-      { type: 'text_delta', session_id: next.id, text: 'Partial work retained' },
-      exhausted,
-      {
-        ...exhausted,
-        type: 'system',
-        subtype: 'run_budget',
-        source: 'chat-run-budget',
-        settled: true,
-      },
-    ];
-    vi.mocked(api.listSessions)
-      .mockResolvedValueOnce([first, second])
-      .mockResolvedValue([next, second]);
-    vi.mocked(api.readSession).mockImplementation(async (id) => ({
-      session: id === next.id ? next : first,
-      events: id === next.id ? events : [],
-    }));
-    vi.mocked(api.send).mockImplementationOnce((_input, onEvent) => {
-      for (const event of events) onEvent?.(event);
-      return pending.promise;
-    });
-    await ready(api);
-    draft('original work');
-    click('Send');
-    draft('newer unsent work');
-    expect(screen.queryByRole('button', { name: 'Continue saved work' })).toBeNull();
-    await act(async () => pending.resolve({ runId: 'run', events }));
-    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
-    await waitFor(() => expect(screen.getByTestId('last-run')).toHaveTextContent('unfinished'));
-    click('Continue saved work');
-    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
-    expect(vi.mocked(api.send).mock.calls[1]?.[0]).toMatchObject({
-      sessionId: next.id,
-      familiarId: 'f',
-      maxTurns: 10,
-      prompt:
-        'Continue the unfinished work from the saved tool results without repeating completed operations.',
-    });
-    expect(screen.getByRole('textbox')).toHaveValue('newer unsent work');
-  });
+  it.each([false, true])(
+    'continues only settled unfinished work without restoring submitted text (late Stop %s)',
+    async (stop) => {
+      const api = runtime();
+      const pending = deferred<CovenRunResult>();
+      const next = { ...first, id: 'unfinished-head', status: 'failed' };
+      choice.value = { ...choice.value, maxTurns: 10 };
+      const exhausted = {
+        type: 'result',
+        session_id: next.id,
+        harness_session_id: 'engine-1',
+        run_budget_version: 1,
+        num_turns: 10,
+        is_error: true,
+        outcome: 'turn_budget_exhausted',
+        turn_budget: { max_turns: 10, consumed: 10, source: 'explicit' },
+        continuation: { session_id: 'engine-1', resumable: true },
+      };
+      const events = [
+        { type: 'system', subtype: 'init', session_id: next.id },
+        { type: 'text_delta', session_id: next.id, text: 'Partial work retained' },
+        exhausted,
+        {
+          ...exhausted,
+          type: 'system',
+          subtype: 'run_budget',
+          source: 'chat-run-budget',
+          settled: true,
+        },
+      ];
+      vi.mocked(api.listSessions)
+        .mockResolvedValueOnce([first, second])
+        .mockResolvedValue([next, second]);
+      vi.mocked(api.readSession).mockImplementation(async (id) => ({
+        session: id === next.id ? next : first,
+        events: id === next.id ? events : [],
+      }));
+      vi.mocked(api.send).mockImplementationOnce((_input, onEvent) => {
+        for (const event of events) onEvent?.(event);
+        return pending.promise;
+      });
+      await ready(api);
+      draft('original work');
+      click('Send');
+      if (stop) click('Stop');
+      else draft('newer unsent work');
+      expect(screen.queryByRole('button', { name: 'Continue saved work' })).toBeNull();
+      const input = vi.mocked(api.send).mock.calls[0]?.[0];
+      if (!input) throw new Error('No send');
+      await act(async () => pending.resolve({ runId: input.runId, sessionId: next.id, events }));
+      await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
+      await waitFor(() => expect(screen.getByTestId('last-run')).toHaveTextContent('unfinished'));
+      expect(screen.getByRole('textbox')).toHaveValue(stop ? '' : 'newer unsent work');
+      expect(api.send).toHaveBeenCalledTimes(1);
+      click('Continue saved work');
+      await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+      expect(vi.mocked(api.send).mock.calls[1]?.[0]).toMatchObject({
+        sessionId: next.id,
+        familiarId: 'f',
+        maxTurns: 10,
+        prompt:
+          'Continue the unfinished work from the saved tool results without repeating completed operations.',
+      });
+      expect(screen.getByRole('textbox')).toHaveValue(stop ? '' : 'newer unsent work');
+    },
+  );
 
   it('does not clear a newly retyped identical message when the previous send finishes', async () => {
     const api = runtime();
@@ -506,6 +828,81 @@ describe('canonical familiar controller', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Provider failed');
   });
 
+  it.each(['match', 'another chat', 'another parent'])(
+    'keeps stopped history only for the observed successor (%s)',
+    async (saved) => {
+      const match = saved === 'match';
+      const api = runtime();
+      const next = { ...first, id: saved === 'another chat' ? 'unrelated' : 'observed' };
+      const pending = deferred<CovenRunResult>();
+      const read = deferred<{ session: CovenSession; events: CovenRunEvent[] }>();
+      const prefix: CovenRunEvent[] = [
+        { type: 'text_delta', text: 'Older passage', session_id: first.id },
+      ];
+      const events: CovenRunEvent[] = [
+        { type: 'system', subtype: 'init', session_id: 'observed' },
+        { type: 'text_delta', session_id: 'observed', text: 'Private partial' },
+      ];
+      const input: CovenRunEvent = {
+        type: 'user',
+        source: 'chat-input',
+        session_id: 'observed',
+        parent_session_id: match ? first.id : 'another-parent',
+      };
+      vi.mocked(api.listSessions)
+        .mockResolvedValueOnce([first, second])
+        .mockResolvedValue([next, second]);
+      vi.mocked(api.readSession)
+        .mockResolvedValueOnce({ session: first, events: prefix })
+        .mockReturnValue(read.promise);
+      vi.mocked(api.send).mockImplementation((_input, onEvent) => {
+        for (const event of events) onEvent?.(event);
+        return pending.promise;
+      });
+      await ready(api);
+      await screen.findByText('Older passage');
+      draft('keep my work');
+      click('Send');
+      click('Stop');
+      await act(async () => pending.reject(new Error('Stopped this turn')));
+      await waitFor(() => expect(api.readSession).toHaveBeenCalledTimes(2));
+      if (saved !== 'another chat') {
+        // The old chat stays on screen until its successor is read.
+        expect(screen.getByTestId('head')).toHaveTextContent(first.id);
+        expect(screen.getByText('Older passage')).toBeInTheDocument();
+        expect(screen.getByText('Private partial')).toBeInTheDocument();
+      } else {
+        expect(screen.getByTestId('head')).toHaveTextContent(next.id);
+        expect(screen.queryByText('Older passage')).not.toBeInTheDocument();
+        expect(screen.queryByText('Private partial')).not.toBeInTheDocument();
+      }
+      const rereading = deferred<CovenSessionRead>();
+      if (saved === 'another parent') vi.mocked(api.readSession).mockReturnValue(rereading.promise);
+      await act(async () =>
+        read.resolve({
+          session: next,
+          events: saved === 'another chat' ? [] : [...prefix, input, ...events],
+        }),
+      );
+      expect(screen.getByTestId('head')).toHaveTextContent(next.id);
+      expect(screen.getByRole('textbox')).toHaveValue('keep my work');
+      if (match) {
+        expect(screen.getAllByText('Private partial')).toHaveLength(1);
+        expect(screen.getByTestId('head')).toHaveAttribute('data-parent', first.id);
+      } else if (saved === 'another parent') {
+        // It names a different parent, so it opens like any other chat.
+        expect(screen.queryByText('Older passage')).not.toBeInTheDocument();
+        expect(screen.getByTestId('head')).not.toHaveAttribute('data-parent');
+        await act(async () => rereading.resolve({ session: next, events: [] }));
+      } else {
+        expect(screen.queryByText('Private partial')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+        expect(screen.queryByText('Stopped this turn')).not.toBeInTheDocument();
+      }
+      expect(api.send).toHaveBeenCalledOnce();
+    },
+  );
+
   it('blocks lifecycle changes until cancelled native work and head refresh both settle', async () => {
     const api = runtime();
     const run = deferred<CovenRunResult>();
@@ -528,6 +925,42 @@ describe('canonical familiar controller', () => {
     expect(screen.getByRole('textbox')).toHaveValue('work');
     expect(api.changeChatLifecycle).not.toHaveBeenCalled();
   });
+
+  it.each([false, true])(
+    'retires only the failed parent read on a verified return (new alert: %s)',
+    async (replaced) => {
+      const api = runtime();
+      const run = deferred<CovenRunResult>();
+      vi.mocked(api.send).mockReturnValue(run.promise);
+      await ready(api);
+      draft('work');
+      click('Send');
+      click('Other familiar');
+      await waitFor(() => expect(api.readSession).toHaveBeenCalledWith(second.id));
+      draft('other notes');
+      vi.mocked(api.readSession).mockRejectedValueOnce(new Error('Parent unavailable'));
+      click('First familiar');
+      expect(await screen.findByRole('alert')).toHaveTextContent('Parent unavailable');
+      if (replaced) click('Open a removed familiar');
+      await act(async () =>
+        run.resolve({
+          runId: vi.mocked(api.send).mock.calls[0]?.[0].runId ?? 'missing',
+          sessionId: 'one-next',
+          events: [{ type: 'system', subtype: 'init', session_id: 'one-next' }],
+        }),
+      );
+      await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent('one-next'));
+      if (replaced) {
+        expect(screen.getByRole('alert')).toHaveTextContent('no longer in Coven');
+      } else {
+        expect(screen.queryByRole('alert')).toBeNull();
+      }
+      expect(screen.queryByRole('button', { name: 'Reload chat' })).toBeNull();
+      expect(api.listSessions).toHaveBeenCalledTimes(1);
+      click('Other familiar');
+      expect(screen.getByDisplayValue('other notes')).toBeVisible();
+    },
+  );
 
   it('does not pull selection back when another familiar is selected during a run', async () => {
     const api = runtime();
@@ -723,6 +1156,188 @@ describe('canonical familiar controller', () => {
     await waitFor(() => expect(api.readSession).toHaveBeenLastCalledWith('two'));
   });
 
+  it('clears another familiar’s transcript while returning to expanded history', async () => {
+    const api = runtime();
+    const returning = deferred<CovenSessionRead>();
+    vi.mocked(api.readSession)
+      .mockResolvedValueOnce({ session: first, events: [], hasMore: true })
+      .mockResolvedValueOnce({
+        session: first,
+        events: [{ type: 'output', text: 'Older passage' }],
+      })
+      .mockResolvedValueOnce({
+        session: second,
+        events: [{ type: 'output', text: 'Private second reply' }],
+      })
+      .mockReturnValueOnce(returning.promise);
+    await ready(api);
+    click('Load earlier turns');
+    await screen.findByText('Older passage');
+    click('Other familiar');
+    await screen.findByText('Private second reply');
+    click('First familiar');
+    await waitFor(() => expect(api.readSession).toHaveBeenCalledTimes(4));
+    expect(screen.queryByText('Private second reply')).toBeNull();
+    expect(api.readSession).toHaveBeenLastCalledWith(first.id);
+    await act(async () => returning.reject(new Error('Cannot read')));
+    expect(screen.queryByText('Private second reply')).toBeNull();
+  });
+
+  it.each([
+    ['the earlier turns it kept', true, 2],
+    ['the usual depth when it had nothing to keep', false, 1],
+  ])(
+    'returns to a replying chat at %s, and reads the saved turn that far back',
+    async (_name, kept, onReturn) => {
+      const api = runtime();
+      const next = { ...first, id: 'saved' };
+      const sending = deferred<void>();
+      vi.mocked(api.readSession).mockImplementation(async (id, depth) => ({
+        session: id === next.id ? next : id === second.id ? second : first,
+        events:
+          kept && depth === 2
+            ? [{ type: 'output', text: 'Earlier turn', session_id: first.id }]
+            : [],
+        hasMore: true,
+      }));
+      vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => {
+        await sending.promise;
+        return {
+          runId,
+          sessionId: next.id,
+          events: [{ type: 'system', subtype: 'init', session_id: next.id }],
+        };
+      });
+      await ready(api);
+      click('Load earlier turns');
+      await waitFor(() => expect(api.readSession).toHaveBeenCalledWith(first.id, 2));
+      await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+      const shown = () => screen.queryAllByText('Earlier turn').length;
+      expect(shown()).toBe(kept ? 1 : 0);
+      draft('keep reading');
+      click('Send');
+      click('Other familiar');
+      expect(shown()).toBe(0);
+      click('First familiar');
+      expect(shown()).toBe(kept ? 1 : 0);
+      await act(async () => sending.resolve());
+      await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
+      expect(api.readSession).toHaveBeenCalledWith(next.id, onReturn, first.id);
+      expect(shown()).toBe(kept ? 1 : 0);
+    },
+  );
+
+  it('keeps the requested depth on the single parent-verified successor read', async () => {
+    const api = runtime();
+    const next = { ...first, id: 'saved' };
+    vi.mocked(api.readSession).mockImplementation(async (id, depth) => ({
+      session: id === next.id ? next : first,
+      events: depth === 2 ? [{ type: 'output', text: 'Earlier turn', session_id: first.id }] : [],
+      hasMore: true,
+    }));
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: next.id,
+      events: [{ type: 'system', subtype: 'init', session_id: next.id }],
+    }));
+    await ready(api);
+    click('Load earlier turns');
+    await screen.findByText('Earlier turn');
+    draft('keep reading');
+    click('Send');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
+    expect(screen.getByTestId('head')).toHaveAttribute('data-parent', first.id);
+    expect(api.readSession).toHaveBeenLastCalledWith(next.id, 2, first.id);
+    expect(api.readSession).toHaveBeenCalledTimes(3);
+    expect(screen.getByText('Earlier turn')).toBeVisible();
+  });
+
+  it('publishes verifiedParent after a deferred successor read and clears it on familiar navigation', async () => {
+    const api = runtime();
+    const next = { ...first, id: 'saved' };
+    const successorRead = deferred<CovenSessionRead>();
+    vi.mocked(api.readSession).mockImplementation((id, depth, parent) => {
+      if (id === next.id && parent === first.id) return successorRead.promise;
+      return Promise.resolve({
+        session: id === second.id ? second : first,
+        events: depth === 2 ? [{ type: 'output', text: 'Earlier turn', session_id: first.id }] : [],
+        hasMore: id === first.id,
+      });
+    });
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: next.id,
+      events: [{ type: 'system', subtype: 'init', session_id: next.id }],
+    }));
+    await ready(api);
+    click('Load earlier turns');
+    await screen.findByText('Earlier turn');
+    draft('keep reading');
+    click('Send');
+    await waitFor(() => expect(api.readSession).toHaveBeenLastCalledWith(next.id, 2, first.id));
+    // While the deferred successor read is in flight, the current transcript remains visible.
+    expect(screen.getByTestId('head')).toHaveTextContent(first.id);
+    expect(screen.getByText('Earlier turn')).toBeVisible();
+
+    await act(async () =>
+      successorRead.resolve({
+        session: next,
+        events: [
+          { type: 'output', text: 'Earlier turn', session_id: first.id },
+          { type: 'output', text: 'Saved reply', session_id: next.id },
+        ],
+        hasMore: true,
+      }),
+    );
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
+    expect(screen.getByTestId('head')).toHaveAttribute('data-parent', first.id);
+    expect(screen.getByText('Earlier turn')).toBeVisible();
+    expect(screen.getByText('Saved reply')).toBeVisible();
+
+    // Navigating to another familiar clears verifiedParent so the view resets to latest.
+    click('Other familiar');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(second.id));
+    expect(screen.getByTestId('head')).not.toHaveAttribute('data-parent');
+  });
+
+  it('ignores a deferred successor read that finishes after navigating to another familiar', async () => {
+    const api = runtime();
+    const next = { ...first, id: 'saved' };
+    const successorRead = deferred<CovenSessionRead>();
+    vi.mocked(api.readSession).mockImplementation((id, _depth, parent) => {
+      if (id === next.id && parent === first.id) return successorRead.promise;
+      return Promise.resolve({
+        session: id === second.id ? second : first,
+        events:
+          id === second.id
+            ? [{ type: 'output', text: 'Second familiar chat', session_id: second.id }]
+            : [],
+      });
+    });
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: next.id,
+      events: [{ type: 'system', subtype: 'init', session_id: next.id }],
+    }));
+    await ready(api);
+    draft('in flight');
+    click('Send');
+    await waitFor(() => expect(api.readSession).toHaveBeenLastCalledWith(next.id, 1, first.id));
+    click('Other familiar');
+    await screen.findByText('Second familiar chat');
+
+    await act(async () =>
+      successorRead.resolve({
+        session: next,
+        events: [{ type: 'output', text: 'Late saved reply', session_id: next.id }],
+      }),
+    );
+    expect(screen.getByTestId('familiar')).toHaveTextContent('g');
+    expect(screen.getByTestId('head')).toHaveTextContent(second.id);
+    expect(screen.getByTestId('head')).not.toHaveAttribute('data-parent');
+    expect(screen.queryByText('Late saved reply')).toBeNull();
+  });
+
   it('stops offering earlier turns at the deepest read', async () => {
     const api = runtime();
     vi.mocked(api.readSession).mockImplementation(async (id: string) => ({
@@ -791,11 +1406,16 @@ describe('canonical familiar controller', () => {
         session.id === id ? { ...session, archived: state === 'archived' } : session,
       );
     });
+    vi.mocked(api.readSession).mockImplementation(async (id) => ({
+      session: id === second.id ? second : first,
+      events: id === second.id ? [{ type: 'text_delta', session_id: id, text: 'Saved reply' }] : [],
+    }));
     await ready(api);
     expect(screen.queryByRole('button', { name: 'Other familiar' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Show archived' }));
     await waitFor(() => expect(screen.getByTestId('familiar')).toHaveTextContent('g'));
     expect(screen.getByRole('textbox')).toBeDisabled();
+    expect(await screen.findByText('Saved reply')).toBeInTheDocument();
     click('Restore');
     await waitFor(() =>
       expect(api.changeChatLifecycle).toHaveBeenCalledExactlyOnceWith('two', 'active'),
@@ -804,6 +1424,7 @@ describe('canonical familiar controller', () => {
     await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
     expect(screen.getByTestId('familiar')).toHaveTextContent('g');
     expect(screen.getByTestId('head')).toHaveTextContent('two');
+    expect(screen.getByText('Saved reply')).toBeInTheDocument();
     // …and the list is back to the active chats, where it now appears.
     expect(screen.getByRole('checkbox', { name: 'Show archived' })).not.toBeChecked();
     expect(screen.getByRole('button', { name: 'Other familiar' })).toBeInTheDocument();
@@ -958,6 +1579,527 @@ describe('canonical familiar controller', () => {
     expect(screen.queryByText('Stale response')).not.toBeInTheDocument();
   });
 
+  it.each(['deleted', 'replaced'])(
+    'keeps failed files pending review when the original head was %s',
+    async (ending) => {
+      const api = runtime();
+      const run = deferred<CovenRunResult>();
+      const next = ending === 'deleted' ? [] : [{ ...first, id: 'another-writer' }];
+      vi.mocked(api.listSessions)
+        .mockResolvedValueOnce([first, second])
+        .mockResolvedValue([...next, second]);
+      vi.mocked(api.send).mockImplementationOnce((_input, onEvent) => {
+        onEvent?.({ type: 'system', subtype: 'init', session_id: 'interrupted' });
+        onEvent?.({ type: 'text_delta', session_id: 'interrupted', text: 'Old incomplete output' });
+        return run.promise;
+      });
+      await ready(api);
+      await attachNote();
+      draft('keep my note');
+      click('Send');
+      click('Stop');
+      await act(async () => run.reject(new Error('Stopped')));
+      await waitFor(() => expect(screen.getByTestId('run-familiar')).toHaveTextContent('idle'));
+      expect(screen.getByRole('textbox')).toHaveValue('keep my note');
+      expect(screen.getByRole('button', { name: 'note.txt' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Use files' })).toBeInTheDocument();
+      expect(screen.queryByText('Try again')).toBeNull();
+      expect(screen.queryByText('Old incomplete output')).toBeNull();
+      click('Send');
+      expect(api.send).toHaveBeenCalledOnce();
+      click('note.txt');
+      click('Send');
+      await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+      expect(vi.mocked(api.send).mock.calls[1]?.[0].attachments).toBeUndefined();
+    },
+  );
+
+  it.each([false, true])(
+    'keeps an untouched retry when the failed run started the next saved chat (edited %s)',
+    async (edited) => {
+      const api = runtime();
+      await ready(api);
+      const sibling = { ...first, id: 'initialized', status: 'failed' };
+      const pending = deferred<CovenRunResult>();
+      vi.mocked(api.listSessions).mockResolvedValueOnce([sibling, second]);
+      vi.mocked(api.send).mockImplementationOnce((_input, onEvent) => {
+        onEvent?.({ type: 'system', subtype: 'init', session_id: sibling.id });
+        return pending.promise;
+      });
+      await attachNote();
+      draft('same input');
+      click('Send');
+      if (edited) draft('a different message');
+      await act(async () => pending.reject(new Error('engine failed')));
+      await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+      expect(screen.getByTestId('head')).toHaveTextContent(sibling.id);
+      if (edited) {
+        expect(screen.queryByText('Try again')).toBeNull();
+        click('Send');
+        expect(api.send).toHaveBeenCalledOnce();
+        click('Use files');
+        click('Send');
+      } else {
+        expect(screen.queryByText('Use files')).toBeNull();
+        click('Try again');
+      }
+      await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+      expect(vi.mocked(api.send).mock.calls[1]?.[0].attachments).toHaveLength(1);
+    },
+  );
+
+  it.each(['refresh', 'phone deletion', 'background deletion'])(
+    'checks restored files again after %s',
+    async (source) => {
+      const api = runtime();
+      let receive: (value: import('../lib/companion-runs').CompanionRunEvent) => void = () => {};
+      await act(async () => {
+        render(
+          <ChatApp
+            runtime={api}
+            observePhoneRuns={async (callback) => {
+              receive = callback;
+              return () => {};
+            }}
+          />,
+        );
+      });
+      await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+      vi.mocked(api.send).mockImplementationOnce(async (_input, onEvent) => {
+        onEvent?.({ type: 'text_delta', session_id: first.id, text: 'Old incomplete output' });
+        throw new Error('engine failed');
+      });
+      await attachNote();
+      draft('keep my note');
+      click('Send');
+      await screen.findByText('Try again');
+      expect(screen.queryByText('Use files')).toBeNull();
+      const replaced = source === 'refresh';
+      vi.mocked(api.listSessions).mockResolvedValue(
+        replaced ? [{ ...first, id: 'replacement' }, second] : [second],
+      );
+      if (source === 'background deletion') click('Other familiar');
+      if (replaced) click('Refresh');
+      else
+        await act(async () => receive({ runId: 'remote', familiarId: 'f', status: 'completed' }));
+      if (source === 'background deletion') {
+        await waitFor(() => expect(api.readSession).toHaveBeenCalledWith(second.id, 1));
+        expect(screen.getByTestId('head')).toHaveTextContent(second.id);
+        click('First familiar');
+      }
+      await waitFor(() => expect(screen.getByTestId('head').textContent).not.toBe(first.id));
+      expect(screen.queryByText('Old incomplete output')).toBeNull();
+      expect(screen.queryByText('Try again')).toBeNull();
+      expect(screen.getByRole('textbox')).toHaveValue('keep my note');
+      expect(screen.getByText('Use files')).toBeInTheDocument();
+      click('Send');
+      expect(api.send).toHaveBeenCalledOnce();
+      click('Use files');
+      click('Send');
+      await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+      expect(vi.mocked(api.send).mock.calls[1]?.[0].attachments).toHaveLength(1);
+    },
+  );
+
+  it.each(['startup', 'refresh'])('locks the first listed head during %s', async (phase) => {
+    const api = runtime();
+    if (phase === 'refresh') await ready(api);
+    const next = { ...first, id: 'awaiting-archive-check' };
+    const reading = deferred<CovenSessionRead>();
+    vi.mocked(api.listSessions).mockResolvedValueOnce([next, second]);
+    vi.mocked(api.readSession).mockReturnValueOnce(reading.promise);
+    counters.observe.mockClear();
+    if (phase === 'refresh') click('Refresh');
+    else render(<ChatApp runtime={api} />);
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
+    expect(counters.observe.mock.calls.find(([id]) => id === next.id)).toEqual([next.id, true]);
+    await act(async () => reading.resolve({ session: { ...next, cliArchived: true }, events: [] }));
+    expect(screen.getByRole('textbox')).toBeDisabled();
+  });
+
+  it.each(['failed reply', 'familiar switch', 'phone run'])(
+    'locks the changed head on its first commit after a %s',
+    async (reason) => {
+      const api = runtime();
+      const reading = deferred<CovenSessionRead>();
+      let phone!: (value: import('../lib/companion-runs').CompanionRunEvent) => void;
+      render(
+        <ChatApp
+          runtime={api}
+          observePhoneRuns={async (callback) => {
+            phone = callback;
+            return () => {};
+          }}
+        />,
+      );
+      await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+      const next = reason === 'familiar switch' ? second : { ...first, id: 'changed' };
+      vi.mocked(api.readSession).mockReturnValueOnce(reading.promise);
+      counters.observe.mockClear();
+      if (reason === 'failed reply') {
+        vi.mocked(api.send).mockRejectedValueOnce(new Error('engine exited'));
+        vi.mocked(api.listSessions).mockResolvedValueOnce([next, second]);
+        draft('restore after error');
+        click('Send');
+      } else if (reason === 'phone run') {
+        vi.mocked(api.listSessions).mockResolvedValueOnce([next, second]);
+        await act(async () => phone({ runId: 'remote', familiarId: 'f', status: 'completed' }));
+      } else {
+        click('Other familiar');
+      }
+      await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
+      expect(counters.observe.mock.calls.find(([id]) => id === next.id)).toEqual([next.id, true]);
+      await act(async () => reading.resolve({ session: next, events: [] }));
+      expect(screen.getByRole('textbox')).toBeEnabled();
+    },
+  );
+
+  it('keeps the draft editable after Stop until a different saved chat has to load', async () => {
+    const api = runtime();
+    const pending = deferred<CovenRunResult>();
+    const listing = deferred<CovenSession[]>();
+    const reading = deferred<CovenSessionRead>();
+    const next = { ...first, id: 'stopped', status: 'failed' };
+    await ready(api);
+    vi.mocked(api.send).mockReturnValueOnce(pending.promise);
+    vi.mocked(api.listSessions).mockReturnValueOnce(listing.promise);
+    vi.mocked(api.readSession).mockReturnValueOnce(reading.promise);
+    draft('restore on stop');
+    click('Send');
+    click('Stop');
+    expect(screen.getByRole('textbox')).toBeEnabled();
+    draft('typed while stopping');
+    await act(async () => pending.reject(new Error('Cancelled')));
+    expect(screen.getByTestId('checking')).toHaveTextContent('true');
+    expect(screen.getByRole('textbox')).toBeEnabled();
+    draft('typed while checking');
+    const file = new File(['abc'], 'blocked.txt');
+    fireEvent.change(screen.getByLabelText('Attach'), { target: { files: [file] } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Wait for Chat to finish checking');
+    await act(async () => listing.resolve([next, second]));
+    expect(screen.getByRole('textbox')).toBeDisabled();
+    await act(async () => reading.resolve({ session: next, events: [] }));
+    expect(screen.getByRole('textbox')).toBeEnabled();
+    expect(screen.getByRole('textbox')).toHaveValue('typed while checking');
+    expect(api.send).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])(
+    'unlocks after a stopped turn settles ahead of an older read (chat saved %s)',
+    async (saves) => {
+      const api = runtime();
+      const run = deferred<CovenRunResult>();
+      const older = deferred<CovenSessionRead>();
+      const next = saves ? { ...first, id: 'saved-stop', status: 'failed' } : first;
+      await ready(api);
+      vi.mocked(api.send).mockImplementationOnce((_input, onEvent) => {
+        if (saves) onEvent?.({ type: 'system', subtype: 'init', session_id: next.id });
+        return run.promise;
+      });
+      draft('work');
+      click('Send');
+      click('Other familiar');
+      await waitFor(() => expect(api.readSession).toHaveBeenCalledWith(second.id));
+      vi.mocked(api.readSession).mockReturnValueOnce(older.promise);
+      click('First familiar');
+      vi.mocked(api.listSessions).mockResolvedValue([next, second]);
+      vi.mocked(api.readSession).mockResolvedValueOnce({
+        session: next,
+        events: [
+          {
+            type: 'user',
+            source: 'chat-input',
+            session_id: next.id,
+            parent_session_id: first.id,
+          },
+        ],
+      });
+      await act(async () => run.reject(new Error('Stopped')));
+      if (!saves) await act(async () => older.resolve({ session: first, events: [] }));
+      await waitFor(() => expect(screen.getByTestId('run-familiar')).toHaveTextContent('idle'));
+      expect(screen.getByTestId('head')).toHaveTextContent(next.id);
+      expect(screen.getByRole('textbox')).toBeEnabled();
+      expect(counters.observe.mock.calls.at(-1)).toEqual([next.id, false]);
+    },
+  );
+
+  // Coven moves the familiar to the reply's new chat as soon as the run starts,
+  // and from then on refuses to read the one this window is still showing.
+  it.each(['finishes', 'fails'])(
+    'shows the conversation again on return to a familiar that is still replying, then %s',
+    async (ending) => {
+      const api = runtime();
+      const run = deferred<CovenRunResult>();
+      const next = {
+        ...first,
+        id: 'reply-chat',
+        status: ending === 'fails' ? 'failed' : 'completed',
+      };
+      let moved = false;
+      vi.mocked(api.readSession).mockImplementation(async (id) => {
+        if (id === second.id)
+          return { session: second, events: [{ type: 'text_delta', text: 'Other history' }] };
+        if (id === next.id)
+          return {
+            session: next,
+            events: [
+              {
+                type: 'user',
+                source: 'chat-input',
+                session_id: next.id,
+                parent_session_id: first.id,
+              },
+              { type: 'text_delta', text: 'Saved history' },
+            ],
+          };
+        if (moved) throw new Error("This conversation is no longer this familiar's current chat.");
+        return {
+          session: first,
+          events: [{ type: 'text_delta', text: 'Earlier history' }],
+          hasMore: true,
+        };
+      });
+      vi.mocked(api.send).mockImplementationOnce((_input, onEvent) => {
+        moved = true;
+        onEvent?.({ type: 'system', subtype: 'init', session_id: 'reply-chat' });
+        onEvent?.({ type: 'text_delta', session_id: 'reply-chat', text: 'Live reply' });
+        return run.promise;
+      });
+      await ready(api);
+      await screen.findByText(/Earlier history/);
+      draft('work');
+      click('Send');
+      await screen.findByText(/Live reply/);
+      for (let visit = 0; visit < 2; visit++) {
+        click('Other familiar');
+        expect(screen.queryByText(/Earlier history/)).not.toBeInTheDocument();
+        if (visit) await screen.findByText(/Other history/);
+        click('First familiar');
+        expect(screen.getByText(/Earlier history/)).toBeInTheDocument();
+        expect(screen.getByText(/Live reply/)).toBeInTheDocument();
+        expect(screen.getByTestId('partial')).toHaveTextContent('true');
+        expect(screen.queryByText(/Other history/)).not.toBeInTheDocument();
+        await act(async () => undefined);
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(screen.getByRole('textbox')).toBeEnabled();
+      }
+      vi.mocked(api.listSessions).mockResolvedValue([next, second]);
+      await act(async () => {
+        if (ending === 'fails') run.reject(new Error('Engine failed'));
+        else
+          run.resolve({
+            runId: vi.mocked(api.send).mock.calls[0]?.[0].runId ?? '',
+            sessionId: next.id,
+            events: [
+              { type: 'system', subtype: 'init', session_id: next.id },
+              { type: 'result', session_id: next.id, is_error: false },
+            ],
+          });
+      });
+      await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
+      expect(screen.getAllByText(/Saved history/)).toHaveLength(1);
+      expect(screen.queryByText(/Earlier history|Live reply/)).not.toBeInTheDocument();
+      expect(screen.getByRole('textbox')).toBeEnabled();
+    },
+  );
+
+  // Something may have been added to the saved chat since the reader left it.
+  it('reads the whole chat when a reply the reader came back to is saved', async () => {
+    const api = runtime();
+    const run = deferred<CovenRunResult>();
+    const next = { ...first, id: 'reply-chat', status: 'completed' };
+    vi.mocked(api.readSession).mockImplementation(async (id) => ({
+      session: id === next.id ? next : id === second.id ? second : first,
+      events: [{ type: 'text_delta', text: `History of ${id}` }],
+    }));
+    vi.mocked(api.send).mockReturnValueOnce(run.promise);
+    await ready(api);
+    await screen.findByText(`History of ${first.id}`);
+    draft('work');
+    click('Send');
+    click('Other familiar');
+    click('First familiar');
+    await act(async () =>
+      run.resolve({
+        runId: vi.mocked(api.send).mock.calls[0]?.[0].runId ?? '',
+        sessionId: next.id,
+        events: [{ type: 'system', subtype: 'init', session_id: next.id }],
+      }),
+    );
+    await screen.findByText(`History of ${next.id}`);
+    expect(api.readSession).toHaveBeenCalledWith(next.id, 1, first.id);
+    expect(api.readSession).not.toHaveBeenCalledWith(next.id, 1, first.id, { tailOnly: true });
+  });
+
+  describe('returning while Coven refuses to read the chat the run started from', () => {
+    /** Coven moves `parent`'s familiar on as the run starts, and refuses to read it after that. */
+    function moving(
+      parent: CovenSession,
+      history = (id: string) => [{ type: 'text_delta', text: `History of ${id}` }],
+    ) {
+      const api = runtime();
+      const run = deferred<CovenRunResult>();
+      const state = { moved: false };
+      vi.mocked(api.readSession).mockImplementation(async (id) => {
+        if (id === parent.id && state.moved)
+          throw new Error("This conversation is no longer this familiar's current chat.");
+        return { session: id === second.id ? second : first, events: history(id) };
+      });
+      vi.mocked(api.send).mockImplementation((_input, onEvent) => {
+        state.moved = true;
+        onEvent?.({ type: 'system', subtype: 'init', session_id: 'reply-chat' });
+        onEvent?.({ type: 'text_delta', session_id: 'reply-chat', text: 'Live reply' });
+        return run.promise;
+      });
+      return { api, run, state };
+    }
+
+    it('shows the reply after a handoff left before its chat was read, then the chat if it fails', async () => {
+      const { api, run, state } = moving(second);
+      const read = vi.mocked(api.readSession).getMockImplementation();
+      const slow = deferred<void>();
+      vi.mocked(api.readSession).mockImplementation(async (id, ...rest) => {
+        if (id === second.id && !state.moved) await slow.promise;
+        if (!read) throw new Error('No reader');
+        return read(id, ...rest);
+      });
+      await ready(api);
+      click('Hand off to other');
+      await waitFor(() => expect(api.send).toHaveBeenCalled());
+      click('First familiar');
+      await screen.findByText('History of one');
+      click('Other familiar');
+      await screen.findByText(/Live reply/);
+      await act(async () => undefined);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByText('History of one')).not.toBeInTheDocument();
+      // Coven didn't move the familiar after all: the chat it still has is read.
+      state.moved = false;
+      slow.resolve();
+      await act(async () => run.reject(new Error('Engine failed')));
+      await screen.findByText(/History of two/);
+      expect(screen.getByRole('textbox')).toBeEnabled();
+    });
+
+    it('returns to a chat with no messages without an error', async () => {
+      const { api } = moving(first, () => []);
+      await ready(api);
+      draft('work');
+      click('Send');
+      click('Other familiar');
+      await act(async () => undefined);
+      click('First familiar');
+      await screen.findByText(/Live reply/);
+      await act(async () => undefined);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByRole('textbox')).toBeEnabled();
+    });
+
+    it('keeps the conversation when a Decline is answered after the next message was sent', async () => {
+      const { api } = moving(first);
+      const declining = deferred<void>();
+      vi.mocked(api.decline).mockReturnValue(declining.promise);
+      vi.mocked(api.pendingApprovals).mockResolvedValue([
+        { id: 'r', familiarId: 'f', summary: 'Create probe.txt', requestedAt: 1, expiresAt: 2 },
+      ]);
+      await ready(api);
+      await screen.findByText('History of one');
+      fireEvent.click(await screen.findByRole('button', { name: 'Decline Create probe.txt' }));
+      draft('work');
+      click('Send');
+      await screen.findByText(/Live reply/);
+      await act(async () => declining.resolve());
+      await act(async () => undefined);
+      expect(screen.getByText(/History of one/)).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('keeps the conversation when a Decline elsewhere is answered after the return', async () => {
+      const { api } = moving(first);
+      const approval = {
+        id: 'request-1',
+        familiarId: 'f',
+        summary: 'Create probe.txt',
+        requestedAt: 1,
+        expiresAt: 2,
+      };
+      const declining = deferred<void>();
+      vi.mocked(api.decline).mockReturnValue(declining.promise);
+      vi.mocked(api.pendingApprovals).mockResolvedValue([
+        { ...approval, familiarId: second.familiarId ?? '' },
+      ]);
+      await ready(api);
+      await screen.findByText('History of one');
+      draft('work');
+      click('Send');
+      click('Other familiar');
+      await screen.findByText('History of two');
+      fireEvent.click(await screen.findByRole('button', { name: `Decline ${approval.summary}` }));
+      click('First familiar');
+      expect(screen.getByText(/History of one/)).toBeInTheDocument();
+      await act(async () => declining.resolve());
+      await act(async () => undefined);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByText(/History of one/)).toBeInTheDocument();
+      // Going back to the other chat reads it, with the line Decline added.
+      vi.mocked(api.readSession).mockClear();
+      click('Other familiar');
+      await waitFor(() => expect(api.readSession).toHaveBeenCalledWith(second.id));
+    });
+  });
+
+  it('leaves the window usable after the chats could not be reloaded', async () => {
+    const api = runtime();
+    await ready(api);
+    vi.mocked(api.send).mockRejectedValueOnce(new Error('Engine failed'));
+    vi.mocked(api.listSessions).mockRejectedValueOnce(new Error('listing locked'));
+    draft('work');
+    click('Send');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not reload chats');
+    click('Other familiar');
+    expect(screen.getByTestId('familiar')).toHaveTextContent('g');
+    // Refresh waits for loading, so a read that can't start must not claim one.
+    expect(counters.observe.mock.calls.at(-1)).toEqual([second.id, false]);
+  });
+
+  it('lets another chat be used when the reload fails while its history is still being read', async () => {
+    const api = runtime();
+    const run = deferred<CovenRunResult>();
+    vi.mocked(api.send).mockReturnValueOnce(run.promise);
+    await ready(api);
+    draft('work');
+    click('Send');
+    vi.mocked(api.readSession).mockReturnValueOnce(new Promise(() => undefined));
+    click('Other familiar');
+    await waitFor(() => expect(counters.observe.mock.calls.at(-1)).toEqual([second.id, true]));
+    vi.mocked(api.listSessions).mockRejectedValueOnce(new Error('listing locked'));
+    await act(async () => run.reject(new Error('Engine failed')));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not reload chats');
+    // The read was dropped with the connection. Refresh waits for loading to end.
+    expect(counters.observe.mock.calls.at(-1)).toEqual([second.id, false]);
+  });
+
+  it('says why a first message failed when Coven never saved its chat', async () => {
+    const api = runtime();
+    vi.mocked(api.listSessions).mockResolvedValue([second]);
+    await ready(api);
+    await attachNote();
+    vi.mocked(api.send).mockImplementationOnce(async (_input, onEvent) => {
+      onEvent?.({ type: 'system', subtype: 'init', session_id: 'never-saved' });
+      throw new Error('Engine failed');
+    });
+    draft('first words');
+    click('Send');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Engine failed');
+    await waitFor(() => expect(screen.getByTestId('run-familiar')).toHaveTextContent('idle'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Engine failed');
+    expect(screen.getByRole('textbox')).toHaveValue('first words');
+    // Still the same empty conversation, so the same files can go again.
+    expect(screen.queryByRole('button', { name: 'Use files' })).toBeNull();
+    click('Try again');
+    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+  });
+
   it('explains blocked attachment attempts during a reply without reading the file', async () => {
     const api = runtime();
     const pending = deferred<Awaited<ReturnType<CovenRuntime['send']>>>();
@@ -977,6 +2119,52 @@ describe('canonical familiar controller', () => {
     expect(screen.queryByRole('button', { name: 'blocked.txt' })).not.toBeInTheDocument();
     await act(async () => pending.resolve({ runId: 'run', events: [] }));
   });
+
+  it.each(['failure', 'stop', 'slow reload'])(
+    'holds old files apart from the next draft after %s',
+    async (ending) => {
+      const api = runtime();
+      const run = deferred<CovenRunResult>();
+      vi.mocked(api.send).mockReturnValueOnce(run.promise);
+      await ready(api);
+      await attachNote();
+      draft('original request');
+      click('Send');
+      const listing = deferred<CovenSession[]>();
+      if (ending === 'slow reload')
+        vi.mocked(api.listSessions).mockReturnValueOnce(listing.promise);
+      else draft('different request');
+      if (ending === 'stop') click('Stop');
+      await act(async () => run.reject(new Error(ending === 'stop' ? 'Cancelled' : 'Failed')));
+      if (ending === 'slow reload') {
+        expect(screen.getByRole('textbox')).toHaveValue('original request');
+        draft('different request');
+        await act(async () => listing.resolve([first, second]));
+      }
+      await waitFor(() => expect(screen.getByTestId('run-familiar')).toHaveTextContent('idle'));
+      expect(screen.getByRole('textbox')).toHaveValue('different request');
+      click('Send');
+      expect(api.send).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('Try again')).toBeNull();
+      click('Other familiar');
+      await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent('two'));
+      expect(screen.queryByText('note.txt')).toBeNull();
+      expect(screen.queryByText('Use files')).toBeNull();
+      click('First familiar');
+      await screen.findByRole('button', { name: 'Use files' });
+      await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+      click(ending === 'stop' ? 'note.txt' : 'Use files');
+      expect(screen.queryByText('Use files')).toBeNull();
+      expect(api.send).toHaveBeenCalledTimes(1);
+      click('Send');
+      await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+      const followup = vi.mocked(api.send).mock.calls[1]?.[0];
+      expect(followup?.prompt).toBe('different request');
+      expect(followup?.attachments).toEqual(
+        ending === 'stop' ? undefined : [{ name: 'note.txt', bytes: [97, 98, 99] }],
+      );
+    },
+  );
 
   it('retains file bytes after a failed send and clears them only after success', async () => {
     const api = runtime();
@@ -1036,6 +2224,28 @@ describe('canonical familiar controller', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Cannot restore saved navigation');
   });
 
+  it('keeps the authoritative result when a delayed IPC event arrives during reconciliation', async () => {
+    const api = runtime();
+    await ready(api);
+    const listing = deferred<CovenSession[]>();
+    vi.mocked(api.listSessions).mockReturnValueOnce(listing.promise);
+    let deliver: ((event: CovenRunEvent) => void) | undefined;
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }, onEvent) => {
+      deliver = onEvent;
+      onEvent?.({ type: 'text_delta', text: 'provisional' });
+      return { runId, events: [{ type: 'text_delta', text: 'authoritative' }] };
+    });
+    draft('stream');
+    click('Send');
+    await screen.findByText('authoritative');
+    await act(async () => {
+      deliver?.({ type: 'text_delta', text: 'late' });
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    });
+    expect(screen.getByRole('log').textContent).toBe('authoritative');
+    await act(async () => listing.resolve([first, second]));
+  });
+
   it('coalesces streamed events arriving on separate ticks into bounded renders without dropping any', async () => {
     const api = runtime();
     const run = deferred<CovenRunResult>();
@@ -1075,6 +2285,207 @@ describe('canonical familiar controller', () => {
   });
 });
 
+describe('handing off to another familiar', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    choice.value = runOptions(DEFAULT_PREFERENCES);
+  });
+
+  it("opens the receiver's chat and runs the brief there, naming the chat it came from", async () => {
+    const api = runtime();
+    const run = deferred<CovenRunResult>();
+    vi.mocked(api.send).mockReturnValueOnce(run.promise);
+    await ready(api);
+    draft('my own draft');
+    click('Hand off to other');
+    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.send).mock.calls[0]?.[0]).toMatchObject({
+      familiarId: 'g',
+      sessionId: 'two',
+      prompt: 'Take this on.',
+      handoff: { fromFamiliarId: 'f', fromSessionId: 'one' },
+    });
+    expect(screen.getByTestId('familiar')).toHaveTextContent('g');
+    expect(screen.getByTestId('run-familiar')).toHaveTextContent('g');
+    await act(async () => run.resolve({ runId: 'run', events: [] }));
+    click('First familiar');
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('my own draft'));
+  });
+
+  it('refuses while a run is going and says what frees it', async () => {
+    const api = runtime();
+    const run = deferred<CovenRunResult>();
+    vi.mocked(api.send).mockReturnValueOnce(run.promise);
+    await ready(api);
+    draft('busy');
+    click('Send');
+    click('Hand off to other');
+    expect(screen.getByTestId('error')).toHaveTextContent(
+      'A run is going. Wait for it to finish or stop it, then hand off again.',
+    );
+    expect(api.send).toHaveBeenCalledTimes(1);
+    await act(async () => run.resolve({ runId: 'run', events: [] }));
+  });
+
+  it('says a handoff has started only once its turn sends something back', async () => {
+    const api = runtime();
+    const run = deferred<CovenRunResult>();
+    let stream: ((event: CovenRunEvent) => void) | undefined;
+    vi.mocked(api.send).mockImplementationOnce((_input, onEvent) => {
+      stream = onEvent;
+      return run.promise;
+    });
+    await ready(api);
+    click('Hand off to other');
+    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(1));
+    // The host records a handoff just before its turn, so an earlier read would miss it.
+    expect(screen.getByTestId('handoffs-started')).toHaveTextContent('0');
+    const init = { type: 'system', subtype: 'init', session_id: 'three' };
+    act(() => {
+      stream?.(init);
+      stream?.({ type: 'text_delta', text: 'On it.' });
+    });
+    expect(screen.getByTestId('handoffs-started')).toHaveTextContent('1');
+    await act(async () => run.resolve({ runId: 'run', events: [init] }));
+  });
+
+  it('opens the other chat from a handoff wherever it is, and never a different one', async () => {
+    const api = runtime();
+    vi.mocked(api.listSessions).mockResolvedValue([first, { ...second, archived: true }]);
+    await ready(api);
+    expect(screen.getByTestId('familiar')).toHaveTextContent('f');
+    expect(screen.getByRole('checkbox', { name: /archived/i })).not.toBeChecked();
+    click('Open other from a handoff');
+    await waitFor(() => expect(screen.getByTestId('familiar')).toHaveTextContent('g'));
+    expect(screen.getByRole('checkbox', { name: /archived/i })).toBeChecked();
+    click('Open a removed familiar');
+    expect(screen.getByTestId('familiar')).toHaveTextContent('g');
+    expect(screen.getByTestId('error')).toHaveTextContent(
+      'That familiar is no longer in Coven, so its chat can’t be opened.',
+    );
+  });
+
+  it('keeps the editor locked when the selected read newly reports a CLI archive', async () => {
+    const api = runtime();
+    vi.mocked(api.readSession).mockResolvedValueOnce({
+      session: { ...first, cliArchived: true },
+      events: [{ type: 'text_delta', text: 'Preserved history' }],
+    });
+    await act(async () => {
+      render(<ChatApp runtime={api} />);
+    });
+    await screen.findByText('Preserved history');
+    expect(screen.getByRole('textbox')).toBeDisabled();
+  });
+
+  it('keeps CLI-archived history readable without offering a send or local restore', async () => {
+    const api = runtime();
+    vi.mocked(api.listSessions).mockResolvedValue([{ ...first, cliArchived: true }, second]);
+    await act(async () => {
+      render(<ChatApp runtime={api} />);
+    });
+    await waitFor(() => expect(api.readSession).toHaveBeenCalledWith(first.id));
+    expect(screen.getByRole('textbox')).toBeDisabled();
+    expect(screen.getByTestId('head')).toHaveTextContent(first.id);
+    click('Other familiar');
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    expect(api.send).not.toHaveBeenCalled();
+  });
+
+  it('keeps the draft and offers no retry when Coven archived the chat during a failed turn', async () => {
+    const api = runtime();
+    await ready(api);
+    const archived = { ...first, cliArchived: true };
+    vi.mocked(api.listSessions).mockResolvedValue([archived, second]);
+    vi.mocked(api.send).mockRejectedValueOnce(new Error('Coven archived this session.'));
+    draft('keep my words');
+    click('Send');
+    await waitFor(() => expect(screen.getByTestId('run-familiar')).toHaveTextContent('idle'));
+    expect(screen.getByRole('textbox')).toHaveValue('keep my words');
+    expect(screen.getByRole('textbox')).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Coven archived this session.');
+    expect(screen.queryByText('Try again')).toBeNull();
+    click('Send');
+    expect(api.send).toHaveBeenCalledOnce();
+    // The words are still there after a look at another familiar.
+    click('Other familiar');
+    click('First familiar');
+    expect(screen.getByRole('textbox')).toHaveValue('keep my words');
+  });
+
+  it.each([true, false])(
+    'keeps files approved when Allow once saves the next chat here (same parent %s)',
+    async (verified) => {
+      const api = runtime();
+      const next = { ...first, id: 'allowed-next' };
+      vi.mocked(api.pendingApprovals).mockResolvedValue([
+        {
+          id: 'request',
+          familiarId: 'f',
+          summary: 'write notes',
+          reason: '',
+          requestedAt: 1,
+          expiresAt: 2,
+        },
+      ]);
+      await ready(api);
+      await attachNote();
+      draft('send this with the file');
+      vi.mocked(api.allow).mockImplementationOnce(async () => ({
+        runId: 'allowed',
+        sessionId: next.id,
+        events: [
+          { type: 'system', subtype: 'init', session_id: next.id },
+          { type: 'result', session_id: next.id, is_error: false },
+        ],
+      }));
+      vi.mocked(api.listSessions).mockResolvedValue([
+        verified ? next : { ...first, id: 'replaced' },
+        second,
+      ]);
+      vi.mocked(api.readSession).mockImplementation(async (id, _depth, parent) => {
+        if (parent !== undefined && !verified) throw new Error('not its successor');
+        const input: CovenRunEvent = {
+          type: 'user',
+          source: 'chat-input',
+          session_id: id,
+          parent_session_id: verified ? first.id : 'another-parent',
+        };
+        return { session: { ...next, id }, events: [input] };
+      });
+      fireEvent.click(await screen.findByRole('button', { name: 'Allow write notes' }));
+      await waitFor(() =>
+        expect(screen.getByTestId('head')).toHaveTextContent(verified ? next.id : 'replaced'),
+      );
+      await waitFor(() => expect(screen.getByTestId('run-familiar')).toHaveTextContent('idle'));
+      expect(screen.getByRole('button', { name: 'note.txt' })).toBeInTheDocument();
+      expect(screen.queryAllByRole('button', { name: 'Use files' })).toHaveLength(verified ? 0 : 1);
+      click('Send');
+      expect(api.send).toHaveBeenCalledTimes(verified ? 1 : 0);
+    },
+  );
+
+  it('rejects a handoff to a CLI-archived receiver', async () => {
+    const api = runtime();
+    vi.mocked(api.listSessions).mockResolvedValue([first, { ...second, cliArchived: true }]);
+    await ready(api);
+    click('Hand off to other');
+    expect(screen.getByTestId('error')).toHaveTextContent('archived in Coven');
+    expect(api.send).not.toHaveBeenCalled();
+  });
+
+  it('refuses to hand work to an archived chat', async () => {
+    const api = runtime();
+    vi.mocked(api.listSessions).mockResolvedValue([first, { ...second, archived: true }]);
+    await ready(api);
+    click('Hand off to other');
+    expect(screen.getByTestId('error')).toHaveTextContent(
+      'Restore Other familiar’s chat before handing work to it.',
+    );
+    expect(api.send).not.toHaveBeenCalled();
+  });
+});
+
 describe('phone run synchronization', () => {
   it('marks exhausted phone work unfinished without announcing a reply or provider failure', async () => {
     const api = runtime();
@@ -1104,6 +2515,35 @@ describe('phone run synchronization', () => {
       expect(screen.getByTestId('finished')).toHaveTextContent('"g":"unfinished"'),
     );
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('releases a pending selection when terminal phone synchronization takes over and fails', async () => {
+    localStorage.clear();
+    const api = runtime();
+    let receive: (value: import('../lib/companion-runs').CompanionRunEvent) => void = () => {};
+    await act(async () => {
+      render(
+        <ChatApp
+          runtime={api}
+          observePhoneRuns={async (callback) => {
+            receive = callback;
+            return () => {};
+          }}
+        />,
+      );
+    });
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    const pending = deferred<CovenSessionRead>();
+    vi.mocked(api.readSession)
+      .mockReturnValueOnce(pending.promise)
+      .mockRejectedValueOnce(new Error('Saved history unavailable'));
+    click('Other familiar');
+    expect(screen.getByRole('textbox')).toBeDisabled();
+    await act(async () => receive({ runId: 'remote', familiarId: 'g', status: 'completed' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Saved history unavailable');
+    await act(async () => pending.resolve({ session: second, events: [] }));
+    expect(screen.getByRole('textbox')).toBeEnabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Saved history unavailable');
   });
 
   it('coalesces phone events while an authoritative history read is slow', async () => {
@@ -1303,6 +2743,34 @@ describe('run options from Settings', () => {
   beforeEach(() => {
     localStorage.clear();
     choice.value = runOptions(DEFAULT_PREFERENCES);
+  });
+
+  it('leaves a fresh default chat to the host and sends the Coven Code round limit', async () => {
+    const api = runtime();
+    vi.mocked(api.listSessions).mockResolvedValue([]);
+    await ready(api);
+    draft('first turn');
+    click('Send');
+    await waitFor(() => expect(api.send).toHaveBeenCalledOnce());
+    const input = vi.mocked(api.send).mock.calls[0]?.[0];
+    expect(input).toMatchObject({ familiarId: 'f', prompt: 'first turn', maxTurns: 50 });
+    expect(input).not.toHaveProperty('sessionId');
+    expect(input).not.toHaveProperty('harness');
+  });
+
+  it('resumes a Claude chat without applying the Coven Code default or budget', async () => {
+    const api = runtime();
+    const claude = { ...first, harness: 'claude' };
+    vi.mocked(api.listSessions).mockResolvedValue([claude]);
+    vi.mocked(api.readSession).mockResolvedValue({ session: claude, events: [] });
+    await ready(api);
+    choice.value = { ...runOptions(DEFAULT_PREFERENCES), model: 'claude-opus-5-5', maxTurns: 7 };
+    draft('continue');
+    click('Send');
+    await waitFor(() => expect(api.send).toHaveBeenCalledOnce());
+    const input = vi.mocked(api.send).mock.calls[0]?.[0];
+    expect(input).toMatchObject({ familiarId: 'f', sessionId: 'one', prompt: 'continue' });
+    for (const key of ['harness', 'model', 'maxTurns']) expect(input).not.toHaveProperty(key);
   });
 
   it('starts a new chat on the chosen harness with the chosen model and reasoning', async () => {

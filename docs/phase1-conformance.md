@@ -2098,20 +2098,20 @@ revision authorities can therefore have different workflow hashes:
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `.github/workflows/client-v1-conformance.yml` | 183,221 | `65bfabe1685aa6f6efb9aa7d33e244735fc6230308ac62bc22e7b6f101d0afd4` |
+| `.github/workflows/client-v1-conformance.yml` | 183,221 | `568b4ba4bae71b3838e9e74f687a070fac0b3ca6413749a21c056d8a63f7dd2c` |
 | `scripts/contract-canary.mjs` | 40,618 | `a4c2fe0a5eb6a5ff4653de5374c34c0fb46907c6806a5d23b86d8b37206ef958` |
 | `scripts/executable-resolution.mjs` | 9,154 | `31e3c412ff8c835f14522f36a59e91f4a4ba82913210ae8e3b4455217503f430` |
 | `scripts/owned-temp-directory.mjs` | 9,205 | `1ba30d2d5f0312143e2837956899a4f3f116f3619937d5d9756ff197ecb2a325` |
 | `scripts/phase1-artifact-secret-scan.mjs` | 21,638 | `8b3c85cb8461fd520892a53a6169201e1db1bf50fe1457ed6315ba9fcd2fd658` |
 | `scripts/phase1-conformance-lock.mjs` | 48,960 | `92f981c43f75bc65c81e9e9ee16084aae658617b929d451a9db0d7c9e6bedbe2` |
-| `scripts/phase1-conformance.mjs` | 220,183 | `8f045e44cbe31377d7bb0697a398c27606c6505d2b3ff2ca23f8932809cb205c` |
+| `scripts/phase1-conformance.mjs` | 221,505 | `232aa2c39c47b5dbd80dafe4d318531074e84146c70a201d552b6a10fc6de233` |
 | `scripts/phase1-evidence-contract.mjs` | 15,088 | `24180ae03835fa6aac45559682adb3c1e626bab76466eddc55b9e2300f0a2b7f` |
 | `scripts/phase1-evidence-runtime.mjs` | 6,572 | `b09a0d20abc7ebbc6289c57c985fd42b8a4b5d196895bc035b8fca40281d9315` |
 | `scripts/phase1-linux-secret-service.mjs` | 4,270 | `ddf834c6f57853c5116b4b1f345952a218ff0687c5d741737c68e20bc2ecda92` |
 | `scripts/phase1-macos-keychain.mjs` | 5,091 | `ab0c2dd08cf606d9502f5da206175707d471d99f484e8c8c79b5b08a5772b9a4` |
 | `scripts/phase1-process-supervisor.mjs` | 3,820 | `16b51fb1a33b4bfef98daca549aacf5dc2d2c098cfbd664753b69c940d1e6f6c` |
 | `scripts/phase1-schema-v2-evidence.mjs` | 52,505 | `0aede2ab3abd76fabf5ac61d64d2dbaaffa497c8647b82236403de16a47751c8` |
-| `scripts/phase1-schema-v2-producer.mjs` | 240,370 | `24c0750ebdc917d653e76ec929372f5abfe5dbfc52e11e685fb64f4766b82ba7` |
+| `scripts/phase1-schema-v2-producer.mjs` | 242,168 | `439d5585907c44e7307b646ab34c24341382aaadc2992f7d7841dc8c59766688` |
 | `scripts/process-owned-artifact-root.mjs` | 13,061 | `103cc789f12a6bbde16b2414aecf05813d9d28a2c40c7d6eaa2073b86e8e5d77` |
 | `scripts/supervised-exec.mjs` | 2,875 | `a5edfd985b934d3b46247a0da3141682c411d30bb582edf87ae7b29791dad65b` |
 | `scripts/supervisor-status.mjs` | 854 | `ac332ca7b6b040ecc846088bb3a6ad5e7112a0454eb3ea71d2a819d55e64254e` |
@@ -3145,6 +3145,76 @@ The v0.1.6 release preparation landed in [PR #768](https://github.com/OpenCoven/
 ## Interrupted research recovery authority
 
 [PR #864](https://github.com/OpenCoven/chat/pull/864) landed in merge commit `8c6c8227cce0e0d9474c2611ab504613866934be`, tree `ba17627b62145d4f350255318a6d55e207e29e8b`. All 25 governed files match the v0.1.8 authority. Three of the ten production entries changed. `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` record recovery dependencies, and `src-tauri/src/lib.rs` declares the recovery module. The Chat, SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This update records source identity only.
+
+## Read-only Missions authority
+
+[PR #971](https://github.com/OpenCoven/chat/pull/971) merged at `4519d4c1e7a26535c9fc30a9edc24eda60c471df`, tree `76aba43f104c7c72aefd1cdcfaa1fed9f1150a8f`. The only changed production entry is `src-tauri/src/lib.rs`, which registers the command that lists files and folders for mission review. All 25 harness files and the other nine production entries match the previous authority. This records source identity. Paid mission completion remains open under [#155](https://github.com/OpenCoven/chat/issues/155).
+
+## Familiar handoffs authority
+
+[PR #787](https://github.com/OpenCoven/chat/pull/787) merged at `f1dbd179242dbf06b76d2cd87bb4c045a1b42982`, tree `680662a5efc81b13a6043d0b805f7f2485c7d724`. The only changed production entry is `src-tauri/src/lib.rs`, which registers `coven_runtime_handoffs` for the Handoffs tab. All 25 harness files and the other nine production entries match the Read-only Missions authority. This records source identity only.
+
+## Cave font-fetch recovery authority
+
+[PR #1140](https://github.com/OpenCoven/chat/pull/1140) merged at `bf8c47df02e3af95e6ef91951127aa5db5935a71`, tree `41e30b0865f59616015d636032716a0c25ad9ed1`. Three governed harness files changed: `scripts/phase1-conformance.mjs`, `scripts/phase1-schema-v2-producer.mjs`, and `.github/workflows/client-v1-conformance.yml`, adding a bounded 65-second wait before a single retry on isolated Google Fonts download failures across both Cave build paths, stricter mixed-error classification, Unix cancellation forwarding during recovery, and updated workflow digests. The other 22 governed harness files, all ten production entries, and the separate Chat reference, SDK, Cave, Coven and evidence revisions stay unchanged.
+
+## E2E sharding authority
+
+[PR #1128](https://github.com/OpenCoven/chat/pull/1128) merged at `1b9d1877799af4eef68e5eb7fbcc871b91f7b571`, tree `45ea08a37652b0da6ef98437362ac15306aeddac`. The only changed governed entry is `.github/workflows/ci.yml`, which splits Playwright E2E execution across five parallel Linux shards (`chromium` `1/1` and `webkit` `1/4` through `4/4`) behind the required `E2E` aggregator job. The other 24 governed harness files, all ten production entries, and the separate Chat reference, SDK, Cave, Coven and evidence revisions stay unchanged.
+
+## Remote screens authority
+
+[PR #1006](https://github.com/OpenCoven/chat/pull/1006) merged at `1bb08407cb0fd0bb426d43d624e59e48b9cee632`, tree `69684d1004f23e2d33ff72cb81290764ac8c516e`. All 25 governed harness files match the mobile snapshot authority. Four of the ten production entries changed. The Cargo manifest and lockfile add native consent dialogs and enable subprocess support. The keyring adapter isolates screen credentials and the host registers the new screen commands. The separate Chat reference, SDK, Cave, Coven and evidence revisions stay unchanged.
+
+## Mobile snapshot authority
+
+[PR #1009](https://github.com/OpenCoven/chat/pull/1009) merged at `778e14f60cc7282cd113828e6553ab1084f5e450`, tree `c46303cd96dc70fec1573691089ab821ec6f9759`. All 25 governed harness files match the v0.1.12 authority. Two of the ten production entries changed. The Rust manifest adds the optional mobile transport and snapshot example, and its lockfile resolves the pinned Coven library. The separate Chat reference, SDK, Cave and Coven conformance revisions stay unchanged.
+
+## v0.1.16 package-version authority
+
+[PR #1259](https://github.com/OpenCoven/chat/pull/1259) merged at `2cd3bc85cc38bff41e8f7a535d0c4590c2017c21`, tree `f285ffb5c644a5b777556e6b811845e2bb3f9fb4`. All 25 governed files match the previous entry. Two of the ten production entries changed: the Chat package version in `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` is now 0.1.16. The SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This entry records source identity only.
+
+## Canonical Order avatar authority
+
+[PR #1172](https://github.com/OpenCoven/chat/pull/1172) merged at `62cfdc851fca30f1846142a66d0a6926d581d129`, tree `de3286e019ed28ac291c57c86a344eda8d580901`. The changed production entries are `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock`. Chat now depends directly on the existing TOML parser to read familiar Orders for older CLI versions. The governed harness files, other production entries and external pins are unchanged.
+
+## v0.1.15 package-version authority
+
+[PR #1168](https://github.com/OpenCoven/chat/pull/1168) merged at `b7301c4d6dd8e3d15ab63208915fa586fc201c66`, tree `0c09e5ea73e19c004d756806cc676a759f3a59cf`. The three changed production entries are `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` for the package version and Unix interface dependency, and `src-tauri/src/lib.rs` for companion startup and network selection. The governed files and external pins remain unchanged.
+
+## v0.1.14 package-version authority
+
+[PR #1153](https://github.com/OpenCoven/chat/pull/1153) merged at `79b8e33b83767124b480a3c2f060d74e35aacc64`, tree `edf19be3b9d7212cd426665f39ceb5bf7fb2d759`. All 25 governed files match the Coven v0.5.5 runtime qualification authority. Three of the ten production entries changed: the Chat package version in `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` is now 0.1.14, `Cargo.toml` gains the optional timing feature, and `src-tauri/src/lib.rs` has the hooks for it, which compile away in normal builds. The SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This entry records source identity only.
+
+## Coven v0.5.5 runtime qualification authority
+
+[PR #1161](https://github.com/OpenCoven/chat/pull/1161) merged at `5395b83cc74dee457934f1be10926a4f8fba21e8`, tree `1969150e3515bc06296acddce985c98d9a1f58be`. All 25 governed harness files match the v0.1.13 package-version authority. Two of the ten production entries changed: `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` align `coven-threads-core` (`=0.3.0`) to revision `5a4f2321419b079ce97f822b7ed3bf97d7b25017` to match the reviewed Threads classifier in published `OpenCoven/coven` `v0.5.5`. The SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This entry records source identity only.
+
+## v0.1.13 package-version authority
+
+[PR #1130](https://github.com/OpenCoven/chat/pull/1130) merged at `9f50a334426d7487284113e3f31d2232c01335fb`, tree `e89fcf99e9f21e842134ab02b14c9214a99b876a`. All 25 governed files match the Cave font-fetch recovery authority. Two of the ten production entries changed: the Chat package version in `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` is now 0.1.13. The SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This entry records source identity only.
+
+## v0.1.12 package-version authority
+
+[PR #998](https://github.com/OpenCoven/chat/pull/998) merged at `fed6da7498a8a5f1c9e129f0d79adadf056ccc41`, tree `b1b1353ef04cbc541a39d44043ecea6acd8171b1`. All 25 governed files match the familiar handoffs authority. Two of the ten production entries changed: the Chat package version in `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` is now 0.1.12. The SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This entry records source identity only.
+
+## v0.1.11 package-version authority
+
+[PR #970](https://github.com/OpenCoven/chat/pull/970) merged at `6b8ed31e989d61ec036b04ea43f1370573ac7c60`, tree `5fa64514f8398c6da4d5d45bdbc37ca456b92c73`. All 25 governed files match the v0.1.10 authority. Two of the ten production entries changed. The Chat package version in `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` is now 0.1.11. The SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This entry records source identity only.
+
+## v0.1.10 package-version authority
+
+[PR #945](https://github.com/OpenCoven/chat/pull/945) merged at `45824ba03cbbdeaf9c848bedbcfb85c16141e3f6`, tree `1f5a2904f28572436213bcd2a8ff62e342f4abe8`. All governed harness files match the CLI discovery and AppImage authority. Only two production entries changed. The Chat package version in `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` is now 0.1.10. The SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This entry records source identity only.
+
+## CLI discovery and AppImage authority
+
+[PR #938](https://github.com/OpenCoven/chat/pull/938) landed at `f54ad25f6a41c2a7b5a4a379e9b6d0561527ffa2` with one parent. The next first-parent merge, [PR #940](https://github.com/OpenCoven/chat/pull/940) at `4b96c1abddd2f27a43ee47153aee18bfb766257d`, tree `c497df7eb823603c2fb2eb9988c29ec7b7de1322`, retained all three changed files byte for byte. It supplies the merge required by the authority check.
+
+Relative to the v0.1.9 authority, `.github/workflows/ci.yml` checks that the AppImage uses the host Wayland client. The production Cargo manifest and lock include the pinned Coven Threads dependency used for the local audit schema check. The other 24 governed files and eight production deltas are unchanged. This refresh leaves the runtime policy and release artifacts unchanged.
+
+## v0.1.9 package-version authority
+
+[PR #872](https://github.com/OpenCoven/chat/pull/872) merged at `f86a795023dbfd465707e86b9c4a068beb40c555`, tree `8d32e0f841c9c0a26fa38d38aea8351fdb30d322`. All 25 governed files match the Recall authority. Two of the ten production entries changed. The Chat package version in Cargo.toml and Cargo.lock is now 0.1.9. The rusqlite features and the Chat, SDK, Cave, Coven, tool, release and evidence pins remain unchanged. This entry records source identity only.
 
 ## Recall authority
 

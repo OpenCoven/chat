@@ -9,7 +9,9 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     fs::{self, OpenOptions},
+    ops::{Deref, DerefMut},
     path::{Path, PathBuf},
+    sync::Mutex,
 };
 use tauri::{AppHandle, Manager, State};
 
@@ -45,6 +47,41 @@ impl Catalog {
     pub(super) fn metadata(&self, id: &str) -> Option<Value> {
         self.rows.get(id).map(|record| json!(record))
     }
+    // Called with the storage lock after a fresh current_session read. Only a
+    // new root or direct continuation can extend the Recall generation.
+    pub(super) fn append_successor(
+        &mut self,
+        data: &Path,
+        selected: &Value,
+        parent: &str,
+    ) -> Result<()> {
+        let next = Record::deserialize(selected).map_err(|_| STALE)?;
+        if selected["status"] != "completed" || self.rows.contains_key(&next.id) {
+            return Err(STALE.into());
+        }
+        chat_lifecycle::require_active(data, &next.id)?;
+        let input = chat_origin::captured_input(data, &next.id)?.ok_or(STALE)?;
+        if parent.is_empty() {
+            if next.group() != next.id || input.get("parent_session_id") != Some(&Value::Null) {
+                return Err(STALE.into());
+            }
+        } else {
+            let previous = self.rows.get(parent).ok_or(STALE)?;
+            if previous.familiar_id != next.familiar_id
+                || previous.project_root != next.project_root
+                || previous.harness != next.harness
+                || previous.group() != next.group()
+                || input["parent_session_id"] != parent
+            {
+                return Err(STALE.into());
+            }
+            chat_lifecycle::require_active(data, parent)?;
+            chat_origin::require_chat_origin(data, parent)?;
+        }
+        self.rows.insert(next.id.clone(), next);
+        Ok(())
+    }
+
     pub(super) fn refresh(&mut self, listing: &Value) {
         let mut rows = HashMap::new();
         let mut ambiguous = std::collections::HashSet::new();
@@ -76,8 +113,81 @@ fn path(data: &Path, familiar: &str) -> PathBuf {
     ))
 }
 
+/// Which file a path names now. Its size and times change with Chat's own writes.
+#[cfg(unix)]
+fn file_identity(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = fs::symlink_metadata(path).ok()?;
+    meta.is_file().then(|| (meta.dev(), meta.ino()))
+}
+
+/// Windows doesn't let a file be replaced while a connection to it is open.
+#[cfg(not(unix))]
+fn file_identity(path: &Path) -> Option<(u64, u64)> {
+    fs::symlink_metadata(path)
+        .is_ok_and(|meta| meta.is_file())
+        .then_some((0, 0))
+}
+
+struct OpenLibrary {
+    path: PathBuf,
+    identity: (u64, u64),
+    conn: Connection,
+}
+
+static CACHED_DB: Mutex<Option<OpenLibrary>> = Mutex::new(None);
+
+fn evict_cached_db(target: &Path) {
+    if let Ok(mut guard) = CACHED_DB.lock() {
+        if guard.as_ref().is_some_and(|open| open.path == target) {
+            *guard = None;
+        }
+    }
+}
+
+#[cfg(test)]
+fn evict_cached_under(root: &Path) {
+    if let Ok(mut guard) = CACHED_DB.lock() {
+        if guard
+            .as_ref()
+            .is_some_and(|open| open.path.starts_with(root))
+        {
+            *guard = None;
+        }
+    }
+}
+
+struct CachedConnection(Option<OpenLibrary>);
+
+impl Deref for CachedConnection {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        &self.0.as_ref().expect("Recall connection active").conn
+    }
+}
+
+impl DerefMut for CachedConnection {
+    fn deref_mut(&mut self) -> &mut Connection {
+        &mut self.0.as_mut().expect("Recall connection active").conn
+    }
+}
+
+impl Drop for CachedConnection {
+    fn drop(&mut self) {
+        if let Some(open) = self.0.take() {
+            if file_identity(&open.path) == Some(open.identity) {
+                if let Ok(mut guard) = CACHED_DB.lock() {
+                    *guard = Some(open);
+                }
+            }
+        }
+    }
+}
+
 pub(crate) fn forget(data: &Path, familiar: &str) -> Result<()> {
     let db = path(data, familiar);
+    // An open connection would keep the deleted file, and Windows wouldn't remove it.
+    evict_cached_db(&db);
     for file in [db.with_extension("sqlite-journal"), db] {
         match fs::remove_file(file) {
             Ok(()) => (),
@@ -86,6 +196,27 @@ pub(crate) fn forget(data: &Path, familiar: &str) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn open_cached(data: &Path, familiar: &str) -> Result<CachedConnection> {
+    let path = path(data, familiar);
+    if let Some(identity) = file_identity(&path) {
+        if let Ok(mut guard) = CACHED_DB.lock() {
+            if let Some(open) = guard.take_if(|open| open.path == path) {
+                // A backup or a sync tool can put another file in this one's place.
+                if open.identity == identity {
+                    return Ok(CachedConnection(Some(open)));
+                }
+            }
+        }
+    }
+    let conn = open(data, familiar)?;
+    let identity = file_identity(&path).ok_or(STORE)?;
+    Ok(CachedConnection(Some(OpenLibrary {
+        path,
+        identity,
+        conn,
+    })))
 }
 
 fn open(data: &Path, familiar: &str) -> Result<Connection> {
@@ -126,8 +257,11 @@ fn open(data: &Path, familiar: &str) -> Result<Connection> {
 
 fn digest(events: &[Value]) -> String {
     let mut hash = Sha256::new();
+    let mut buf = Vec::with_capacity(4096);
     for event in events {
-        serde_json::to_writer(&mut hash, event).expect("JSON value");
+        buf.clear();
+        serde_json::to_writer(&mut buf, event).expect("JSON value");
+        hash.update(&buf);
     }
     format!("{:x}", hash.finalize())
 }
@@ -248,9 +382,36 @@ pub(crate) struct Request {
     expires: String,
 }
 
+const CHECK_DATES: &str = "Shorten the search or check the dates.";
+
+/// One end of a date filter, ready to compare with the ledger's UTC timestamps
+/// as text. The window sends the instant its local day starts, as JavaScript's
+/// `toISOString` writes it (`2026-12-07T08:00:00.000Z`); a plain date still
+/// means that UTC day. An instant is compared without its fraction, because the
+/// ledger's fractions vary in length and a local day starts on a whole second.
+fn date_bound(value: &str) -> Result<&str> {
+    let shape = |pattern: &str| {
+        value.len() == pattern.len()
+            && value.bytes().zip(pattern.bytes()).all(|(b, p)| {
+                if p == b'0' {
+                    b.is_ascii_digit()
+                } else {
+                    b == p
+                }
+            })
+    };
+    if value.is_empty() || shape("0000-00-00") {
+        Ok(value)
+    } else if shape("0000-00-00T00:00:00.000Z") {
+        Ok(&value[..19])
+    } else {
+        Err(CHECK_DATES.into())
+    }
+}
+
 struct Library<'a> {
     data: &'a Path,
-    db: Connection,
+    db: CachedConnection,
     catalog: &'a Catalog,
     head: &'a Record,
     epoch: String,
@@ -301,7 +462,7 @@ impl<'a> Library<'a> {
             .get(&q.head)
             .filter(|h| h.familiar_id == q.familiar)
             .ok_or(STALE)?;
-        let db = open(data, &q.familiar)?;
+        let db = open_cached(data, &q.familiar)?;
         let mut epoch = format!("{}:{}", catalog.generation, head.id);
         if let Some(prior) = sql(db
             .query_row(
@@ -571,12 +732,15 @@ impl<'a> Library<'a> {
             AND (:memory=0 OR (k.state IN ('pinned','corrected') AND (k.expires='' OR k.expires>=date('now'))) OR (k.state IS NULL AND p.suggestion IS NOT NULL AND NOT EXISTS(SELECT 1 FROM knowledge prior WHERE prior.session=p.session AND prior.first=p.first)))
             {wildcard_filter} {note_filter} ORDER BY {order} p.day DESC,p.id DESC LIMIT 21 OFFSET :offset");
         let mut stmt = sql(self.db.prepare_cached(&query))?;
-        let until = if q.before.is_empty() {
-            "~".to_owned()
-        } else {
-            format!("{}~", q.before)
+        let after = date_bound(&q.after)?;
+        // `before` as a date includes that whole day; as an instant it is the
+        // first moment the range leaves out.
+        let until = match date_bound(&q.before)? {
+            "" => "~".to_owned(),
+            day if day.len() == 10 => format!("{day}~"),
+            instant => instant.to_owned(),
         };
-        let mut rows=sql(stmt.query(rusqlite::named_params!{":terms":terms,":tokens":json!(note_tokens).to_string(),":epoch":self.epoch,":after":q.after,":until":until,":offset":q.offset,":topic":q.topic,":project":q.project,":kind":q.kind,":memory":q.view=="Memory"}))?;
+        let mut rows=sql(stmt.query(rusqlite::named_params!{":terms":terms,":tokens":json!(note_tokens).to_string(),":epoch":self.epoch,":after":after,":until":until,":offset":q.offset,":topic":q.topic,":project":q.project,":kind":q.kind,":memory":q.view=="Memory"}))?;
         // STORAGE_LOCK covers this page. The query has already joined the
         // exact passage and source at this epoch. Recheck lifecycle once
         // per page and the original bytes once per adjacent group of hits.
@@ -584,6 +748,7 @@ impl<'a> Library<'a> {
         let lifecycle = chat_lifecycle::load(self.data)?;
         let mut previous: Option<(String, String, Vec<Passage>)> = None;
         let mut hits = vec![];
+        let mut hit_passage_ids: Vec<i64> = Vec::new();
         let mut stale = false;
         let mut more = false;
         let mut count = 0;
@@ -628,13 +793,31 @@ impl<'a> Library<'a> {
                 hit["suggestion"] = json!(sql(row.get::<_, Option<String>>(8))?);
             }
             if q.view == "Topics" {
-                let mut topics = sql(self.db.prepare_cached("SELECT DISTINCT name FROM groups_view WHERE passage=? AND axis='topic' AND name!='' ORDER BY name"))?;
-                let names = sql(
-                    topics.query_map([sql(row.get::<_, i64>(11))?], |r| r.get::<_, String>(0))
-                )?;
-                hit["topics"] = json!(sql(names.collect::<rusqlite::Result<Vec<_>>>())?);
+                hit_passage_ids.push(sql(row.get::<_, i64>(11))?);
             }
             hits.push(hit);
+        }
+        drop(rows);
+        if q.view == "Topics" && !hit_passage_ids.is_empty() {
+            let placeholders = std::iter::repeat_n("?", hit_passage_ids.len())
+                .collect::<Vec<_>>()
+                .join(",");
+            let topic_sql = format!(
+                "SELECT DISTINCT passage, name FROM groups_view WHERE axis='topic' AND name!='' AND passage IN ({placeholders}) ORDER BY passage, name"
+            );
+            let mut topic_stmt = sql(self.db.prepare(&topic_sql))?;
+            let topic_rows = sql(topic_stmt
+                .query_map(rusqlite::params_from_iter(hit_passage_ids.iter()), |r| {
+                    Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+                }))?;
+            let mut by_passage: HashMap<i64, Vec<String>> = HashMap::new();
+            for item in topic_rows {
+                let (pid, name) = sql(item)?;
+                by_passage.entry(pid).or_default().push(name);
+            }
+            for (hit, pid) in hits.iter_mut().zip(hit_passage_ids) {
+                hit["topics"] = json!(by_passage.remove(&pid).unwrap_or_default());
+            }
         }
         Ok(json!({"hits":hits,"more":more,"stale":stale,"workspace":self.head.project_root}))
     }
@@ -757,9 +940,11 @@ pub(crate) async fn coven_runtime_recall(
     state: State<'_, CovenRuntimeState>,
     request: Request,
 ) -> Result<Value> {
-    if request.query.len() > 512 || request.after.len() > 10 || request.before.len() > 10 {
-        return Err("Shorten the search or check the dates.".into());
+    if request.query.len() > 512 {
+        return Err(CHECK_DATES.into());
     }
+    date_bound(&request.after)?;
+    date_bound(&request.before)?;
     let data = app.path().app_local_data_dir().map_err(|_| STORE)?;
     let catalog = state.recall.clone();
     blocking(move || {
@@ -781,6 +966,7 @@ mod tests {
     }
     impl Drop for Fixture {
         fn drop(&mut self) {
+            evict_cached_under(&self.root);
             let _ = fs::remove_dir_all(&self.root);
         }
     }
@@ -921,6 +1107,52 @@ mod tests {
             fs::write(f.root.join("chat-lifecycle-v1.json"), r#"{"3":"deleted"}"#).unwrap();
             assert!(Library::load(&f.root, &f.catalog, &f.q).is_err());
         }
+    }
+
+    #[test]
+    fn only_an_original_turn_can_be_added_without_a_parent() {
+        let mut f = Fixture::new(2);
+        let session = |id: &str| {
+            let mut entry = f.catalog.metadata(id).unwrap();
+            entry["status"] = json!("completed");
+            entry
+        };
+        let first = session("1");
+        let second = session("2");
+        f.catalog.refresh(&json!({"sessions":[]}));
+        assert!(f.catalog.append_successor(&f.root, &second, "").is_err());
+        let mut unrelated = first.clone();
+        unrelated["conversation_id"] = json!("another");
+        assert!(f.catalog.append_successor(&f.root, &unrelated, "").is_err());
+        f.catalog.append_successor(&f.root, &first, "").unwrap();
+        f.catalog.append_successor(&f.root, &second, "1").unwrap();
+        f.sync();
+    }
+
+    #[test]
+    fn only_a_verified_successor_extends_recall() {
+        let mut f = Fixture::new(3);
+        let generation = f.catalog.generation.clone();
+        let mut head = f.catalog.metadata("3").unwrap();
+        head["status"] = json!("completed");
+        f.catalog.rows.remove("3");
+        assert!(f.catalog.append_successor(&f.root, &head, "1").is_err());
+        for field in [
+            "familiar_id",
+            "project_root",
+            "harness",
+            "conversation_id",
+            "status",
+        ] {
+            let mut changed = head.clone();
+            changed[field] = json!("other");
+            assert!(f.catalog.append_successor(&f.root, &changed, "2").is_err());
+        }
+        assert!(f.catalog.metadata("3").is_none());
+        f.catalog.append_successor(&f.root, &head, "2").unwrap();
+        assert_eq!(f.catalog.generation, generation);
+        assert!(f.catalog.append_successor(&f.root, &head, "2").is_err());
+        f.sync();
     }
 
     #[test]
@@ -1300,5 +1532,108 @@ mod tests {
             broad[18]
         );
         println!("sessions={n} messages={count} cold={cold:?} index={elapsed:?} db_bytes={disk} search_p95={:?} jump_p95={:?}",search[94],jump[94]);
+    }
+
+    #[test]
+    fn a_date_filter_matches_the_readers_day_to_the_moment() {
+        let mut f = Fixture::new(4);
+        // Around one day at UTC-8, with the fraction lengths the ledger holds.
+        for (id, at) in [
+            ("1", "2026-12-07T07:59:59.999999999Z"),
+            ("2", "2026-12-07T08:00:00Z"),
+            ("3", "2026-12-08T07:59:59.999Z"),
+            ("4", "2026-12-08T08:00:00.000Z"),
+        ] {
+            f.catalog.rows.get_mut(id).unwrap().created_at = at.into();
+        }
+        f.sync();
+        let found = |after: &str, before: &str| {
+            f.library()
+                .search(&Request {
+                    after: after.into(),
+                    before: before.into(),
+                    ..Default::default()
+                })
+                .unwrap()["hits"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|hit| hit["session"].as_str().unwrap().to_owned())
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .collect::<Vec<_>>()
+        };
+        let (start, end) = ("2026-12-07T08:00:00.000Z", "2026-12-08T08:00:00.000Z");
+        assert_eq!(found(start, end), ["2", "3"]);
+        assert_eq!(found(start, ""), ["2", "3", "4"]);
+        assert_eq!(found("", end), ["1", "2", "3"]);
+        // A plain date is still that whole UTC day.
+        assert_eq!(found("2026-12-07", "2026-12-07"), ["1", "2"]);
+        assert_eq!(found("", ""), ["1", "2", "3", "4"]);
+    }
+
+    #[test]
+    fn a_date_filter_refuses_anything_but_a_date_or_an_instant() {
+        for value in ["", "2026-12-07", "2026-12-07T08:00:00.000Z"] {
+            assert!(date_bound(value).is_ok(), "{value}");
+        }
+        for value in [
+            "2026-12-7",
+            "12026-12-07",
+            "2026-12-07T08:00:00Z",
+            "2026-12-07T08:00:00.000+01:00",
+            "2026-12-07 OR 1=1--------",
+            "\u{2026}\u{2026}\u{2026}2",
+        ] {
+            assert_eq!(date_bound(value).unwrap_err(), CHECK_DATES, "{value}");
+        }
+    }
+
+    #[test]
+    fn a_forgotten_library_starts_empty_and_no_write_ahead_log_keeps_old_text() {
+        let f = Fixture::new(3);
+        f.sync();
+        let db = path(&f.root, "fox");
+        assert!(db.is_file());
+        for sidecar in ["sqlite-journal", "sqlite-wal", "sqlite-shm"] {
+            assert!(!db.with_extension(sidecar).exists(), "{sidecar}");
+        }
+        forget(&f.root, "fox").unwrap();
+        assert!(!db.exists());
+        // The connection kept from before the deletion must not answer for the new file.
+        let fresh = open_cached(&f.root, "fox").unwrap();
+        let passages: i64 = fresh
+            .query_row("SELECT count(*) FROM passage", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(passages, 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_library_replaced_on_disk_is_opened_again() {
+        let f = Fixture::new(3);
+        f.sync();
+        let count = |table: &str| {
+            open_cached(&f.root, "fox")
+                .unwrap()
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .unwrap()
+        };
+        assert!(count("passage") > 0);
+
+        // A backup or a sync tool puts another library in this one's place.
+        let other = f.root.join("other");
+        fs::create_dir_all(&other).unwrap();
+        drop(open(&other, "fox").unwrap());
+        fs::rename(path(&other, "fox"), path(&f.root, "fox")).unwrap();
+
+        assert_eq!(count("passage"), 0);
+        open_cached(&f.root, "fox")
+            .unwrap()
+            .execute("INSERT INTO refinement VALUES('topic','a','b')", [])
+            .unwrap();
+        assert_eq!(count("refinement"), 1);
     }
 }

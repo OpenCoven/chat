@@ -74,6 +74,9 @@ export function checkNotes(tag, raw, { previous, index }) {
   const indexed = index.includes(`](${tag}.md)`);
   if (!indexed) problems.push(`add a row for ${tag} to ${INDEX}`);
   if (HISTORICAL.includes(tag)) return problems;
+  if (compareTags(tag, 'v0.1.9') >= 0 && !/Authenticode-signed/i.test(markdown)) {
+    problems.push('describe the Windows installers as Authenticode-signed');
+  }
 
   const title = `# Coven Chat ${tag}`;
   if (![title, `# OpenCoven Chat ${tag}`].includes(markdown.split('\n', 1)[0])) {

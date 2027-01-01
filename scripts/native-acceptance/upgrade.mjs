@@ -169,7 +169,7 @@ export async function autofillUpgradeRow({
     row.note('installed app', { path: oldExe, version: oldVersion, sha256: sha256(oldExe) });
     row.check('v0.0.8 is the installed app', oldVersion.startsWith('0.0.8'), oldVersion);
 
-    running = await launch('app-v0.0.8.log', oldExe);
+    running = await launch('app-v0.0.8.log', oldExe, { historical: true });
     const lane = new Lane({ app: running.app, native, shot, requests: () => 0, tokens: () => 0 });
     const screen = await firstScreen(lane.app);
     row.note('v0.0.8 first screen', screen);

@@ -41,12 +41,19 @@ describe('setup bridge', () => {
     const invoke = vi.fn().mockResolvedValue(complete);
     expect(await createSetup({ available: () => true, invoke }).check()).toEqual(complete);
     expect(invoke).toHaveBeenCalledWith('setup_check');
+    const withAgy: SetupReport = {
+      ...complete,
+      signIn: { ...complete.signIn, antigravity: 'signed-in' },
+    };
+    invoke.mockResolvedValueOnce(withAgy);
+    expect(await createSetup({ available: () => true, invoke }).check()).toEqual(withAgy);
   });
 
   it.each([
     { ...complete, platform: { ok: true } },
     { ...complete, coven: { ok: 'yes' } },
     { ...complete, signIn: { ...complete.signIn, claude: 'maybe' } },
+    { ...complete, signIn: { ...complete.signIn, antigravity: 'maybe' } },
     { ...complete, familiar: { ok: true, count: -1 } },
     { ...complete, familiar: { ok: true, count: 1.5 } },
     { ...complete, signIn: { ...complete.signIn, claudeInstaller: '' } },
@@ -107,12 +114,16 @@ describe('setup bridge', () => {
   it('holds the chat back on a Coven that cannot take run budgets, such as 0.4.10', () => {
     const outdated = {
       ...complete,
-      coven: { ok: false, installed: true, version: 'coven v0.4.10', required: '0.5.2' },
+      coven: { ok: false, installed: true, version: 'coven v0.4.10', required: '0.5.3' },
     };
     expect(covenOutdated(outdated)).toBe(true);
     expect(setupComplete(outdated)).toBe(false);
     expect(chatReachable(outdated)).toBe(false);
     expect(covenOutdated({ ...complete, coven: { ok: false } })).toBe(false);
+    // Slow to answer says nothing about its version.
+    expect(covenOutdated({ ...complete, coven: { ok: false, installed: true, slow: true } })).toBe(
+      false,
+    );
     expect(covenOutdated(complete)).toBe(false);
   });
 

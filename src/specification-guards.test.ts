@@ -58,6 +58,7 @@ const companionCommands = [
   'companion_enable',
   'companion_disable',
   'companion_forget',
+  'companion_set_network',
   'companion_active_run',
 ];
 const covenRuntimeCommands = [
@@ -74,12 +75,14 @@ const covenRuntimeCommands = [
   'coven_runtime_allow',
   'coven_runtime_decline',
   'coven_runtime_permission_log',
+  'coven_runtime_handoffs',
 ];
 // Missions (#155): one bounded, read-only familiar mission over the CLI's
 // `coven missions` commands. The webview names a mission by its id; adoption
 // keys stay native. See src-tauri/src/chat_missions.rs.
 const missionCommands = [
   'mission_prepare',
+  'mission_readable',
   'mission_list',
   'mission_remove',
   'mission_submit',
@@ -95,6 +98,18 @@ const screenRelayCommands = [
   'coven_screen_connect',
   'coven_screen_send',
   'coven_screen_disconnect',
+];
+const peerCommands = [
+  'coven_screen_devices',
+  'coven_screen_saved_devices',
+  'coven_screen_credentials',
+];
+const cloudCommands = [
+  'coven_screen_account',
+  'coven_screen_sign_in',
+  'coven_screen_cancel_sign_in',
+  'coven_screen_sign_out',
+  'coven_screen_subscription',
 ];
 // First-run setup reads what a new person still needs and runs a fixed set of
 // install steps. The webview chooses a step by name; the only text it sends
@@ -287,6 +302,8 @@ describe('Phase 1 specification guards', () => {
         ...covenRuntimeCommands,
         ...missionCommands,
         ...screenRelayCommands,
+        ...peerCommands,
+        ...cloudCommands,
         ...setupCommands,
         ...linkOpenerCommands,
         ...updaterCommands,
@@ -324,7 +341,24 @@ describe('Phase 1 specification guards', () => {
 
     expect(manifest).toMatch(/\[features\]\s+phase1-conformance = \[\]/);
     const features = manifest.match(/\[features\]\r?\n([\s\S]*?)(?=\r?\n\[|$)/)?.[1];
-    expect(features?.trim()).toBe('phase1-conformance = []\ncompanion-fixture = []');
+    expect(features?.trim().split(/\r?\n/)).toEqual([
+      'phase1-conformance = []',
+      'companion-fixture = []',
+      'desktop-profile = []',
+      'mobile-transport = ["dep:coven-mobile-transport", "dep:anyhow", "dep:p256"]',
+    ]);
+    expect(library).toContain('#[cfg(feature = "desktop-profile")]\nmod desktop_profile;');
+    expect(commands).not.toContain('desktop_profile');
+    expect(capability).not.toContain('desktop-profile');
+    expect(manifest).toContain(
+      'name = "mobile-snapshot"\nrequired-features = ["companion-fixture", "mobile-transport"]',
+    );
+    expect(readText('src-tauri/src/companion/mod.rs')).toContain(
+      '#[cfg(feature = "mobile-transport")]\npub mod remote;',
+    );
+    expect(readText('src-tauri/src/companion/remote/mod.rs')).toContain(
+      '#[cfg(feature = "companion-fixture")]\npub mod fixture;',
+    );
     expect(manifest).toMatch(
       /name = "companion-fixture"\s+path = "src\/bin\/companion-fixture\.rs"\s+required-features = \["companion-fixture"\]/,
     );
@@ -767,6 +801,8 @@ describe('Phase 1 specification guards', () => {
       ...covenRuntimeCommands,
       ...missionCommands,
       ...screenRelayCommands,
+      ...peerCommands,
+      ...cloudCommands,
       ...setupCommands,
       ...linkOpenerCommands,
       ...updaterCommands,
@@ -805,6 +841,31 @@ describe('Phase 1 specification guards', () => {
     expect(config.build.devUrl).toBe('http://127.0.0.1:4173/');
   });
 
+  it('starts every program through the one place that keeps their pipes apart (#1146)', () => {
+    // A program that starts while another's pipe is being made can inherit it on macOS.
+    // The three files the conformance lock pins are the exception: the app's window
+    // calls none of what they start. A program started there could still inherit a pipe.
+    const allowed = ['child_env.rs', 'cave.rs', 'conformance.rs', 'coven.rs'];
+    const root = resolve('src-tauri/src');
+    const direct = readdirSync(root, { recursive: true, encoding: 'utf8' })
+      .filter(
+        (file) => file.endsWith('.rs') && !file.endsWith('_tests.rs') && !allowed.includes(file),
+      )
+      .filter((file) => {
+        const source = readFileSync(resolve(root, file), 'utf8').split(/\n *mod tests \{/)[0] ?? '';
+        // The lock must be kept in a variable: a bare call lets go of it at once.
+        const held = source.replaceAll(
+          /let _turn = [\w:]*start_turn\(\);\s*command\.spawn\(\)/g,
+          '',
+        );
+        // `response.status()` and `res.status()` read an answer; they start nothing.
+        return /\.(?:spawn|output)\(\)|(?<!\bres(?:ponse)?)\.status\(\)|\bCommand::(?:spawn|output|status)\(|\bio::pipe\(\)/.test(
+          held,
+        );
+      });
+    expect(direct).toEqual([]);
+  });
+
   it('registers only narrow non-secret native connection commands', () => {
     const commands = readText('src-tauri/src/commands.rs');
     const lib = readText('src-tauri/src/lib.rs');
@@ -841,13 +902,21 @@ describe('Phase 1 specification guards', () => {
       ),
       ...missionCommands.map((command) => `coven_runtime::missions::${command}`),
       ...screenRelayCommands.map((command) => `screen_relay::${command}`),
+      ...peerCommands.map((command) => `screen_relay::peers::${command}`),
+      ...cloudCommands.map((command) => `screen_relay::cloud::${command}`),
       ...setupCommands.map((command) => `setup::${command}`),
       ...linkOpenerCommands.map((command) => `link_opener::${command}`),
       ...updaterCommands.map((command) => `updater::${command}`),
       ...expected,
     ]);
     const setup = readText('src-tauri/src/setup.rs');
-    expect(setup).toMatch(/pub\(crate\)\s+async\s+fn\s+setup_check\(\)/);
+    // Tauri injects the app handle. The caller can only select the local version report.
+    expect(setup).toMatch(
+      /pub\(crate\)\s+async\s+fn\s+setup_check\(\s*app: tauri::AppHandle,\s*diagnostics_only: Option<bool>,?\s*\)/,
+    );
+    expect(setup).toMatch(
+      /blocking\(move \|\| \{\s*let state = app\.state::<crate::coven_runtime::CovenRuntimeState>\(\);\s*if diagnostics_only == Some\(true\) \{\s*return Ok\(crate::coven_runtime::cli_selection::diagnostics\(&state\)\);\s*\}\s*check\(&state\)/,
+    );
     expect(setup).toMatch(
       /"install_coven" => Ok\(Self::InstallCoven\),\s*"install_engine" => Ok\(Self::InstallEngine\),\s*"sign_in_claude" => Ok\(Self::SignInClaude\),\s*"sign_in_chatgpt" => Ok\(Self::SignInChatgpt\),\s*_ => Err/,
     );
@@ -1223,6 +1292,7 @@ describe('Phase 1 specification guards', () => {
 
     expect(gatedJobs).toEqual([
       'e2e',
+      'e2e-shards',
       'phase1-conformance',
       'desktop',
       'packaged-acceptance',
@@ -1262,6 +1332,37 @@ describe('Phase 1 specification guards', () => {
     expect(workflow).toContain('No usable base commit; treating this as a code change.');
     expect(workflow).toContain('No files changed; treating this as a code change.');
     expect(workflow).toMatch(/\*\) docs_only=false ;;/);
+  });
+
+  it('shards E2E across Chromium and four WebKit jobs under one required E2E check', () => {
+    const workflow = readText('.github/workflows/ci.yml');
+    const jobs = new Map(workflowJobs(workflow));
+    const aggregator = jobs.get('e2e') ?? '';
+    const shards = jobs.get('e2e-shards') ?? '';
+
+    expect(aggregator).toMatch(/^ {4}name: E2E$/m);
+    expect(aggregator).toContain('needs: [changes, e2e-shards]');
+    expect(aggregator).toContain("!cancelled() && needs.changes.outputs.docs_only != 'true'");
+    expect(aggregator).toContain('SHARDS_RESULT: $' + '{{ needs.e2e-shards.result }}');
+    expect(aggregator).toContain('if [ "${SHARDS_RESULT}" != "success" ]; then');
+
+    expect(shards).toContain('fail-fast: false');
+    expect(shards).toContain('pnpm exec playwright install "${PLAYWRIGHT_PROJECT}"');
+    expect(shards).toContain(
+      'pnpm exec playwright test --project="${PLAYWRIGHT_PROJECT}" --shard="${PLAYWRIGHT_SHARD}"',
+    );
+    const expectedShards: ReadonlyArray<readonly [string, string]> = [
+      ['chromium', '1/1'],
+      ['webkit', '1/4'],
+      ['webkit', '2/4'],
+      ['webkit', '3/4'],
+      ['webkit', '4/4'],
+    ];
+    for (const [project, shard] of expectedShards) {
+      expect(shards).toMatch(
+        new RegExp(`project: ${project}\\n {12}shard: '${shard.replace('/', '\\/')}'`),
+      );
+    }
   });
 
   it.each([

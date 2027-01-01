@@ -7,9 +7,8 @@ import { cn, type Density } from './utils';
  * behaviour a chat composer cannot do without and the library leaves to the
  * consumer: growing with its draft.
  *
- * Growth is derived from the value rather than measured, so it is the same in
- * a test as on screen: one row per line, one more once a line is long enough
- * to wrap, clamped to `minRows..maxRows`.
+ * Without native content sizing, estimate each line independently. Stop
+ * once the visible row budget is full, even for a large pasted document.
  */
 export type TextareaProps = ComponentProps<'textarea'> &
   Readonly<{
@@ -23,9 +22,21 @@ export type TextareaProps = ComponentProps<'textarea'> &
 const WRAP_THRESHOLD = 90;
 
 export function rowsFor(value: string, minRows: number, maxRows: number): number {
-  const lines = value.split('\n').length + (value.length > WRAP_THRESHOLD ? 1 : 0);
-
-  return Math.min(maxRows, Math.max(minRows, lines));
+  let rows = 1;
+  let column = 0;
+  let carriage = false;
+  for (const character of value) {
+    if (rows >= maxRows) return maxRows;
+    if (character === '\n' || character === '\r') {
+      if (!(carriage && character === '\n')) rows++;
+      column = 0;
+    } else if (++column > WRAP_THRESHOLD) {
+      rows++;
+      column = 1;
+    }
+    carriage = character === '\r';
+  }
+  return Math.min(maxRows, Math.max(minRows, rows));
 }
 
 export function Textarea({

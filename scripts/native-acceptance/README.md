@@ -104,3 +104,38 @@ Windows executable discovery shares `windows/installed-exe.mjs` between the Powe
 Row 504-8 retries the entire profile collection at most three times when an enumerated entry disappears (`ENOENT`), waiting 100 ms between attempts and recording the failed attempts. Each retry enumerates afresh and repeats all storage checks. Temporary files remain included; access errors, exhausted retries and observed privacy findings fail the row. A finding from an earlier partial collection is never discarded to obtain a passing retry.
 
 From v0.1.4, rows `738-saved` and `738-first` drive Stop and send again in two disposable familiar chats. A unique marker must reach the loopback provider in a prior turn and its recalled value must appear in the window. The rows record the selected familiar’s ledger conversation, its engine history at interruption, the running CLI and engine process tree, and the provider request sequence. The first-turn case also quits and reopens the installed app before recall.
+
+## Fedora AppImage first run and restart (#937)
+
+Use a disposable Fedora x86_64 desktop VM and a fresh user with no CLI or model account. Record Fedora and desktop versions, display server, CPU architecture, package SHA-256, source commit and release or CI URL. Verify the download against the release checksums or the CI archive digest before extracting the AppImage from the ZIP. Keep the AppImage intact. Run from the repository root in the disposable desktop session with Node, Python 3, GIO, FUSE and the system Wayland client available.
+
+Start the local model fixture in one terminal. Only the reply text is synthetic. Leave the terminal open until all turns finish.
+
+```bash
+node --input-type=module -e 'import {startModelFixture} from "./scripts/packaged-acceptance/model-fixture.mjs"; console.log((await startModelFixture({port:18080})).port)'
+```
+
+In a second terminal set `IMAGE` to the verified image path and run the following. The desktop entry uses the temporary profile and the local model endpoint. A preinstalled CLI invalidates the no-CLI row. Use a new disposable user for each independent case.
+
+```bash
+set -eu
+profile=$(mktemp -d /tmp/chat-fedora.XXXXXXXX)
+install -m 755 "${IMAGE:?Set IMAGE first}" "$profile/chat.AppImage"
+printf '[Desktop Entry]\nType=Application\nName=Coven Chat\nExec=%s/chat.AppImage\n' "$profile" >"$profile/chat.desktop"
+launch_chat() (
+  export HOME="$profile" COVEN_HOME="$profile/.coven"
+  export XDG_CONFIG_HOME="$profile/.config" XDG_CACHE_HOME="$profile/.cache" XDG_DATA_HOME="$profile/.local/share"
+  export ANTHROPIC_BASE_URL=http://127.0.0.1:18080 COVEN_CODE_API_BASE=http://127.0.0.1:18080
+  export ANTHROPIC_API_KEY=sk-ant-packaged-acceptance-fixture
+  export PATH=/usr/local/bin:/usr/bin
+  if command -v coven; then exit 1; fi
+  gio launch "$profile/chat.desktop"
+)
+launch_chat
+```
+
+1. Choose **Install Coven**. Confirm the CLI and engine versions against the compatibility manifest. Record the executable source from setup. Create Sol, send “Hi” and wait for “Fixture reply.” Capture the window, quit Chat completely and run `python3 scripts/native-acceptance/linux/fedora-continuity.py "$profile" sol 1`.
+2. Run `launch_chat` again. Verify the first transcript returns. Send “Yo”, confirm both exchanges appear, capture the window and quit. Repeat the Python check with `sol 2`. It checks completed runs sharing a conversation ID, referential integrity and the historical audit trigger. The trigger alone cannot prove a valid audit schema.
+3. For the conflict row, place a checksum-verified historical 0.5.2 executable in the disposable profile at `$profile/.local/bin/coven`. Record its digest. Launch again, confirm Chat still uses the managed 0.5.3, send a third turn, quit, run the check with `sol 3` and confirm the historical executable is unchanged.
+
+Record the first failure and preserve the disposable profile if any row fails. Do not reset the database. A blank window, an extracted AppImage workaround, a missing model response or a new conversation ID fails the corresponding row. Keep automated desktop evidence separate from human acceptance.

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 export const LEFT_RAIL_SHORTCUT = 'Meta+\\ Control+\\';
 export const RIGHT_RAIL_SHORTCUT = 'Meta+Shift+\\ Control+Shift+\\';
@@ -8,6 +8,11 @@ export const SEARCH_SHORTCUT = 'Meta+K Control+K';
 export const STEP_SHORTCUT = 'Meta+[ Meta+] Control+[ Control+]';
 export const SEARCH_HINT = 'Search familiars (Cmd/Ctrl+K)';
 
+// WebKit can clear isComposing before dispatching the final IME key.
+function composing(event: KeyboardEvent) {
+  return event.isComposing || event.keyCode === 229;
+}
+
 /**
  * A modifier chord the shell owns, ignored while composing text or while a
  * dialog, menu or listbox is open: those own the keyboard until they close.
@@ -15,7 +20,7 @@ export const SEARCH_HINT = 'Search familiars (Cmd/Ctrl+K)';
 function shellChord(event: KeyboardEvent, code: string, key: string): boolean {
   return !(
     event.defaultPrevented ||
-    event.isComposing ||
+    composing(event) ||
     event.repeat ||
     event.altKey ||
     !(event.metaKey || event.ctrlKey) ||
@@ -27,16 +32,20 @@ function shellChord(event: KeyboardEvent, code: string, key: string): boolean {
 }
 
 export function useRailShortcuts(toggleLeft: () => void, toggleRight: () => void) {
+  const toggleLeftRef = useRef(toggleLeft);
+  const toggleRightRef = useRef(toggleRight);
+  toggleLeftRef.current = toggleLeft;
+  toggleRightRef.current = toggleRight;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!shellChord(event, 'Backslash', '\\')) return;
       event.preventDefault();
-      if (event.shiftKey) toggleRight();
-      else toggleLeft();
+      if (event.shiftKey) toggleRightRef.current();
+      else toggleLeftRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [toggleLeft, toggleRight]);
+  }, []);
 }
 
 /**
@@ -46,18 +55,20 @@ export function useRailShortcuts(toggleLeft: () => void, toggleRight: () => void
  * Chords, function keys, and anything inside a dialog or menu are left alone.
  */
 export function useTypeToCompose(compose: (key: string) => boolean) {
+  const composeRef = useRef(compose);
+  composeRef.current = compose;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
-        event.isComposing ||
+        composing(event) ||
         event.metaKey ||
         event.ctrlKey ||
         event.altKey ||
-        event.key.length !== 1 ||
-        event.key === ' '
+        !/^[^\p{C}\p{Z}]$/u.test(event.key)
       )
         return;
+      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
       const active = document.activeElement;
       if (
         active instanceof HTMLElement &&
@@ -66,11 +77,11 @@ export function useTypeToCompose(compose: (key: string) => boolean) {
           active.closest('dialog[open], [role="dialog"], [role="menu"], [role="listbox"]'))
       )
         return;
-      if (compose(event.key)) event.preventDefault();
+      if (composeRef.current(event.key)) event.preventDefault();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [compose]);
+  }, []);
 }
 
 /**
@@ -83,13 +94,15 @@ export function useTypeToCompose(compose: (key: string) => boolean) {
  * and claims it.
  */
 export function useWindowEscape(enabled: boolean, act: () => void) {
+  const actRef = useRef(act);
+  actRef.current = act;
   useEffect(() => {
     if (!enabled) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (
         event.key !== 'Escape' ||
         event.defaultPrevented ||
-        event.isComposing ||
+        composing(event) ||
         // A held key that closed something else isn't a second request.
         event.repeat ||
         event.metaKey ||
@@ -108,15 +121,17 @@ export function useWindowEscape(enabled: boolean, act: () => void) {
       )
         return;
       event.preventDefault();
-      act();
+      actRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [enabled, act]);
+  }, [enabled]);
 }
 
 /** Cmd/Ctrl+[ and Cmd/Ctrl+] step to the previous or next familiar in the list. */
 export function useStepShortcut(step: (direction: -1 | 1) => void) {
+  const stepRef = useRef(step);
+  stepRef.current = step;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.shiftKey) return;
@@ -127,37 +142,41 @@ export function useStepShortcut(step: (direction: -1 | 1) => void) {
           : 0;
       if (!direction) return;
       event.preventDefault();
-      step(direction);
+      stepRef.current(direction);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [step]);
+  }, []);
 }
 
 /** Cmd/Ctrl+F opens the find bar over the conversation. */
 export function useFindShortcut(open: () => void) {
+  const openRef = useRef(open);
+  openRef.current = open;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.shiftKey || !shellChord(event, 'KeyF', 'f')) return;
       event.preventDefault();
-      open();
+      openRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open]);
+  }, []);
 }
 
 /** Cmd/Ctrl+K reaches the familiar search from anywhere in the shell. */
 export function useSearchShortcut(focusSearch: () => void) {
+  const focusRef = useRef(focusSearch);
+  focusRef.current = focusSearch;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.shiftKey || !shellChord(event, 'KeyK', 'k')) return;
       event.preventDefault();
-      focusSearch();
+      focusRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [focusSearch]);
+  }, []);
 }
 
 export const SETTINGS_SHORTCUT = 'Meta+, Control+,';
@@ -165,13 +184,15 @@ export const SETTINGS_HINT = 'Settings (Cmd/Ctrl+,)';
 
 /** Cmd/Ctrl+, opens Settings, as in every Mac app. */
 export function useSettingsShortcut(open: () => void) {
+  const openRef = useRef(open);
+  openRef.current = open;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.shiftKey || !shellChord(event, 'Comma', ',')) return;
       event.preventDefault();
-      open();
+      openRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open]);
+  }, []);
 }

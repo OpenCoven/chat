@@ -9,17 +9,16 @@ use std::{
     path::{Path, PathBuf},
     process::Stdio,
     sync::atomic::{AtomicBool, Ordering},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-/// The Coven release Chat installs. Moving it means updating every digest
-/// below from that release's `SHA256SUMS`.
-pub(crate) const COVEN_VERSION: &str = "0.5.2";
+/// Generated with the target pins by node scripts/runtime-compatibility.mjs --write.
+pub(crate) const COVEN_VERSION: &str = "0.5.5";
 /// Larger than any Coven release asset; a bigger response is refused.
-const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_ARCHIVE_BYTES: u64 = 128 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -41,27 +40,27 @@ pub(crate) fn release_for(os: &str, arch: &str) -> Option<Release> {
     };
     match (os, arch) {
         ("macos", "aarch64") => Some(release(
-            "coven-v0.5.2-macos-aarch64.tar.gz",
-            "c73e5e1076ea2865e5bcd27ed91f7dbf86ad368ca801e34b0529abcdf36273d6",
-            18_755_223,
+            "coven-v0.5.5-macos-aarch64.tar.gz",
+            "993a749b3cd1f276b872f9817953b2da197b556228582cc539496b15759bd17b",
+            48_803_899,
             &["coven", "coven-afs-serve"],
         )),
         ("macos", "x86_64") => Some(release(
-            "coven-v0.5.2-macos-x64.tar.gz",
-            "454a6589211e3f98f14376f12a88f5d7c6840ce27bf285b078e218bb94a76b20",
-            19_469_234,
+            "coven-v0.5.5-macos-x64.tar.gz",
+            "50dcee16db2755ca6f5f5bed23bd5581c9a8e5c8b587cc894ae469a0c435f11f",
+            49_492_072,
             &["coven", "coven-afs-serve"],
         )),
         ("linux", "x86_64") => Some(release(
-            "coven-v0.5.2-linux-x64.tar.gz",
-            "9639342c6714d72cb84fc141069305dfe2c46f95a963bc380e22fd65769dab97",
-            18_360_660,
+            "coven-v0.5.5-linux-x64.tar.gz",
+            "47f2b79e13f31d43a7daa5df90e49778ce6cb9d3b30c7949417a7e1f6cd249be",
+            48_406_674,
             &["coven"],
         )),
         ("windows", "x86_64") => Some(release(
-            "coven-v0.5.2-windows-x64.zip",
-            "e857f6b8ad72141b52c04f5228e2455f409c3c3ba75057bd79eb48cfbd8e4e3b",
-            47_824_500,
+            "coven-v0.5.5-windows-x64.zip",
+            "ae9b3d24079cbef8c2eb3f74a6144a16f05d6fac97a6e7455e75823eab3c3628",
+            85_356_148,
             &["coven.exe"],
         )),
         _ => None,
@@ -75,8 +74,7 @@ pub(crate) fn download_url(release: &Release) -> String {
     )
 }
 
-/// Where Chat installs Coven. Both are already on Chat's search list: the
-/// user's `~/.local/bin` elsewhere, a per-user program folder on Windows.
+/// Chat owns only this versioned directory. Leave existing PATH installations alone.
 pub(crate) fn install_dir(
     windows: bool,
     home: &Path,
@@ -84,10 +82,15 @@ pub(crate) fn install_dir(
 ) -> Result<PathBuf, String> {
     if windows {
         local_app_data
-            .map(windows_install_dir)
+            .map(|base| {
+                base.join("Programs/OpenCoven/Chat/runtime")
+                    .join(COVEN_VERSION)
+            })
             .ok_or_else(|| "Cannot locate the local programs folder.".to_owned())
     } else {
-        Ok(home.join(".local").join("bin"))
+        Ok(home
+            .join(".local/share/opencoven-chat/runtime")
+            .join(COVEN_VERSION))
     }
 }
 
@@ -171,10 +174,8 @@ fn tar_program(windows: bool) -> Option<PathBuf> {
 }
 
 fn run_tar(tar: &Path, args: &[&std::ffi::OsStr]) -> Result<String, String> {
-    let output = crate::coven_runtime::child_env::command(tar)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
+    use crate::coven_runtime::child_env;
+    let output = child_env::output(child_env::command(tar).args(args).stdin(Stdio::null()))
         .map_err(|_| "Coven could not be unpacked.")?;
     if !output.status.success() {
         return Err("Coven could not be unpacked.".into());
@@ -267,8 +268,15 @@ pub(crate) async fn install(
         .map(PathBuf::from)
         .filter(|path| path.is_absolute());
     let destination = install_dir(windows, &home, local_app_data.as_deref())?;
-    fs::create_dir_all(&destination).map_err(|_| "Coven's install folder could not be created.")?;
-    let staging = destination.join(format!(".coven-install-{}", uuid::Uuid::new_v4()));
+    crate::coven_runtime::cli_selection::daemon_preflight()?;
+    let parent = destination.parent().ok_or("Invalid Chat runtime folder.")?;
+    clear_leftovers(parent, SystemTime::now());
+    if crate::coven_runtime::resolve_cli().is_ok() && crate::coven_runtime::cli_takes_run_budgets()
+    {
+        return Ok(json!({ "version": COVEN_VERSION, "installed": true }));
+    }
+    fs::create_dir_all(parent).map_err(|_| "Coven's install folder could not be created.")?;
+    let staging = parent.join(format!("{STAGING}{}", uuid::Uuid::new_v4()));
     fs::create_dir(&staging).map_err(|_| "Coven's install folder could not be created.")?;
     let result = async {
         let client = reqwest::Client::builder()
@@ -301,34 +309,209 @@ pub(crate) async fn install(
         let unpacked = staging.join("unpacked");
         fs::create_dir(&unpacked).map_err(|_| "Coven could not be unpacked.")?;
         unpack(windows, &archive, &unpacked, &release)?;
-        install_files(&unpacked, &destination, release.files)?;
-        Ok::<(), String>(())
+        let ready = staging.join("ready");
+        fs::create_dir(&ready).map_err(|_| "Could not stage Coven.")?;
+        install_files(&unpacked, &ready, release.files)?;
+        let candidate = ready.join(release.files[0]);
+        crate::coven_runtime::cli_selection::validate_staged(candidate, &staging, cancel)?;
+        if cancel.load(Ordering::SeqCst) {
+            return Err(crate::coven_runtime::RUN_CANCELLED.into());
+        }
+        activate(&ready, &destination, cancel, || {
+            let installed = crate::coven_runtime::resolve_cli()?;
+            if installed != destination.join(release.files[0])
+                || !crate::coven_runtime::cli_takes_run_budgets()
+            {
+                return Err(
+                    "Chat could not verify the activated Coven release. Choose Check again.".into(),
+                );
+            }
+            Ok(())
+        })
     }
     .await;
     let _ = fs::remove_dir_all(&staging);
     result?;
-    let installed = crate::coven_runtime::resolve_cli()
-        .map_err(|_| "Coven was installed but Chat cannot find it. Choose Check again.")?;
-    if !crate::coven_runtime::cli_takes_run_budgets() {
-        return Err(still_outdated(
-            crate::coven_runtime::cli_shadowing_install().as_deref(),
-        ));
-    }
-    Ok(json!({ "version": COVEN_VERSION, "installed": installed.is_file() }))
+    Ok(json!({ "version": COVEN_VERSION, "installed": true }))
 }
 
-/// The install finished, but the Coven Chat uses still can't take a run
-/// budget. Usually another copy comes first on Chat's search list.
-fn still_outdated(shadow: Option<&Path>) -> String {
-    match shadow {
-        Some(path) => format!(
-            "Coven {COVEN_VERSION} was installed, but Chat still uses the older Coven at {}. Update that copy, or remove it, then choose Check again.",
-            path.display()
-        ),
-        None => format!(
-            "Coven {COVEN_VERSION} was installed, but Coven still can't give Coven Code chats a model-round allowance. Run coven adapter list --json in a terminal to see what it reports."
-        ),
+const STAGING: &str = ".coven-install-";
+/// Longer than any setup can run: the download alone stops after 15 minutes.
+const LEFTOVER_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Removes folders an earlier setup couldn't clear, which happens on Windows
+/// when a program still has a file in one open (#1121). Only a real folder
+/// with exactly the name Chat gives one, untouched for a day, is removed.
+/// Links are never followed, and a folder that still can't go is left alone.
+fn clear_leftovers(parent: &Path, now: SystemTime) {
+    for entry in fs::read_dir(parent).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let ours = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(STAGING))
+            .and_then(|id| Some((id, uuid::Uuid::try_parse(id).ok()?)))
+            .is_some_and(|(id, uuid)| uuid.hyphenated().to_string() == id);
+        // DirEntry::metadata describes a link itself, not what it points to.
+        let old = entry.metadata().is_ok_and(|info| {
+            info.is_dir()
+                && info
+                    .modified()
+                    .is_ok_and(|at| now.duration_since(at).is_ok_and(|age| age > LEFTOVER_AGE))
+        });
+        if ours && old {
+            let _ = fs::remove_dir_all(entry.path());
+        }
     }
+}
+
+/// How long a move waits for another program to let go of a folder.
+const MOVE_PATIENCE: Duration = Duration::from_secs(3);
+const MOVE_PAUSE: Duration = Duration::from_millis(100);
+
+/// Moves the files instead of their folder. Windows won't move a folder while
+/// any program has a file in it open, but it will move the file itself if that
+/// program allows it. On an ARM computer that was so every time just after
+/// Chat had run the new Coven to check it (#1121). All of the files move, or
+/// none do.
+fn move_files(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::create_dir(to)?;
+    let mut moved = Vec::new();
+    let result = (|| {
+        for entry in fs::read_dir(from)? {
+            let entry = entry?;
+            let target = to.join(entry.file_name());
+            fs::rename(entry.path(), &target)?;
+            moved.push((entry.path(), target));
+        }
+        // The old place must be free, so that a later move back can use it.
+        fs::remove_dir(from)
+    })();
+    if result.is_err() {
+        for (original, target) in moved {
+            fs::rename(target, original)?;
+        }
+        fs::remove_dir(to)?;
+    }
+    result
+}
+
+/// Moves a folder in one step, or its files if Windows refuses that. A virus
+/// scanner may allow neither just after Chat has written and run those files,
+/// so there both are tried again for a few seconds (#1121).
+fn move_folder(from: &Path, to: &Path, stopped: impl Fn() -> bool) -> std::io::Result<()> {
+    let windows = cfg!(windows);
+    move_when_free(
+        windows,
+        || match fs::rename(from, to) {
+            Err(error) if in_use(windows, &error) => move_files(from, to),
+            result => result,
+        },
+        std::thread::sleep,
+        stopped,
+    )
+}
+
+fn move_when_free(
+    windows: bool,
+    mut attempt: impl FnMut() -> std::io::Result<()>,
+    mut pause: impl FnMut(Duration),
+    stopped: impl Fn() -> bool,
+) -> std::io::Result<()> {
+    let mut waited = Duration::ZERO;
+    loop {
+        match attempt() {
+            Err(error) if in_use(windows, &error) && waited < MOVE_PATIENCE => {
+                if stopped() {
+                    return Err(std::io::ErrorKind::Interrupted.into());
+                }
+                pause(MOVE_PAUSE);
+                waited += MOVE_PAUSE;
+            }
+            result => return result,
+        }
+    }
+}
+
+/// Whether Windows refused because of ERROR_ACCESS_DENIED,
+/// ERROR_SHARING_VIOLATION or ERROR_LOCK_VIOLATION. Nothing else changes by
+/// waiting.
+fn in_use(windows: bool, error: &std::io::Error) -> bool {
+    windows && matches!(error.raw_os_error(), Some(5 | 32 | 33))
+}
+
+/// What a person reads when a move failed: what it was for, what to do, and
+/// the system's own reason.
+fn move_problem(windows: bool, what: &str, error: &std::io::Error) -> String {
+    let advice = if in_use(windows, error) {
+        "Another program, such as a virus scanner or a running Coven session, may be using its files. Wait a moment, then choose Try again."
+    } else {
+        "Choose Try again."
+    };
+    format!("{what} {advice} The system said: {error}")
+}
+
+// Only the managed version directory is eligible for repair. Keep any
+// displaced directory outside temporary staging, even if recovery fails.
+// Cancelling stops the way forward, never the way back.
+fn activate(
+    ready: &Path,
+    destination: &Path,
+    cancel: &AtomicBool,
+    verify: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let cancelled = || cancel.load(Ordering::SeqCst);
+    let explain = |what: &str, error: std::io::Error| {
+        if error.kind() == std::io::ErrorKind::Interrupted {
+            crate::coven_runtime::RUN_CANCELLED.to_string()
+        } else {
+            move_problem(cfg!(windows), what, &error)
+        }
+    };
+    let back = |from: &Path, to: &Path| move_folder(from, to, || false);
+    let backup = destination.with_file_name(format!(".previous-{}", uuid::Uuid::new_v4()));
+    let displaced = match fs::symlink_metadata(destination) {
+        Ok(info) if info.is_dir() => {
+            move_folder(destination, &backup, cancelled).map_err(|error| {
+                explain(
+                    "Chat couldn't replace its older copy of Coven, so nothing changed.",
+                    error,
+                )
+            })?;
+            true
+        }
+        Ok(_) => {
+            return Err(
+                "The Chat runtime location is not a directory. No files were changed.".into(),
+            )
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(_) => return Err("Cannot inspect the Chat runtime folder.".into()),
+    };
+    let moved = move_folder(ready, destination, cancelled).map_err(|error| {
+        explain(
+            "Chat downloaded Coven but couldn't move it into place.",
+            error,
+        )
+    });
+    let activated = moved.is_ok();
+    let result = moved.and_then(|()| verify());
+    let Err(problem) = result else { return Ok(()) };
+    if activated {
+        back(destination, ready).map_err(|error| {
+            let earlier = if displaced {
+                " Chat's older copy was kept, but isn't in use."
+            } else {
+                ""
+            };
+            format!("{problem} Chat also couldn't take the new copy of Coven out again.{earlier} Choose Try again. The system said: {error}")
+        })?;
+    }
+    if displaced {
+        back(&backup, destination).map_err(|error| {
+            format!("{problem} Chat also couldn't put its older copy of Coven back. Its files were kept, and Try again installs a new copy. The system said: {error}")
+        })?;
+    }
+    Err(problem)
 }
 
 #[cfg(test)]
@@ -336,21 +519,265 @@ mod tests {
     use super::*;
     use std::process::Command;
 
-    #[test]
-    fn an_install_that_leaves_an_older_coven_in_use_says_which() {
-        let shadowed = still_outdated(Some(Path::new("/home/val/.local/lib/node_modules/coven")));
-        assert!(shadowed.contains(COVEN_VERSION), "{shadowed}");
-        assert!(
-            shadowed.contains("/home/val/.local/lib/node_modules/coven"),
-            "{shadowed}"
-        );
-        assert!(still_outdated(None).contains("coven adapter list --json"));
-    }
-
     fn temp(name: &str) -> PathBuf {
         let path = std::env::temp_dir().join(format!("opencoven-{name}-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&path).unwrap();
         path
+    }
+
+    #[test]
+    fn repair_restores_previous_directory_on_failed_verification() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let destination = root.join("managed");
+        let ready = root.join("ready");
+        for path in [&destination, &ready] {
+            fs::create_dir_all(path).unwrap();
+        }
+        fs::write(destination.join("old"), "old").unwrap();
+        fs::write(ready.join("new"), "new").unwrap();
+        let go = AtomicBool::new(false);
+        assert!(activate(&ready, &destination, &go, || Err("failed".into())).is_err());
+        assert!(destination.join("old").is_file());
+        assert!(ready.join("new").is_file());
+        activate(&ready, &destination, &go, || Ok(())).unwrap();
+        assert!(destination.join("new").is_file());
+        assert!(fs::read_dir(&root).unwrap().any(|entry| entry
+            .unwrap()
+            .path()
+            .join("old")
+            .is_file()));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn only_old_folders_chat_made_are_cleared() {
+        let root = temp("leftovers");
+        let folder = |name: &str| {
+            let path = root.join(name);
+            fs::create_dir_all(path.join("ready")).unwrap();
+            fs::write(path.join("ready/coven.exe"), "x").unwrap();
+            path
+        };
+        let ours = folder(&format!("{STAGING}{}", uuid::Uuid::new_v4()));
+        let kept = [
+            folder("0.5.3"),
+            folder(&format!(".previous-{}", uuid::Uuid::new_v4())),
+            folder(".coven-install-"),
+            folder(".coven-install-notes"),
+            folder(&format!("{STAGING}{}", uuid::Uuid::new_v4().simple())),
+            folder(&format!("{STAGING}{}-mine", uuid::Uuid::new_v4())),
+        ];
+        // A file with the right name, and a link to someone's folder.
+        let file = root.join(format!("{STAGING}{}", uuid::Uuid::new_v4()));
+        fs::write(&file, "x").unwrap();
+        let link = root.join(format!("{STAGING}{}", uuid::Uuid::new_v4()));
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&kept[0], &link).unwrap();
+        #[cfg(windows)]
+        assert!(Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .args([&link, &kept[0]])
+            .status()
+            .unwrap()
+            .success());
+
+        // Just made, so a setup may be using it. The same if the clock is behind.
+        let now = SystemTime::now();
+        clear_leftovers(&root, now);
+        clear_leftovers(&root, now + LEFTOVER_AGE - Duration::from_secs(60));
+        clear_leftovers(&root, now - LEFTOVER_AGE * 2);
+        assert!(ours.join("ready/coven.exe").is_file());
+
+        clear_leftovers(&root, now + LEFTOVER_AGE + Duration::from_secs(60));
+        assert!(!ours.exists());
+        for path in &kept {
+            assert!(path.join("ready/coven.exe").is_file(), "{path:?}");
+        }
+        assert!(file.is_file());
+        assert!(fs::symlink_metadata(&link).is_ok());
+        clear_leftovers(&root.join("missing"), now);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_folder_in_use_is_moved_once_windows_lets_go() {
+        let refused = |code| Err(std::io::Error::from_raw_os_error(code));
+        // Let go after two refusals: moved on the third try.
+        for code in [5, 32, 33] {
+            let (mut tries, mut waited) = (0, Duration::ZERO);
+            let moved = move_when_free(
+                true,
+                || {
+                    tries += 1;
+                    if tries < 3 {
+                        refused(code)
+                    } else {
+                        Ok(())
+                    }
+                },
+                |pause| waited += pause,
+                || false,
+            );
+            assert!(moved.is_ok());
+            assert_eq!((tries, waited), (3, MOVE_PAUSE * 2));
+        }
+        // Never let go: gives up at the limit and keeps the system's reason.
+        let mut waited = Duration::ZERO;
+        let error =
+            move_when_free(true, || refused(32), |pause| waited += pause, || false).unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(32));
+        assert_eq!(waited, MOVE_PATIENCE);
+        // Cancel ends the wait at once.
+        let error = move_when_free(true, || refused(32), |_| panic!("waited"), || true);
+        assert_eq!(error.unwrap_err().kind(), std::io::ErrorKind::Interrupted);
+        // Waiting can't help with anything else, or on another system.
+        for (windows, code) in [(true, 2), (true, 112), (false, 5), (false, 32)] {
+            let mut tries = 0;
+            let moved = move_when_free(
+                windows,
+                || {
+                    tries += 1;
+                    refused(code)
+                },
+                |_| panic!("waited for {code}"),
+                || false,
+            );
+            assert_eq!((moved.is_err(), tries), (true, 1));
+        }
+    }
+
+    #[test]
+    fn files_move_together_or_not_at_all() {
+        let root = temp("move-files");
+        let (from, to) = (root.join("ready"), root.join("managed"));
+        fs::create_dir(&from).unwrap();
+        for name in ["coven", "helper"] {
+            fs::write(from.join(name), name).unwrap();
+        }
+        move_files(&from, &to).unwrap();
+        assert!(to.join("coven").is_file() && to.join("helper").is_file());
+        assert!(!from.exists());
+        // Something is already there: nothing moves.
+        fs::create_dir(&from).unwrap();
+        fs::write(from.join("coven"), "newer").unwrap();
+        assert!(move_files(&from, &to).is_err());
+        assert_eq!(fs::read_to_string(from.join("coven")).unwrap(), "newer");
+        assert_eq!(fs::read_to_string(to.join("coven")).unwrap(), "coven");
+        // One item can't move, because a folder can't go inside itself. The
+        // others come back, whoever runs this.
+        let from = root.join("undo");
+        let inner = from.join("inner");
+        fs::create_dir_all(&inner).unwrap();
+        for n in 0..8 {
+            fs::write(from.join(format!("file{n}")), "kept").unwrap();
+        }
+        assert!(move_files(&from, &inner.join("to")).is_err());
+        assert!((0..8).all(|n| from.join(format!("file{n}")).is_file()));
+        assert!(!inner.join("to").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_failed_move_blames_another_program_only_when_one_may_be_there() {
+        for (windows, code, other_program) in [
+            (true, 5, true),
+            (true, 32, true),
+            (true, 112, false),
+            (false, 13, false),
+        ] {
+            let error = std::io::Error::from_raw_os_error(code);
+            let words = move_problem(windows, "It didn't move.", &error);
+            assert!(words.starts_with("It didn't move. "), "{words}");
+            assert!(words.contains("hoose Try again."), "{words}");
+            assert!(
+                words.ends_with(&format!("The system said: {error}")),
+                "{words}"
+            );
+            assert_eq!(words.contains("virus scanner"), other_program, "{words}");
+        }
+    }
+
+    // The case from #1121: another program has a file open as Chat moves the
+    // folder it is in. windows-project-metadata.yml runs this one.
+    #[cfg(windows)]
+    #[test]
+    fn windows_setup_waits_for_a_program_using_the_files() {
+        let root = temp("held-open");
+        let (ready, destination) = (root.join("ready"), root.join("managed"));
+        let write = |folder: &Path, words: &str| {
+            fs::create_dir_all(folder).unwrap();
+            fs::write(folder.join("coven.exe"), words).unwrap();
+        };
+        let installed = || fs::read_to_string(destination.join("coven.exe")).unwrap();
+        // A program that lets nobody move the file it has open.
+        let hold = |folder: &Path| {
+            use std::os::windows::fs::OpenOptionsExt;
+            fs::OpenOptions::new()
+                .read(true)
+                .share_mode(1) // FILE_SHARE_READ
+                .open(folder.join("coven.exe"))
+                .unwrap()
+        };
+        let go = AtomicBool::new(false);
+        // One that does allow it, as happens on ARM computers: the folder
+        // can't move but the file can, so there's nothing to wait for.
+        write(&ready, "first");
+        let open = File::open(ready.join("coven.exe")).unwrap();
+        let blocked = fs::rename(&ready, root.join("elsewhere")).unwrap_err();
+        assert!(
+            in_use(true, &blocked),
+            "an open file no longer blocks the move: {blocked}"
+        );
+        activate(&ready, &destination, &AtomicBool::new(true), || Ok(())).unwrap();
+        drop(open);
+        assert_eq!(installed(), "first");
+        assert!(!ready.exists());
+
+        // The new copy fails its check while that program still has it open:
+        // it goes back out and the earlier one returns, without waiting.
+        write(&ready, "bad");
+        let open = File::open(ready.join("coven.exe")).unwrap();
+        let started = std::time::Instant::now();
+        let error = activate(&ready, &destination, &go, || Err("It failed.".into())).unwrap_err();
+        assert!(started.elapsed() < MOVE_PATIENCE);
+        drop(open);
+        assert_eq!(error, "It failed.");
+        assert_eq!(installed(), "first");
+        assert_eq!(fs::read_to_string(ready.join("coven.exe")).unwrap(), "bad");
+
+        write(&ready, "new");
+        write(&destination, "old");
+        let held = hold(&ready);
+        let reader = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(700));
+            drop(held);
+        });
+        activate(&ready, &destination, &go, || Ok(())).unwrap();
+        reader.join().unwrap();
+        assert_eq!(installed(), "new");
+
+        // Held for longer than Chat waits, in the new copy and then in the old
+        // one: the previous copy stays in use, and the reason is passed on.
+        write(&ready, "newer");
+        for folder in [&ready, &destination] {
+            let held = hold(folder);
+            let error = activate(&ready, &destination, &go, || Ok(())).unwrap_err();
+            drop(held);
+            assert!(error.contains("choose Try again"), "{error}");
+            assert!(error.contains("os error"), "{error}");
+            assert_eq!(installed(), "new");
+            assert!(ready.join("coven.exe").is_file());
+        }
+
+        // Cancelled during the wait: stops at once and puts the old copy back.
+        let held = hold(&ready);
+        let started = std::time::Instant::now();
+        let error = activate(&ready, &destination, &AtomicBool::new(true), || Ok(())).unwrap_err();
+        drop(held);
+        assert_eq!(error, crate::coven_runtime::RUN_CANCELLED);
+        assert!(started.elapsed() < MOVE_PATIENCE);
+        assert_eq!(installed(), "new");
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -382,12 +809,15 @@ mod tests {
         let home = Path::new("/home/val");
         assert_eq!(
             install_dir(false, home, None).unwrap(),
-            home.join(".local").join("bin")
+            home.join(".local/share/opencoven-chat/runtime")
+                .join(COVEN_VERSION)
         );
         let local = Path::new("/c/Users/val/AppData/Local");
         assert_eq!(
             install_dir(true, home, Some(local)).unwrap(),
-            local.join("Programs").join("OpenCoven").join("Coven")
+            local
+                .join("Programs/OpenCoven/Chat/runtime")
+                .join(COVEN_VERSION)
         );
         assert!(install_dir(true, home, None).is_err());
     }

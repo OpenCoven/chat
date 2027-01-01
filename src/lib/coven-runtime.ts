@@ -2,8 +2,10 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { canUseTauriCommands, type InvokeCommand } from './desktop-host';
 
 /** The next install step when Coven is not ready: the CLI itself, or its engine. */
-export type CovenSetupStep = 'install-cli' | 'install-engine';
+/** `check-again`: Coven didn't answer in time, so there is nothing to install. */
+export type CovenSetupStep = 'install-cli' | 'install-engine' | 'check-again';
 export type CovenStatus = {
+  workspace?: { familiars: CovenFamiliar[]; sessions: CovenSessionHead[] };
   available: boolean;
   version?: string;
   error?: string;
@@ -19,6 +21,8 @@ export type CovenFamiliar = {
   description?: string;
   emoji?: string;
   workspace?: string;
+  order?: string;
+  pronouns?: string;
   avatarUrl?: string;
   projectAccess?: readonly CovenProjectAccess[];
   /** The host could not read the project registry or grants; access is unknown. */
@@ -31,6 +35,7 @@ export type CovenProjectAccess = {
 };
 export type CovenSession = {
   archived?: boolean;
+  cliArchived?: boolean;
   id: string;
   title: string;
   harness: string;
@@ -48,6 +53,7 @@ export type CovenSessionHead =
       familiarId: string;
       title: string;
       archived: boolean;
+      cliArchived?: never;
       harness?: never;
     };
 export type CovenRunEvent = { type: string; [key: string]: unknown };
@@ -55,6 +61,8 @@ export type CovenSessionRead = {
   session: CovenSession;
   events: CovenRunEvent[];
   hasMore?: boolean;
+  /** When returned by `tailOnly: true`, the verified parent session these events append to. */
+  appendedTo?: string;
 };
 export type CovenSendInput = {
   recoveryId?: string;
@@ -62,7 +70,7 @@ export type CovenSendInput = {
   prompt: string;
   sessionId?: string;
   familiarId?: string;
-  harness?: 'coven-code' | 'codex' | 'claude';
+  harness?: 'coven-code' | 'codex' | 'claude' | 'agy';
   /** `coven run --model`; omit to leave the harness on its own default. */
   model?: string;
   /** `coven run --think`: ask for deeper reasoning. Not for Codex. */
@@ -72,7 +80,38 @@ export type CovenSendInput = {
   /** Positive finite model rounds; Coven Code only. Native default is 50. */
   maxTurns?: number;
   attachments?: readonly { name: string; bytes: readonly number[] }[];
+  /** Hands work from another familiar's chat (#782); the host checks both ids. */
+  handoff?: { fromFamiliarId: string; fromSessionId?: string };
 };
+/** How a handoff stands, as the host recorded it (`chat_handoffs.rs`). */
+export type CovenHandoffStatus =
+  | 'working'
+  | 'finished'
+  | 'unfinished'
+  | 'stopped'
+  | 'failed'
+  | 'interrupted'
+  | 'gone';
+export type CovenHandoff = {
+  runId: string;
+  fromFamiliarId: string;
+  fromSessionId: string | null;
+  toFamiliarId: string;
+  toSessionId: string | null;
+  startedMs: number;
+  status: CovenHandoffStatus;
+  /** The receiver's saved turn, when Chat still has it and it isn't too large. */
+  events?: CovenRunEvent[];
+  tooLarge?: boolean;
+  unreadable?: boolean;
+  missing?: boolean;
+};
+
+export class DamagedHandoffs extends Error {
+  constructor(readonly token: string) {
+    super('The handoff list may be damaged or from a newer version of Chat.');
+  }
+}
 export type CovenRunResult = { runId: string; sessionId?: string; events: CovenRunEvent[] };
 /** A familiar's open request for write access, as the host recorded it. */
 export type CovenApproval = {
@@ -107,11 +146,16 @@ export type PermissionLogEntry = {
 };
 export type ChatLifecycle = 'active' | 'archived' | 'deleted';
 export interface CovenRuntime {
-  status(): Promise<CovenStatus>;
+  status(options?: { workspace: true }): Promise<CovenStatus>;
   listFamiliars(): Promise<CovenFamiliar[]>;
   listSessions(): Promise<CovenSessionHead[]>;
   /** Depth 2-4 re-reads the chat with that many times the usual history budget. */
-  readSession(id: string, depth?: number): Promise<CovenSessionRead>;
+  readSession(
+    id: string,
+    depth?: number,
+    parent?: string,
+    options?: { tailOnly?: boolean },
+  ): Promise<CovenSessionRead>;
   send(input: CovenSendInput, onEvent?: (event: CovenRunEvent) => void): Promise<CovenRunResult>;
   readAttachment(familiarId: string, source: string, index: number): Promise<string>;
   cancel(runId: string): Promise<void>;
@@ -120,6 +164,8 @@ export interface CovenRuntime {
   allow(input: CovenAllowInput, onEvent?: (event: CovenRunEvent) => void): Promise<CovenRunResult>;
   decline(approvalId: string): Promise<void>;
   permissionLog(): Promise<PermissionLogEntry[]>;
+  /** Handoffs this familiar sent or received, newest first. */
+  listHandoffs(familiarId: string, resetUnreadable?: string): Promise<CovenHandoff[]>;
   changeChatLifecycle(id: string, lifecycle: ChatLifecycle): Promise<void>;
 }
 
@@ -131,10 +177,51 @@ function session(value: unknown): value is CovenSession {
   return (
     record(value) &&
     value.unavailable === undefined &&
+    (value.cliArchived === undefined || typeof value.cliArchived === 'boolean') &&
     (value.archived === undefined || typeof value.archived === 'boolean') &&
     ['id', 'title', 'harness', 'status', 'updatedAt', 'projectRoot'].every(
       (key) => typeof value[key] === 'string',
     )
+  );
+}
+const HANDOFF_STATUSES: readonly string[] = [
+  'working',
+  'finished',
+  'unfinished',
+  'stopped',
+  'failed',
+  'interrupted',
+  'gone',
+];
+function optionalId(value: unknown): boolean {
+  return value === null || (typeof value === 'string' && value.length > 0);
+}
+// The host writes unsigned milliseconds. Keep them in Date's range so
+// rendering a history row with toISOString() cannot throw a RangeError.
+function nativeTimestamp(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= 8_640_000_000_000_000
+  );
+}
+
+function handoff(value: unknown): value is CovenHandoff {
+  return (
+    record(value) &&
+    ['runId', 'fromFamiliarId', 'toFamiliarId'].every(
+      (key) => typeof value[key] === 'string' && (value[key] as string).length > 0,
+    ) &&
+    optionalId(value.fromSessionId) &&
+    optionalId(value.toSessionId) &&
+    nativeTimestamp(value.startedMs) &&
+    typeof value.status === 'string' &&
+    HANDOFF_STATUSES.includes(value.status) &&
+    (value.events === undefined || events(value.events)) &&
+    (value.tooLarge === undefined || value.tooLarge === true) &&
+    (value.missing === undefined || value.missing === true) &&
+    (value.unreadable === undefined || value.unreadable === true)
   );
 }
 function sessionHead(value: unknown): value is CovenSessionHead {
@@ -160,15 +247,30 @@ function optionalText(value: unknown, limit = 4096): boolean {
 function oneOf<const T extends readonly string[]>(value: unknown, allowed: T): boolean {
   return value === undefined || (typeof value === 'string' && allowed.includes(value));
 }
+function familiarList(v: unknown): v is CovenFamiliar[] {
+  return Array.isArray(v) && v.every(familiar);
+}
+function sessionList(v: unknown): v is CovenSessionHead[] {
+  return (
+    Array.isArray(v) &&
+    v.every(sessionHead) &&
+    new Set(v.map((item) => item.familiarId)).size === v.length
+  );
+}
 function status(value: unknown): value is CovenStatus {
   return (
     record(value) &&
     typeof value.available === 'boolean' &&
+    (value.workspace === undefined ||
+      (value.available &&
+        record(value.workspace) &&
+        familiarList(value.workspace.familiars) &&
+        sessionList(value.workspace.sessions))) &&
     optionalText(value.version, 256) &&
     optionalText(value.error, 2048) &&
     oneOf(value.sdkHealth, ['ok', 'unavailable']) &&
     oneOf(value.transport, ['cli']) &&
-    oneOf(value.setup, ['install-cli', 'install-engine'])
+    oneOf(value.setup, ['install-cli', 'install-engine', 'check-again'])
   );
 }
 function familiar(value: unknown): value is CovenFamiliar {
@@ -196,6 +298,8 @@ function familiar(value: unknown): value is CovenFamiliar {
             (project.access === 'read' || project.access === 'write'),
         ))) &&
     (value.projectAccessUnavailable === undefined || value.projectAccessUnavailable === true) &&
+    optionalText(value.order) &&
+    optionalText(value.pronouns) &&
     (value.avatarUrl === undefined ||
       (typeof value.avatarUrl === 'string' &&
         value.avatarUrl.length <= 256 * 1024 &&
@@ -210,15 +314,16 @@ function approval(value: unknown): value is CovenApproval {
     typeof value.summary === 'string' &&
     value.summary.length <= 1024 &&
     optionalText(value.reason) &&
-    typeof value.requestedAt === 'number' &&
-    typeof value.expiresAt === 'number'
+    nativeTimestamp(value.requestedAt) &&
+    nativeTimestamp(value.expiresAt) &&
+    value.expiresAt > value.requestedAt
   );
 }
 const LOG_EVENTS = ['requested', 'allowed', 'declined', 'superseded', 'action', 'finished'];
 function logEntry(value: unknown): value is PermissionLogEntry {
   return (
     record(value) &&
-    typeof value.at === 'number' &&
+    nativeTimestamp(value.at) &&
     typeof value.event === 'string' &&
     LOG_EVENTS.includes(value.event) &&
     typeof value.approvalId === 'string' &&
@@ -276,30 +381,30 @@ export function createCovenRuntime(
       : result;
   }
   return {
-    async status() {
+    async status(options) {
       if (!available()) return { available: false, error: UNAVAILABLE };
-      return checked(await call('coven_runtime_status'), status);
+      return checked(await call('coven_runtime_status', options), status);
     },
     async listFamiliars() {
-      return checked(
-        await call('coven_runtime_familiars'),
-        (v): v is CovenFamiliar[] => Array.isArray(v) && v.every(familiar),
-      );
+      return checked(await call('coven_runtime_familiars'), familiarList);
     },
     async listSessions() {
-      return checked(
-        await call('coven_runtime_sessions'),
-        (v): v is CovenSessionHead[] =>
-          Array.isArray(v) &&
-          v.every(sessionHead) &&
-          new Set(v.map((item) => item.familiarId)).size === v.length,
-      );
+      return checked(await call('coven_runtime_sessions'), sessionList);
     },
-    async readSession(id, depth = 1) {
+    async readSession(id, depth = 1, parent, options) {
       return checked(
-        await call('coven_runtime_read', depth > 1 ? { id, depth } : { id }),
+        await call('coven_runtime_read', {
+          id,
+          ...(depth > 1 ? { depth } : {}),
+          ...(parent !== undefined ? { parent } : {}),
+          ...(options?.tailOnly ? { tailOnly: true } : {}),
+        }),
         (v): v is CovenSessionRead =>
-          record(v) && session(v.session) && v.session.id === id && events(v.events),
+          record(v) &&
+          session(v.session) &&
+          v.session.id === id &&
+          events(v.events) &&
+          (v.appendedTo === undefined || typeof v.appendedTo === 'string'),
       );
     },
     async readAttachment(familiarId, source, index) {
@@ -331,6 +436,35 @@ export function createCovenRuntime(
         await call('coven_runtime_permission_log'),
         (v): v is PermissionLogEntry[] => Array.isArray(v) && v.every(logEntry),
       );
+    },
+    async listHandoffs(familiarId, resetUnreadable) {
+      const response = await call('coven_runtime_handoffs', {
+        familiarId,
+        ...(resetUnreadable ? { resetUnreadable } : {}),
+      });
+      if (
+        record(response) &&
+        typeof response.resetToken === 'string' &&
+        /^[a-f0-9]{64}$/.test(response.resetToken)
+      ) {
+        throw new DamagedHandoffs(response.resetToken);
+      }
+      if (resetUnreadable) {
+        checked(
+          response,
+          (v): v is { backup: string } =>
+            record(v) &&
+            typeof v.backup === 'string' &&
+            /^chat-handoffs-[a-f0-9-]+\.bak$/.test(v.backup),
+        );
+        return [];
+      }
+      const result = checked(
+        response,
+        (v): v is { handoffs: CovenHandoff[] } =>
+          record(v) && Array.isArray(v.handoffs) && v.handoffs.every(handoff),
+      );
+      return result.handoffs;
     },
     async changeChatLifecycle(id, lifecycle) {
       const result = await call('coven_runtime_chat_lifecycle', { id, lifecycle });

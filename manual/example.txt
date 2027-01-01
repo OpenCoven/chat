@@ -1,0 +1,4 @@
+it('wraps individual long lines', () => {
+  expect(rowsFor(['a'.repeat(60), 'b'.repeat(60)].join('\n'), 2, 8)).toBe(2);
+  expect(rowsFor(['a'.repeat(91), 'b'].join('\n'), 2, 8)).toBe(3);
+});

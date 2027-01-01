@@ -1,5 +1,6 @@
 import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref, useId } from 'react';
 
+import { RowButton } from '../design/familiars-ui';
 import { Icon } from '../design/minimal-icons';
 import { AttachmentChip, type AttachmentState } from './attachment-chip';
 import { Button } from './button';
@@ -71,7 +72,11 @@ export type ComposerProps = Readonly<{
   onSend?: () => void;
   allowAttachmentOnly?: boolean;
   running?: boolean;
+  /** Let the reader edit while submission is temporarily unavailable. */
+  sendBlocked?: 'checking' | 'files' | undefined;
   onStop?: () => void;
+  /** Stop was asked for. The control waits; the draft stays editable. */
+  stopping?: boolean;
   density?: Density;
   className?: string;
   /** Who the draft is addressed to; shown as the field's label. */
@@ -82,6 +87,8 @@ export type ComposerProps = Readonly<{
   /** Runs before the composer's own key handling; call `preventDefault` to claim a key. */
   onKeyDown?: (event: ReactKeyboardEvent<HTMLTextAreaElement>) => void;
   onAttach?: () => void;
+  /** Files can't be added right now. The control keeps its place, greyed out. */
+  attachDisabled?: boolean;
   attachmentIcon?: 'paperclip' | 'plus';
   /** Opens the host's inline command menu (the same list the caret offers). */
   onOpenCommands?: () => void;
@@ -120,7 +127,9 @@ export function Composer({
   onSend,
   allowAttachmentOnly = false,
   running = false,
+  sendBlocked,
   onStop,
+  stopping = false,
   density = 'default',
   className,
   label = 'Message',
@@ -129,6 +138,7 @@ export function Composer({
   textareaProps,
   onKeyDown,
   onAttach,
+  attachDisabled = false,
   attachmentIcon = 'paperclip',
   onOpenCommands,
   commands,
@@ -146,25 +156,29 @@ export function Composer({
 }: ComposerProps) {
   const id = useId();
   const fieldId = `composer-${id}`;
-  const ready = value.trim().length > 0 || (allowAttachmentOnly && attachments.length > 0);
+  const ready =
+    !sendBlocked && (value.trim().length > 0 || (allowAttachmentOnly && attachments.length > 0));
 
   function handleKeyDown(event: ReactKeyboardEvent<HTMLTextAreaElement>) {
+    if (disabled) return;
     onKeyDown?.(event);
     if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) {
       return;
     }
     if (event.key === 'Escape' && stopOnEscape && running && onStop) {
+      if (event.altKey || event.shiftKey || event.metaKey || event.ctrlKey) return;
       event.preventDefault();
       // A held key that closed something else isn't a request to stop.
-      if (!event.repeat) onStop();
+      if (!event.repeat && !stopping) onStop();
       return;
     }
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
       event.preventDefault();
       if (running) {
         return;
       }
-      if (ready) {
+      // A held key that started on another control isn't a request to send.
+      if (ready && !event.repeat) {
         onSend?.();
       }
     }
@@ -233,7 +247,7 @@ export function Composer({
               size="icon"
               aria-label="Attach file"
               title="Attach"
-              disabled={disabled}
+              disabled={disabled || attachDisabled}
               onClick={onAttach}
             >
               <Icon name={attachmentIcon} size={15} />
@@ -257,8 +271,7 @@ export function Composer({
         </div>
         <span className="oc-composer-spacer" />
         {warning ? (
-          <button
-            type="button"
+          <RowButton
             className="oc-composer-warning"
             title={warning.title}
             disabled={disabled}
@@ -266,7 +279,7 @@ export function Composer({
           >
             <span className="oc-composer-warning-dot" aria-hidden="true" />
             {warning.label}
-          </button>
+          </RowButton>
         ) : null}
         <div className="oc-composer-footer">
           <span className="oc-composer-hint">
@@ -275,13 +288,18 @@ export function Composer({
           <SendControl
             running={running}
             density={density}
-            disabled={disabled || (!running && !ready)}
+            disabled={disabled || (running ? stopping : !ready)}
             onSend={onSend}
             onStop={onStop}
             options={commands}
             onSelectOption={onSelectCommand}
             iconOnly={sendIcon}
-            stopShortcut={stopOnEscape && onStop ? ESCAPE_SHORTCUT : undefined}
+            sendLabel={
+              sendBlocked === 'checking' ? 'Send unavailable while checking saved chat' : undefined
+            }
+            stopShortcut={
+              stopOnEscape && !disabled && !stopping && onStop ? ESCAPE_SHORTCUT : undefined
+            }
           />
         </div>
       </div>

@@ -33,6 +33,11 @@ OpenCoven Chat does not persist authenticated conversation bodies in IndexedDB, 
   account. **Delete chat** removes every transcript the chat is made of.
   Chats deleted in v0.0.5 or earlier left the transcripts of their earlier
   messages behind; Chat removes those once per launch.
+- **Handoff records.** `chat-handoffs-v1.json` lists the handoffs Chat sent
+  between familiars (#782): which familiars and chats each one linked, when it
+  started and how it ended. It holds no brief or reply text; those stay in the
+  transcripts. On macOS and Linux only your user account can read it. It keeps
+  the newest 200 handoffs. After explicit confirmation, Chat moves a damaged list to a private `chat-handoffs-<uuid>.bak` beside the original. This preserves the original file and its permissions. Chat never reads the backup as active history.
 - **Attachments.** Files you attach, and the message sent with them, are kept
   in `coven-attachments/`, up to 64 MiB in total. On macOS and Linux only your
   user account can read them. **Delete chat** removes the attachments of the
@@ -51,21 +56,18 @@ OpenCoven Chat does not persist authenticated conversation bodies in IndexedDB, 
   mission's id, the familiar it was sent to and that familiar's revision, and the
   Coven owner that accepted it. It keeps no title, prompt, project path or
   result; Chat reads those from Coven. On macOS and Linux only your user account
-  can read it. Removing a finished mission removes its record.
+  can read it. Removing a finished mission removes its record. The files and
+  folders a mission may read are not in that record either. To let you choose
+  them, Chat lists names, never contents, and only inside the familiar's own
+  projects. It leaves out links, `.git` and `.env` files.
 
 Familiar chats run with the desktop user's filesystem and command permissions. Chat uses the same policy for messages sent from the window and from a paired iPhone. Pairing links allow their holders to read conversations and start these runs. **Forget paired phones** rotates the credentials used by all paired phones.
 
-The window can't reach the operating system keyring. Only the Cave adapter and the
-installation-identity commands use it, and the window can call neither
-(`src-tauri/capabilities/default.json`). Reports showing that conversation data reaches browser
-storage, or that these files are readable by other user accounts, are in scope.
+The window has no general keyring API. Installation and Cave credentials remain inaccessible to the window. Native Screen commands keep WorkOS tokens in the OS credential store under the configured client and gateway origin. The window receives account information and machine handles. Only the native host can request and redeem cloud grants. The gateway independently verifies the subscriber and desktop on connection, renewal and periodic rechecks.
 
-The window can ask the host to open a web address only through the link review's **Open**
-(`open_reviewed_link`). The host checks the address again: it must be an `http` or `https` address
-that names a site, at most 8,192 bytes of printable ASCII, with no sign-in name. The host then passes
-it, as one argument and never through a shell, to the system's URL handler. Reports of an address
-that reaches anything other than the default browser, or of a link that opens without the review,
-are in scope.
+Saving a Mac sign-in requires a selected device, an open matching native relay and a system confirmation. Records bind the tailnet, local node and remote node. An index of saved labels and opaque handles supports removal without contacting the Mac. To use a saved sign-in the host asks for explicit approval, rechecks the active peer and socket endpoints and returns the credentials to the viewer for the Apple Remote Desktop challenge. Like typed credentials, the answer is visible to the webview during authentication. Chat clears noVNC’s answer fields after authentication or teardown. JavaScript strings cannot be reliably erased from memory. A compromised renderer during this exchange is a security concern.
+
+The host rechecks reviewed Markdown links before passing a single printable HTTP(S) URL of up to 8,192 bytes with a host and no user information to the system browser. Native Screen account actions also open fixed WorkOS authorization and logout endpoints and the configured hosted account page. A user-supplied WebSocket bridge gets no automatic credentials, cloud headers or keyring access. Credential disclosure, unexpected browser launches, private addresses in diagnostics or conversation data in browser storage are in scope.
 
 ## Reporting a vulnerability
 
@@ -106,16 +108,22 @@ Then, in the folder that holds the installer and `SHA256SUMS`, run:
 shasum -a 256 -c --ignore-missing SHA256SUMS
 ```
 
-On Windows, run `Get-FileHash -Algorithm SHA256 <installer>` in PowerShell and
-compare the hash with that file's line in `SHA256SUMS`.
+On Windows, check both the checksum and the Authenticode signature. The [v0.1.8 release](https://github.com/OpenCoven/chat/releases/tag/v0.1.8) includes signed and timestamped `.exe` and `.msi` installers. Windows installers through v0.1.3 were unsigned. Check the release notes for your version.
+
+In PowerShell, set `$installer` to the exact filename you downloaded. This example checks the v0.1.8 setup wizard.
+
+```powershell
+$installer = '.\Coven.Chat_0.1.8_x64-setup.exe'
+Get-FileHash -Algorithm SHA256 -LiteralPath $installer
+Get-AuthenticodeSignature -LiteralPath $installer | Format-List Status, SignerCertificate, TimeStamperCertificate
+```
+
+Compare the hash with the matching line in `SHA256SUMS`. For a signed release, look for `Valid` and check the publisher and timestamp certificate. If the signature is missing or invalid, the publisher is unfamiliar, or Windows warns you about the installer, stop and verify the download before proceeding.
 
 - **macOS:** the app and disk images are signed and notarized.
-- **Windows:** the `.msi` and `.exe` installers are not code-signed yet, so
-  Windows SmartScreen shows **Windows protected your PC** the first time one
-  runs. Check the hash first, then choose **More info** and **Run anyway**.
 - **Linux:** the `.AppImage` and `.deb` are not signed.
 
-On Windows and Linux, the matching `SHA256SUMS` line is your integrity check.
+On Linux, check the download against its line in `SHA256SUMS`.
 
 > **Warning:** Treat a macOS build that isn't signed and notarized, or any download whose hash
 > doesn't match its `SHA256SUMS` line, as untrusted.

@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type PointerEvent, useId, useRef } from 'react';
+import { type KeyboardEvent, type PointerEvent, useId, useLayoutEffect, useRef } from 'react';
 import {
   INSPECTOR_MAX_WIDTH,
   INSPECTOR_MIN_WIDTH,
@@ -7,7 +7,13 @@ import {
   settleInspectorWidth,
 } from './inspector-width';
 
-type Drag = Readonly<{ pointerId: number; startX: number; startWidth: number; width: number }>;
+type Drag = Readonly<{
+  pointerId: number;
+  startX: number;
+  startWidth: number;
+  width: number;
+  direction: 'ltr' | 'rtl';
+}>;
 
 const KEYS = 'Arrow keys resize it, Home and End reach the limits.';
 
@@ -40,13 +46,23 @@ export function InspectorResizer({
   width: number;
   /** How wide it may be in this window. */
   room: number;
-  direction: 'ltr' | 'rtl';
+  direction: 'ltr' | 'rtl' | (() => 'ltr' | 'rtl');
   /** A width to show while a drag is under way, or null when it ends. */
   onPreview: (width: number | null) => void;
   /** A width to keep as the preference. */
   onCommit: (width: number) => void;
 }>) {
   const drag = useRef<Drag | null>(null);
+  // If the grid becomes a drawer during capture, there is no handle
+  // left to receive pointerup. Discard the preview in the surviving shell.
+  useLayoutEffect(
+    () => () => {
+      if (!drag.current) return;
+      drag.current = null;
+      onPreview(null);
+    },
+    [onPreview],
+  );
   const describedBy = useId();
   const speaksValue = readerSpeaksSeparatorValue();
   const widest = settleInspectorWidth(INSPECTOR_MAX_WIDTH, room);
@@ -62,13 +78,15 @@ export function InspectorResizer({
     )
       node.releasePointerCapture(event.pointerId);
     onPreview(null);
-    onCommit(current.width);
+    if (current.width !== current.startWidth) onCommit(current.width);
   };
+
+  const resolveDirection = () => (typeof direction === 'function' ? direction() : direction);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     // A dialog takes its own keys; the rail behind it stays put.
     if (document.querySelector('dialog[open]')) return;
-    const next = keyboardInspectorWidth(event.key, width, room, direction);
+    const next = keyboardInspectorWidth(event.key, width, room, resolveDirection());
     if (next === null) return;
     event.preventDefault();
     if (next !== width) onCommit(next);
@@ -106,27 +124,29 @@ export function InspectorResizer({
             startX: event.clientX,
             startWidth: width,
             width,
+            direction: resolveDirection(),
           };
           onPreview(width);
         }}
         onPointerMove={(event) => {
           const current = drag.current;
           if (!current || current.pointerId !== event.pointerId) return;
-          const travel = (current.startX - event.clientX) * (direction === 'rtl' ? -1 : 1);
+          const travel = (current.startX - event.clientX) * (current.direction === 'rtl' ? -1 : 1);
           const next = preferredInspectorWidth(current.startWidth + travel);
           drag.current = { ...current, width: next };
           onPreview(next);
         }}
         onPointerUp={finish}
         onPointerCancel={finish}
-        onLostPointerCapture={() => {
+        onLostPointerCapture={(event) => {
           // Capture can go without an up or cancel (a modal took the window,
           // say): whatever pointer held it, the drag ends where it was.
           const current = drag.current;
-          if (!current) return;
+          if (!current || (event.pointerId != null && event.pointerId !== current.pointerId))
+            return;
           drag.current = null;
           onPreview(null);
-          onCommit(current.width);
+          if (current.width !== current.startWidth) onCommit(current.width);
         }}
       />
       {/* WebKitGTK needs a rendered target to expose the relation when Orca first focuses the edge. */}

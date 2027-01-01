@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Setup, SetupReport } from '../lib/setup';
 import { Onboarding } from './onboarding';
@@ -21,6 +21,14 @@ function report(overrides: Partial<SetupReport> = {}): SetupReport {
     familiar: { ok: true, count: 2 },
     ...overrides,
   };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
 }
 
 function setupReturning(...results: (SetupReport | null | Error)[]): Setup & { calls: number } {
@@ -81,18 +89,23 @@ describe('first-run setup', () => {
     expect(screen.queryByText('The chat')).not.toBeInTheDocument();
     expect(within(step('Coven')).getByText('npm install -g @opencoven/cli')).toBeInTheDocument();
     expect(within(step('Coven engine')).getByText('Install Coven first.')).toBeInTheDocument();
-    expect(within(step('Model sign-in')).getByText(CURL)).toBeInTheDocument();
-    expect(within(step('Model sign-in')).getByText('Then choose Check again.')).toBeInTheDocument();
+    // Not its turn: installing Claude Code now could be for nothing if ChatGPT is the account.
+    expect(within(step('Model sign-in')).queryByText(CURL)).not.toBeInTheDocument();
+    expect(
+      within(step('Model sign-in')).getByText(
+        'Sign in with Claude or ChatGPT once the engine is ready.',
+      ),
+    ).toBeInTheDocument();
     // Coven is required: there is no way past this step yet.
     expect(screen.queryByRole('button', { name: 'Continue to Chat' })).not.toBeInTheDocument();
   });
 
   it('puts each setup command in its own paragraph so Linux screen readers get its text (#590)', async () => {
-    await renderWith(
+    const missing = (ready: boolean) =>
       setupReturning(
         report({
-          coven: { ok: false },
-          engine: { ok: false },
+          coven: { ok: ready },
+          engine: { ok: ready },
           signIn: {
             ok: false,
             engine: 'missing',
@@ -102,26 +115,34 @@ describe('first-run setup', () => {
           },
           familiar: { ok: false, count: 0 },
         }),
-      ),
-    );
+      );
     // WebKitGTK gave AT-SPI an inline element laid out as a flex item without
     // its text, so on Linux the command read as an empty section next to Copy
     // command. A paragraph holding only the command keeps its text.
     for (const [title, command] of [
       ['Coven', 'npm install -g @opencoven/cli'],
+      // Shown once its step can be acted on.
       ['Model sign-in', CURL],
     ] as const) {
+      await renderWith(missing(title === 'Model sign-in'));
       const paragraph = within(step(title)).getByText(command).closest('p');
       expect(paragraph, title).not.toBeNull();
       expect(paragraph?.textContent).toBe(command);
       expect(paragraph?.parentElement?.querySelector('button')).toHaveAccessibleName(
         'Copy command',
       );
+      cleanup();
     }
   });
 
   it('names the engine command once Coven is installed', async () => {
     await renderWith(setupReturning(report({ engine: { ok: false } })));
+    const current = screen
+      .getAllByRole('listitem')
+      .filter((item) => item.getAttribute('aria-current') === 'step');
+    expect(current.map((item) => item.querySelector('h2')?.textContent)).toEqual([
+      'Coven engine (needed)',
+    ]);
     expect(within(step('Coven')).getByText('Installed: coven 0.4.9.')).toBeInTheDocument();
     expect(within(step('Coven engine')).getByText('coven engine install')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Continue to Chat' })).not.toBeInTheDocument();
@@ -159,20 +180,96 @@ describe('first-run setup', () => {
     expect(screen.getByText('The chat')).toBeInTheDocument();
   });
 
+  it('keeps an unknown database out of the installer and conversation', async () => {
+    const databaseProblem = 'Keep your data in place. Support code WARD_SCHEMA_UNKNOWN.';
+    await renderWith(
+      setupReturning(report({ coven: { ok: false, databaseProblem }, engine: { ok: false } })),
+    );
+    expect(step('Coven')).toHaveTextContent(databaseProblem);
+    expect(screen.queryByText(/Install Coven first/)).toBeNull();
+    expect(screen.queryByRole('heading', { name: /Model sign-in/ })).toBeNull();
+    expect(screen.queryByRole('heading', { name: /A familiar/ })).toBeNull();
+    expect(
+      screen.queryByRole('button', {
+        name: /Install Coven|Update Coven|Continue to Chat|Create familiar/,
+      }),
+    ).toBeNull();
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeEnabled();
+  });
+
+  it('holds setup without offering to reinstall over an incompatible daemon', async () => {
+    await renderWith(
+      setupReturning(
+        report({
+          coven: { ok: false, daemonProblem: 'Finish active sessions first.' },
+          engine: { ok: false },
+        }),
+      ),
+    );
+    expect(step('Coven')).toHaveTextContent('Finish active sessions first.');
+    expect(screen.queryByText(/Install Coven first/)).toBeNull();
+    expect(screen.queryByRole('heading', { name: /Model sign-in/ })).toBeNull();
+    expect(screen.queryByRole('heading', { name: /A familiar/ })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: /Install Coven|Update Coven|Continue to Chat/ }),
+    ).toBeNull();
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeEnabled();
+  });
+
+  it('asks to check again when Coven is slow, and keeps repairing it as a last resort (#1141)', async () => {
+    const slow = report({
+      coven: { ok: false, installed: true, slow: true, required: '0.5.3', path: '/bin/coven' },
+      engine: { ok: false },
+    });
+    const run = vi.fn(async () => {});
+    await renderWith({ ...setupReturning(slow, report()), run });
+    const coven = step('Coven');
+    expect(coven).toHaveTextContent("Coven didn't answer in time.");
+    expect(coven).not.toHaveTextContent('Chat could not verify the installed Coven');
+    expect(screen.queryByText(/(Install|Update) Coven first/)).toBeNull();
+    expect(screen.queryByRole('heading', { name: /Model sign-in/ })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: /Install Coven|Update Coven|Continue to Chat/ }),
+    ).toBeNull();
+    fireEvent.click(within(coven).getByText('If this keeps happening'));
+    expect(within(coven).getByRole('button', { name: 'Repair Coven' })).toBeEnabled();
+    expect(run).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    });
+    expect(screen.getByText('The chat')).toBeInTheDocument();
+  });
+
+  it('keeps showing why an update failed when Coven is then slow (#1141)', async () => {
+    const coven = { ok: false, installed: true, required: '0.5.3' };
+    const run = vi.fn(async () => {
+      throw new Error('Coven could not be downloaded.');
+    });
+    await renderWith({
+      ...setupReturning(report({ coven }), report({ coven: { ...coven, slow: true } })),
+      run,
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Update Coven' }));
+    });
+    if (!screen.queryByText(/didn't answer in time/))
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+      });
+    expect(step('Coven')).toHaveTextContent("Coven didn't answer in time.");
+    expect(screen.getByText('Coven could not be downloaded.')).toBeVisible();
+  });
+
   it('updates a Coven too old for run budgets, as Chat v0.1.3 left it, and holds the chat back until then', async () => {
     const outdated = report({
-      coven: { ok: false, installed: true, version: 'coven v0.4.10', required: '0.5.2' },
+      coven: { ok: false, installed: true, version: 'coven v0.4.10', required: '0.5.3' },
     });
     const run = vi.fn(async () => {});
     const setup = { ...setupReturning(outdated, report()), run };
     await renderWith(setup);
     const coven = step('Coven');
-    expect(coven).toHaveTextContent(
-      'This computer has coven v0.4.10. Chat needs Coven 0.5.2 or newer.',
-    );
-    expect(coven).toHaveTextContent(
-      'Update Coven to use model-round allowances and send another message after Stop',
-    );
+    expect(coven).toHaveTextContent('This computer has coven v0.4.10. Chat supports Coven 0.5.3.');
+    expect(coven).toHaveTextContent('Chat can install or repair its own copy');
     expect(within(coven).queryByRole('button', { name: 'Install Coven' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Continue to Chat' })).toBeNull();
     expect(screen.queryByText('The chat')).not.toBeInTheDocument();
@@ -183,13 +280,55 @@ describe('first-run setup', () => {
     expect(screen.getByText('The chat')).toBeInTheDocument();
   });
 
-  it("names an older Coven that Chat's install would not replace, and offers no install", async () => {
+  it('keeps the automatic Coven-to-engine handoff busy until the engine runs', async () => {
+    const checked = deferred<SetupReport>();
+    const engine = deferred<void>();
+    const setup = {
+      check: vi
+        .fn()
+        .mockResolvedValueOnce(
+          report({
+            coven: { ok: false, installed: true, version: '0.4.10', required: '0.5.3' },
+          }),
+        )
+        .mockReturnValueOnce(checked.promise)
+        .mockResolvedValue(report()),
+      run: vi.fn().mockResolvedValueOnce(undefined).mockReturnValueOnce(engine.promise),
+    };
+    await renderWith(setup);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Update Coven' }));
+    });
+    expect(
+      screen.queryByRole('button', { name: /Update Coven|Update the engine|Cancel/ }),
+    ).toBeNull();
+    expect(screen.getByRole('button', { name: 'Checking…' })).toBeDisabled();
+    await act(async () =>
+      checked.resolve(
+        report({
+          engine: { ok: false, installed: true, version: '0.9.0', required: '0.9.4' },
+        }),
+      ),
+    );
+    expect(setup.run.mock.calls.map((call) => call[1])).toEqual([
+      'install_coven',
+      'install_engine',
+    ]);
+    expect(
+      screen.getByRole('progressbar', { name: 'Update the engine progress' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Update the engine' })).toBeNull();
+    await act(async () => engine.resolve());
+    expect(screen.getByText('The chat')).toBeInTheDocument();
+  });
+
+  it('offers a separate managed runtime when a terminal installation is incompatible', async () => {
     const path = '/Users/val/.local/lib/node_modules/@opencoven/cli/bin/coven';
     const run = vi.fn(async () => {});
     await renderWith({
       ...setupReturning(
         report({
-          coven: { ok: false, installed: true, version: 'coven v0.5.0', required: '0.5.2', path },
+          coven: { ok: false, installed: true, version: 'coven v0.5.2', required: '0.5.3', path },
           engine: { ok: false, installed: false },
         }),
       ),
@@ -197,9 +336,11 @@ describe('first-run setup', () => {
     });
     const coven = step('Coven');
     expect(within(coven).getByText(path)).toBeInTheDocument();
-    expect(coven).toHaveTextContent('Update that copy, or remove it, then choose Check again.');
-    // Whatever Chat installed would come after this copy and not be used.
-    expect(within(coven).queryByRole('button', { name: /Install Coven|Update Coven/ })).toBeNull();
+    expect(coven).toHaveTextContent('Chat supports Coven 0.5.3.');
+    expect(coven).toHaveTextContent(
+      'Your terminal installation and conversation history stay in place.',
+    );
+    expect(within(coven).getByRole('button', { name: 'Update Coven' })).toBeInTheDocument();
     expect(step('Coven engine')).toHaveTextContent('Update Coven first.');
   });
 
@@ -303,6 +444,8 @@ describe('first-run setup', () => {
   it('reports a failed check and still lets a person continue', async () => {
     await renderWith(setupReturning(new Error('Local Coven is busy. Retry shortly.')));
     expect(screen.getByRole('alert')).toHaveTextContent('Local Coven is busy. Retry shortly.');
+    // Nothing is listed, so nothing may introduce a list.
+    expect(screen.queryByText(/Here is what it still needs/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Check again' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Continue to Chat' }));
     expect(screen.getByText('The chat')).toBeInTheDocument();
@@ -402,7 +545,7 @@ describe('first-run setup', () => {
   it('stops a running install with Cancel', async () => {
     let reject: (error: Error) => void = () => {};
     const cancel = vi.fn(async () => {
-      reject(new Error('Coven run cancelled.'));
+      reject(new Error('You stopped this run.'));
     });
     const setup: Setup = {
       check: vi.fn(async () => report({ coven: { ok: false }, engine: { ok: false } })),
@@ -455,6 +598,8 @@ describe('first-run setup', () => {
     });
     expect(run).toHaveBeenCalledWith(expect.any(String), 'sign_in_claude', expect.any(Function));
     expect(screen.getByText(/Finish signing in in your browser/)).toBeInTheDocument();
+    // Chat is waiting on the browser and can't measure it, so it draws no bar.
+    expect(screen.queryByRole('progressbar')).toBeNull();
     await act(async () => {
       emit({ type: 'link', url: 'https://claude.ai/oauth/authorize?code=abc' });
     });
@@ -490,7 +635,7 @@ describe('first-run setup', () => {
     expect(
       within(step('Model sign-in')).queryByRole('button', { name: 'Sign in with Claude' }),
     ).not.toBeInTheDocument();
-    expect(within(step('Model sign-in')).getByText(CURL)).toBeInTheDocument();
+    expect(within(step('Model sign-in')).queryByText(CURL)).not.toBeInTheDocument();
   });
 
   it('creates the first familiar by name and opens the chat', async () => {
@@ -527,5 +672,46 @@ describe('first-run setup', () => {
     });
     expect(within(familiar).getByRole('alert')).toHaveTextContent('already have a familiar');
     expect(input).toHaveValue('Astra');
+  });
+
+  it('recognizes Antigravity sign-in and guides signed-out users without consumer-only links', async () => {
+    await renderWith(
+      setupReturning(
+        report({
+          familiar: { ok: false, count: 0 },
+          signIn: {
+            ok: true,
+            engine: 'signed-out',
+            claude: 'missing',
+            chatgpt: 'signed-out',
+            antigravity: 'signed-in',
+            claudeInstaller: CURL,
+          },
+        }),
+      ),
+    );
+    expect(
+      within(step('Model sign-in')).getByText('Signed in with Antigravity.'),
+    ).toBeInTheDocument();
+
+    await renderWith(
+      setupReturning(
+        report({
+          signIn: {
+            ok: false,
+            engine: 'signed-out',
+            claude: 'signed-out',
+            chatgpt: 'signed-out',
+            antigravity: 'signed-out',
+            claudeInstaller: CURL,
+          },
+        }),
+      ),
+    );
+    const signedOutStep = screen.getAllByRole('region', { name: 'Model sign-in' }).at(-1);
+    if (!signedOutStep) throw new Error('Expected signed-out Model sign-in region');
+    expect(within(signedOutStep).getByText('agy login')).toBeInTheDocument();
+    expect(signedOutStep).toHaveTextContent(/Gemini 4 Neon, Gemini 4 Carbon, and Orchestrator/);
+    expect(signedOutStep.textContent).not.toContain('one.google.com');
   });
 });

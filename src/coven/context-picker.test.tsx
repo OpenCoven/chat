@@ -32,15 +32,15 @@ function Harness({ onSend = vi.fn() }: { onSend?: () => void }) {
 }
 
 describe('ContextPicker', () => {
-  it('presents configured familiar portraits and details in the mention picker', () => {
+  it('lists familiars as rows with their portrait, name, ID and details', () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'Add context' }));
     const withPortrait = screen.getByRole('option', { name: 'Astra (work) one' });
     const withoutPortrait = screen.getByRole('option', { name: 'Astra (work) two' });
     expect(withPortrait.querySelector('img')).toHaveAttribute('src', 'data:image/png;base64,YWJj');
-    expect(withPortrait).toHaveAccessibleDescription(
-      'Code reviewer Reviews pull requests. /work/astra',
-    );
+    expect(withPortrait).toHaveAccessibleDescription('Code reviewer Reviews pull requests.');
+    // What tells two familiars of one name apart is on the row itself.
+    expect(withPortrait).toHaveTextContent('one');
     expect(withoutPortrait).toHaveTextContent('A');
     expect(withoutPortrait.querySelector('img')).toBeNull();
     expect(withoutPortrait).not.toHaveTextContent('Reviews pull requests.');
@@ -116,4 +116,65 @@ describe('ContextPicker', () => {
     fireEvent.click(screen.getByRole('option', { name: 'chat /work/chat' }));
     expect(screen.getByRole('textbox')).toHaveValue('Ask this today #{chat} (path: "/work/chat") ');
   });
+});
+
+it('discards the saved range when the composer receives a replacement draft', () => {
+  render(<Harness />);
+  const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+  field.setSelectionRange(4, 8);
+  fireEvent.click(screen.getByRole('button', { name: 'Add context' }));
+  fireEvent.change(field, { target: { value: 'A replacement draft' } });
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  expect(field).toHaveValue('A replacement draft');
+});
+
+it('keeps the chosen identity through reordering and waits for a new choice on removal', () => {
+  const one = { name: 'One', id: 'a' };
+  const two = { name: 'Two', id: 'b' };
+  const props = {
+    value: 'text',
+    familiarId: 'a',
+    textareaRef: { current: null },
+    onValueChange: vi.fn(),
+  };
+  const view = render(<ContextPicker {...props} familiars={[one, two]} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Add context' }));
+  const input = screen.getByRole('combobox');
+  fireEvent.keyDown(input, { key: 'ArrowDown' });
+  view.rerender(<ContextPicker {...props} familiars={[two, one]} />);
+  expect(screen.getByRole('option', { name: 'Two b' })).toHaveAttribute('aria-selected', 'true');
+  view.rerender(<ContextPicker {...props} familiars={[one]} />);
+  expect(input).not.toHaveAttribute('aria-activedescendant');
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(props.onValueChange).not.toHaveBeenCalled();
+  fireEvent.keyDown(input, { key: 'ArrowDown' });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(props.onValueChange).toHaveBeenCalledWith('text @{One} (id: "a") ');
+});
+
+it('leaves manual scrolling alone until the active row changes', () => {
+  const view = render(<Harness />);
+  fireEvent.click(screen.getByRole('button', { name: 'Add context' }));
+  const [first, second] = screen.getAllByRole('option');
+  if (!first || !second) throw new Error('Missing picker options');
+  first.scrollIntoView = vi.fn();
+  second.scrollIntoView = vi.fn();
+  view.rerender(<Harness />);
+  expect(first.scrollIntoView).not.toHaveBeenCalled();
+  fireEvent.keyDown(screen.getByRole('combobox'), { key: 'ArrowDown' });
+  expect(second.scrollIntoView).toHaveBeenCalledOnce();
+});
+
+it('reserves modified navigation and Enter for editing', () => {
+  render(<Harness />);
+  fireEvent.click(screen.getByRole('button', { name: 'Add context' }));
+  const search = screen.getByRole('combobox');
+  const initial = search.getAttribute('aria-activedescendant');
+  for (const key of ['ArrowDown', 'ArrowUp', 'Enter']) {
+    for (const modifier of ['ctrlKey', 'shiftKey', 'metaKey', 'altKey']) {
+      expect(fireEvent.keyDown(search, { key, [modifier]: true })).toBe(true);
+      expect(search).toHaveAttribute('aria-activedescendant', initial);
+      expect(search).toHaveFocus();
+    }
+  }
 });

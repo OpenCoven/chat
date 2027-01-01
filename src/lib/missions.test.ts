@@ -5,6 +5,7 @@ import {
   isMissionAnswer,
   isMissionPreparation,
   isMissionView,
+  isReadableFolder,
   type MissionView,
 } from './missions';
 
@@ -25,6 +26,11 @@ function missionView(overrides: Partial<MissionView> = {}): MissionView {
     principalId: `principal:coven-local-owner:${'c'.repeat(32)}`,
     statement: 'Why does the build fail?',
     projectCwd: '/work/project',
+    envelopeId: 'r0-read.2',
+    scopes: [
+      { path: 'README.md', recursive: false },
+      { path: 'src/app', recursive: true },
+    ],
     submittedAt: '2026-10-18T12:00:00.000Z',
     validUntil: '2026-10-18T12:10:00.000Z',
     attempts: 0,
@@ -58,6 +64,22 @@ describe('mission answers from the host', () => {
       expect(isMissionView(bad)).toBe(false);
   });
 
+  it('keeps a mission from before the upgrade, with its own format and no list', () => {
+    const older = missionView({ envelopeId: 'r0-read.1' });
+    delete older.scopes;
+    expect(isMissionView(older)).toBe(true);
+    for (const bad of [
+      { ...missionView(), envelopeId: undefined },
+      { ...missionView(), envelopeId: 'r0 read' },
+      { ...missionView(), scopes: [] },
+      { ...missionView(), scopes: [{ path: '', recursive: false }] },
+      { ...missionView(), scopes: [{ path: 'README.md' }] },
+      { ...missionView(), scopes: [{ path: 'README.md', recursive: false, access: 'write' }] },
+      { ...missionView(), scopes: Array(33).fill({ path: 'a.md', recursive: false }) },
+    ])
+      expect(isMissionView(bad)).toBe(false);
+  });
+
   it('accepts each answer kind in its documented shape', () => {
     for (const answer of [
       { kind: 'view', mission: missionView() },
@@ -68,6 +90,7 @@ describe('mission answers from the host', () => {
       { kind: 'never-sent', missionId: ID },
       { kind: 'gone', missionId: ID },
       { kind: 'mismatch', missionId: ID },
+      { kind: 'unreachable', missionId: ID, message: 'no daemon' },
     ])
       expect(isMissionAnswer(answer)).toBe(true);
     for (const answer of [
@@ -85,15 +108,28 @@ describe('mission answers from the host', () => {
       familiarId: 'sage',
       rootId: ROOT,
       revisionId: REVISION,
-      envelopeId: 'r0-read.1',
+      envelopeId: 'r0-read.2',
       envelopeDigest: '3'.repeat(64),
+      claudeNeeded: '2.1.305',
+      claudeFound: '2.1.348',
+      claudeInstall: 'claude install 2.1.305',
     };
     expect(isMissionPreparation(ready)).toBe(true);
+    expect(isMissionPreparation({ ...ready, claudeFound: undefined })).toBe(true);
+    expect(isMissionPreparation({ ...ready, claudeNeeded: undefined })).toBe(false);
+    expect(isMissionPreparation({ ...ready, claudeUnknown: true })).toBe(true);
+    expect(isMissionPreparation({ ...ready, claudeUnknown: 'yes' })).toBe(false);
+    expect(isMissionPreparation({ ...ready, claudeInstall: undefined })).toBe(false);
+    expect(isMissionPreparation({ ...ready, claudeFound: 'rm -rf' })).toBe(false);
+    // A window never falls back to the older format.
+    expect(isMissionPreparation({ ...ready, envelopeId: 'r0-read.1' })).toBe(false);
     expect(isMissionPreparation({ ...ready, envelopeId: 'exec.1' })).toBe(false);
     expect(isMissionPreparation({ ...ready, envelopeDigest: 'x' })).toBe(false);
     expect(
       isMissionPreparation({ status: 'unavailable', reason: 'update-coven', detail: '' }),
     ).toBe(true);
+    for (const reason of ['unsupported-computer', 'missing-key', 'key-unreadable'])
+      expect(isMissionPreparation({ status: 'unavailable', reason, detail: '' })).toBe(true);
     expect(isMissionPreparation({ status: 'unavailable', reason: 'other', detail: '' })).toBe(
       false,
     );
@@ -110,6 +146,37 @@ describe('the missions client', () => {
     expect(invoke).toHaveBeenNthCalledWith(2, 'mission_cancel', { missionId: ID });
     invoke.mockResolvedValue({ kind: 'view', mission: { missionId: ID } });
     await expect(missions.get(ID)).rejects.toThrow('invalid mission answer');
+  });
+
+  it('sends the reviewed list as it is, and lists a folder of one project', async () => {
+    const invoke = vi.fn().mockResolvedValue({ kind: 'checking', missionId: ID });
+    const missions = createMissions({ available: () => true, invoke });
+    const input = {
+      familiarId: 'sage',
+      rootId: ROOT,
+      revisionId: REVISION,
+      envelopeDigest: '3'.repeat(64),
+      projectCwd: '/work/project',
+      scopes: [{ path: 'README.md', recursive: false }],
+      statement: 'Why does the build fail?',
+      prompt: 'Read README.md.',
+      timeoutMinutes: 10,
+    };
+    await missions.submit(input);
+    expect(invoke).toHaveBeenCalledWith('mission_submit', { input });
+    const folder = {
+      path: 'src',
+      entries: [{ name: 'app', path: 'src/app', folder: true, selectable: true }],
+      more: false,
+    };
+    invoke.mockResolvedValue(folder);
+    await expect(missions.readable('sage', '/work/project', 'src')).resolves.toEqual(folder);
+    expect(invoke).toHaveBeenLastCalledWith('mission_readable', {
+      familiarId: 'sage',
+      projectCwd: '/work/project',
+      folder: 'src',
+    });
+    expect(isReadableFolder({ ...folder, entries: [{ name: 'app' }] })).toBe(false);
   });
 
   it('streams only valid answers from a watch', async () => {

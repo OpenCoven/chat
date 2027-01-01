@@ -32,10 +32,11 @@ using System.Windows.Automation;
 namespace System.Windows { public struct Point { public Point(int x, int y) {} } }
 namespace System.Windows.Automation {
   public enum ControlType { Text, Hyperlink, Window }
-  public class Info { public ControlType ControlType; public string Name; public bool IsEnabled = true; public int ProcessId = 999; }
+  public class Bounds { public bool Outside; public bool Contains(double x, double y) { return !Outside; } }
+  public class Info { public Bounds BoundingRectangle = new Bounds(); public ControlType ControlType; public string Name; public bool IsEnabled = true; public int ProcessId = 999; }
   public class AutomationElement {
     public Info Current = new Info(); public AutomationElement Parent;
-    public static AutomationElement FromPoint(System.Windows.Point point) { return NativeDriver.Hit; }
+    public static AutomationElement FromPoint(System.Windows.Point point) { return NativeDriver.ReadPoint(); }
   }
   public class TreeWalker {
     public static TreeWalker ControlViewWalker = new TreeWalker();
@@ -45,7 +46,13 @@ namespace System.Windows.Automation {
 }
 public static class NativeDriver {
   public static AutomationElement Hit;
-  static AutomationElement window, other;
+  static AutomationElement window, other, stale;
+  public static AutomationElement ReadPoint() {
+    if (stale == null) return Hit;
+    var result = stale;
+    if (scenario == "stale-once") stale = null;
+    return result;
+  }
   static string scenario;
   static bool changed;
   static int foreground, hitSummaryReads;
@@ -54,6 +61,9 @@ public static class NativeDriver {
     scenario = value; changed = false; foreground = 123; hitSummaryReads = 0; Inputs.Clear();
     window = new AutomationElement { Current = new Info { ControlType = ControlType.Window, Name = "Chat" } };
     other = new AutomationElement { Current = new Info { ControlType = ControlType.Window, Name = "Other" } };
+    stale = value.StartsWith("stale-") ? new AutomationElement { Parent = window, Current = new Info {
+      ControlType = ControlType.Hyperlink, Name = "Previous link", BoundingRectangle = new Bounds { Outside = true }
+    } } : null;
     var link = new AutomationElement { Parent = value == "wrong-window" ? other : window, Current = new Info { ControlType = ControlType.Hyperlink, Name = value == "wrong-name" ? "Other link" : "Named login" } };
     Hit = new AutomationElement { Parent = link, Current = new Info { ControlType = ControlType.Text, Name = "Named login" } };
   }
@@ -92,7 +102,7 @@ public static class NativeDriver {
         `param([string]$source)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition (Get-Content -LiteralPath $source -Raw)
-foreach ($scenario in @('stable', 'moving-point', 'moving-foreground', 'renamed', 'disabled', 'wrong-window', 'wrong-name', 'wrong-cursor', 'unavailable-cursor', 'input-failure')) {
+foreach ($scenario in @('stable', 'moving-point', 'moving-foreground', 'renamed', 'disabled', 'wrong-window', 'wrong-name', 'wrong-cursor', 'unavailable-cursor', 'input-failure', 'stale-once', 'stale-persistent')) {
   [NativeDriver]::Reset($scenario)
   $receipt = [NativeDriver]::ClickLink(123, 450, 410, 'Named login') | ConvertFrom-Json
   @{ scenario = $scenario; receipt = $receipt; inputs = @([NativeDriver]::Inputs) } | ConvertTo-Json -Compress -Depth 20
@@ -109,7 +119,17 @@ foreach ($scenario in @('stable', 'moving-point', 'moving-foreground', 'renamed'
         .trim()
         .split(/\r?\n/)
         .map((line) => JSON.parse(line));
-      expect(receipts).toHaveLength(10);
+      expect(receipts).toHaveLength(12);
+      expect(receipts[10]).toMatchObject({
+        scenario: 'stale-once',
+        inputs: [2, 4],
+        receipt: { clicked: true, staleHits: [{ name: 'Previous link' }] },
+      });
+      expect(receipts[11]).toMatchObject({
+        scenario: 'stale-persistent',
+        inputs: [],
+        receipt: { clicked: false, downSent: false, upSent: false },
+      });
       expect(receipts[0]).toMatchObject({
         scenario: 'stable',
         inputs: [2, 4],

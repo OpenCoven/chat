@@ -4,10 +4,14 @@ import {
   type RefObject,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { RowButton } from '../design/familiars-ui';
+import { Icon } from '../design/minimal-icons';
+import { Kbd } from '../design/surfaces';
 import type { ComposerTextareaProps } from '../ui/composer';
 import {
   type ContextFamiliar,
@@ -16,6 +20,7 @@ import {
   insertContextReference,
   matchContextReferences,
 } from './context-references';
+import { FamiliarAvatar } from './familiar-avatar';
 import './mention-completion.css';
 
 type MentionCompletionProps = Readonly<{
@@ -30,7 +35,7 @@ type MentionCompletionProps = Readonly<{
 function mentionToken(value: string, start: number, end: number) {
   if (start !== end) return null;
   const before = value.slice(0, start);
-  const trigger = /(?:^|[\s([{"'])([@#])(\{?)([^@#{}\n]*)$/u.exec(before);
+  const trigger = /(?:^|[\s\p{Ps}\p{Pi}"'])([@#])(\{?)([^@#{}\n]*)$/u.exec(before);
   if (!trigger || /^\s/u.test(trigger[3] ?? '')) return null;
   const marker = trigger[1] ?? '';
   const brace = trigger[2] ?? '';
@@ -38,7 +43,11 @@ function mentionToken(value: string, start: number, end: number) {
   const from = start - marker.length - brace.length - query.length;
   // A finished visible reference is never an autocomplete token, even inside its name.
   if (brace && /^[^{}\n]*\}/u.test(value.slice(start))) return null;
-  const tail = /^[^\s{}@#]*/u.exec(value.slice(start))?.[0] ?? '';
+  // Replace only the rest of the name under the caret. Punctuation ends it unless
+  // it sits inside a word, as in O'Brien, v1.2 or /work/chat: Chinese and
+  // Japanese put no space between a closing mark and the words after it.
+  const tail =
+    /^(?:[^\s{}@#\p{P}]|['’._&/-](?=[\p{L}\p{N}]))*/u.exec(value.slice(start))?.[0] ?? '';
   return { start: from, end: start + tail.length, query: `${marker}${query}` };
 }
 
@@ -64,17 +73,6 @@ function MentionPanel({
     const element = panel.current;
     if (!field || !element) return;
     const anchor = field.closest('[data-slot="composer"]') ?? field;
-    const theme = getComputedStyle(field);
-    for (const property of [
-      '--bg-raised',
-      '--text-primary',
-      '--text-secondary',
-      '--border-strong',
-      '--accent-presence',
-      '--font-inter',
-    ]) {
-      element.style.setProperty(property, theme.getPropertyValue(property));
-    }
     function position() {
       if (!element) return;
       const bounds = anchor.getBoundingClientRect();
@@ -117,10 +115,12 @@ function MentionPanel({
   });
 
   return createPortal(
-    <div ref={panel} className="chat-mention-panel">
+    <div ref={panel} className="fr-popover chat-mention-panel">
       <div className="chat-mention-heading">
         <strong>{matches[0]?.kind === 'workspace' ? 'Projects' : 'Familiars'}</strong>
-        <span>Tab to insert / Esc to dismiss</span>
+        <span className="chat-mention-keys">
+          <Kbd>Tab</Kbd> to insert <Kbd>Esc</Kbd> to dismiss
+        </span>
       </div>
       <div
         ref={options}
@@ -130,11 +130,10 @@ function MentionPanel({
         className="chat-mention-options"
       >
         {matches.map((reference, index) => (
-          <button
+          <RowButton
             key={reference.key}
             ref={index === active ? selected : undefined}
             id={`${id}-${index}`}
-            type="button"
             role="option"
             tabIndex={-1}
             aria-selected={index === active}
@@ -144,14 +143,23 @@ function MentionPanel({
             onClick={() => onSelect(reference)}
           >
             <span className="chat-mention-marker" aria-hidden="true">
-              {reference.kind === 'workspace' ? '#' : '@'}
+              {reference.kind === 'workspace' ? (
+                <Icon name="folder-open" size={16} />
+              ) : (
+                <FamiliarAvatar
+                  name={reference.label}
+                  emblemUrl={reference.familiar.emblemUrl}
+                  avatarUrl={reference.familiar.avatarUrl}
+                  size={24}
+                />
+              )}
             </span>
             <span className="chat-mention-copy">
               <strong>{reference.label}</strong>
               <small>{reference.detail}</small>
               {reference.kind === 'workspace' && <small>{reference.source}</small>}
             </span>
-          </button>
+          </RowButton>
         ))}
       </div>
       <div className="chat-mention-note">
@@ -175,7 +183,10 @@ export function useMentionCompletion({
   suggestions: ReactNode;
 } {
   const id = `mention-${useId()}`;
-  const [selection, setSelection] = useState({ value, start: 0, end: 0, focused: false });
+  const [selection, setSelection] = useState<{
+    value: string;
+    token: NonNullable<ReturnType<typeof mentionToken>>;
+  } | null>(null);
   const [composing, setComposing] = useState(false);
   const composition = useRef(false);
   const [dismissed, setDismissed] = useState<string | null>(null);
@@ -185,44 +196,54 @@ export function useMentionCompletion({
   function readSelection() {
     const field = textareaRef.current;
     if (!field) return;
-    const next = {
-      value: field.value,
-      start: field.selectionStart,
-      end: field.selectionEnd,
-      focused: document.activeElement === field,
-    };
+    // The controlled field already holds the draft. Only track a selection
+    // that can actually show completions.
+    const text = field.value;
+    const token =
+      document.activeElement === field
+        ? mentionToken(text, field.selectionStart, field.selectionEnd)
+        : null;
+    if (!token) {
+      if (selection) setSelection(null);
+      return;
+    }
     setSelection((previous) =>
-      previous.value === next.value &&
-      previous.start === next.start &&
-      previous.end === next.end &&
-      previous.focused === next.focused
+      previous?.value === text &&
+      previous.token.start === token.start &&
+      previous.token.end === token.end &&
+      previous.token.query === token.query
         ? previous
-        : next,
+        : { value: text, token },
     );
   }
 
+  const readSelectionRef = useRef(readSelection);
+  readSelectionRef.current = readSelection;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sync caret restoration and mention token only when value or textarea target changes.
   useLayoutEffect(() => {
     if (restoreCaret.current !== null) {
       textareaRef.current?.focus();
       textareaRef.current?.setSelectionRange(restoreCaret.current, restoreCaret.current);
       restoreCaret.current = null;
     }
-    readSelection();
-  });
+    readSelectionRef.current();
+  }, [textareaRef, value]);
 
-  const token =
-    !disabled && !composing && selection.focused && selection.value === value
-      ? mentionToken(value, selection.start, selection.end)
-      : null;
+  const token = !disabled && !composing && selection?.value === value ? selection.token : null;
+  const hasToken = token !== null;
   const tokenKey = token ? JSON.stringify([token.start, token.end, token.query]) : '';
-  const matches = token
-    ? matchContextReferences(contextReferences(familiars, familiarId), token.query)
-    : [];
-  const navigationKey = JSON.stringify([
-    value,
-    tokenKey,
-    matches.map((item) => [item.key, item.text]),
-  ]);
+  const references = useMemo(
+    () => (hasToken ? contextReferences(familiars, familiarId) : []),
+    [hasToken, familiars, familiarId],
+  );
+  const matches = useMemo(
+    () => (token ? matchContextReferences(references, token.query) : []),
+    [token, references],
+  );
+  const navigationKey = token
+    ? JSON.stringify([value, tokenKey, matches.map((item) => [item.key, item.text])])
+    : '';
   const active = navigation.key === navigationKey ? navigation.index : 0;
   const open = !!token && dismissed !== tokenKey && matches.length > 0;
 
@@ -242,6 +263,10 @@ export function useMentionCompletion({
     if (composition.current && event.key === 'Enter') event.preventDefault();
     if (composition.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (!open) return;
+    // Shift+Enter inserts a newline. Modified arrows select or navigate text.
+    if (event.key === 'Enter' && event.shiftKey) return;
+    const modified = event.altKey || event.metaKey || event.ctrlKey || event.shiftKey;
+    if (modified && ['ArrowDown', 'ArrowUp', 'Tab'].includes(event.key)) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -252,7 +277,7 @@ export function useMentionCompletion({
         key: navigationKey,
         index: (active + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length,
       });
-    } else if (event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey)) {
+    } else if (event.key === 'Enter' || event.key === 'Tab') {
       event.preventDefault();
       const reference = matches[active];
       if (reference) select(reference);
@@ -263,7 +288,7 @@ export function useMentionCompletion({
     textareaProps: {
       onSelect: readSelection,
       onFocus: readSelection,
-      onBlur: () => setSelection((previous) => ({ ...previous, focused: false })),
+      onBlur: () => setSelection(null),
       onCompositionStart: () => {
         composition.current = true;
         setComposing(true);

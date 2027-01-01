@@ -83,6 +83,35 @@ async function composerReady(s, composer) {
   });
 }
 
+/**
+ * Something that says Chat is still working on this conversation. The composer
+ * drops `data-running` when a reply ends, but Chat then checks the saved chat
+ * and swaps its messages in, which closes an open link review and replaces every
+ * element a step is holding. The status line stays until that is done.
+ */
+const UNSETTLED = '.coven-run-status, .oc-composer[data-running], .fr-transcript[aria-busy="true"]';
+
+/** Waits for the run, the saved-chat check and any reload after it to finish. */
+export async function settled(s, timeout = 60_000) {
+  let quiet = 0;
+  await until(
+    'the reply to finish and its saved chat to load',
+    async () => {
+      // Two looks in a row, in case a reload starts between the check and the next render.
+      quiet = (await s.css(UNSETTLED)).length === 0 ? quiet + 1 : 0;
+      return quiet >= 2;
+    },
+    timeout,
+  );
+}
+
+/** Waits for the run to finish. It can still end in an error after its last words. */
+async function finished(s) {
+  await settled(s);
+  const errors = await s.css('.coven-error-text');
+  if (errors.length) throw new Stop(`The run failed: ${await errors[0].text()}`);
+}
+
 /** Sends through the real composer and waits for the reply's marker to render. */
 export async function send(s, familiar, text, role, name) {
   const composer = await composerOf(s, familiar);
@@ -110,12 +139,9 @@ export async function send(s, familiar, text, role, name) {
     120_000,
     250,
   );
-  // The reply is on screen; wait for the run to settle so the next send is not a follow-up.
-  await until(
-    'the run to finish',
-    async () => (await s.css('.oc-composer[data-running]')).length === 0,
-    60_000,
-  );
+  // The reply is on screen; wait for the run to settle so the next send is not a
+  // follow-up, and so the next step doesn't act on messages about to be replaced.
+  await finished(s);
 }
 
 async function reviewParts(s) {
@@ -349,6 +375,25 @@ async function selectText(s, script) {
     return selection.toString();`);
 }
 
+// WebView2 can send fresh Enter presses during the held-key probe. A run
+// then reloads the transcript. Select only once the original cell is back.
+export async function selectQuoteCell(s) {
+  return until(
+    'the original table cell after the held-Enter probe',
+    () =>
+      selectText(
+        s,
+        `
+      if (document.querySelector(${JSON.stringify(UNSETTLED)})) return null;
+      const cell = [...document.querySelectorAll('.fr-bubble--familiar td')]
+        .find((node) => node.textContent.trim() === 'a | b');
+      if (!cell) return null;
+      range.selectNodeContents(cell);`,
+      ),
+    60_000,
+  );
+}
+
 /** Row 3, the parts a keyboard and a programmatic selection can prove. */
 export async function quoteRow(s, familiar, requests) {
   const row = new Row('504-3', 'Quote selection and Enter on the action (keyboard part)');
@@ -456,6 +501,18 @@ export async function quoteRow(s, familiar, requests) {
       const action = await s.one('button', 'Quote selection');
       row.expect('focus stays on the control before the action', await s.isActive(previous), true);
       await s.press(Key.Tab);
+      // Bringing the reply into view scrolls the conversation. WebKitGTK can report
+      // that scroll as late as this key press, and "Jump to latest" then joins the tab
+      // order between the two. It belongs there, so a reader presses Tab once more.
+      const between = await s.execute(
+        `const node = document.activeElement;
+        return node !== arguments[0] && node?.matches('.coven-jump-latest') ? node.textContent.trim() : null;`,
+        action,
+      );
+      if (between) {
+        row.note('a control that joined the tab order before the action', between);
+        await s.press(Key.Tab);
+      }
       row.expect(
         'Tab reaches the action with the passage still captured',
         await s.isActive(action),
@@ -532,12 +589,8 @@ export async function quoteRow(s, familiar, requests) {
     }
 
     await clearComposer(s, composer);
-    const cell = await selectText(
-      s,
-      `const cell = [...document.querySelectorAll('.fr-bubble--familiar td')]
-        .find((node) => node.textContent.trim() === 'a | b');
-      range.selectNodeContents(cell);`,
-    );
+    await settled(s);
+    const cell = await selectQuoteCell(s);
     row.note('selection inside one table cell', cell);
     await (await s.one('button', 'Quote selection')).click();
     row.expect('a table cell quotes', await composer.property('value'), '> a | b\n\n');
@@ -704,7 +757,7 @@ export async function tableRow(s, familiar) {
     const expand = await s.one('button', 'Expand table');
     await expand.click();
     const sheet = await s.one('dialog', 'Expanded table');
-    row.expect('focus when the sheet opens', await focusedName(s), 'Close');
+    row.expect('focus when the sheet opens', await focusedName(s), 'Copy table Markdown');
     const fit = await sheet.evaluate(`const box = node.getBoundingClientRect();
       const scroller = [...node.querySelectorAll('*')].find((el) => el.scrollWidth > el.clientWidth + 1);
       return {
@@ -1172,11 +1225,7 @@ export async function approvalRow(s, familiar) {
       120_000,
       250,
     );
-    await until(
-      'the allowed turn to finish',
-      async () => (await s.css('.oc-composer[data-running]')).length === 0,
-      60_000,
-    );
+    await finished(s);
     row.check('the allowed turn wrote the file', existsSync(allowedProof));
     row.expect('the dialog is gone', (await s.all('button', 'Allow once')).length, 0);
     row.check(
@@ -1368,12 +1417,12 @@ export async function runBudgetRow(s, familiar) {
     await until(
       'the continuation to finish from the saved result',
       async () => {
+        // The run can still end in an error after its last words, so look for one once it's over.
+        const over = (await s.css(UNSETTLED)).length === 0;
         const errors = await s.css('.coven-error-text');
         if (errors.length) throw new Stop(`The continuation failed: ${await errors[0].text()}`);
         if (await bodyHas(LOOP_NOTHING_SAVED)) throw new Stop(LOOP_NOTHING_SAVED);
-        return (
-          (await bodyHas(LOOP_DONE)) && (await s.css('.oc-composer[data-running]')).length === 0
-        );
+        return over && bodyHas(LOOP_DONE);
       },
       120_000,
       250,

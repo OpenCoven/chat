@@ -1,7 +1,14 @@
-import QRCode from 'qrcode';
 import { useEffect, useRef, useState } from 'react';
+import { TextInput } from '../design/controls';
+import { Dialog, DialogBody, DialogFooter, DialogHeader } from '../design/dialog';
 import { Disclosure, FamButton } from '../design/familiars-ui';
-import { type Companion, type CompanionStatus, defaultCompanion } from '../lib/companion';
+import { Notice, StatusPill } from '../design/inspector';
+import {
+  type Companion,
+  type CompanionNetwork,
+  type CompanionStatus,
+  defaultCompanion,
+} from '../lib/companion';
 import { CopyButton } from './copy-button';
 import './companion-panel.css';
 
@@ -10,14 +17,9 @@ export function CompanionPanel({ client = defaultCompanion }: { client?: Compani
   const opener = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <button
-        className="coven-companion-open"
-        type="button"
-        ref={opener}
-        onClick={() => setOpen(true)}
-      >
+      <FamButton ref={opener} onClick={() => setOpen(true)}>
         iPhone companion
-      </button>
+      </FamButton>
       {open && (
         <CompanionDialog
           client={client}
@@ -41,6 +43,16 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
   const [error, setError] = useState('');
   const [qr, setQr] = useState('');
   const [confirmForget, setConfirmForget] = useState(false);
+  const forget = useRef<HTMLButtonElement>(null);
+  const keep = useRef<HTMLButtonElement>(null);
+  const asked = useRef(false);
+  // The question takes the actions' place, so focus goes to its safe answer,
+  // there again if forgetting fails, and back once it's answered.
+  useEffect(() => {
+    if (busy || (!confirmForget && !asked.current)) return;
+    asked.current = confirmForget;
+    (confirmForget ? keep : forget).current?.focus();
+  }, [busy, confirmForget]);
   useEffect(() => {
     alive.current = true;
     dialog.current?.showModal?.();
@@ -73,11 +85,15 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
     };
   }, [client]);
   const link = status?.enabled ? status.pairingLink : undefined;
+  const tailscale = status?.network === 'tailscale';
   useEffect(() => {
     let current = true;
     setQr('');
     if (link)
-      void QRCode.toString(link, { type: 'svg', width: 280, margin: 4, errorCorrectionLevel: 'M' })
+      void import('qrcode')
+        .then(({ default: QRCode }) =>
+          QRCode.toString(link, { type: 'svg', width: 280, margin: 4, errorCorrectionLevel: 'M' }),
+        )
         .then((value) => {
           if (current) setQr(`data:image/svg+xml,${encodeURIComponent(value)}`);
         })
@@ -88,13 +104,25 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
       current = false;
     };
   }, [link]);
-  async function change(action: 'enable' | 'disable' | 'forget') {
+  async function change(
+    action:
+      | 'enable'
+      | 'disable'
+      | 'forget'
+      | { network: CompanionNetwork }
+      | { restoreOnLaunch: boolean },
+  ) {
     operation.current += 1;
     mutating.current = true;
     setBusy(true);
     setError('');
     try {
-      const value = await client[action]();
+      const value =
+        typeof action === 'string'
+          ? await client[action]()
+          : 'network' in action
+            ? await client.setNetwork(action.network)
+            : await client.enable(action.restoreOnLaunch);
       if (alive.current) {
         setStatus(value);
         setConfirmForget(false);
@@ -107,7 +135,7 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
     }
   }
   return (
-    <dialog
+    <Dialog
       ref={dialog}
       className="coven-companion-dialog"
       aria-labelledby="companion-title"
@@ -116,78 +144,151 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
         close();
       }}
     >
-      <div className="coven-companion-heading">
-        <h2 id="companion-title">iPhone companion</h2>
-        <FamButton size="sm" aria-label="Close companion" onClick={close}>
-          Close
-        </FamButton>
-      </div>
-      <p>
-        Chat with your familiars from your iPhone. Keep this Mac awake with Chat running, on the
-        same local network.
-      </p>
-      <output>
-        {busy
-          ? 'Checking companion…'
-          : status?.enabled
-            ? 'Companion is on'
-            : status
-              ? 'Companion is off'
-              : 'Companion unavailable'}
-      </output>
-      {(error || status?.error) && <p role="alert">{error || status?.error}</p>}
-      {link && (
-        <div className="coven-companion-pairing">
-          {qr && <img src={qr} width={280} height={280} alt="Scan with Chat on your iPhone" />}
-          <p>
-            In Chat on iPhone, choose <strong>Pair with your Mac</strong> and scan this code, or
-            paste the link.
-          </p>
-          <label>
-            Private pairing link
-            <input aria-label="Private pairing link" value={link} readOnly spellCheck={false} />
-          </label>
-          <CopyButton text={link} label="Copy pairing link" />
-          <Disclosure label="My iPhone can’t connect">
-            <p>
-              Connect both devices to the same Wi-Fi. If macOS asks, allow incoming connections for
-              Coven Chat. On the iPhone, check Chat’s Local Network access in Settings.
+      <DialogHeader
+        title="iPhone companion"
+        titleId="companion-title"
+        description="Chat with your familiars from your iPhone. Keep this Mac awake with Chat running, on the same local network or tailnet."
+        closeLabel="Close companion"
+        onClose={close}
+      />
+      <DialogBody>
+        {status && (status.tailscaleAvailable || status.network === 'tailscale') && (
+          <fieldset className="coven-companion-network" disabled={busy}>
+            <legend>Connect over</legend>
+            <label>
+              <input
+                type="radio"
+                name="companion-network"
+                checked={tailscale === false}
+                onChange={() => void change({ network: 'lan' })}
+              />
+              Local network
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="companion-network"
+                checked={tailscale}
+                onChange={() => void change({ network: 'tailscale' })}
+              />
+              Tailscale
+            </label>
+            <p className="coven-companion-note">
+              {tailscale
+                ? 'Works anywhere your iPhone is signed in to the same tailnet. Phones paired on the local network need this new code.'
+                : 'Choose Tailscale to reach this Mac away from home. Your iPhone needs the Tailscale app on the same tailnet.'}
             </p>
-            <p>In a paired conversation, choose Reconnect to Mac.</p>
-          </Disclosure>
-          <p className="coven-companion-note">
-            This link lets your phone read conversations and start full-access runs on this
-            computer. Share it only with your own phone.
-          </p>
-        </div>
-      )}
-      <div className="coven-companion-actions">
-        {status && (
+          </fieldset>
+        )}
+        {status?.enabled && (
+          <label>
+            <input
+              type="checkbox"
+              disabled={busy || !link}
+              checked={status.restoreOnLaunch ?? false}
+              onChange={(event) => void change({ restoreOnLaunch: event.target.checked })}
+            />
+            Start the companion when Chat opens
+          </label>
+        )}
+        <output>
+          <StatusPill tone={!busy && status?.enabled ? 'active' : 'neutral'}>
+            {busy
+              ? 'Checking companion…'
+              : status?.enabled
+                ? 'Companion is on'
+                : status
+                  ? 'Companion is off'
+                  : 'Companion unavailable'}
+          </StatusPill>
+        </output>
+        {(error || status?.error) && (
+          <Notice tone="danger" title="The companion needs attention" alert>
+            {error || status?.error}
+          </Notice>
+        )}
+        {link && (
+          <div className="coven-companion-pairing">
+            {/* The code keeps its own white ground in both schemes, or phones can't read it. */}
+            <div className="coven-companion-code">
+              {qr && <img src={qr} width={280} height={280} alt="Scan with Chat on your iPhone" />}
+            </div>
+            <div className="coven-companion-steps">
+              <p>
+                In Chat on iPhone, choose <strong>Pair with your Mac</strong> and scan this code, or
+                paste the link.
+              </p>
+              <div className="fr-field">
+                <label className="fr-field-label" htmlFor="companion-link">
+                  Private pairing link
+                </label>
+                <div className="coven-companion-link">
+                  <TextInput id="companion-link" mono value={link} readOnly spellCheck={false} />
+                  <CopyButton text={link} label="Copy pairing link" />
+                </div>
+              </div>
+              <p className="coven-companion-note">
+                This link lets your phone read conversations and start full-access runs on this
+                computer. Share it only with your own phone.
+              </p>
+              <Disclosure label="My iPhone can’t connect">
+                <p>
+                  {tailscale
+                    ? 'Connect both devices to the same tailnet and check that Tailscale is active.'
+                    : 'Connect both devices to the same Wi-Fi. If macOS asks, allow incoming connections for Coven Chat. On the iPhone, check Chat’s Local Network access in Settings.'}
+                </p>
+                <p>
+                  After switching networks, forget the old pairing on your iPhone and scan the new
+                  code. Save your drafts first.
+                </p>
+              </Disclosure>
+            </div>
+          </div>
+        )}
+      </DialogBody>
+      {confirmForget ? (
+        <DialogFooter
+          divided
+          className="coven-companion-confirm"
+          note={
+            <span id="companion-forget">
+              Forget all paired phones? They will need a new pairing code to connect again.
+            </span>
+          }
+        >
           <FamButton
+            ref={keep}
+            variant="ghost"
+            aria-describedby="companion-forget"
+            disabled={busy}
+            onClick={() => setConfirmForget(false)}
+          >
+            Cancel
+          </FamButton>
+          <FamButton variant="danger" disabled={busy} onClick={() => void change('forget')}>
+            Forget all phones
+          </FamButton>
+        </DialogFooter>
+      ) : status ? (
+        <DialogFooter divided>
+          <FamButton
+            ref={forget}
+            variant="ghost"
+            disabled={busy}
+            onClick={() => setConfirmForget(true)}
+          >
+            Forget paired phones
+          </FamButton>
+          <FamButton
+            variant={status.enabled ? 'secondary' : 'primary'}
             disabled={busy}
             onClick={() => void change(status.enabled ? 'disable' : 'enable')}
           >
             {status.enabled ? 'Turn off' : 'Turn on companion'}
           </FamButton>
-        )}
-        {status && (
-          <FamButton disabled={busy} onClick={() => setConfirmForget(true)}>
-            Forget paired phones
-          </FamButton>
-        )}
-      </div>
-      {confirmForget && (
-        <div className="coven-companion-confirm">
-          <p>Forget all paired phones? They will need a new pairing code to connect again.</p>
-          <FamButton disabled={busy} onClick={() => void change('forget')}>
-            Forget all phones
-          </FamButton>
-          <FamButton disabled={busy} onClick={() => setConfirmForget(false)}>
-            Cancel
-          </FamButton>
-        </div>
-      )}
-    </dialog>
+        </DialogFooter>
+      ) : null}
+    </Dialog>
   );
 }
 

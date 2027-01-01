@@ -4,6 +4,7 @@ const previewPort = Number(process.env.COVEN_E2E_PORT ?? 4174);
 const previewUrl = `http://127.0.0.1:${previewPort}`;
 
 export default defineConfig({
+  outputDir: 'test-results/playwright',
   testDir: './e2e',
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),

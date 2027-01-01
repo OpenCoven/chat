@@ -15,6 +15,7 @@ function client(): Companion {
     enable: vi.fn().mockResolvedValue({ enabled: true, pairingLink: link }),
     disable: vi.fn().mockResolvedValue({ enabled: false }),
     forget: vi.fn().mockResolvedValue({ enabled: false }),
+    setNetwork: vi.fn().mockResolvedValue({ enabled: false }),
   };
 }
 describe('iPhone companion controls', () => {
@@ -48,6 +49,30 @@ describe('iPhone companion controls', () => {
     expect(screen.queryByLabelText('Private pairing link')).not.toBeInTheDocument();
     expect(api.disable).toHaveBeenCalledOnce();
   });
+  it('puts the forget question in the actions’ place, with focus on Cancel and then back', async () => {
+    const api = client();
+    api.status = vi.fn().mockResolvedValue({ enabled: true, pairingLink: link });
+    api.forget = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('The pairing file is read-only.'))
+      .mockResolvedValue({ enabled: false });
+    render(<CompanionPanel client={api} />);
+    fireEvent.click(screen.getByRole('button', { name: 'iPhone companion' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Forget paired phones' }));
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(cancel).toHaveFocus();
+    expect(cancel).toHaveAccessibleDescription(/^Forget all paired phones\?/);
+    expect(screen.queryByRole('button', { name: 'Turn off' })).toBeNull();
+    fireEvent.click(cancel);
+    expect(screen.getByRole('button', { name: 'Forget paired phones' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Forget paired phones' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Forget all phones' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('read-only');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Forget all phones' }));
+    expect(await screen.findByRole('button', { name: 'Turn on companion' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Forget paired phones' })).toHaveFocus();
+  });
   it('shows failures without claiming the listener is enabled', async () => {
     const api = client();
     api.enable = vi.fn().mockRejectedValue(new Error('No local network is available.'));
@@ -56,6 +81,56 @@ describe('iPhone companion controls', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Turn on companion' }));
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('No local network'));
     expect(screen.queryByLabelText('Private pairing link')).not.toBeInTheDocument();
+  });
+  it('only remembers startup on explicit request', async () => {
+    const api = client();
+    vi.mocked(api.status).mockResolvedValue({ enabled: true, pairingLink: link });
+    vi.mocked(api.enable).mockResolvedValue({
+      enabled: true,
+      pairingLink: link,
+      restoreOnLaunch: true,
+    });
+    render(<CompanionPanel client={api} />);
+    fireEvent.click(screen.getByRole('button', { name: 'iPhone companion' }));
+    const control = await screen.findByRole('checkbox', {
+      name: 'Start the companion when Chat opens',
+    });
+    expect(control).not.toBeChecked();
+    fireEvent.click(control);
+    expect(api.enable).toHaveBeenCalledWith(true);
+    await waitFor(() => expect(control).toBeChecked());
+  });
+  it('hides the network choice until this Mac has a Tailscale address', async () => {
+    const api = client();
+    render(<CompanionPanel client={api} />);
+    fireEvent.click(screen.getByRole('button', { name: 'iPhone companion' }));
+    await screen.findByRole('button', { name: 'Turn on companion' });
+    expect(screen.queryByRole('radio', { name: 'Tailscale' })).not.toBeInTheDocument();
+  });
+  it('switches the pairing code to Tailscale', async () => {
+    const tsLink = link.replace('192.168.1.2', '100.101.102.103');
+    const api = client();
+    api.status = vi.fn().mockResolvedValue({
+      enabled: true,
+      pairingLink: link,
+      network: 'lan',
+      tailscaleAvailable: true,
+    });
+    api.setNetwork = vi.fn().mockResolvedValue({
+      enabled: true,
+      pairingLink: tsLink,
+      network: 'tailscale',
+      tailscaleAvailable: true,
+    });
+    render(<CompanionPanel client={api} />);
+    fireEvent.click(screen.getByRole('button', { name: 'iPhone companion' }));
+    const local = await screen.findByRole('radio', { name: 'Local network' });
+    expect(local).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Tailscale' }));
+    expect(api.setNetwork).toHaveBeenCalledWith('tailscale');
+    await waitFor(() => expect(screen.getByLabelText('Private pairing link')).toHaveValue(tsLink));
+    expect(screen.getByRole('radio', { name: 'Tailscale' })).toBeChecked();
+    expect(screen.getByText(/Works anywhere/)).toBeVisible();
   });
 });
 it('does not restore a stale pairing link from polling after Turn off', async () => {

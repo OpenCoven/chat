@@ -3,8 +3,8 @@
 //! The link review in the window shows the reader where a Markdown link goes,
 //! and its Open button sends that address here. The host checks the address
 //! again instead of trusting the review, then passes it to one fixed program
-//! as one argument, never through a shell. Nothing else in Chat opens an
-//! address: the webview's own `target="_blank"` requests are still dropped.
+//! as one argument, never through a shell. Native account actions also use
+//! this helper for fixed authentication and billing destinations. The webview’s `target="_blank"` requests are still dropped.
 
 use std::process::Stdio;
 use std::time::{Duration, Instant};
@@ -85,19 +85,21 @@ fn launcher(
 /// Runs the launcher and reports whether the system took the address. Exit 0
 /// means it did, not that a page rendered.
 fn hand_off(program: &str, args: &[String]) -> Result<(), String> {
-    let mut child = crate::coven_runtime::child_env::command(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|error| match error.kind() {
-            std::io::ErrorKind::NotFound => format!(
-                "Chat couldn't find {program} to open web addresses. Use Copy address instead."
-            ),
-            _ => "Chat couldn't start the program that opens web addresses. Use Copy address instead."
-                .into(),
-        })?;
+    use crate::coven_runtime::child_env;
+    let mut child = child_env::start(
+        child_env::command(program)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    )
+    .map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound => {
+            format!("Chat couldn't find {program} to open web addresses. Use Copy address instead.")
+        }
+        _ => "Chat couldn't start the program that opens web addresses. Use Copy address instead."
+            .into(),
+    })?;
     let deadline = Instant::now() + LAUNCH_WAIT;
     loop {
         match child.try_wait() {

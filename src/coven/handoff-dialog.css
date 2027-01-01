@@ -1,0 +1,112 @@
+/* Hand off (#782): one sheet, two steps. The shared Dialog draws the sheet. */
+.coven-handoff-frame {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.coven-handoff-choices {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.coven-handoff-choices > legend {
+  margin-bottom: 6px;
+  padding: 0;
+}
+
+/* The list ends partway through a row, so a longer one shows that it scrolls. */
+.coven-handoff-options {
+  max-height: 212px;
+  overflow-y: auto;
+  scroll-snap-type: y proximity;
+}
+
+.coven-handoff-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px;
+  scroll-snap-align: start;
+  cursor: pointer;
+}
+
+.coven-handoff-choice + .coven-handoff-choice {
+  border-top: 1px solid var(--border-hairline);
+}
+
+.coven-handoff-choice:hover {
+  background: var(--bg-hover);
+}
+
+.coven-handoff-choice:has(input:checked) {
+  background: var(--selected-bg);
+}
+
+.coven-handoff-choice-text {
+  display: grid;
+  min-width: 0;
+  line-height: 1.45;
+}
+
+.coven-handoff-choice-name {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.coven-handoff-note {
+  color: var(--text-secondary);
+}
+
+.coven-handoff-brief {
+  max-height: 40vh;
+}
+
+.coven-handoff-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 16px;
+  margin: 0;
+}
+
+.coven-handoff-summary dt {
+  color: var(--text-muted);
+}
+
+.coven-handoff-summary dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.coven-handoff-preview {
+  max-height: 280px;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.coven-handoff-preview:focus-visible {
+  outline: var(--ring-width) solid var(--ring-focus);
+  outline-offset: -1px;
+}
+
+/* In a short window the recipients and the brief share what is left. */
+@media (max-height: 640px) {
+  .coven-handoff-options {
+    max-height: 112px;
+  }
+
+  .fr-textarea.coven-handoff-brief {
+    height: 72px;
+  }
+}

@@ -13,6 +13,21 @@ const MAX_FILE: usize = 64 * 1024;
 const MAX_FILES: usize = 4;
 const STORAGE_LIMIT: u64 = 64 * 1024 * 1024;
 
+/// Returns `true` when `coven-attachments/` exists as a real directory and has
+/// at least one entry, allowing startup sweep to skip scanning every transcript
+/// when there are no staged attachment folders.
+pub(crate) fn has_entries(data: &Path) -> Result<bool, String> {
+    let root = data.join("coven-attachments");
+    match fs::symlink_metadata(&root) {
+        Ok(metadata) if metadata.file_type().is_dir() => {}
+        Ok(_) => return Ok(false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(_) => return Err("Cannot inspect attachment storage.".into()),
+    }
+    let mut entries = fs::read_dir(&root).map_err(|_| "Cannot inspect attachment storage.")?;
+    Ok(entries.next().is_some())
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Attachment {
@@ -182,10 +197,11 @@ pub(crate) fn stage(
         return Err("Attachment storage must not be a symbolic link.".into());
     }
     fs::create_dir_all(&root).map_err(|_| "Cannot create attachment storage.")?;
-    let used = stored_bytes(&root)?;
     // Include the escaped JSONL copy in the bounded retained storage budget.
     let reserve =
         (files.iter().map(|f| f.bytes.len()).sum::<usize>() * 7 + prompt.len() * 6 + 8192) as u64;
+    // Counted every time: this walk is also what refuses links left in storage.
+    let used = stored_bytes(&root)?;
     if used + reserve > STORAGE_LIMIT {
         return Err("Attachment storage is full (64 MiB). Remove old attachment folders from app-local storage before retrying.".into());
     }
@@ -586,5 +602,27 @@ mod tests {
             .contains("full"));
         assert_eq!(retained.metadata().unwrap().len(), STORAGE_LIMIT);
         fs::remove_dir_all(data).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn every_staging_checks_storage_for_links_and_size() {
+        let data = tempfile::tempdir().unwrap();
+        let storage = data.path().join("coven-attachments");
+        let one = [file("a.txt", b"x")];
+        stage(data.path(), "run-1", "p", &one).unwrap();
+
+        let outside = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(outside.path(), storage.join("link")).unwrap();
+        let error = stage(data.path(), "run-2", "p", &one).unwrap_err();
+        assert!(error.contains("symbolic link"), "{error}");
+        fs::remove_file(storage.join("link")).unwrap();
+
+        fs::File::create(storage.join("run-1/big"))
+            .unwrap()
+            .set_len(STORAGE_LIMIT + 1)
+            .unwrap();
+        let error = stage(data.path(), "run-3", "p", &one).unwrap_err();
+        assert!(error.contains("storage is full"), "{error}");
     }
 }

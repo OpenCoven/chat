@@ -23,12 +23,12 @@ use serde_json::{json, Value};
 use tauri::ipc::Channel;
 
 use crate::coven_runtime::{
-    blocking, child_env, cli_json, cli_json_with_cancel, execute_command_lines, home, resolve_cli,
-    run_process, tool_search_path, READ_TIMEOUT, RUN_CANCELLED,
+    blocking, child_env, cli_json_with_cancel, execute_command_lines, home, resolve_cli,
+    selected_json, tool_search_path, RUN_CANCELLED,
 };
 
-/// Sign-in probes start other programs (`claude`, the engine). A probe that
-/// takes longer than this reports "unknown" rather than holding up setup.
+/// Sign-in probes start other programs (`claude`, `agy`, the engine). A probe
+/// that takes longer than this reports "unknown" rather than holding up setup.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 /// More than any status report needs; the rest is dropped, not buffered.
 const PROBE_OUTPUT_LIMIT: usize = 64 * 1024;
@@ -48,8 +48,8 @@ const CLAUDE_INSTALLER: &str = if cfg!(windows) {
 /// finite model-round budget: Coven checks the engine before every Coven Code
 /// send, and refuses the send when it can't. Engines before 0.9.1 also start a
 /// familiar that is signed in with Claude without the access Chat asked for,
-/// and lack 0.9.1's security fixes. Moving this means updating every digest
-/// in [`engine_archive_sha256`] from that engine release's `SHA256SUMS`.
+/// and lack 0.9.1's security fixes. Generate this and the archive pins with
+/// `node scripts/runtime-compatibility.mjs --write`.
 const ENGINE_VERSION: &str = "0.9.4";
 
 /// SHA-256 of the [`ENGINE_VERSION`] release archive `coven engine install`
@@ -72,18 +72,23 @@ fn engine_archive_sha256(os: &str, arch: &str) -> Option<&'static str> {
     }
 }
 
-/// The leading `major.minor.patch` of a version, whatever follows it:
-/// "0.9.1", "v0.9.1" and "0.9.1-4-gabc123" all read as (0, 9, 1).
+/// Only a stable numeric release satisfies the offline minimum. A prerelease
+/// or a dirty build can omit functionality present in the corresponding tag.
 fn version_triple(version: &str) -> Option<(u64, u64, u64)> {
-    let mut parts = version.trim().trim_start_matches('v').splitn(3, '.');
-    let major = parts.next()?.parse().ok()?;
-    let minor = parts.next()?.parse().ok()?;
-    let patch: String = parts
-        .next()?
-        .chars()
-        .take_while(char::is_ascii_digit)
-        .collect();
-    Some((major, minor, patch.parse().ok()?))
+    let version = version.trim();
+    let mut parts = version.strip_prefix('v').unwrap_or(version).split('.');
+    let mut component = || {
+        let part = parts.next()?;
+        if part.is_empty()
+            || (part.len() > 1 && part.starts_with('0'))
+            || !part.bytes().all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+        part.parse::<u64>().ok()
+    };
+    let triple = (component()?, component()?, component()?);
+    parts.next().is_none().then_some(triple)
 }
 
 /// Whether `version` is at least [`ENGINE_VERSION`]. `None` when it cannot be
@@ -156,6 +161,7 @@ fn logged_in(report: &str) -> Option<bool> {
 }
 
 fn json_sign_in(program: Option<Command>, args: &[&str]) -> SignIn {
+    profile_stage!(json_sign_in);
     let Some(program) = program else {
         return SignIn::Missing;
     };
@@ -166,16 +172,62 @@ fn json_sign_in(program: Option<Command>, args: &[&str]) -> SignIn {
     }
 }
 
-/// `coven-code codex status` answers with its exit code alone.
-fn exit_code_sign_in(program: Option<&Path>, args: &[&str]) -> SignIn {
+fn exit_code_command_sign_in(program: Option<Command>, args: &[&str]) -> SignIn {
+    profile_stage!(exit_code_sign_in);
     let Some(program) = program else {
         return SignIn::Missing;
     };
-    match probe(child_env::managed_engine_command(program), args) {
+    match probe(program, args) {
         Ok((0, _)) => SignIn::SignedIn,
         Ok((1, _)) => SignIn::SignedOut,
         _ => SignIn::Unknown,
     }
+}
+
+/// `coven-code codex status` answers with its exit code alone.
+fn exit_code_sign_in(program: Option<&Path>, args: &[&str]) -> SignIn {
+    exit_code_command_sign_in(program.map(child_env::managed_engine_command), args)
+}
+
+/// Google Antigravity CLI (`agy`), found where its installers put it: the PATH
+/// Coven gets (which includes `~/.local/bin`, `/opt/homebrew/bin` and
+/// `/usr/local/bin`) and standard per-user install folders.
+fn find_agy(
+    search: &std::ffi::OsStr,
+    home: Option<&Path>,
+    local_app_data: Option<&Path>,
+) -> Option<PathBuf> {
+    let names: &[&str] = if cfg!(windows) {
+        &["agy.exe", "agy.cmd"]
+    } else {
+        &["agy"]
+    };
+    let mut directories: Vec<PathBuf> = std::env::split_paths(search)
+        .filter(|path| path.is_absolute())
+        .collect();
+    if let Some(home) = home {
+        directories.push(home.join(".local").join("bin"));
+    }
+    if cfg!(windows) {
+        if let Some(local_app_data) = local_app_data {
+            directories.push(local_app_data.join("Programs").join("antigravity"));
+            directories.push(local_app_data.join("Programs").join("Antigravity"));
+        }
+    }
+    directories
+        .iter()
+        .flat_map(|directory| names.iter().map(move |name| directory.join(name)))
+        .find(|candidate| candidate.is_file())
+}
+
+/// Google Antigravity CLI (`agy`), if it is installed where Chat can find it.
+pub(crate) fn agy_path() -> Option<PathBuf> {
+    let local_app_data = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute());
+    tool_search_path()
+        .ok()
+        .and_then(|search| find_agy(&search, home().ok().as_deref(), local_app_data.as_deref()))
 }
 
 /// Claude Code, found where its installers put it: the PATH Coven gets
@@ -200,6 +252,9 @@ fn find_claude(search: &std::ffi::OsStr, home: Option<&Path>) -> Option<PathBuf>
 }
 
 /// Claude Code, if it is installed where Chat can find it.
+///
+/// Looked up each time: a few file checks, and a newer install found earlier on
+/// the search path must win over the one used before it.
 pub(crate) fn claude_path() -> Option<PathBuf> {
     tool_search_path()
         .ok()
@@ -352,9 +407,20 @@ impl Engine {
 }
 
 fn engine_status() -> Engine {
-    cli_json(&["engine", "status", "--json"])
-        .map(|status| Engine::read(&status))
+    resolve_cli()
+        .map(|cli| selected_engine_status(&cli))
         .unwrap_or_default()
+}
+
+fn selected_engine_status(cli: &Path) -> Engine {
+    profile_stage!(selected_engine_status);
+    selected_json(
+        cli,
+        &["engine", "status", "--json"],
+        &AtomicBool::new(false),
+    )
+    .map(|status| Engine::read(&status))
+    .unwrap_or_default()
 }
 
 /// The installed engine executable, as `coven engine status` reports it.
@@ -379,15 +445,16 @@ pub(crate) fn require_task_recovery() -> Result<(), String> {
 }
 
 /// The model-provider step is satisfied by any route that is signed in: the
-/// engine's own sign-in, a Claude subscription through Claude Code, or
-/// ChatGPT through the engine's Codex sign-in.
-fn sign_in_report(engine: SignIn, claude: SignIn, chatgpt: SignIn) -> Value {
-    let ok = [engine, claude, chatgpt].contains(&SignIn::SignedIn);
+/// engine's own sign-in, a Claude subscription through Claude Code, ChatGPT
+/// through the engine's Codex sign-in, or Google Antigravity (`agy`).
+fn sign_in_report(engine: SignIn, claude: SignIn, chatgpt: SignIn, antigravity: SignIn) -> Value {
+    let ok = [engine, claude, chatgpt, antigravity].contains(&SignIn::SignedIn);
     json!({
         "ok": ok,
         "engine": engine.as_str(),
         "claude": claude.as_str(),
         "chatgpt": chatgpt.as_str(),
+        "antigravity": antigravity.as_str(),
         "claudeInstaller": CLAUDE_INSTALLER,
     })
 }
@@ -405,101 +472,196 @@ fn shown_version(output: &str) -> String {
         .to_owned()
 }
 
-/// The Coven step for an installed Coven. It is ready only when it can give
-/// Coven Code a run budget, since every Coven Code send asks for one; an
-/// older Coven (0.4.10, from Chat v0.1.3, say) is offered the update.
-/// `shadow` is a copy that Chat's install would not replace: then the person
-/// has to update that copy, so the report names it.
-fn coven_report(takes_budgets: bool, shadow: Option<&Path>, version: Option<&str>) -> Value {
-    // Coven 0.5.1 advertises budgets but loses the conversation after Stop.
-    let needs_stop_fix = matches!(version, Some("coven v0.5.1" | "coven 0.5.1"));
-    let ready = takes_budgets && !needs_stop_fix;
+/// Keep path information local to setup. Never include it in copied diagnostics.
+fn coven_report(takes_budgets: bool, candidate: Option<&Path>, version: Option<&str>) -> Value {
+    let ready =
+        takes_budgets && version.is_some_and(crate::coven_runtime::cli_selection::qualified);
     let mut coven = json!({
         "ok": ready,
         "installed": true,
         "required": crate::coven_install::COVEN_VERSION,
     });
-    if !ready {
-        if let Some(path) = shadow
-            .and_then(Path::to_str)
-            .filter(|path| path.len() <= 1024)
-        {
-            coven["path"] = Value::String(path.to_owned());
-        }
+    if let Some(path) = candidate
+        .and_then(Path::to_str)
+        .filter(|path| path.len() <= 1024)
+    {
+        coven["path"] = Value::String(path.to_owned());
     }
     coven
 }
 
-fn check() -> Result<Value, String> {
+fn check(state: &crate::coven_runtime::CovenRuntimeState) -> Result<Value, String> {
     if !supported_platform() {
         return Ok(json!({
             "platform": { "ok": false, "os": std::env::consts::OS },
             "coven": { "ok": false },
             "engine": { "ok": false },
-            "signIn": sign_in_report(SignIn::Unknown, SignIn::Unknown, SignIn::Unknown),
+            "signIn": sign_in_report(
+                SignIn::Unknown,
+                SignIn::Unknown,
+                SignIn::Unknown,
+                SignIn::Unknown,
+            ),
             "familiar": { "ok": false, "count": 0 },
         }));
     }
-    let claude = json_sign_in(
-        claude_path().map(child_env::command),
-        &["auth", "status", "--json"],
-    );
-    if resolve_cli().is_err() {
-        return Ok(json!({
+    // The Claude Code and Antigravity checks start at once and overlap everything
+    // below. Neither touches Coven's store.
+    std::thread::scope(|scope| {
+        let claude = start_sign_in(scope, || {
+            json_sign_in(
+                claude_path().map(child_env::command),
+                &["auth", "status", "--json"],
+            )
+        });
+        let antigravity = start_sign_in(scope, || {
+            exit_code_command_sign_in(agy_path().map(child_env::command), &["login", "--status"])
+        });
+        let others = || (claude(), antigravity());
+        use crate::coven_runtime::cli_selection::{discover, Discovery};
+        if let Err(problem) = crate::coven_runtime::cli_selection::daemon_preflight() {
+            let (claude, antigravity) = others();
+            return Ok(json!({
+                "platform": { "ok": true, "os": std::env::consts::OS },
+                "coven": { "ok": false, "daemonProblem": problem },
+                "engine": { "ok": false },
+                "signIn": sign_in_report(SignIn::Missing, claude, SignIn::Missing, antigravity),
+                "familiar": { "ok": false, "count": 0 },
+            }));
+        }
+        let (discovery, pinned) = discover();
+        let (selected, release) = match discovery {
+            Discovery::Ready(path, release) => (path, release),
+            other => {
+                let (claude, antigravity) = others();
+                let mut coven =
+                    json!({"ok": false, "required": crate::coven_install::COVEN_VERSION});
+                match other {
+                    Discovery::Unverified(path, version) => {
+                        coven = coven_report(false, Some(&path), None);
+                        if let Some(version) = version {
+                            coven["version"] = Value::String(version);
+                        }
+                    }
+                    Discovery::Slow(path) => {
+                        coven = coven_report(false, Some(&path), None);
+                        coven["slow"] = Value::Bool(true);
+                    }
+                    Discovery::Missing | Discovery::Ready(..) => {}
+                }
+                return Ok(json!({
+                    "platform": { "ok": true, "os": std::env::consts::OS },
+                    "coven": coven,
+                    "engine": { "ok": false },
+                    "signIn": sign_in_report(SignIn::Missing, claude, SignIn::Missing, antigravity),
+                    "familiar": { "ok": false, "count": 0 },
+                }));
+            }
+        };
+        // Keep the audit and all related reads on the same qualified path.
+        // The next setup check starts from discovery again.
+        Ok(check_selected(state, &selected, &release, pinned, others))
+    })
+}
+
+/// Runs a sign-in check on its own thread, or when its answer is needed if the
+/// thread can't start. Calling what this returns waits for the answer.
+fn start_sign_in<'scope, 'env>(
+    scope: &'scope std::thread::Scope<'scope, 'env>,
+    probe: impl Fn() -> SignIn + Copy + Send + 'scope,
+) -> impl FnOnce() -> SignIn + 'scope {
+    let job = std::thread::Builder::new().spawn_scoped(scope, probe).ok();
+    move || match job {
+        Some(job) => job.join().unwrap_or(SignIn::Unknown),
+        None => probe(),
+    }
+}
+
+fn check_selected(
+    state: &crate::coven_runtime::CovenRuntimeState,
+    selected: &Path,
+    release: &str,
+    pinned: Option<crate::coven_runtime::audit_preflight::PinnedCli>,
+    others: impl FnOnce() -> (SignIn, SignIn),
+) -> Value {
+    profile_stage!(check_selected);
+    use crate::coven_runtime::audit_preflight::{check_setup, SetupProblem};
+    if let Err(problem) = check_setup(state, selected, release, pinned) {
+        let coven = match problem {
+            SetupProblem::Database(message) => json!({ "ok": false, "databaseProblem": message }),
+            SetupProblem::Daemon(message) => json!({ "ok": false, "daemonProblem": message }),
+        };
+        let (claude, antigravity) = others();
+        return json!({
             "platform": { "ok": true, "os": std::env::consts::OS },
-            "coven": { "ok": false },
+            "coven": coven,
             "engine": { "ok": false },
-            "signIn": sign_in_report(SignIn::Missing, claude, SignIn::Missing),
+            "signIn": sign_in_report(SignIn::Missing, claude, SignIn::Missing, antigravity),
             "familiar": { "ok": false, "count": 0 },
-        }));
+        });
     }
-    let version = run_process(
-        &["--version".into()],
-        None,
-        &AtomicBool::new(false),
-        READ_TIMEOUT,
-        None,
-    )
-    .map(|bytes| shown_version(&String::from_utf8_lossy(&bytes)))
-    .ok()
-    .filter(|version| !version.is_empty() && version.len() <= 256);
-    let installed_engine = engine_status();
-    let engine_path = installed_engine.path.as_deref();
-    // Ask the engine directly, as `coven run` starts it, so the answer reflects
-    // the sign-in a chat run will actually use.
-    let engine = json_sign_in(
-        engine_path.map(child_env::managed_engine_command),
-        &["auth", "status", "--json"],
-    );
-    let chatgpt = exit_code_sign_in(engine_path, &["codex", "status"]);
-    let familiars = cli_json(&["familiars", "--json"])
-        .ok()
+    let version =
+        Some(shown_version(release)).filter(|version| !version.is_empty() && version.len() <= 256);
+    let installed_engine = selected_engine_status(selected);
+    // The audit and engine lookup finish before any post-engine probe starts.
+    // Run the two independent engine sign-in probes concurrently while keeping
+    // the CLI probes ordered and joining everything before reporting.
+    let (reading, raw_familiars, takes_budgets, engine, chatgpt) = std::thread::scope(|scope| {
+        let engine_path = installed_engine.path.as_deref();
+        let engine = start_sign_in(scope, move || {
+            json_sign_in(
+                engine_path.map(child_env::managed_engine_command),
+                &["auth", "status", "--json"],
+            )
+        });
+        let chatgpt = start_sign_in(scope, move || {
+            exit_code_sign_in(engine_path, &["codex", "status"])
+        });
+        let reading = crate::coven_runtime::begin_setup_familiars(selected);
+        let raw_familiars =
+            selected_json(selected, &["familiars", "--json"], &AtomicBool::new(false)).ok();
+        let takes_budgets = crate::coven_runtime::selected_cli_takes_run_budgets(selected);
+        (reading, raw_familiars, takes_budgets, engine(), chatgpt())
+    });
+    let (claude, antigravity) = others();
+    let familiars_count = raw_familiars
+        .as_ref()
         .and_then(|value| value.as_array().map(Vec::len));
-    let mut coven = coven_report(
-        crate::coven_runtime::cli_takes_run_budgets(),
-        crate::coven_runtime::cli_shadowing_install().as_deref(),
-        version.as_deref(),
-    );
+    if let Some(raw_familiars) = raw_familiars {
+        crate::coven_runtime::stash_setup_familiars(reading, raw_familiars);
+    }
+    let mut coven = coven_report(takes_budgets, Some(selected), version.as_deref());
     if let Some(version) = version {
         coven["version"] = Value::String(version);
     }
-    Ok(json!({
+    json!({
         "platform": { "ok": true, "os": std::env::consts::OS },
         "coven": coven,
         "engine": installed_engine.report(std::env::consts::OS, std::env::consts::ARCH),
-        "signIn": sign_in_report(engine, claude, chatgpt),
+        "signIn": sign_in_report(engine, claude, chatgpt, antigravity),
         "familiar": {
-            "ok": familiars.is_some_and(|count| count > 0),
-            "count": familiars.unwrap_or(0),
+            "ok": familiars_count.is_some_and(|count| count > 0),
+            "count": familiars_count.unwrap_or(0),
         },
-    }))
+    })
 }
 
 /// Reports each setup step as `{ ok, ... }`. Read-only: it starts Coven and
 /// the sign-in tools only to ask for their status.
 #[tauri::command]
-pub(crate) async fn setup_check() -> Result<Value, String> {
-    blocking(check).await
+pub(crate) async fn setup_check(
+    app: tauri::AppHandle,
+    diagnostics_only: Option<bool>,
+) -> Result<Value, String> {
+    use tauri::Manager;
+    blocking(move || {
+        let state = app.state::<crate::coven_runtime::CovenRuntimeState>();
+        if diagnostics_only == Some(true) {
+            return Ok(crate::coven_runtime::cli_selection::diagnostics(&state));
+        }
+        check(&state)
+    })
+    .await
 }
 
 /// `coven engine install` downloads and verifies the engine; give it time.
@@ -856,12 +1018,107 @@ pub(crate) fn setup_cancel(run_id: String) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
+    #[test]
+    fn setup_joins_independent_probes_and_preserves_sign_in() {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        let temp = tempfile::tempdir().unwrap();
+        let cli = temp.path().join("coven");
+        fs::write(&cli, r#"#!/bin/sh
+wait_for() {
+  n=0
+  until [ -f "$1" ]; do
+    n=$((n+1))
+    [ "$n" -le 150 ] || exit 2
+    sleep 0.02
+  done
+}
+case "$*" in
+  'config paths --json') echo '{"schema":"coven.config.paths","version":1,"surfaces":[{"id":"store.session_ledger","status":"resolved","path":"'"$0"'.sqlite3"}]}' ;;
+  'engine status --json') echo '{"installed":true,"path":"'"$0"'","version":"0.9.4"}' ;;
+  'familiars --json') touch "$0.list"; wait_for "$0.auth"; echo '[{}]' ;;
+  'adapter list --json') echo '[{"id":"coven-code","run_budget":{"version":1,"flag":"--max-turns"}}]' ;;
+  'auth status --json') touch "$0.auth"; wait_for "$0.list"; wait_for "$0.codex"; echo '{"loggedIn":true}' ;;
+  'codex status') touch "$0.codex"; wait_for "$0.auth"; exit 1 ;;
+  *) exit 2 ;;
+esac
+"#).unwrap();
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+        let release = format!("coven v{}", crate::coven_install::COVEN_VERSION);
+        let report = check_selected(
+            &Default::default(),
+            &cli,
+            &release,
+            crate::coven_runtime::audit_preflight::PinnedCli::open(&cli),
+            || (SignIn::Unknown, SignIn::Unknown),
+        );
+        assert_eq!(report["familiar"]["count"], 1);
+        assert_eq!(report["coven"]["ok"], true);
+        assert_eq!(report["signIn"]["engine"], "signed-in");
+        assert_eq!(report["signIn"]["chatgpt"], "signed-out");
+        assert_eq!(report["signIn"]["claude"], "unknown");
+        assert_eq!(report["signIn"]["antigravity"], "unknown");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn setup_reads_only_the_selected_cli_and_stops_at_a_failed_audit() {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        let temp = tempfile::tempdir().unwrap();
+        let cli = temp.path().join("coven");
+        let log = temp.path().join("coven.log");
+        // A resolved but absent ledger is valid on first use. Simulate a bad
+        // paths response later without reopening the executable for writing.
+        fs::write(&cli, r#"#!/bin/sh
+echo "$*" >> "$0.log"
+if [ -f "$0.invalid" ]; then echo '{}'; exit 0; fi
+case "$*" in
+  'config paths --json') echo '{"schema":"coven.config.paths","version":1,"surfaces":[{"id":"store.session_ledger","status":"resolved","path":"'"${0%/*}"'/coven.sqlite3"}]}' ;;
+  'engine status --json') echo '{"installed":false}' ;;
+  'familiars --json') echo '[{}]' ;;
+  'adapter list --json') echo '[{"id":"coven-code","run_budget":{"version":1,"flag":"--max-turns"}}]' ;;
+  *) exit 1 ;;
+esac
+"#).unwrap();
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+        let release = format!("coven v{}", crate::coven_install::COVEN_VERSION);
+        let report = check_selected(
+            &Default::default(),
+            &cli,
+            &release,
+            crate::coven_runtime::audit_preflight::PinnedCli::open(&cli),
+            || (SignIn::Missing, SignIn::Missing),
+        );
+        assert_eq!(report["coven"]["ok"], true);
+        assert_eq!(report["familiar"]["count"], 1);
+        assert_eq!(report["engine"]["ok"], false);
+        assert_eq!(
+            fs::read_to_string(&log).unwrap(),
+            "config paths --json\nengine status --json\nfamiliars --json\nadapter list --json\n"
+        );
+        fs::write(&log, "").unwrap();
+        fs::write(cli.with_extension("invalid"), "").unwrap();
+        let report = check_selected(
+            &Default::default(),
+            &cli,
+            &release,
+            crate::coven_runtime::audit_preflight::PinnedCli::open(&cli),
+            || (SignIn::Missing, SignIn::Missing),
+        );
+        assert!(report["coven"]["databaseProblem"].is_string());
+        assert_eq!(fs::read_to_string(&log).unwrap(), "config paths --json\n");
+    }
+
     #[test]
     fn a_coven_without_run_budgets_is_offered_the_update() {
-        let ready = coven_report(true, Some(Path::new("/elsewhere/coven")), None);
+        let ready = coven_report(
+            true,
+            Some(Path::new("/elsewhere/coven")),
+            Some(&format!("coven v{}", crate::coven_install::COVEN_VERSION)),
+        );
         assert_eq!(ready["ok"], true);
         assert_eq!(ready["required"], crate::coven_install::COVEN_VERSION);
-        assert!(ready.get("path").is_none(), "a ready Coven needs no path");
+        assert_eq!(ready["path"], "/elsewhere/coven");
 
         let ours = coven_report(false, None, None);
         assert_eq!(ours["ok"], false);
@@ -878,18 +1135,29 @@ mod tests {
     }
 
     #[test]
+    fn newer_reviewed_cli_still_requires_run_budgets() {
+        let version = Some("coven v0.5.5 (engine coven-code 0.9.4, pinned 0.9.4)");
+        assert_eq!(coven_report(true, None, version)["ok"], true);
+        assert_eq!(coven_report(false, None, version)["ok"], false);
+    }
+
+    #[test]
     fn prior_pin_needs_update_even_when_it_supports_budgets() {
         assert_eq!(coven_report(true, None, Some("coven v0.5.1"))["ok"], false);
-        assert_eq!(coven_report(true, None, Some("coven v0.5.2"))["ok"], true);
+        assert_eq!(coven_report(true, None, Some("coven v0.5.2"))["ok"], false);
 
         let path = Path::new("/elsewhere/coven");
         let outdated = coven_report(true, Some(path), Some("coven v0.5.1"));
         assert_eq!(outdated["ok"], false);
         assert_eq!(outdated["path"], "/elsewhere/coven");
 
-        let current = coven_report(true, Some(path), Some("coven v0.5.2"));
+        let current = coven_report(
+            true,
+            Some(path),
+            Some(&format!("coven v{}", crate::coven_install::COVEN_VERSION)),
+        );
         assert_eq!(current["ok"], true);
-        assert!(current.get("path").is_none());
+        assert_eq!(current["path"], "/elsewhere/coven");
     }
 
     #[test]
@@ -918,13 +1186,18 @@ mod tests {
     }
 
     #[test]
-    fn versions_compare_by_their_leading_numbers() {
+    fn only_stable_engine_versions_satisfy_the_minimum() {
         for (version, triple) in [
             ("0.9.1", Some((0, 9, 1))),
             ("v0.9.1\n", Some((0, 9, 1))),
             ("0.10.0", Some((0, 10, 0))),
-            ("0.9.1-4-gabc123", Some((0, 9, 1))),
-            ("1.0.0+build", Some((1, 0, 0))),
+            ("0.9.1-4-gabc123", None),
+            ("0.9.4-rc.1", None),
+            ("0.9.4-dirty", None),
+            ("0.9.4.1", None),
+            ("vv0.9.4", None),
+            ("0.09.4", None),
+            ("1.0.0+build", None),
             ("0.9", None),
             ("0.9.x", None),
             ("latest", None),
@@ -1380,14 +1653,62 @@ mod tests {
 
     #[test]
     fn any_signed_in_route_satisfies_the_sign_in_step() {
-        let report = sign_in_report(SignIn::SignedOut, SignIn::SignedIn, SignIn::Missing);
+        let report = sign_in_report(
+            SignIn::SignedOut,
+            SignIn::SignedIn,
+            SignIn::Missing,
+            SignIn::Missing,
+        );
         assert_eq!(report["ok"], json!(true));
         assert_eq!(report["claude"], json!("signed-in"));
         assert_eq!(report["chatgpt"], json!("missing"));
+        assert_eq!(report["antigravity"], json!("missing"));
         assert_eq!(report["claudeInstaller"], json!(CLAUDE_INSTALLER));
-        let report = sign_in_report(SignIn::SignedOut, SignIn::Unknown, SignIn::SignedOut);
+
+        let agy_only = sign_in_report(
+            SignIn::SignedOut,
+            SignIn::Missing,
+            SignIn::SignedOut,
+            SignIn::SignedIn,
+        );
+        assert_eq!(agy_only["ok"], json!(true));
+        assert_eq!(agy_only["antigravity"], json!("signed-in"));
+
+        let report = sign_in_report(
+            SignIn::SignedOut,
+            SignIn::Unknown,
+            SignIn::SignedOut,
+            SignIn::SignedOut,
+        );
         assert_eq!(report["ok"], json!(false));
         assert_eq!(report["claude"], json!("unknown"));
+        assert_eq!(report["antigravity"], json!("signed-out"));
+    }
+
+    #[test]
+    fn find_agy_checks_the_search_path_then_user_bin() {
+        let root = std::env::temp_dir().join(format!("opencoven-agy-{}", uuid::Uuid::new_v4()));
+        let name = if cfg!(windows) { "agy.exe" } else { "agy" };
+        let first = root.join("first");
+        let second = root.join("second");
+        let home = root.join("home");
+        let local_bin = home.join(".local").join("bin");
+        for directory in [&first, &second, &local_bin] {
+            std::fs::create_dir_all(directory).unwrap();
+        }
+        let search = std::env::join_paths([&first, &second]).unwrap();
+        assert_eq!(find_agy(&search, Some(&home), None), None);
+        std::fs::write(local_bin.join(name), "").unwrap();
+        assert_eq!(
+            find_agy(&search, Some(&home), None),
+            Some(local_bin.join(name))
+        );
+        std::fs::write(second.join(name), "").unwrap();
+        assert_eq!(
+            find_agy(&search, Some(&home), None),
+            Some(second.join(name))
+        );
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -1453,6 +1774,31 @@ mod tests {
         assert_eq!(exit_code_sign_in(Some(&signed_in), &[]), SignIn::SignedIn);
         assert_eq!(exit_code_sign_in(Some(&codex_out), &[]), SignIn::SignedOut);
         assert_eq!(exit_code_sign_in(Some(&codex_broken), &[]), SignIn::Unknown);
+        let agy_in = script(
+            "agy-in",
+            r#"test -z "$COVEN_PARENT" && test "$1" = login && test "$2" = --status"#,
+        );
+        let agy_out = script("agy-out", "exit 1");
+        let agy_broken = script("agy-broken", "exit 2");
+        assert_eq!(
+            exit_code_command_sign_in(Some(child_env::command(&agy_in)), &["login", "--status"]),
+            SignIn::SignedIn
+        );
+        assert_eq!(
+            exit_code_command_sign_in(Some(child_env::command(&agy_out)), &["login", "--status"]),
+            SignIn::SignedOut
+        );
+        assert_eq!(
+            exit_code_command_sign_in(
+                Some(child_env::command(&agy_broken)),
+                &["login", "--status"]
+            ),
+            SignIn::Unknown
+        );
+        assert_eq!(
+            exit_code_command_sign_in(None, &["login", "--status"]),
+            SignIn::Missing
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -1468,7 +1814,7 @@ mod tests {
             coven_home.starts_with(&home),
             "point COVEN_HOME inside the scratch HOME"
         );
-        let report = check().unwrap();
+        let report = check(&Default::default()).unwrap();
         println!("{}", serde_json::to_string_pretty(&report).unwrap());
         assert_eq!(report["platform"]["ok"], json!(true));
         assert_eq!(report["familiar"]["count"], json!(0));
@@ -1517,7 +1863,10 @@ mod tests {
         if before.outdated() {
             assert_ne!(before.version, after.version);
         }
-        assert_eq!(check().unwrap()["engine"]["ok"], json!(true));
+        assert_eq!(
+            check(&Default::default()).unwrap()["engine"]["ok"],
+            json!(true)
+        );
 
         // Asking again changes nothing.
         install_engine(&cancel, &mut lines).unwrap();

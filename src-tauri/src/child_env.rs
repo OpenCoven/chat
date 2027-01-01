@@ -12,9 +12,10 @@
 
 use std::{
     ffi::{OsStr, OsString},
+    io::{PipeReader, PipeWriter},
     path::{Path, PathBuf},
-    process::Command,
-    sync::OnceLock,
+    process::{Child, Command, Output, Stdio},
+    sync::{Mutex, MutexGuard, OnceLock, PoisonError},
 };
 
 /// Set by the AppImage runtime to describe the image.
@@ -48,6 +49,36 @@ pub(crate) fn var_os(key: &str) -> Option<OsString> {
         Some((_, value)) => value.clone(),
         None => std::env::var_os(key),
     }
+}
+
+/// Starts a program. Every program Chat starts goes through here or holds
+/// [`start_turn`], because macOS can't open a pipe and make it private in one
+/// step. A program started in between inherits the pipe and keeps it open, so
+/// a quick command seems to run for as long as that other program (#1146).
+pub(crate) fn start(command: &mut Command) -> std::io::Result<Child> {
+    let _turn = start_turn();
+    command.spawn()
+}
+
+/// Runs a program to its end, with nothing to read, and collects what it printed.
+pub(crate) fn output(command: &mut Command) -> std::io::Result<Output> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    start(command)?.wait_with_output()
+}
+
+/// A pipe for Chat's own use, which no program Chat starts can inherit.
+pub(crate) fn pipe() -> std::io::Result<(PipeReader, PipeWriter)> {
+    let _turn = start_turn();
+    std::io::pipe()
+}
+
+/// Held while a program starts or a pipe is made. Elsewhere the system closes the gap itself.
+pub(crate) fn start_turn() -> Option<MutexGuard<'static, ()>> {
+    static TURN: Mutex<()> = Mutex::new(());
+    cfg!(target_os = "macos").then(|| TURN.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
 fn apply(command: &mut Command, changes: &[Change]) {
@@ -324,5 +355,56 @@ mod tests {
                 ("PATH".into(), Some("/home/val/.local/bin:/usr/bin".into())),
             ]
         );
+    }
+
+    /// Runs in a process of its own, so that nothing else the tests have open
+    /// can be mistaken for a leak.
+    #[cfg(unix)]
+    #[test]
+    fn commands_started_together_do_not_inherit_each_others_pipes() {
+        use std::{
+            sync::atomic::{AtomicBool, Ordering},
+            thread,
+        };
+        const ALONE: &str = "CHAT_TEST_PIPES_ALONE";
+        if std::env::var_os(ALONE).is_none() {
+            let mut alone = Command::new(std::env::current_exe().unwrap());
+            alone
+                .args([
+                    "--exact",
+                    "coven_runtime::child_env::tests::commands_started_together_do_not_inherit_each_others_pipes",
+                    "--nocapture",
+                ])
+                .env(ALONE, "1");
+            let output = output(&mut alone).unwrap();
+            let report = String::from_utf8_lossy(&output.stdout);
+            let problem = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "{report}{problem}");
+            assert!(report.contains("1 passed"), "{report}");
+            return;
+        }
+        let open_files = || {
+            let mut list = Command::new("/bin/sh");
+            list.args(["-c", "for f in /dev/fd/*; do echo ${f##*/}; done"]);
+            let output = output(&mut list).unwrap();
+            String::from_utf8(output.stdout).unwrap().lines().count()
+        };
+        let expected = open_files();
+        let done = AtomicBool::new(false);
+        let inherited: usize = thread::scope(|scope| {
+            // Chat makes pipes of its own meanwhile, as listing chats does.
+            scope.spawn(|| {
+                while !done.load(Ordering::Relaxed) {
+                    drop(pipe().unwrap());
+                }
+            });
+            let threads: Vec<_> = (0..8)
+                .map(|_| scope.spawn(|| (0..250).filter(|_| open_files() > expected).count()))
+                .collect();
+            let inherited = threads.into_iter().map(|t| t.join().unwrap_or(1)).sum();
+            done.store(true, Ordering::Relaxed);
+            inherited
+        });
+        assert_eq!(inherited, 0, "commands inherited another command's pipe");
     }
 }

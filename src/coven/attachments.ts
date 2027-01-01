@@ -2,7 +2,14 @@ export const MAX_ATTACHMENT_BYTES = 64 * 1024;
 export const MAX_ATTACHMENTS = 4;
 export const ATTACHMENT_ACCEPT =
   '.txt,.md,.csv,.json,.yaml,.yml,.xml,.html,.css,.js,.ts,.tsx,.jsx,.py,.rs,.go,.sh,.log,.toml';
-export type ChatAttachment = { id: string; name: string; bytes: number[] };
+const SUPPORTED_EXTENSIONS = new Set(ATTACHMENT_ACCEPT.split(','));
+export type ChatAttachment = {
+  id: string;
+  name: string;
+  bytes: number[];
+  needsReview?: boolean;
+  approvedSession?: string;
+};
 export type AttachmentSource = { session: string; index: number };
 export type AttachmentMetadata = { name: string; size: number; source?: AttachmentSource };
 
@@ -21,35 +28,39 @@ function shownName(name: string): string {
 
 export async function readAttachments(files: readonly File[]): Promise<ChatAttachment[]> {
   if (files.length > MAX_ATTACHMENTS) throw new Error('Attach at most 4 files per message.');
+  // An invalid batch cannot be sent. Check every name and size before
+  // asking the browser to open any files, including cloud-backed ones.
+  for (const file of files) {
+    if (
+      new TextEncoder().encode(file.name).length > 180 ||
+      /[\\/:]/.test(file.name) ||
+      Array.from(file.name).some(
+        (char) =>
+          char.charCodeAt(0) < 32 || (char.charCodeAt(0) >= 127 && char.charCodeAt(0) <= 159),
+      )
+    ) {
+      throw new Error(
+        `${shownName(file.name)}: attachment names must be at most 180 UTF-8 bytes without path separators or control characters.`,
+      );
+    }
+    const dot = file.name.lastIndexOf('.');
+    if (dot < 0 || !SUPPORTED_EXTENSIONS.has(file.name.slice(dot).toLowerCase()))
+      throw new Error(
+        `${file.name}: only UTF-8 text/code files are supported. Images, PDFs and other binary files are not supported by this Coven engine.`,
+      );
+    if (file.size > MAX_ATTACHMENT_BYTES)
+      throw new Error(`${file.name}: maximum attachment size is 64 KiB.`);
+  }
   return Promise.all(
     files.map(async (file) => {
-      if (
-        new TextEncoder().encode(file.name).length > 180 ||
-        /[\\/:]/.test(file.name) ||
-        Array.from(file.name).some(
-          (char) =>
-            char.charCodeAt(0) < 32 || (char.charCodeAt(0) >= 127 && char.charCodeAt(0) <= 159),
-        )
-      ) {
+      let bytes: Uint8Array;
+      try {
+        bytes = new Uint8Array(await file.arrayBuffer());
+      } catch {
         throw new Error(
-          `${shownName(file.name)}: attachment names must be at most 180 UTF-8 bytes without path separators or control characters.`,
+          `${file.name}: the file couldn't be read. Check that it still exists and that you can open it, then attach it again.`,
         );
       }
-      if (!/\.(txt|md|csv|json|ya?ml|xml|html|css|[jt]sx?|py|rs|go|sh|log|toml)$/i.test(file.name))
-        throw new Error(
-          `${file.name}: only UTF-8 text/code files are supported. Images, PDFs and other binary files are not supported by this Coven engine.`,
-        );
-      if (file.size > MAX_ATTACHMENT_BYTES)
-        throw new Error(`${file.name}: maximum attachment size is 64 KiB.`);
-      const bytes = await file.arrayBuffer().then(
-        (buffer) => new Uint8Array(buffer),
-        () => {
-          // The browser's own reason names no file and offers no next step.
-          throw new Error(
-            `${file.name}: the file couldn't be read. Check that it still exists and that you can open it, then attach it again.`,
-          );
-        },
-      );
       if (bytes.length > MAX_ATTACHMENT_BYTES)
         throw new Error(`${file.name}: maximum attachment size is 64 KiB.`);
       try {

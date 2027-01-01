@@ -89,6 +89,8 @@ try {
 } catch { $clears = $true }
 if ($env:PORTRAIT_STAGE) {
   $upgradeFact = 'portrait identity upgrade'
+} elseif ($env:LANE_DRIVER) {
+  $upgradeFact = "not run: $env:LANE_DRIVER has no upgrade row"
 } elseif ($Installer -ne 'msi') {
   $upgradeFact = 'not run: the upgrade row drives MSIs only'
 } elseif (-not $clears) {
@@ -161,6 +163,8 @@ try {
 Log "helper self-test: $($selfTest.Trim())"
 
 $label = "$((Get-CimInstance Win32_OperatingSystem).Caption), $sourceLabel"
-node (Join-Path $PSScriptRoot 'run.mjs') --app $exe --out $Out --lane $label --facts (Join-Path $Out 'facts.json') `
+# LANE_DRIVER names another driver for this lane, such as coven-candidate.mjs (#1046).
+$driver = if ($env:LANE_DRIVER) { $env:LANE_DRIVER } else { 'run.mjs' }
+node (Join-Path $PSScriptRoot $driver) --app $exe --out $Out --lane $label --facts (Join-Path $Out 'facts.json') `
   --nvda $nvda --japanese 00000411 --latin 00000409 --ime-on imeon --ime-off imeoff @upgrade
 exit $LASTEXITCODE

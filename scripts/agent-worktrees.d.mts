@@ -10,13 +10,16 @@ export type WorktreeFacts = {
   primary: boolean;
   missing: boolean;
   locked: boolean;
-  inUse: boolean;
-  dirty: number;
-  unpushed: number;
-  merged: boolean;
+  inUse: boolean | null;
+  protected?: boolean | null;
+  dependents?: number[] | null;
+  artifacts?: boolean | null;
+  dirty: number | null;
+  unpushed: number | null;
+  merged: boolean | null;
   prState: 'open' | 'closed' | 'merged' | 'none' | 'unknown';
-  idleDays: number;
-  retained: boolean;
+  idleDays: number | null;
+  retained: boolean | null;
 };
 
 export type WorktreeVerdict = 'removable' | 'check' | 'keep' | 'prunable' | 'primary';

@@ -9,6 +9,9 @@ declare global {
       calls: string[];
       inputs?: unknown[];
       finish?: (nextSessionId?: string) => void;
+      finishBusyCheck?: () => void;
+      /** Append to both the active channel and the eventual saved transcript. */
+      appendDelta?: (text: string) => void;
       /** Mission, screen and lifecycle requests in order, for journeys to read back. */
       requests?: FixtureRequest[];
       /**
@@ -20,6 +23,8 @@ declare global {
     /** Overrides the first familiar's name, for layout tests with long names. */
     __fixtureFamiliarName?: string;
     __fixtureReadDelayMs?: number;
+    /** Publish a new canonical sibling on init, including turns that are stopped. */
+    __fixtureSiblingId?: string;
     /** Addresses the window asked the host to open, in order. */
     __openedLinks?: unknown[];
     /**
@@ -28,6 +33,8 @@ declare global {
      * to take Coven away (or bring it back) while the window is open.
      */
     __fixtureCovenAvailable?: boolean;
+    /** Makes Chat's handoff records unreadable, as a damaged file would. */
+    __fixtureHandoffsUnreadable?: boolean;
   }
 }
 
@@ -42,6 +49,8 @@ export type MissionScript = {
   get?: Record<string, unknown>[];
   cancel?: Record<string, unknown>[];
   list?: Record<string, unknown>[];
+  /** Folder listings by path (`''` is the project); the default holds README.md. */
+  readable?: Record<string, Record<string, unknown>>;
 };
 
 /**
@@ -53,7 +62,9 @@ export type MissionScript = {
  * `screen_ard_answer` request. `refuse` is a host-reported failure, given as
  * the host's own message.
  */
-export type ScreenScript = { rfb: { desktopName: string; ard?: boolean } } | { refuse: string };
+export type ScreenScript =
+  | { rfb: { desktopName: string; ard?: boolean; refuseSignIn?: boolean } }
+  | { refuse: string };
 
 export type RuntimeFixtureOptions = {
   /** Whether the Coven CLI answers. Default true. */
@@ -61,6 +72,7 @@ export type RuntimeFixtureOptions = {
   reply?: string;
   /** How many familiars Coven already knows. Default 1. */
   population?: number;
+  orders?: string[];
   /** When set, these frames replace the single assistant reply. */
   stream?: Record<string, unknown>[];
   observerFailure?: boolean;
@@ -68,6 +80,8 @@ export type RuntimeFixtureOptions = {
   setupComplete?: boolean;
   /** Coven is already on this computer when setup first checks. Default false. */
   covenInstalled?: boolean;
+  /** Hold a manual recheck at the database warning until the test releases it. */
+  busyDatabase?: boolean;
   /**
    * An engine already on this computer that is older than Chat needs, as
    * `coven engine status` reports it. `override` when `COVEN_ENGINE_BIN` chose it.
@@ -77,6 +91,7 @@ export type RuntimeFixtureOptions = {
   approvals?: Record<string, unknown>[];
   missions?: MissionScript;
   /** One server for every connect, or one per connect in order, the last repeating. */
+  screenDirectory?: boolean;
   screen?: ScreenScript | ScreenScript[];
 };
 
@@ -175,13 +190,16 @@ export async function installRuntimeFixture(
       ready,
       reply,
       population,
+      orders,
       stream,
       observerFailure,
       setupComplete,
       approvals,
       missions,
       screen,
+      screenDirectory,
       covenInstalled,
+      busyDatabase,
       olderEngine,
     }) => {
       const portrait = document.createElement('canvas');
@@ -194,6 +212,7 @@ export async function installRuntimeFixture(
       const avatarUrl = portrait.toDataURL('image/png');
       const callbacks = new Map<number, (data: unknown) => void>();
       let callbackId = 0;
+      let setupChecks = 0;
       let rejectRun: ((error: Error) => void) | undefined;
       // Whether a run is open: the host refuses lifecycle changes until it ends.
       let running = false;
@@ -208,6 +227,16 @@ export async function installRuntimeFixture(
           projectRoot: string;
           archived?: boolean;
         };
+        events: Record<string, unknown>[];
+      };
+      type FixtureHandoff = {
+        runId: string;
+        fromFamiliarId: string;
+        fromSessionId: string | null;
+        toFamiliarId: string;
+        toSessionId: string | null;
+        startedMs: number;
+        status: string;
         events: Record<string, unknown>[];
       };
       const saved = localStorage.getItem('coven-browser-fixture');
@@ -227,12 +256,15 @@ export async function installRuntimeFixture(
         started?: Record<string, number>;
         /** Chat's saved copies of sent files, by `<session>:<slot>`. */
         retained?: Record<string, string>;
+        /** Chat's handoff records, oldest first (`chat_handoffs.rs`). */
+        handoffs?: FixtureHandoff[];
       } = saved ? JSON.parse(saved) : { heads: {}, calls: [], inputs: [] };
       state.tombstones ??= [];
       state.setup ??= { coven: covenInstalled, engine: false, signedIn: false };
       state.created ??= [];
       state.started ??= {};
       state.retained ??= {};
+      state.handoffs ??= [];
       const setup = state.setup;
       const persist = () => localStorage.setItem('coven-browser-fixture', JSON.stringify(state));
       const requests: { command: string; args: Record<string, unknown> }[] = [];
@@ -292,12 +324,29 @@ export async function installRuntimeFixture(
       // Screens: one relay per connect, speaking the script's server.
       type Relay = { send: (bytes: number[]) => void; close: () => void };
       const relays = new Map<string, Relay>();
+      let cloudSignedIn = false;
+      const cloudAccount = {
+        accountId: 'fixture',
+        email: 'alex@example.invalid',
+        subscribed: true,
+        machines: [
+          { id: 'design', name: 'Design desktop', status: 'ready' },
+          { id: 'research', name: 'Research', status: 'sleeping' },
+          { id: 'worker', name: 'Build worker', status: 'headless' },
+        ],
+      };
       let relayCount = 0;
       const screens = screen ? (Array.isArray(screen) ? screen : [screen]) : [];
       let connects = 0;
-      const openRelay = (channel: unknown, desktopName: string, ard: boolean): string => {
+      const openRelay = (
+        channel: unknown,
+        desktopName: string,
+        ard: boolean,
+        refuseSignIn: boolean,
+      ): string => {
         const callback = channelCallback(channel);
         let index = 0;
+        let buttons = 0;
         // The host answers after a network round trip, never inside the call
         // that asked; the index keeps the frames in order.
         const frame = (tag: number, payload: number[] = []) => {
@@ -340,6 +389,16 @@ export async function installRuntimeFixture(
         frame(0, ascii('RFB 003.008\n'));
         relays.set(id, {
           send(bytes) {
+            // noVNC flushes each input separately. Observe only the event
+            // kind and mouse position, never typed characters or credentials.
+            if (stage === 'normal' && screenDirectory) {
+              if (bytes[0] === 4 && bytes.length === 8) record('screen_key', { down: bytes[1] });
+              if (bytes[0] === 5 && bytes.length === 6 && buttons !== bytes[1]) {
+                buttons = bytes[1] ?? 0;
+                const view = new DataView(Uint8Array.from(bytes).buffer);
+                record('screen_click', { buttons, x: view.getUint16(2), y: view.getUint16(4) });
+              }
+            }
             pending = [...pending, ...bytes];
             while (stage !== 'normal' && pending.length >= need[stage]) {
               const received = pending.length;
@@ -352,6 +411,12 @@ export async function installRuntimeFixture(
                 stage = 'ard';
               } else if (stage === 'security' || stage === 'ard') {
                 if (stage === 'ard') record('screen_ard_answer', { bytes: received });
+                if (stage === 'ard' && refuseSignIn) {
+                  const reason = ascii('Untrusted server diagnostic');
+                  frame(0, [...u32(1), ...u32(reason.length), ...reason]);
+                  stage = 'normal';
+                  return;
+                }
                 frame(0, u32(0));
                 stage = 'init';
               } else {
@@ -377,6 +442,25 @@ export async function installRuntimeFixture(
                   ...name,
                 ]);
                 stage = 'normal';
+                if (screenDirectory) {
+                  // One RFB raw rectangle in noVNC's requested 32-bit format.
+                  frame(0, [
+                    0,
+                    0,
+                    ...u16(1),
+                    ...u16(0),
+                    ...u16(0),
+                    ...u16(64),
+                    ...u16(48),
+                    ...u32(0),
+                    ...Array.from({ length: 64 * 48 }, (_, pixel) => [
+                      (pixel % 64) * 3,
+                      Math.floor(pixel / 64) * 4,
+                      120,
+                      0,
+                    ]).flat(),
+                  ]);
+                }
               }
             }
             // After the handshake the client's requests need no answer here.
@@ -436,6 +520,30 @@ export async function installRuntimeFixture(
               case 'companion_active_run':
                 return null;
               case 'setup_check': {
+                if (busyDatabase && ++setupChecks <= 2) {
+                  if (setupChecks === 2) {
+                    await new Promise<void>((resolve) => {
+                      window.__covenFixture.finishBusyCheck = resolve;
+                    });
+                  }
+                  return {
+                    platform: { ok: true, os: 'macos' },
+                    coven: {
+                      ok: false,
+                      databaseProblem:
+                        'Coven was still writing to its database while Chat checked it. Wait a few seconds, then choose Check again. Support code WARD_BUSY.',
+                    },
+                    engine: { ok: false },
+                    signIn: {
+                      ok: false,
+                      engine: 'missing',
+                      claude: 'missing',
+                      chatgpt: 'missing',
+                      claudeInstaller: 'curl -fsSL https://claude.ai/install.sh | bash',
+                    },
+                    familiar: { ok: false, count: 0 },
+                  };
+                }
                 const familiars = setupComplete ? 1 : (state.created?.length ?? 0);
                 return {
                   platform: { ok: true, os: 'macos' },
@@ -475,6 +583,7 @@ export async function installRuntimeFixture(
                     displayName: index
                       ? `Familiar ${index}`
                       : (window.__fixtureFamiliarName ?? 'Local familiar'),
+                    order: orders?.[index],
                     role: index ? 'Research' : 'Design steward',
                     workspace: `/fixture/familiars/${index}/workspace`,
                     projectAccess: index
@@ -519,14 +628,30 @@ export async function installRuntimeFixture(
                   (head) => head.session.id === args.id,
                 );
                 if (!selected) throw new Error('Unexpected session read.');
+                // After a reply the host can return the new turn alone, once its own
+                // message names the chat on screen as the one it continued.
+                const turn = (selected.events ?? []).filter(
+                  (event) => event.session_id === selected.session.id,
+                );
+                const alone =
+                  args.tailOnly === true &&
+                  (args.depth ?? 1) === 1 &&
+                  Boolean(args.parent) &&
+                  turn.some(
+                    (event) =>
+                      event.source === 'chat-input' && event.parent_session_id === args.parent,
+                  );
+                const answer = alone
+                  ? { ...selected, events: turn, hasMore: false, appendedTo: args.parent }
+                  : selected;
                 // A real read goes through the CLI and takes a moment; the composer
                 // is turned off until it's done.
                 if (window.__fixtureReadDelayMs) {
                   return new Promise((resolve) =>
-                    setTimeout(() => resolve(selected), window.__fixtureReadDelayMs),
+                    setTimeout(() => resolve(answer), window.__fixtureReadDelayMs),
                   );
                 }
-                return selected;
+                return answer;
               }
               case 'coven_runtime_read_attachment': {
                 record(command, args);
@@ -608,6 +733,20 @@ export async function installRuntimeFixture(
                 persist();
                 return familiar;
               }
+              case 'coven_runtime_handoffs': {
+                if (window.__fixtureHandoffsUnreadable)
+                  throw new Error(
+                    "Chat's handoff records are unreadable, so they were left unchanged.",
+                  );
+                const handoffs = (state.handoffs ?? [])
+                  .filter(
+                    (item) =>
+                      item.fromFamiliarId === args.familiarId ||
+                      item.toFamiliarId === args.familiarId,
+                  )
+                  .reverse();
+                return { handoffs };
+              }
               case 'coven_runtime_send': {
                 const input = args.input;
                 window.__covenFixture.inputs?.push(input);
@@ -638,11 +777,26 @@ export async function installRuntimeFixture(
                   throw new Error('Send must resume this familiar canonical head.');
                 if (current?.session.archived)
                   throw new Error('Restore this archived chat before sending a message.');
+                // The host checks the sender against its own records, then names it.
+                const handoff =
+                  'handoff' in input && typeof input.handoff === 'object' && input.handoff
+                    ? (input.handoff as { fromFamiliarId: string; fromSessionId?: string })
+                    : undefined;
+                if (
+                  handoff &&
+                  (state.heads[handoff.fromFamiliarId]?.session.id ?? null) !==
+                    (handoff.fromSessionId ?? null)
+                )
+                  throw new Error(
+                    "The chat you're handing off from has changed since this view loaded. Reopen it from the sidebar, then hand off again.",
+                  );
                 // A familiar's first chat keeps the id earlier tests know; a chat
                 // started after a delete gets a new one, as the CLI would.
                 const started = state.started?.[familiarId] ?? 0;
                 if (!current && state.started) state.started[familiarId] = started + 1;
-                const session = current?.session ?? {
+                const session = (current && window.__fixtureSiblingId
+                  ? { ...current.session, id: window.__fixtureSiblingId }
+                  : current?.session) ?? {
                   id: started ? `head-${familiarId}-${started + 1}` : `head-${familiarId}`,
                   title: 'A real runtime boundary fixture',
                   harness:
@@ -662,6 +816,7 @@ export async function installRuntimeFixture(
                     // sent file's card open Chat's saved copy.
                     source: 'chat-input',
                     session_id: session.id,
+                    parent_session_id: 'sessionId' in input ? input.sessionId : null,
                     attachments:
                       'attachments' in input && Array.isArray(input.attachments)
                         ? input.attachments.map((file: { name: string; bytes: number[] }) => ({
@@ -669,6 +824,18 @@ export async function installRuntimeFixture(
                             size: file.bytes.length,
                           }))
                         : [],
+                    ...(handoff
+                      ? {
+                          handoff: {
+                            from_familiar_id: handoff.fromFamiliarId,
+                            from_name:
+                              handoff.fromFamiliarId === 'fixture-familiar'
+                                ? 'Local familiar'
+                                : handoff.fromFamiliarId.replace('fixture-familiar-', 'Familiar '),
+                            from_session_id: handoff.fromSessionId ?? null,
+                          },
+                        }
+                      : {}),
                     message: { content: [{ type: 'text', text: input.prompt }] },
                   },
                   ...(stream
@@ -687,6 +854,17 @@ export async function installRuntimeFixture(
                   session,
                   events: [...(current?.events ?? []), ...events],
                 };
+                const handoffRecord: FixtureHandoff | undefined = handoff && {
+                  runId: String(input.runId),
+                  fromFamiliarId: handoff.fromFamiliarId,
+                  fromSessionId: handoff.fromSessionId ?? null,
+                  toFamiliarId: familiarId,
+                  toSessionId: session.id,
+                  startedMs: Date.now(),
+                  status: 'working',
+                  events,
+                };
+                if (handoffRecord) state.handoffs?.push(handoffRecord);
                 if ('attachments' in input && Array.isArray(input.attachments)) {
                   input.attachments.forEach((file: { bytes: number[] }, slot: number) => {
                     if (state.retained)
@@ -700,13 +878,26 @@ export async function installRuntimeFixture(
                   callback({ index, message });
                 });
                 running = true;
+                window.__covenFixture.appendDelta = (text) => {
+                  const message = { type: 'text_delta', session_id: session.id, text };
+                  const index = events.length;
+                  events.push(message);
+                  callback({ index, message });
+                };
                 return new Promise((resolve, reject) => {
                   rejectRun = (error) => {
+                    delete window.__covenFixture.appendDelta;
                     running = false;
+                    if (handoffRecord) {
+                      handoffRecord.status = 'stopped';
+                      persist();
+                    }
                     reject(error);
                   };
                   window.__covenFixture.finish = (nextSessionId) => {
+                    delete window.__covenFixture.appendDelta;
                     running = false;
+                    if (handoffRecord) handoffRecord.status = 'finished';
                     events.push({ type: 'result', session_id: session.id, is_error: false });
                     const completedSession = nextSessionId
                       ? { ...session, id: nextSessionId }
@@ -737,7 +928,7 @@ export async function installRuntimeFixture(
                 });
               }
               case 'coven_runtime_cancel':
-                rejectRun?.(new Error('Coven run was cancelled.'));
+                rejectRun?.(new Error('You stopped this run.'));
                 return null;
               case 'coven_runtime_approvals':
                 return approvals;
@@ -753,6 +944,17 @@ export async function installRuntimeFixture(
               case 'mission_prepare':
                 record(command, args);
                 return nextAnswer('prepare', missionScript?.prepare);
+              case 'mission_readable':
+                record(command, args);
+                return (
+                  missionScript?.readable?.[String(args.folder)] ?? {
+                    path: args.folder,
+                    entries: [
+                      { name: 'README.md', path: 'README.md', folder: false, selectable: true },
+                    ],
+                    more: false,
+                  }
+                );
               case 'mission_list':
                 record(command, args);
                 return missionScript?.list ?? [];
@@ -789,12 +991,55 @@ export async function installRuntimeFixture(
               case 'mission_remove':
                 record(command, args);
                 return null;
+              case 'coven_screen_saved_devices':
+                return [];
+              case 'coven_screen_devices':
+                return screenDirectory
+                  ? [
+                      {
+                        id: 'studio',
+                        name: 'Studio Mac',
+                        os: 'macOS',
+                        online: true,
+                        compatible: true,
+                      },
+                      {
+                        id: 'laptop',
+                        name: 'MacBook Air',
+                        os: 'macOS',
+                        online: false,
+                        compatible: true,
+                      },
+                      {
+                        id: 'linux',
+                        name: 'Build server',
+                        os: 'linux',
+                        online: true,
+                        compatible: false,
+                      },
+                    ]
+                  : [];
+              case 'coven_screen_credentials':
+                return null;
+              case 'coven_screen_sign_in':
+                cloudSignedIn = true;
+                return cloudAccount;
+              case 'coven_screen_sign_out':
+                cloudSignedIn = false;
+                return null;
+              case 'coven_screen_account':
+                return cloudSignedIn ? cloudAccount : null;
               case 'coven_screen_connect': {
                 record(command, args);
                 const server = screens[Math.min(connects++, screens.length - 1)];
                 if (!server) throw new Error('Unexpected native command: coven_screen_connect');
                 if ('refuse' in server) throw new Error(server.refuse);
-                return openRelay(args.onFrame, server.rfb.desktopName, server.rfb.ard === true);
+                return openRelay(
+                  args.onFrame,
+                  server.rfb.desktopName,
+                  server.rfb.ard === true,
+                  server.rfb.refuseSignIn === true,
+                );
               }
               case 'coven_screen_send': {
                 const relay = relays.get(String(args.id));
@@ -825,13 +1070,16 @@ export async function installRuntimeFixture(
       ready: available,
       reply: options.reply ?? 'Streamed through the Coven boundary.',
       population: options.population ?? 1,
+      orders: options.orders,
       stream: options.stream,
       observerFailure: options.observerFailure ?? false,
       setupComplete: options.setupComplete ?? available,
       approvals: options.approvals ?? [],
       missions: options.missions ?? null,
       screen: options.screen ?? null,
+      screenDirectory: options.screenDirectory ?? false,
       covenInstalled: options.covenInstalled ?? false,
+      busyDatabase: options.busyDatabase ?? false,
       olderEngine: options.olderEngine ?? null,
     },
   );

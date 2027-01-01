@@ -35,6 +35,7 @@ export type SendControlProps = Readonly<{
   options?: readonly CompletionCommand[] | undefined;
   onSelectOption?: ((command: CompletionCommand) => void) | undefined;
   iconOnly?: boolean | undefined;
+  sendLabel?: string | undefined;
   stopShortcut?: StopShortcut | undefined;
   className?: string | undefined;
 }>;
@@ -49,6 +50,7 @@ export function SendControl({
   options,
   onSelectOption,
   iconOnly = false,
+  sendLabel,
   stopShortcut,
   className,
 }: SendControlProps) {
@@ -74,6 +76,7 @@ export function SendControl({
       >
         {stopShortcut ? (
           <>
+            <Icon name="stop-circle" size={14} />
             <span className="oc-send-stop-key" aria-hidden="true">
               {stopShortcut.label} ·
             </span>{' '}
@@ -121,8 +124,8 @@ export function SendControl({
         disabled={disabled}
         onClick={onSend}
         className="oc-send-main"
-        title="Send  ⏎ · newline  ⇧⏎"
-        {...(iconOnly ? { 'aria-label': 'Send' } : {})}
+        title={sendLabel ?? 'Send  ⏎ · newline  ⇧⏎'}
+        {...(iconOnly ? { 'aria-label': sendLabel ?? 'Send' } : {})}
       >
         {iconOnly ? null : 'Send'}
         <Icon name="arrow-up" size={iconOnly ? 15 : 13} />

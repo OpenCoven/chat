@@ -187,3 +187,20 @@ describe('createScreenRelay', () => {
     expect(socket.readyState).toBe(3);
   });
 });
+
+it('binds early managed authentication to a live native relay before exposing frames', async () => {
+  const pending = deferredConnect();
+  const { relay, host } = harness(pending.connect);
+  const socket = relay.open('peer:sample');
+  const ids: (string | undefined)[] = [];
+  socket.onmessage = () => ids.push(socket.relayId);
+  host().onmessage(frame(TAG.open));
+  host().onmessage(frame(TAG.data, [1]));
+  await settle();
+  expect(ids).toEqual([]);
+  pending.resolve('live');
+  await settle();
+  expect(ids).toEqual(['live']);
+  host().onmessage(closeFrame(1000));
+  expect(socket.relayId).toBeUndefined();
+});

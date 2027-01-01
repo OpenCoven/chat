@@ -1,5 +1,7 @@
 # Docs index
 
+[Start the searchable Chat manual](../manual/README.md) for installation, everyday workflows, implementation guides and Markdown exports. The [Coven requirements guide](../manual/requirements.ts) records implementation status, owners, focused checks and evidence for readers and agents.
+
 What each page in `docs/` is for, and whether it describes the repo today or records how it got
 here. Open work lives in [GitHub issues](https://github.com/OpenCoven/chat/issues), not in these
 pages. Agents start at [`AGENTS.md`](../AGENTS.md).
@@ -12,9 +14,12 @@ to the history table.
 
 | Page | What it covers |
 | --- | --- |
+| [Chat manual](../manual/README.md) | Build, browse, verify and maintain the user, developer and agent guides |
 | [Agent preflight](agents/preflight.md) | Inspect local readiness, issue ownership, PR coverage and shipping evidence |
+| [Remote screens](remote-screens.md) | Tailscale discovery, optional WorkOS and cloud configuration, verification and rollback |
 | [Recall](recall.md) | Historical evidence, search storage and recovery |
 | [canary-token.md](canary-token.md) | The `CANARY_TOKEN` cross-repository checkouts in CI |
+| [Desktop performance](desktop-performance.md) | Repeat typing, startup, reopening and resumed-turn checks on disposable data |
 | [design-authority.md](design-authority.md) | Which design tokens rule each visual role in the window |
 | [engine-migration.md](engine-migration.md) | Moving Chat off the Coven Code engine: what depends on it, the evidence matrix and the gates (#839) |
 | [developer-toolchains.md](developer-toolchains.md) | Pinned tool versions, dev ports, CI image credentials |
@@ -22,8 +27,11 @@ to the history table.
 | [multi-session-coordination.md](multi-session-coordination.md) | The surface-claim hook that warns when two sessions edit the same file |
 | [mission-storage-design.md](mission-storage-design.md) | How Chat stores mission records (approved 2026-10-19, #155) |
 | [packaged-acceptance.md](packaged-acceptance.md) | The installed-app acceptance workflow and its rows |
-| [phase1-conformance.md](phase1-conformance.md) | The protected Phase 1 conformance lane and lock (long; read its status block first) |
+| [phase1-conformance.md](phase1-conformance.md) | Protected Phase 1 procedure and dated run history. Check the [current lock](../phase1-conformance.lock.json) and [evidence](../manual/requirements.ts) before applying historical status to a new revision. |
 | [releasing.md](releasing.md) | How to cut, verify and roll back a release: the whole path from prep PR to verification record |
+| [Checks that need a person](verification/checks-for-a-person.md) | Everything still open that needs someone to listen, touch a device or sign in, shortest first, with times |
+| [v0.1.14 operator plan](verification/v0.1.14-operator-plan.md) | Replaced by the page above; kept as it was written |
+| [v0.1.13 operator plan](verification/v0.1.13-operator-plan.md) | Replaced by the page above; kept as it was written |
 | [v0.1.3 operator plan](verification/v0.1.3-operator-plan.md) | Hand-run installer, link review and updater checks on each desktop |
 | [roadmap.md](roadmap.md) | The plan: the next release and what each open issue waits on |
 
@@ -51,6 +59,19 @@ row in [release-notes/README.md](release-notes/README.md) links its record.
 
 | Page | Date | What it records |
 | --- | --- | --- |
+| [Missions on Coven 0.5.3](verification/2026-12-16-missions-scoped-read.md) | 2026-12-16 | The published mission contract, the app driven against it, and the paid check that is still open |
+| [Recall and runtime](verification/2026-12-12-recall-runtime.md) | 2026-12-12 | Draft preservation, CLI compatibility and remaining release checks |
+| [v0.1.15](verification/2026-12-31-release-v0.1.15.md) | 2026-12-31 | iPhone over Tailscale, signed installers and Debian upgrades |
+| [v0.1.14](verification/2026-12-31-release-v0.1.14.md) | 2026-12-31 | Reply following, Coven 0.5.5 in setup, setup from nothing on four systems, signed installers and Debian upgrades |
+| [v0.1.13](verification/2026-12-31-release-v0.1.13.md) | 2026-12-31 | The new look, all six installers beside Coven 0.5.5, signed installers and Debian upgrades |
+| [v0.1.12](verification/2026-12-17-release-v0.1.12.md) | 2026-12-17 | Familiar handoffs, Missions on Coven 0.5.3, local-day Recall filters, signed installers and Debian upgrades |
+| [v0.1.11](verification/2026-12-16-release-v0.1.11.md) | 2026-12-16 | Recall and Missions, the 30-minute message limit, signed installers and Debian upgrades |
+| [v0.1.10](verification/2026-12-14-release-v0.1.10.md) | 2026-12-14 | CLI selection, Fedora startup, signed installers and updater verification |
+| [v0.1.9](verification/2026-12-13-release-v0.1.9.md) | 2026-12-13 | Long histories, signed release recovery and installed results |
+| [v0.1.8](verification/2026-12-11-release-v0.1.8.md) | 2026-12-11 | Published downloads and installed results |
+| [v0.1.7](verification/2026-12-10-release-v0.1.7.md) | 2026-12-10 | Release evidence for the inset shell and familiar rail |
+| [Completion focus](verification/2026-12-07-completion-focus-fallback-anchor.md) | 2026-12-07 | Windows transcript focus fallback |
+| [2026-12-06-782-familiar-handoffs.md](verification/2026-12-06-782-familiar-handoffs.md) | 2026-12-06 | #782: a real handoff through the host on a scratch Coven; hand-run app check still open |
 | [2026-12-06-release-v0.1.6.md](verification/2026-12-06-release-v0.1.6.md) | 2026-12-06 | v0.1.6: published installers, checksums, updater routes and installer results |
 | [Installed updates to 0.1.5](verification/2026-12-06-published-updater.md) | 2026-12-06 | Five published installer paths, with relaunch and retained-conversation receipts |
 | [2026-11-30-release-v0.1.4.md](verification/2026-11-30-release-v0.1.4.md) | 2026-11-30 | v0.1.4 release evidence |

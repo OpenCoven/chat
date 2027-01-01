@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { useRef, useState } from 'react';
+import { Profiler, useRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { CovenProjectAccess } from '../lib/coven-runtime';
 import { Composer } from '../ui/composer';
@@ -62,6 +62,19 @@ function draft(value: string, caret = value.length, end = caret) {
 }
 
 describe('useMentionCompletion', () => {
+  it('does not commit a second selection update for ordinary typing', () => {
+    const commits = vi.fn();
+    render(
+      <Profiler id="draft" onRender={commits}>
+        <Harness />
+      </Profiler>,
+    );
+    const field = draft('plain');
+    commits.mockClear();
+    fireEvent.change(field, { target: { value: 'plain text' } });
+    expect(commits).toHaveBeenCalledTimes(1);
+  });
+
   it('supports the layout familiar, project wraparound, and Local middle-token flows', () => {
     render(
       <Harness
@@ -205,4 +218,40 @@ describe('useMentionCompletion', () => {
     expect(field).toHaveValue('@{Astra Work} (id: "astra-one") ');
     expect(onSend).not.toHaveBeenCalled();
   });
+});
+
+it.each([
+  ['(@Ast)', 5, '(@{Astra Work} (id: "astra-one"))'],
+  ['Ask @Astra, please', 7, 'Ask @{Astra Work} (id: "astra-one"), please'],
+  ['Use [#chat].', 8, 'Use [#{chat} (path: "/work/chat")].'],
+  ['“@Ast”', 5, '“@{Astra Work} (id: "astra-one")”'],
+  ['„@Ast“', 5, '„@{Astra Work} (id: "astra-one")“'],
+  ['（@Ast）に聞いて', 5, '（@{Astra Work} (id: "astra-one")）に聞いて'],
+  ['「@Ast」と話す', 5, '「@{Astra Work} (id: "astra-one")」と話す'],
+  ['@Ast、よろしく', 4, '@{Astra Work} (id: "astra-one")、よろしく'],
+  ['(@Ast);then', 5, '(@{Astra Work} (id: "astra-one"));then'],
+])('keeps the delimiters around %s intact', (value, caret, expected) => {
+  render(<Harness />);
+  const field = draft(value, caret);
+  fireEvent.keyDown(field, { key: 'Tab' });
+  expect(field).toHaveValue(expected);
+  expect(field.selectionStart).toBe(expected.indexOf(')') + 1);
+});
+
+it.each([
+  { key: 'Enter', shiftKey: true },
+  { key: 'ArrowDown', shiftKey: true },
+  { key: 'ArrowUp', metaKey: true },
+  { key: 'ArrowDown', altKey: true },
+  { key: 'ArrowDown', ctrlKey: true },
+  { key: 'Tab', shiftKey: true },
+  { key: 'Tab', ctrlKey: true },
+])('leaves $key editing shortcuts to the textarea', (keys) => {
+  const onSend = vi.fn();
+  render(<Harness onSend={onSend} />);
+  const field = draft('@Ast');
+  expect(fireEvent.keyDown(field, keys)).toBe(true);
+  expect(field).toHaveValue('@Ast');
+  expect(onSend).not.toHaveBeenCalled();
+  expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true');
 });

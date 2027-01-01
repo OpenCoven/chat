@@ -49,6 +49,10 @@ remote as history, and the version is not reused (§ 6.3).
 
 ## 1. Release checklist
 
+Select `all_installers=true` in Native acceptance for both the final candidate and the published release. This adds the Windows setup executable and Linux AppImage to the two Mac disk images, MSI and Debian package. Run the attachment upgrades separately as described in CONTRIBUTING.md.
+
+Before tagging, compare the Linux builder in the release, packaged acceptance and native acceptance workflows. All three must use the same Ubuntu image and target. On the fresh AppImage and Debian runs, check `first-tree.txt` and `setup-headings.json` for one level-one setup heading and four level-two steps. Stop if any heading appears as a document frame, even when the window looks correct. Repeat on the published bytes. See [#962](https://github.com/OpenCoven/chat/issues/962).
+
 A release is two pull requests, a signed tag, and checks on what was published. Do the steps
 in order, and start each stage only when the one before it is done.
 
@@ -81,19 +85,21 @@ PREVIOUS=v0.1.1   # the release before it
    git status   # must be clean
    ```
 
-2. **Bump the version in all four places to the same value.** The release workflow fails if
+2. **Bump the version in all five places to the same value.** The release workflow fails if
    these disagree with the tag. Update:
 
    - `package.json` → `"version"`
+   - `runtime-compatibility.json` → `"chat"`
    - `src-tauri/tauri.conf.json` → `"version"`
    - `src-tauri/Cargo.toml` → `[package] version`
    - `src-tauri/Cargo.lock` → the `opencoven-chat` entry. Let Cargo write it after the other
-     three; the diff is one line.
+     four. The diff is one line.
 
    ```bash
    cargo metadata --manifest-path src-tauri/Cargo.toml --format-version 1 --offline > /dev/null
    # each must show $VERSION without the leading v
    node -p "require('./package.json').version"
+   node -p "require('./runtime-compatibility.json').chat"
    node -p "require('./src-tauri/tauri.conf.json').version"
    grep -m1 '^version' src-tauri/Cargo.toml
    grep -A1 '^name = "opencoven-chat"' src-tauri/Cargo.lock
@@ -299,6 +305,17 @@ PREVIOUS=v0.1.1   # the release before it
     flake (**CI** in `docs/agents/working-here.md`) and record the tally. A real failure in a
     published release is a new issue and a fix in the next release, not a reason to move the
     tag (§ 6.3).
+
+    Then check that an installed copy updates itself. This installs the previous release on
+    each system, finds the new one from inside Chat and restarts into it. `to` must be the
+    release the update feed serves now, so run it after step 8 moves the feed:
+
+    ```bash
+    gh api -X POST repos/OpenCoven/chat/actions/workflows/in-app-update.yml/dispatches \
+      -f ref=main -f "inputs[from]=$PREVIOUS" -f "inputs[to]=$VERSION"
+    ```
+
+    A passing lane can still hold a blocked row, so read each lane's `results.md`.
 
 ### Record
 
@@ -869,3 +886,31 @@ gh api repos/OpenCoven/chat/branches/main/protection \
 
 These rules are the guarantee the release pipeline assumes: that what is tagged
 on `main` has passed CI and is composed of non-rewritten history.
+
+## Qualifying Coven runtime changes
+
+The Chat release owner maintains [runtime-compatibility.json](../runtime-compatibility.json). Update its Chat version in the same PR as the application version. The stable channel applies to the CLI, even for Chat prereleases. Each qualified CLI must support all listed targets, the daemon API, the audit schema and the run-budget capability. Unlisted builds, including development builds and prereleases, need qualification before they can be selected. The managed release is the recommended one. Its engine default may be older than Chat's minimum, in which case setup supplies the reviewed engine release and checksum.
+
+1. Inspect the Runtime compatibility workflow on pull requests, main and the six-hour schedule. When the latest CLI differs, the job prints the proposed release and artifact metadata and fails. Check the CLI's release notes, dependency revisions, migration code and release receipts before accepting the proposal.
+2. Coordinate database changes with the CLI, Threads and other desktop maintainers before publication. Qualify readers and daemon compatibility before enabling new writers. Exercise a running old daemon, upgrades, restart and both directions of the database boundary with disposable homes. If an existing reader cannot reopen a migrated store, ship a compatible reader or explicit stop with recovery first. Never roll the store back to make an old executable start.
+3. Check release archives against their published checksums and review contents. Record the versions, target assets, digests and sizes in the manifest. Run `node scripts/runtime-compatibility.mjs --write` and inspect the generated installer changes. For each qualified CLI, record the tag commit, exact Threads revision and default engine version in `reviewedSources`. The live check verifies the release tag, locked Threads package, daemon protocol, engine contract and per-target engine digests from that commit. A matching version alone cannot establish migration compatibility. Keep `scripts/ward-boundary.mjs` pinned to the historical pair. It runs four concurrent upgrade attempts against a populated profile, then checks the rejected downgrade and reopen.
+4. Run `node --test scripts/runtime-compatibility.test.mjs`, `node scripts/runtime-compatibility.mjs --live` and `node scripts/ward-boundary.mjs` on Linux x64 or macOS arm64. The live check uses GitHub REST. Discovery uses the embedded policy offline.
+5. Confirm packaged first conversations and continuation after restart on Fedora, Ubuntu, macOS and Windows. Record each exact artifact and distinguish native results from the automated CLI checks. The release workflow checks the reviewed pins against GitHub again before building. If promotion fails, keep the previous qualified pair available for stores it supports and communicate the required upgrade to anyone already on the new schema.
+
+### Checking published Chat before a Coven release
+
+People get a new Coven before they get the Chat that supports it, so a Coven release waits for a check of the newest published Chat beside the exact Coven commit. The **Coven candidate** workflow runs it on hosted Macs, Linux and Windows. Give it the full Coven commit, the version it will be released as and the published Chat tag:
+
+```bash
+gh api -X POST repos/OpenCoven/chat/actions/workflows/coven-candidate.yml/dispatches \
+  -f ref=main -f 'inputs[coven_commit]=<40-character commit>' \
+  -f 'inputs[coven_version]=<x.y.z>' -f 'inputs[release]=<vX.Y.Z>'
+```
+
+It builds that commit on the runners Coven's own release would use, installs the published Chat installers, and drives the window through setup, saved chats, startup and continued messaging with the candidate daemon, a missing network, the shared engine and a database the newer Coven created. Read the row table in each lane's `results.md`. The build is unsigned, and the results are automation, not checks someone ran by hand.
+
+To exercise a proposed fix before tagging Chat, dispatch the workflow on the fix branch with `release=candidate`. Those unsigned installers provide pre-release evidence only. Repeat against the published tag for a qualification record.
+
+The `starts` row says whether the build Coven would release runs on that system at all. If it fails on Linux, the other rows use the same commit built on Ubuntu 24.04, and the run still counts as failed. To rerun the lanes without building again, add `-f 'inputs[builds_from]=<run id>'`.
+
+If a Chat already in use blocks on the candidate daemon, loses the current conversation or can't open a database the new Coven has changed, stop and report it on the Coven release issue. Otherwise propose `docs/cli-qualification/<commit>.json` for a person to review. Its `contract` is what `python3 scripts/check-chat-release.py <tag> --describe` prints in the Coven checkout. Publishing another Chat release makes that record stale, and Coven then needs a new one.

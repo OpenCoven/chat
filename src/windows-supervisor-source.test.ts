@@ -17,6 +17,14 @@ const sentinel = Buffer.from(
   'public static class BoundedSourceSentinel { public static int Value = 42; }\n',
 );
 
+// Generic deep equality visits hundreds of thousands of indexed properties.
+// Compare the complete buffers, including their lengths, in Node instead.
+function expectBytes(actual: Buffer, expectedBytes: Buffer) {
+  expect(Buffer.isBuffer(actual)).toBe(true);
+  expect(actual.length).toBe(expectedBytes.length);
+  expect(actual.equals(expectedBytes)).toBe(true);
+}
+
 function replacePayload(block: string, bytes: Buffer): string {
   const encoded = bytes.toString('base64');
   return block
@@ -76,7 +84,7 @@ describe('bounded Windows supervisor source', () => {
       for (const path of paths) rmSync(resolve(directory, path));
       git('checkout', '--', ...paths);
       for (const path of paths)
-        expect(readFileSync(resolve(directory, path))).toEqual(readFileSync(resolve(path)));
+        expectBytes(readFileSync(resolve(directory, path)), readFileSync(resolve(path)));
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
@@ -93,7 +101,7 @@ describe('bounded Windows supervisor source', () => {
       .split('\n')
       .map((line) => line.slice(10))
       .join('\n');
-    expect(decodeWindowsSupervisorSource(block, expected)).toEqual(source);
+    expectBytes(decodeWindowsSupervisorSource(block, expected), source);
     if (process.platform === 'win32') expect(pwshAvailable).toBe(true);
   });
 
@@ -109,7 +117,7 @@ describe('bounded Windows supervisor source', () => {
   test('retains exact canonical C# bytes with enough workflow capacity for root repair', () => {
     const block = renderWindowsSupervisorSource(source);
     expect(Buffer.byteLength(block)).toBeLessThan(100_000);
-    expect(decodeWindowsSupervisorSource(block, expected)).toEqual(source);
+    expectBytes(decodeWindowsSupervisorSource(block, expected), source);
     expect(renderWindowsSupervisorSource(source)).toBe(block);
   });
 
@@ -140,9 +148,7 @@ describe('bounded Windows supervisor source', () => {
     const encoded = /\$encodedSupervisor = @'\n([^\n]+)/u.exec(block)?.[1];
     expect(encoded).toBeDefined();
     const compressed = Buffer.from(encoded ?? '', 'base64');
-    expect(decodeWindowsSupervisorSource(replacePayload(block, compressed), expected)).toEqual(
-      source,
-    );
+    expectBytes(decodeWindowsSupervisorSource(replacePayload(block, compressed), expected), source);
     const alternateCompression = gzipSync(source, { level: 1 });
     alternateCompression[9] = 255;
     for (const payload of [

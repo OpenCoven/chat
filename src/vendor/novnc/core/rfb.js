@@ -12,7 +12,7 @@ import * as Log from './util/logging.js';
 import { encodeUTF8, decodeUTF8 } from './util/strings.js';
 import { dragThreshold, supportsWebCodecsH264Decode } from './util/browser.js';
 import { clientToElement } from './util/element.js';
-import { setCapture } from './util/events.js';
+import { forgetCapture, setCapture } from './util/events.js';
 import EventTargetMixin from './util/eventtarget.js';
 import Display from "./display.js";
 import Inflator from "./inflator.js";
@@ -171,6 +171,7 @@ export default class RFB extends EventTargetMixin {
         // Timers
         this._disconnTimer = null;      // disconnection timer
         this._resizeTimeout = null;     // resize rate limiting
+        this._resizeFrame = null;       // pending viewport update
         this._mouseMoveTimer = null;
 
         // Decoder states
@@ -607,6 +608,7 @@ export default class RFB extends EventTargetMixin {
 
     _disconnect() {
         Log.Debug(">> RFB.disconnect");
+        forgetCapture(this._canvas);
         this._cursor.detach();
         this._canvas.removeEventListener("gesturestart", this._eventHandlers.handleGesture);
         this._canvas.removeEventListener("gesturemove", this._eventHandlers.handleGesture);
@@ -620,6 +622,10 @@ export default class RFB extends EventTargetMixin {
         this._canvas.removeEventListener("mousedown", this._eventHandlers.focusCanvas);
         this._canvas.removeEventListener("touchstart", this._eventHandlers.focusCanvas);
         this._resizeObserver.disconnect();
+        if (this._resizeFrame !== null) {
+            window.cancelAnimationFrame(this._resizeFrame);
+            this._resizeFrame = null;
+        }
         this._keyboard.ungrab();
         this._gestures.detach();
         this._sock.close();
@@ -728,11 +734,16 @@ export default class RFB extends EventTargetMixin {
         }
         // If the window resized then our screen element might have
         // as well. Update the viewport dimensions.
-        window.requestAnimationFrame(() => {
-            this._updateClip();
-            this._updateScale();
-            this._saveExpectedClientSize();
-        });
+        // An obscured window can defer paint indefinitely. Keep one
+        // update for the latest size and cancel it on disconnect.
+        if (this._resizeFrame === null) {
+            this._resizeFrame = window.requestAnimationFrame(() => {
+                this._resizeFrame = null;
+                this._updateClip();
+                this._updateScale();
+                this._saveExpectedClientSize();
+            });
+        }
 
         // Request changing the resolution of the remote display to
         // the size of the local browser viewport.

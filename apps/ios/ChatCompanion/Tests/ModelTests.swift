@@ -24,6 +24,7 @@ import XCTest
   var gate: CheckedContinuation<Snapshot, Error>?
   var delaySnapshot = false
   var failSnapshot = false
+  var snapshotFailure: Error?
   var invalidated = false
   var historyValue = History(sessionId: nil, messages: [], hasMore: false)
   var historyValues: [String: History] = [:]
@@ -41,6 +42,7 @@ import XCTest
       delaySnapshot = false
       return try await withCheckedThrowingContinuation { gate = $0 }
     }
+    if let snapshotFailure { throw snapshotFailure }
     if failSnapshot { throw URLError(.timedOut) }
     return snapshotValue
   }
@@ -259,6 +261,63 @@ import XCTest
     XCTAssertNil(store.value)
     XCTAssertTrue(api.invalidated)
   }
+  func testDiscoveryOvertakesStalledRefreshAndIgnoresLateFailure() async {
+    let current = FakeClient()
+    let candidate = FakeClient()
+    let store = MemoryStore()
+    store.value = pairing()
+    let model = CompanionModel(
+      store: store, persistence: TestCompanionPersistence(),
+      installationID: Data(repeating: 7, count: 16),
+      makeClient: { $0.endpoint.port == 8443 ? current : candidate })
+    current.delaySnapshot = true
+    let stalled = Task { await model.refresh() }
+    while current.gate == nil { await Task.yield() }
+    await model.tryEndpoint(URL(string: "https://192.168.1.3:8444")!)
+    XCTAssertTrue(current.invalidated)
+    XCTAssertEqual(store.value?.endpoint.port, 8444)
+    current.gate?.resume(throwing: URLError(.timedOut))
+    await stalled.value
+    XCTAssertTrue(model.connected)
+    XCTAssertTrue(model.error.isEmpty)
+    XCTAssertTrue(candidate.sent.isEmpty)
+  }
+
+  func testTimeoutSuggestsCheckingDesktopListener() async {
+    let api = FakeClient()
+    api.failSnapshot = true
+    let model = model(api)
+    await model.refresh()
+    XCTAssertTrue(model.error.contains("Devices"))
+    XCTAssertNotNil(model.pairing)
+  }
+
+  func testPairingNetworkErrorsRespectTransportAndCertificate() async {
+    let api = FakeClient()
+    let model = CompanionModel(
+      store: MemoryStore(), persistence: TestCompanionPersistence(),
+      installationID: Data(repeating: 7, count: 16), makeClient: { _ in api },
+      localNetworkBlocks: { _ in false })
+    let tailnetLink = link().replacingOccurrences(of: "192.168.1.2", with: "100.64.1.2")
+
+    api.snapshotFailure = URLError(.timedOut)
+    await model.pair(link: tailnetLink)
+    XCTAssertTrue(model.error.contains("Tailscale"))
+    XCTAssertFalse(model.error.contains("Wi-Fi"))
+
+    api.snapshotFailure = URLError(.serverCertificateUntrusted)
+    await model.pair(link: tailnetLink)
+    XCTAssertTrue(model.error.contains("secure connection"))
+    XCTAssertFalse(model.error.contains("Tailscale"))
+
+    await model.pair(link: link())
+    XCTAssertTrue(model.error.contains("secure connection"))
+    api.snapshotFailure = URLError(.timedOut)
+    await model.pair(link: link())
+    XCTAssertTrue(model.error.contains("Devices"))
+    XCTAssertTrue(model.error.contains("Wi-Fi"))
+  }
+
   func testDiscoveryCannotInvalidateAnInFlightSend() async {
     let current = FakeClient()
     let candidate = FakeClient()

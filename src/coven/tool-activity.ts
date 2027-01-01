@@ -8,8 +8,38 @@ export type MessageSegment =
   | Readonly<{ kind: 'text'; text: string }>
   | Readonly<{ kind: 'tool'; name: string; args: string }>;
 
-const MARKER = /[⚒✶✳][\uFE0E\uFE0F]?\s*([A-Za-z][\w.-]*)\(/gu;
-const FENCE = /```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/gu;
+const MARKER = /[⚒✶✳][\uFE0E\uFE0F]?[^\S\r\n]*([A-Za-z][\w.-]*)\(/gu;
+const NEXT_MARKER = new RegExp(MARKER.source, 'uy');
+const HAS_MARKER = /[⚒✶✳]/u;
+// A closing fence uses the opener's character, at least as many times,
+// followed only by spaces or tabs. Leave the line break in the prose.
+// Either can sit inside a list item or a quote; only an opener can share its
+// line with a list marker.
+const FENCE_LINE =
+  /^((?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*)(`{3,}|~{3,})([^\r\n]*)/gmu;
+function* fencedRanges(text: string) {
+  let open: { start: number; delimiter: string; column: number } | undefined;
+  for (const line of text.matchAll(FENCE_LINE)) {
+    const prefix = line[1] ?? '';
+    const delimiter = line[2];
+    const rest = line[3] ?? '';
+    if (!delimiter) continue;
+    if (!open) {
+      if (delimiter.startsWith('`') && rest.includes('`')) continue;
+      open = { start: line.index, delimiter, column: prefix.length };
+    } else if (
+      delimiter.startsWith(open.delimiter) &&
+      !/[^ \t]/.test(rest) &&
+      !/[^ \t>]/.test(prefix) &&
+      prefix.length <= open.column + 3
+    ) {
+      yield { start: open.start, end: line.index + line[0].length };
+      open = undefined;
+    }
+  }
+  if (open) yield { start: open.start, end: text.length };
+}
+
 const INLINE_CODE = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/gu;
 
 /**
@@ -35,14 +65,30 @@ function scanClosingParen(
   let quote: '"' | "'" | null = null;
   for (let index = openIndex; index < text.length; index += 1) {
     const char = text[index];
-    if (char === '\n' && (quote || text[index + 1] === '\n')) {
-      // A summary never spans a paragraph break, so any later `)` is prose.
-      return quote ? 'unterminated-quote' : -1;
+    if (char === '\n' || char === '\r') {
+      if (quote) return 'unterminated-quote';
+      if (char === '\r' && text[index + 1] === '\n') index += 1;
+      // Markdown also permits spaces and tabs on an otherwise blank line.
+      let next = index + 1;
+      while (text[next] === ' ' || text[next] === '\t') next += 1;
+      if (text[next] === '\n' || text[next] === '\r') return -1;
+      continue;
     }
     if (quote) {
       if (char === '\\' && quote === '"') index += 1;
       else if (char === quote) quote = null;
       continue;
+    }
+    // A new unquoted summary on its own line ends a truncated one; mid-line it
+    // is argument text. Avoid rescanning the rest of a streaming reply for
+    // every unfinished call.
+    if (
+      depth === 1 &&
+      /[\r\n]/.test(text[index - 1] ?? '') &&
+      (char === '⚒' || char === '✶' || char === '✳')
+    ) {
+      NEXT_MARKER.lastIndex = index;
+      if (NEXT_MARKER.test(text)) return -1;
     }
     if (quoting && (char === '"' || char === "'")) quote = char;
     else if (char === '(') depth += 1;
@@ -55,6 +101,11 @@ function scanClosingParen(
 }
 
 function segmentProse(text: string, into: MessageSegment[]): void {
+  if (!text) return;
+  if (!HAS_MARKER.test(text)) {
+    into.push({ kind: 'text', text });
+    return;
+  }
   let cursor = 0;
   const codeSpans = Array.from(text.matchAll(INLINE_CODE), (match) => ({
     start: match.index,
@@ -73,7 +124,7 @@ function segmentProse(text: string, into: MessageSegment[]): void {
     if (close === -1) {
       // A truncated summary never closes; end it at the next marker or line
       // and leave that terminator in place for the next pass.
-      const stop = text.slice(open + 1).search(/[⚒✶✳]|\n/u);
+      const stop = text.slice(open + 1).search(/[⚒✶✳\r\n]/u);
       argsEnd = stop === -1 ? text.length : open + 1 + stop;
       resume = argsEnd;
     } else {
@@ -93,13 +144,15 @@ function segmentProse(text: string, into: MessageSegment[]): void {
 }
 
 export function segmentToolCalls(text: string): readonly MessageSegment[] {
+  // Most replies contain no activity. Leave their Markdown as a single
+  // source string without walking every code block during streaming.
+  if (!HAS_MARKER.test(text)) return text.trim() ? [{ kind: 'text', text }] : [];
   const segments: MessageSegment[] = [];
   let cursor = 0;
-  FENCE.lastIndex = 0;
-  for (let fence = FENCE.exec(text); fence; fence = FENCE.exec(text)) {
-    segmentProse(text.slice(cursor, fence.index), segments);
-    segments.push({ kind: 'text', text: fence[0] });
-    cursor = fence.index + fence[0].length;
+  for (const { start, end } of fencedRanges(text)) {
+    segmentProse(text.slice(cursor, start), segments);
+    segments.push({ kind: 'text', text: text.slice(start, end) });
+    cursor = end;
   }
   segmentProse(text.slice(cursor), segments);
 
@@ -158,6 +211,12 @@ const KIND_NAMES: Readonly<Record<Exclude<ToolKind, 'other'>, readonly string[]>
   web: ['webfetch', 'websearch', 'fetch', 'browse', 'browser'],
 };
 
+const KIND_BY_NAME: ReadonlyMap<string, ToolKind> = new Map(
+  (Object.entries(KIND_NAMES) as [Exclude<ToolKind, 'other'>, readonly string[]][]).flatMap(
+    ([kind, names]) => names.map((name) => [name, kind] as const),
+  ),
+);
+
 /**
  * The name a tool row shows. The runtime drops an empty name but can still
  * send one that is only whitespace; such a call reads as "Tool" rather than
@@ -169,11 +228,10 @@ export function toolLabel(name: string): string {
 
 /** Names compare without case, separators or a namespace (`functions.exec_command`). */
 export function toolKind(name: string): ToolKind {
-  const key = (name.split('.').pop() ?? name).toLowerCase().replace(/[^a-z]/g, '');
-  for (const [kind, names] of Object.entries(KIND_NAMES)) {
-    if (names.includes(key)) return kind as ToolKind;
-  }
-  return 'other';
+  const dot = name.lastIndexOf('.');
+  const base = dot >= 0 ? name.slice(dot + 1) : name;
+  const key = base.toLowerCase().replace(/[^a-z]/g, '');
+  return KIND_BY_NAME.get(key) ?? 'other';
 }
 
 const KIND_PHRASE: Readonly<Record<ToolKind, (count: number) => string>> = {
@@ -185,26 +243,52 @@ const KIND_PHRASE: Readonly<Record<ToolKind, (count: number) => string>> = {
   other: (n) => `used ${n} other ${n === 1 ? 'tool' : 'tools'}`,
 };
 
+/** The same phrases for calls that haven't finished. */
+const RUNNING_PHRASE: typeof KIND_PHRASE = {
+  command: (n) => `running ${n} ${n === 1 ? 'command' : 'commands'}`,
+  read: (n) => `reading ${n} ${n === 1 ? 'file' : 'files'}`,
+  edit: (n) => `editing ${n} ${n === 1 ? 'file' : 'files'}`,
+  search: (n) => (n === 1 ? 'searching' : `running ${n} searches`),
+  web: (n) => `fetching ${n} ${n === 1 ? 'page' : 'pages'}`,
+  other: (n) => `using ${n} other ${n === 1 ? 'tool' : 'tools'}`,
+};
+
 const KIND_ORDER: readonly ToolKind[] = ['command', 'read', 'edit', 'search', 'web', 'other'];
 
 /**
  * A group of calls in one line, most frequent kind first:
  * "Ran 4 commands, read 2 files and edited 1 file". When every call is an
  * unrecognised tool, the names themselves say more than "used 3 other tools".
+ * Calls still running come first and in the present: "Running 1 command; read
+ * 2 files".
  */
-export function toolGroupSummary(names: readonly string[]): string {
+export function toolGroupSummary(
+  names: readonly string[],
+  running: readonly string[] = [],
+): string {
+  const parts = [
+    ...(running.length ? [summarize(running, RUNNING_PHRASE, 'calling')] : []),
+    ...(names.length ? [summarize(names, KIND_PHRASE, 'called')] : []),
+  ];
+  const text = parts.join('; ');
+  return `${text.slice(0, 1).toUpperCase()}${text.slice(1)}`;
+}
+
+function summarize(names: readonly string[], phrase: typeof KIND_PHRASE, called: string): string {
   const counts = new Map<ToolKind, number>();
-  for (const name of names) counts.set(toolKind(name), (counts.get(toolKind(name)) ?? 0) + 1);
+  for (const name of names) {
+    const kind = toolKind(name);
+    counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
   if (counts.size === 1 && counts.has('other')) {
     const unique = [...new Set(names)];
     const listed = unique.slice(0, 3).join(', ');
     const more = unique.length > 3 ? ` and ${unique.length - 3} more` : '';
-    return `Called ${listed}${more}`;
+    return `${called} ${listed}${more}`;
   }
   const phrases = [...counts.entries()]
     .sort((a, b) => b[1] - a[1] || KIND_ORDER.indexOf(a[0]) - KIND_ORDER.indexOf(b[0]))
-    .map(([kind, count]) => KIND_PHRASE[kind](count));
+    .map(([kind, count]) => phrase[kind](count));
   const last = phrases.pop() ?? '';
-  const text = phrases.length ? `${phrases.join(', ')} and ${last}` : last;
-  return `${text.slice(0, 1).toUpperCase()}${text.slice(1)}`;
+  return phrases.length ? `${phrases.join(', ')} and ${last}` : last;
 }

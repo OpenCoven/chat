@@ -10,7 +10,7 @@ import { INSPECTOR_DEFAULT_WIDTH, preferredInspectorWidth } from './inspector-wi
 export type TextSize = 'compact' | 'default' | 'large' | 'larger';
 
 /** Harnesses Chat sends to: the ids `coven run <harness>` and the host accept. */
-export type Harness = 'coven-code' | 'codex' | 'claude';
+export type Harness = 'coven-code' | 'codex' | 'claude' | 'agy';
 /** `coven run --speed`; `default` sends no hint and leaves the harness to choose. */
 export type Speed = 'default' | 'fast' | 'balanced' | 'thorough';
 
@@ -33,12 +33,13 @@ export type Preferences = Readonly<{
   maxTurns?: number;
 }>;
 
-export const HARNESSES: readonly Harness[] = ['coven-code', 'codex', 'claude'];
+export const HARNESSES: readonly Harness[] = ['coven-code', 'codex', 'claude', 'agy'];
 
 export const HARNESS_LABEL: Readonly<Record<Harness, string>> = {
   'coven-code': 'Coven Code',
   codex: 'Codex',
   claude: 'Claude Code',
+  agy: 'Antigravity',
 };
 
 /** A harness id as the reader knows it; an id Chat has no name for is shown as is. */
@@ -192,9 +193,11 @@ export function modelsByHarness(
   let legacyHarness = harness;
   if (/^(?:anthropic\/|claude-)/i.test(model)) {
     legacyHarness = harness === 'claude' ? 'claude' : 'coven-code';
-  } else if (/^(?:codex|openai)\//i.test(model)) {
+  } else if (/^(?:codex|openai|antigravity|agy)\//i.test(model)) {
     legacyHarness = 'coven-code';
-  } else if (harness === 'claude' && /^(?:gpt-|o\d(?:-|$))/i.test(model)) {
+  } else if (/^gemini-/i.test(model)) {
+    legacyHarness = harness === 'coven-code' ? 'coven-code' : 'agy';
+  } else if ((harness === 'claude' || harness === 'agy') && /^(?:gpt-|o\d(?:-|$))/i.test(model)) {
     legacyHarness = 'codex';
   }
   return { [legacyHarness]: model };
@@ -222,7 +225,7 @@ export function runOptions(preferences: Preferences, chatHarness?: string): RunO
  * for Codex: it ignores both with a warning Chat never sees, so Chat doesn't
  * send them there.
  */
-const REASONING_HARNESSES: ReadonlySet<string> = new Set(['coven-code', 'claude']);
+const REASONING_HARNESSES: ReadonlySet<string> = new Set(['coven-code', 'claude', 'agy']);
 
 /** The harness a message will run on: an existing chat's own, or the preference. */
 function runsOn(options: RunOptions, chatHarness?: string): string {

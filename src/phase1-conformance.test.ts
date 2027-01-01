@@ -21,7 +21,7 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 
-import { describe, expect, test, vi } from 'vitest';
+import { beforeAll, describe, expect, test, vi } from 'vitest';
 
 import { verifyFrozenPackedConsumer } from '../scripts/contract-canary.mjs';
 import {
@@ -67,6 +67,7 @@ import {
   recordCaveMatrixFailure,
   resolveLockedCovenDaemonCommand,
   resolveRustupHome,
+  runCaveBuild,
   runNativeScenarioOrchestrator,
   runnerCheckoutFailureDiagnostic,
   runOwnedProcessStatusForTest,
@@ -896,31 +897,37 @@ describe('Phase 1 real-authority conformance harness', () => {
     30_000,
   );
 
-  test('keeps workflow producer HEAD distinct from the historical executable harness', () => {
+  describe('Chat authority checkouts', { concurrent: false }, () => {
     const lock = readPhase1ConformanceLock();
-    let workflowRevision = execFileSync('git', ['rev-parse', 'HEAD'], {
-      cwd: projectRoot,
-      encoding: 'utf8',
-    }).trim();
-    let workflowTree = execFileSync('git', ['rev-parse', 'HEAD^{tree}'], {
-      cwd: projectRoot,
-      encoding: 'utf8',
-    }).trim();
     const root = resolve(projectRoot, 'test-results', 'phase1-distinct-authorities', randomUUID());
     const harnessRoot = resolve(root, 'harness');
-    const producerRoot = resolve(root, 'producer');
-    try {
+
+    function checkout(path: string, revision: string) {
+      execFileSync('git', ['clone', '--quiet', '--no-checkout', projectRoot, path]);
+      execFileSync('git', ['checkout', '--quiet', '--detach', revision], { cwd: path });
+    }
+
+    // Both contracts use the same read-only harness. The producer and
+    // frozen production tree stay separate, real, detached Git checkouts.
+    beforeAll(() => {
       mkdirSync(root, { recursive: true });
-      const checkouts: Array<readonly [string, string]> = [
-        [harnessRoot, lock.harness.revision],
-        [producerRoot, workflowRevision],
-      ];
-      for (const [destination, revision] of checkouts) {
-        execFileSync('git', ['clone', '--quiet', '--no-checkout', projectRoot, destination]);
-        execFileSync('git', ['checkout', '--quiet', '--detach', revision], {
-          cwd: destination,
-        });
+      const cleanup = () => rmSync(root, { recursive: true, force: true });
+      try {
+        checkout(harnessRoot, lock.harness.revision);
+        return cleanup;
+      } catch (error) {
+        cleanup();
+        throw error;
       }
+    }, 30_000);
+
+    test('keeps workflow producer HEAD distinct from the historical executable harness', () => {
+      const sourceRevision = execFileSync('git', ['rev-parse', 'HEAD'], {
+        cwd: projectRoot,
+        encoding: 'utf8',
+      }).trim();
+      const producerRoot = resolve(root, `producer-${randomUUID()}`);
+      checkout(producerRoot, sourceRevision);
       // Use a distinct producer fixture even while a local pin update names HEAD.
       writeFileSync(resolve(producerRoot, 'producer-fixture.txt'), 'distinct producer tree\n');
       execFileSync('git', ['add', 'producer-fixture.txt'], { cwd: producerRoot });
@@ -940,14 +947,17 @@ describe('Phase 1 real-authority conformance harness', () => {
         ],
         { cwd: producerRoot },
       );
-      workflowRevision = execFileSync('git', ['rev-parse', 'HEAD'], {
-        cwd: producerRoot,
-        encoding: 'utf8',
-      }).trim();
-      workflowTree = execFileSync('git', ['rev-parse', 'HEAD^{tree}'], {
-        cwd: producerRoot,
-        encoding: 'utf8',
-      }).trim();
+      const [workflowRevision, workflowTree] = execFileSync(
+        'git',
+        ['rev-parse', 'HEAD', 'HEAD^{tree}'],
+        {
+          cwd: producerRoot,
+          encoding: 'utf8',
+        },
+      )
+        .trim()
+        .split(/\s+/u);
+      if (!workflowRevision || !workflowTree) throw new Error('Missing producer identity.');
       expect(workflowRevision).not.toBe(lock.harness.revision);
       const result = validateSchemaV2AuthorityCheckouts({
         lock,
@@ -970,10 +980,30 @@ describe('Phase 1 real-authority conformance harness', () => {
           producerIdentity: { revision: workflowRevision, tree: workflowTree },
         }),
       ).toThrow(/harness|producer/u);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  }, 30_000);
+    }, 30_000);
+
+    test.skipIf(process.platform === 'win32')(
+      'accepts exact frozen Chat production authority independently of harness ancestry',
+      () => {
+        const roots = {
+          chatRoot: resolve(root, `chat-${randomUUID()}`),
+          chatHarnessRoot: harnessRoot,
+        };
+        checkout(roots.chatRoot, lock.chat.revision);
+        expect(() => assertProductionChatAuthority(roots, lock)).not.toThrow();
+        // Reuse the clean checkout already at the wrong production revision.
+        const substituted = { ...roots, chatRoot: roots.chatHarnessRoot };
+        expect(() => assertProductionChatAuthority(substituted, lock)).toThrow(
+          'Production Chat identity does not match the immutable authority lock.',
+        );
+        appendFileSync(resolve(roots.chatRoot, 'src-tauri/src/coven.rs'), '\n// substituted\n');
+        expect(() => assertProductionChatAuthority(roots, lock)).toThrow(
+          'Production Chat is dirty',
+        );
+      },
+      30_000,
+    );
+  });
 
   test('scrubs OIDC and GitHub bearer variables before evidence work begins', () => {
     const environment = {
@@ -1890,56 +1920,177 @@ describe('Phase 1 real-authority conformance harness', () => {
     ).toThrow('phase1.stage.evidence-authority.report.assertions.unknown');
   });
 
-  test('retries the Cave build once, and only after a Google Fonts download failure', async () => {
-    const { retryCaveBuildOnceOnFontFetch, CommandExecutionError: ProducerError } =
-      schemaV2Producer;
-    const failure = (reason: string | undefined) =>
-      new ProducerError('Cave conformance package', {
-        code: 1,
-        signal: null,
-        stdout: '',
-        stderr: '',
-        ...(reason === undefined ? {} : { reason }),
+  describe('Cave font recovery', () => {
+    const font = 'Failed to fetch DM Sans from Google Fonts.';
+    const binary =
+      "Module not found: Can't resolve '@vercel/turbopack-next/internal/font/google/font'";
+    const missing = "Module not found: Can't resolve './missing'";
+    const command = (output: string, reason?: string, signal: string | null = null) =>
+      new CommandExecutionError('Cave authority server package', {
+        code: signal ? null : 1,
+        signal,
+        stdout: 'Creating an optimized production build',
+        stderr: output,
+        reason,
       });
-    const sequence = (...outcomes: Array<Error | string>) => {
-      let calls = 0;
-      const build = async () => {
-        const outcome = outcomes[calls];
-        calls += 1;
-        if (outcome instanceof Error) throw outcome;
-        return outcome;
+
+    test.each(['authority', 'producer'])('%s waits once and preserves the result', async (path) => {
+      const run =
+        path === 'authority' ? runCaveBuild : schemaV2Producer.retryCaveBuildOnceOnFontFetch;
+      const failure = (text: string) => {
+        if (path === 'authority') return command(text);
+        const result = command(text).result as object;
+        return new schemaV2Producer.CommandExecutionError('Cave conformance package', {
+          ...result,
+          reason: schemaV2Producer.classifyCavePackageFailure(result),
+        });
       };
-      return { build, calls: () => calls };
-    };
+      vi.useFakeTimers();
+      try {
+        const built = {};
+        const clean = vi.fn().mockResolvedValue(built);
+        await expect(run(clean)).resolves.toBe(built);
+        expect(clean).toHaveBeenCalledTimes(1);
+        expect(vi.getTimerCount()).toBe(0);
+        for (const first of [font, binary]) {
+          for (const last of [
+            undefined,
+            failure(first),
+            failure(missing),
+            failure('SyntaxError: invalid'),
+          ]) {
+            const build = vi.fn().mockRejectedValueOnce(failure(first));
+            if (last) build.mockRejectedValueOnce(last);
+            else build.mockResolvedValueOnce(built);
+            const pending = run(build);
+            const check = last
+              ? expect(pending).rejects.toBe(last)
+              : expect(pending).resolves.toBe(built);
+            await vi.advanceTimersByTimeAsync(64_999);
+            expect(build).toHaveBeenCalledTimes(1);
+            expect(vi.getTimerCount()).toBe(1);
+            await vi.advanceTimersByTimeAsync(1);
+            await check;
+            expect(build).toHaveBeenCalledTimes(2);
+            expect(vi.getTimerCount()).toBe(0);
+          }
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+    });
 
-    const clean = sequence('built');
-    await expect(retryCaveBuildOnceOnFontFetch(clean.build)).resolves.toBe('built');
-    expect(clean.calls()).toBe(1);
+    test.skipIf(process.platform === 'win32')(
+      'cancels the detached runner during recovery',
+      () => {
+        const moduleUrl = pathToFileURL(
+          resolve(projectRoot, 'scripts/phase1-conformance.mjs'),
+        ).href;
+        const runner = `
+        import { CommandExecutionError, runCaveBuild } from '${moduleUrl}';
+        let attempts = 0;
+        await runCaveBuild(async () => {
+          if (++attempts > 1) throw new Error('unexpected second build');
+          setImmediate(() => console.log('waiting'));
+          throw new CommandExecutionError('Cave authority server package', {
+            code: 1, stdout: 'Creating an optimized production build',
+            stderr: 'Failed to fetch DM Sans from Google Fonts.',
+          });
+        });
+      `;
+        // Send the signal only to a disposable bootstrap, never to Vitest.
+        const bootstrap = `
+        import { runSupervisedCommandForTest } from '${moduleUrl}';
+        const before = process.listenerCount('SIGTERM');
+        const root = { trackChild(child) {
+          child.stdout.once('data', () => process.kill(process.pid, 'SIGTERM'));
+        } };
+        try {
+          await runSupervisedCommandForTest(root, process.execPath,
+            ['--input-type=module', '-e', ${JSON.stringify(runner)}],
+            { cwd: process.cwd(), env: process.env, timeoutMs: 5000, forwardCancellation: true });
+        } catch (error) {
+          console.log(error.result.reason, process.listenerCount('SIGTERM') - before);
+        }
+      `;
+        const result = spawnSync(process.execPath, ['--input-type=module', '-e', bootstrap], {
+          timeout: 10_000,
+          encoding: 'utf8',
+        });
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout.trim()).toBe('termination 0');
+      },
+      15_000,
+    );
 
-    const recovered = sequence(failure('compile-font-fetch'), 'built');
-    await expect(retryCaveBuildOnceOnFontFetch(recovered.build)).resolves.toBe('built');
-    expect(recovered.calls()).toBe(2);
-
-    // A second failure is reported as it is, and there is no third attempt.
-    const persistent = failure('compile-font-fetch');
-    const twice = sequence(failure('compile-font-fetch'), persistent, 'unreachable');
-    await expect(retryCaveBuildOnceOnFontFetch(twice.build)).rejects.toBe(persistent);
-    expect(twice.calls()).toBe(2);
-
-    // Any other failure, including a genuine missing module, is not retried.
-    for (const reason of ['compile-module-resolution', 'memory-exhausted', 'timeout', undefined]) {
-      const other = failure(reason);
-      const once = sequence(other, 'unreachable');
-      await expect(retryCaveBuildOnceOnFontFetch(once.build)).rejects.toBe(other);
-      expect(once.calls()).toBe(1);
-    }
-    const plain = new Error('compile-font-fetch');
-    const notCommand = sequence(plain, 'unreachable');
-    await expect(retryCaveBuildOnceOnFontFetch(notCommand.build)).rejects.toBe(plain);
-    expect(notCommand.calls()).toBe(1);
+    test('rejects unrelated, mixed and interrupted builds immediately', async () => {
+      for (const error of [
+        command(missing),
+        command(binary.replace("font'", "font-extra'")),
+        command(font, 'timeout'),
+        command(font, 'termination'),
+        command(font, undefined, 'SIGTERM'),
+        command('ECONNRESET registry.npmjs.org'),
+        command('Failed to fetch data from Google Fonts API'),
+        command(`Error: Turbopack build failed with 2 errors:\n${font}`),
+        command(`${binary}\nError: The "use client" directive must come first.`),
+        command(''),
+        new Error(font),
+        ...[
+          missing,
+          'heap out of memory',
+          'SyntaxError: invalid',
+          'TypeError: undefined',
+          'RangeError: Maximum call stack size exceeded',
+          'uncaughtException: spawn EAGAIN',
+          'uncaughtException: spawn EMFILE',
+          'Killed',
+          'Error: Cannot find package abc',
+          "Export foo doesn't exist in target module",
+          'SIGTERM',
+          'ENOMEM',
+          'Error evaluating Node.js code',
+          'SIGKILL',
+        ].map((other) => command(`${binary}\n${other}\n${font}`)),
+      ]) {
+        const build = vi.fn().mockRejectedValueOnce(error);
+        await expect(runCaveBuild(build)).rejects.toBe(error);
+        expect(build).toHaveBeenCalledTimes(1);
+        if (error instanceof CommandExecutionError) {
+          expect(schemaV2Producer.classifyCavePackageFailure(error.result)).not.toBe(
+            'compile-font-fetch',
+          );
+        }
+      }
+      for (const reason of [
+        'compile-module-resolution',
+        'memory-exhausted',
+        'timeout',
+        'process-killed',
+        undefined,
+      ]) {
+        const error = new schemaV2Producer.CommandExecutionError('Cave conformance package', {
+          reason,
+        });
+        const build = vi.fn().mockRejectedValueOnce(error);
+        await expect(schemaV2Producer.retryCaveBuildOnceOnFontFetch(build)).rejects.toBe(error);
+        expect(build).toHaveBeenCalledTimes(1);
+      }
+      const plain = new Error('compile-font-fetch');
+      await expect(
+        schemaV2Producer.retryCaveBuildOnceOnFontFetch(vi.fn().mockRejectedValue(plain)),
+      ).rejects.toBe(plain);
+    });
   });
 
-  test('routes the single Cave build through the font-fetch retry', () => {
+  test('routes both Cave packaging commands through font recovery', () => {
+    const runner = readFileSync(resolve(projectRoot, 'scripts/phase1-conformance.mjs'), 'utf8');
+    expect(runner).toContain(
+      "runPackagingCommand('phase1.packaging.cave-build', () => runCaveBuild(buildCave))",
+    );
+    expect(runner).toMatch(
+      /const buildCave = \(\) =>\s+runCommand\(\s+artifactRoot,\s+'Cave authority server package'/u,
+    );
     const source = readFileSync(
       resolve(process.cwd(), 'scripts', 'phase1-schema-v2-producer.mjs'),
       'utf8',
@@ -3506,107 +3657,115 @@ describe('Phase 1 real-authority conformance harness', () => {
     },
   );
 
-  test('binds SDK candidate and evidence independently and rejects substituted authority', () => {
+  describe('SDK candidate and evidence authority', { concurrent: false }, () => {
     const lock = structuredClone(readPhase1ConformanceLock());
-    const root = mkdtempSync(resolve(tmpdir(), 'sdk-authority-'));
-    const roots = {
-      sdkRoot: resolve(root, 'candidate'),
-      sdkEvidenceRoot: resolve(root, 'evidence'),
-    };
-    const git = (cwd: string, args: string[]) =>
-      execFileSync('git', args, {
-        cwd,
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-      }).trim();
-    try {
-      for (const path of Object.values(roots)) {
-        mkdirSync(path);
-        git(path, ['init', '--initial-branch=main']);
-        git(path, ['config', 'user.name', 'OpenCoven test']);
-        git(path, ['config', 'user.email', 'opencoven-test@example.com']);
-        git(path, ['config', 'commit.gpgsign', 'false']);
+    let roots: { sdkRoot: string; sdkEvidenceRoot: string };
+    beforeAll(() => {
+      const root = mkdtempSync(resolve(tmpdir(), 'sdk-authority-'));
+      roots = {
+        sdkRoot: resolve(root, 'candidate'),
+        sdkEvidenceRoot: resolve(root, 'evidence'),
+      };
+      const cleanup = () => rmSync(root, { recursive: true, force: true });
+      const git = (cwd: string, args: string[]) =>
+        execFileSync('git', args, {
+          cwd,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        }).trim();
+      try {
+        for (const path of Object.values(roots)) {
+          mkdirSync(path);
+          git(path, ['init', '--initial-branch=main']);
+        }
+        for (const [directory, name] of [
+          ['core', '@opencoven/sdk-core'],
+          ['cave', '@opencoven/cave-client'],
+          ['coven', '@opencoven/coven-client'],
+          ['sdk', '@opencoven/sdk'],
+        ] as const) {
+          const path = resolve(roots.sdkRoot, 'packages', directory);
+          mkdirSync(path, { recursive: true });
+          writeFileSync(
+            resolve(path, 'package.json'),
+            JSON.stringify({ name, version: lock.release.sdkManifest.version }),
+          );
+        }
+        for (const key of ['assertionRegistry', 'schema', 'contract'] as const) {
+          const entry = lock.evidence[key];
+          const bytes = `fixture ${key}\n`;
+          const path = resolve(roots.sdkEvidenceRoot, entry.path);
+          mkdirSync(dirname(path), { recursive: true });
+          writeFileSync(path, bytes);
+          entry.sha256 = createHash('sha256').update(bytes).digest('hex');
+        }
+        for (const path of Object.values(roots)) {
+          git(path, ['add', '.']);
+          git(path, [
+            '-c',
+            'user.name=OpenCoven test',
+            '-c',
+            'user.email=opencoven-test@example.com',
+            '-c',
+            'commit.gpgsign=false',
+            'commit',
+            '-m',
+            'fixture authority',
+          ]);
+        }
+        lock.sdk.revision = git(roots.sdkRoot, ['rev-parse', 'HEAD']);
+        lock.evidence.revision = git(roots.sdkEvidenceRoot, ['rev-parse', 'HEAD']);
+        return cleanup;
+      } catch (error) {
+        cleanup();
+        throw error;
       }
-      for (const [directory, name] of [
-        ['core', '@opencoven/sdk-core'],
-        ['cave', '@opencoven/cave-client'],
-        ['coven', '@opencoven/coven-client'],
-        ['sdk', '@opencoven/sdk'],
-      ] as const) {
-        const path = resolve(roots.sdkRoot, 'packages', directory);
-        mkdirSync(path, { recursive: true });
-        writeFileSync(
-          resolve(path, 'package.json'),
-          JSON.stringify({ name, version: lock.release.sdkManifest.version }),
-        );
-      }
-      for (const key of ['assertionRegistry', 'schema', 'contract'] as const) {
-        const entry = lock.evidence[key];
-        const bytes = `fixture ${key}\n`;
-        const path = resolve(roots.sdkEvidenceRoot, entry.path);
-        mkdirSync(dirname(path), { recursive: true });
-        writeFileSync(path, bytes);
-        entry.sha256 = createHash('sha256').update(bytes).digest('hex');
-      }
-      for (const path of Object.values(roots)) {
-        git(path, ['add', '.']);
-        git(path, ['commit', '-m', 'fixture authority']);
-      }
-      lock.sdk.revision = git(roots.sdkRoot, ['rev-parse', 'HEAD']);
-      lock.evidence.revision = git(roots.sdkEvidenceRoot, ['rev-parse', 'HEAD']);
+    }, 30_000);
+
+    test('accepts the locked SDK candidate and independent evidence', () => {
       expect(() => assertSdkCandidateProvenance(roots, lock)).not.toThrow();
-      for (const key of ['sdk', 'evidence'] as const) {
+    }, 30_000);
+
+    test.each(['sdk', 'evidence'] as const)(
+      'rejects a substituted %s revision',
+      (key) => {
         const wrong = structuredClone(lock);
         wrong[key].revision = 'f'.repeat(40);
         expect(() => assertSdkCandidateProvenance(roots, wrong)).toThrow('identity does not match');
-      }
-      for (const key of ['assertionRegistry', 'schema', 'contract'] as const) {
+      },
+      30_000,
+    );
+
+    test.each(['assertionRegistry', 'schema', 'contract'] as const)(
+      'rejects a substituted %s digest',
+      (key) => {
         const wrong = structuredClone(lock);
         wrong.evidence[key].sha256 = 'f'.repeat(64);
-        expect(() => assertSdkCandidateProvenance(roots, wrong)).toThrow();
-      }
-      appendFileSync(resolve(roots.sdkRoot, 'packages/core/package.json'), '\n');
-      expect(() => assertSdkCandidateProvenance(roots, lock)).toThrow();
-      git(roots.sdkRoot, ['checkout', '--', '.']);
-      appendFileSync(resolve(roots.sdkEvidenceRoot, lock.evidence.contract.path), '\n');
-      expect(() => assertSdkCandidateProvenance(roots, lock)).toThrow();
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  }, 30_000);
-
-  test.skipIf(process.platform === 'win32')(
-    'accepts exact frozen Chat production authority independently of harness ancestry',
-    () => {
-      const lock = readPhase1ConformanceLock();
-      const root = mkdtempSync(resolve(tmpdir(), 'chat-packaged-authority-'));
-      const roots = { chatRoot: resolve(root, 'chat'), chatHarnessRoot: resolve(root, 'harness') };
-      try {
-        for (const [path, revision] of [
-          [roots.chatRoot, lock.chat.revision],
-          [roots.chatHarnessRoot, lock.harness.revision],
-        ] as const) {
-          execFileSync('git', ['clone', '--quiet', '--no-checkout', projectRoot, path]);
-          execFileSync('git', ['checkout', '--quiet', '--detach', revision], { cwd: path });
-        }
-        expect(() => assertProductionChatAuthority(roots, lock)).not.toThrow();
-        execFileSync('git', ['checkout', '--quiet', '--detach', lock.harness.revision], {
-          cwd: roots.chatRoot,
-        });
-        expect(() => assertProductionChatAuthority(roots, lock)).toThrow(
-          'Production Chat identity does not match the immutable authority lock.',
+        expect(() => assertSdkCandidateProvenance(roots, wrong)).toThrow(
+          'does not match the immutable conformance lock',
         );
-        execFileSync('git', ['checkout', '--quiet', '--detach', lock.chat.revision], {
-          cwd: roots.chatRoot,
-        });
-        appendFileSync(resolve(roots.chatRoot, 'src-tauri/src/coven.rs'), '\n// substituted\n');
-        expect(() => assertProductionChatAuthority(roots, lock)).toThrow();
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    },
-    30_000,
-  );
+      },
+      30_000,
+    );
+
+    test.each(['candidate', 'evidence'])(
+      'rejects a dirty SDK %s checkout',
+      (name) => {
+        const path =
+          name === 'candidate'
+            ? resolve(roots.sdkRoot, 'packages/core/package.json')
+            : resolve(roots.sdkEvidenceRoot, lock.evidence.contract.path);
+        const original = readFileSync(path);
+        try {
+          appendFileSync(path, '\n');
+          expect(() => assertSdkCandidateProvenance(roots, lock)).toThrow('is dirty');
+        } finally {
+          writeFileSync(path, original);
+        }
+      },
+      30_000,
+    );
+  });
 
   test('builds the conformance driver around production adapter bytes from the locked Chat commit', () => {
     const source = readFileSync(
@@ -4743,13 +4902,17 @@ describe('Phase 1 real-authority conformance harness', () => {
     ],
     [
       'Google Fonts font-file download failure',
-      "Creating an optimized production build\nError: Turbopack build failed with 187 errors:\n[next]/internal/font/google/dm_sans_9ebfb2aa.module.css:7:8\nError: Module not found: Can't resolve '@vercel/turbopack-next/internal/font/google/font'",
+      'Creating an optimized production build\nError: Turbopack build failed with 187 errors:\n' +
+        "[next]/internal/font/google/dm_sans_9ebfb2aa.module.css:7:8\nError: Module not found: Can't resolve '@vercel/turbopack-next/internal/font/google/font'\n".repeat(
+          187,
+        ),
       'compile-font-fetch',
       'phase1.packaging.cave-build.phase.next-build.compile.font-fetch',
     ],
     [
       'Google Fonts stylesheet failure',
-      'Creating an optimized production build\nError: Turbopack build failed with 25 errors:\nError: next/font: error:\nFailed to fetch DM Sans from Google Fonts.',
+      'Creating an optimized production build\nError: Turbopack build failed with 25 errors:\n' +
+        'Error: next/font: error:\nFailed to fetch DM Sans from Google Fonts.\n'.repeat(25),
       'compile-font-fetch',
       'phase1.packaging.cave-build.phase.next-build.compile.font-fetch',
     ],

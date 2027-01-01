@@ -7,12 +7,21 @@ export type SignInState = 'signed-in' | 'signed-out' | 'missing' | 'unknown';
 export type SetupReport = {
   platform: { ok: boolean; os: string };
   /**
-   * `ok` means installed and able to give Coven Code a model-round allowance.
-   * `installed` without `ok` is an older Coven, such as 0.4.10 from Chat
-   * v0.1.3; `required` is the version Chat installs. `path` is a copy that
-   * Chat's install would not replace, so the person has to update it.
+   * `ok` means qualified for Chat and able to give Coven Code a model-round allowance.
+   * `installed` without `ok` identifies an incompatible or unverifiable executable.
+   * `slow` means it didn't answer in time, so its version isn't known.
+   * `required` is the managed version. `path` is for local inspection only.
    */
-  coven: { ok: boolean; installed?: boolean; version?: string; required?: string; path?: string };
+  coven: {
+    ok: boolean;
+    daemonProblem?: string;
+    databaseProblem?: string;
+    installed?: boolean;
+    slow?: boolean;
+    version?: string;
+    required?: string;
+    path?: string;
+  };
   /**
    * `ok` means installed and new enough. `installed` without `ok` is an
    * engine older than `required`, or one whose version could not be read
@@ -30,14 +39,16 @@ export type SetupReport = {
   };
   /**
    * `engine` is the engine's own sign-in, `claude` a Claude subscription,
-   * `chatgpt` ChatGPT. `claudeInstaller` is the command that installs Claude
-   * Code on this platform, for the person to run.
+   * `chatgpt` ChatGPT, and `antigravity` Google Antigravity (`agy`).
+   * `claudeInstaller` is the command that installs Claude Code on this
+   * platform, for the person to run.
    */
   signIn: {
     ok: boolean;
     engine: SignInState;
     claude: SignInState;
     chatgpt: SignInState;
+    antigravity?: SignInState;
     claudeInstaller: string;
   };
   familiar: { ok: boolean; count: number };
@@ -86,6 +97,9 @@ function report(value: unknown): value is SetupReport {
     (coven.version === undefined ||
       (typeof coven.version === 'string' && coven.version.length <= 256)) &&
     (coven.installed === undefined || typeof coven.installed === 'boolean') &&
+    (coven.slow === undefined || typeof coven.slow === 'boolean') &&
+    shortText(coven.daemonProblem, 512) &&
+    shortText(coven.databaseProblem, 512) &&
     shortText(coven.required, 64) &&
     shortText(coven.path, 1024) &&
     step(engine) &&
@@ -98,6 +112,8 @@ function report(value: unknown): value is SetupReport {
     ['engine', 'claude', 'chatgpt'].every(
       (route) => typeof signIn[route] === 'string' && SIGN_IN_STATES.includes(signIn[route]),
     ) &&
+    (signIn.antigravity === undefined ||
+      (typeof signIn.antigravity === 'string' && SIGN_IN_STATES.includes(signIn.antigravity))) &&
     typeof signIn.claudeInstaller === 'string' &&
     signIn.claudeInstaller.length > 0 &&
     signIn.claudeInstaller.length <= 256 &&
@@ -136,9 +152,9 @@ export function setupComplete(value: SetupReport): boolean {
   );
 }
 
-/** Coven is installed, but too old to give Coven Code a model-round allowance. */
+/** Coven is installed, but Chat cannot verify compatibility. */
 export function covenOutdated(value: SetupReport): boolean {
-  return !value.coven.ok && value.coven.installed === true;
+  return !value.coven.ok && value.coven.installed === true && value.coven.slow !== true;
 }
 
 /** An engine is installed, but it is older than Chat needs. */

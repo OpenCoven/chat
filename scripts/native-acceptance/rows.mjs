@@ -38,6 +38,13 @@ import {
 export const REVIEW = 'Open this link?';
 const GUIDE = 'https://docs.example.test/guide';
 
+export function runPending(node) {
+  return (
+    node.role === 'button' &&
+    (node.name === 'Stop run' || node.name === 'Send unavailable while checking saved chat')
+  );
+}
+
 export class Row {
   constructor(id, title) {
     this.id = id;
@@ -226,11 +233,7 @@ export class Lane {
         const composers = nodes.filter(
           (node) => node.role === 'textbox' && node.name?.startsWith('Message '),
         );
-        return (
-          !nodes.some((node) => node.role === 'button' && node.name === 'Stop run') &&
-          composers.length === 1 &&
-          composers[0].enabled === true
-        );
+        return !nodes.some(runPending) && composers.length === 1 && composers[0].enabled === true;
       },
       90_000,
       500,
@@ -515,7 +518,70 @@ async function linkNamed(app, name) {
   return await until(`link "${name}"`, async () => (await app.all('link', name)).at(-1), 15_000);
 }
 
-const browserSnapshot = () => browserProcesses().map((row) => `${row.browser}:${row.pid}`);
+// Never put raw process records into observations. Only emit known names and
+// fixed switches, even when arguments contain quoted paths or encoded URLs.
+const knownParents = new Set([
+  'opencoven-chat',
+  'opencoven chat',
+  'explorer',
+  'powershell',
+  'pwsh',
+  'cmd',
+  'launchd',
+  'systemd',
+  'firefox',
+  'msedge',
+  'chrome',
+  'safari',
+]);
+const switches = [
+  '-headless',
+  '--headless',
+  '-no-remote',
+  '-new-window',
+  '-osint',
+  '-url',
+  '--new-window',
+  '--no-first-run',
+];
+
+export function browserSnapshot(processes = browserProcesses()) {
+  return processes.map(({ browser, pid, parent, parentName, command }) => {
+    // Windows PowerShell can wrap calculated properties in an object.
+    // Unexpected metadata must never suppress the identity comparison.
+    const rawName = typeof parentName === 'string' ? parentName : parentName?.value;
+    const name = (typeof rawName === 'string' ? rawName : '')
+      .split(/[\\/]/)
+      .pop()
+      .toLowerCase()
+      .replace(/\.exe$/, '');
+    const flags =
+      typeof command === 'string' && command.trim() ? command.toLowerCase().split(/\s+/) : [];
+    return {
+      browser,
+      pid,
+      parent: Number.isInteger(parent) && parent > 0 ? parent : 'unknown',
+      parentName: knownParents.has(name) ? name : 'unknown',
+      command: flags.length
+        ? [browser, ...switches.filter((flag) => flags.includes(flag)), '[redacted]'].join(' ')
+        : 'unknown',
+    };
+  });
+}
+
+export function expectBrowsers(row, label, before, after = browserSnapshot()) {
+  const identity = (p) => `${p.browser}:${p.pid}`;
+  const expected = before.map(identity);
+  const actual = after.map(identity);
+  if (!row.expect(label, actual, expected)) {
+    const appeared = after.filter((p) => !expected.includes(identity(p)));
+    const disappeared = before.filter((p) => !actual.includes(identity(p)));
+    row.note(
+      `${label} (process evidence)`,
+      appeared.length || disappeared.length ? { appeared, disappeared } : { before, after },
+    );
+  }
+}
 
 async function waitForAddress(native, browser, address, timeout = 30_000, lane = null) {
   let last = [];
@@ -626,7 +692,7 @@ export async function linkCompletionRow(lane, familiar, finishReview) {
       await lane.idle();
       row.expect('review lifecycle at completion', trace.outcome, 'opened-then-dismissed');
       await verifyCompletionFocus(app, row);
-      row.expect('completion did not launch a browser', browserSnapshot(), browsers);
+      expectBrowsers(row, 'completion did not launch a browser', browsers);
       // A fresh settled target still opens normally, and dismisses back to it.
       await clickReviewedLink(app, 'Completion boundary', row, lane.save);
       row.expect('fresh review address', (await reviewFacts(app)).address, ADDRESSES.query);
@@ -637,7 +703,7 @@ export async function linkCompletionRow(lane, familiar, finishReview) {
         await app.focusedName(),
         'Completion boundary',
       );
-      row.expect('review without Open did not launch a browser', browserSnapshot(), browsers);
+      expectBrowsers(row, 'review without Open did not launch a browser', browsers);
       lane.shot('567-completed-and-dismissed');
     } finally {
       // An assertion or native-input failure must not leave the fixture held.
@@ -750,9 +816,9 @@ export async function linkRows(lane, familiar, browser) {
     lane.shot('504-1-context-menu');
     await dismissMenus(lane);
     await sleep(500);
-    row1.expect(
+    expectBrowsers(
+      row1,
       'browser processes after click, modified click, middle-click and right-click',
-      browserSnapshot(),
       launches,
     );
 
@@ -836,7 +902,10 @@ export async function linkRows(lane, familiar, browser) {
     // With the browser closed: the first Open starts it with the exact address.
     quitBrowsers();
     await sleep(1_500);
-    handoff.note('browser processes before the first Open', browserSnapshot());
+    handoff.note(
+      'browser processes before the first Open',
+      browserSnapshot().map((p) => `${p.browser}:${p.pid}`),
+    );
     await app.click(await linkNamed(app, 'Handoff check'));
     const { open } = await reviewFacts(app);
     await app.click(open);
@@ -954,13 +1023,16 @@ export async function linkRows(lane, familiar, browser) {
     await app.click(await app.one('button', 'Copy address', { within: ['dialog', REVIEW] }));
     handoff.expect('system clipboard after Copy address', readClipboard(), USERINFO);
     await closeReview(lane, handoff);
-    handoff.expect('browser processes after the sign-in-name review', browserSnapshot(), launches);
+    expectBrowsers(handoff, 'browser processes after the sign-in-name review', launches);
     const others = browserProcesses().filter((p) => p.browser !== browser.key);
-    handoff.expect(
-      'non-default browsers running after every Open',
-      others.map((p) => p.browser),
-      [],
-    );
+    if (
+      !handoff.expect(
+        'non-default browsers running after every Open',
+        others.map((p) => p.browser),
+        [],
+      )
+    )
+      handoff.note('non-default browser evidence', browserSnapshot(others));
   });
   quitBrowsers();
   await app.activate();
@@ -1036,9 +1108,10 @@ async function tableSteps(lane, familiar, frames, row) {
     await sleep(1_500);
     const window = await app.window();
     row.note('window after resizing to 480x520', window?.frame);
-    await app.click((await app.all('button', 'Expand table')).at(-1));
+    // Resized, the last table's controls can sit under the composer's edge.
+    await openDialog(app, (await app.all('button', 'Expand table')).at(-1), 'Expanded table', row);
     const sheet = await app.one('dialog', 'Expanded table');
-    row.expect('focus when the sheet opens', await app.focusedName(), 'Close');
+    row.expect('focus when the sheet opens', await app.focusedName(), 'Copy table Markdown');
     row.check('the sheet fits the window', inside(sheet.frame, window?.frame), {
       sheet: sheet.frame,
       window: window?.frame,
