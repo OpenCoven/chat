@@ -2318,7 +2318,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                             ? 'No archived familiars.'
                             : 'No active familiars. Create one in Coven, then choose Check for familiars.'}
                   </span>
-                  {connecting ? null : query ? (
+                  {query ? (
                     <FamButton size="sm" onClick={() => setQuery('')}>
                       Clear search
                     </FamButton>
