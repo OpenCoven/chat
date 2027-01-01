@@ -62,7 +62,7 @@ export const SidebarMenuItem = memo(function SidebarMenuItem({
   return (
     <li>
       <RowButton
-        className="fr-conv coven-agent-row"
+        className="coven-agent-row"
         style={{ '--coven-row': Math.min(index, 12) } as CSSProperties}
         aria-label={rowName(item.name, state, Boolean(draft))}
         // The draft itself, or else the last message, as the row shows it.
