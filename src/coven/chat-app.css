@@ -906,6 +906,23 @@
   }
 }
 
+/* An update is ready: a dot on the gear, which opens About › Updates (#356). */
+.coven-settings-button--update {
+  position: relative;
+}
+
+.coven-settings-button--update::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  inset-inline-end: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-presence);
+  box-shadow: 0 0 0 2px var(--bg-panel);
+}
+
 /* ------------------------------------------------------------- composer */
 
 /*

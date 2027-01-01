@@ -83,8 +83,6 @@ import {
   LEFT_RAIL_SHORTCUT,
   RIGHT_RAIL_HINT,
   RIGHT_RAIL_SHORTCUT,
-  SETTINGS_HINT,
-  SETTINGS_SHORTCUT,
   useFindShortcut,
   useRailShortcuts,
   useSearchShortcut,
@@ -96,6 +94,7 @@ import type { Location } from './recall';
 import { dayLabel } from './recall-dates';
 import { formatAbsoluteTime, formatElapsed, formatUpdatedCaption } from './relative-time';
 import { type LoadRfb, ScreenViewer } from './screen-viewer';
+import { SettingsButton } from './settings-button';
 import { isApplePlatform, SettingsDialog, type SettingsSection } from './settings-dialog';
 import { SetupStep } from './setup-step';
 import { FamiliarSidebar } from './sidebar/familiar-sidebar';
@@ -2001,13 +2000,10 @@ export function ChatLayout(props: ChatLayoutProps) {
             {/* With the list in place its own Settings control is on screen; one is enough. */}
             {!sidebar && (
               <div className="fr-thread-header-actions">
-                <FamIconButton
-                  icon="sliders-horizontal"
+                <SettingsButton
                   label="Open settings"
-                  title={SETTINGS_HINT}
-                  aria-keyshortcuts={SETTINGS_SHORTCUT}
-                  aria-haspopup="dialog"
-                  onClick={(event) => openSettings('general', event.currentTarget)}
+                  updateOffered={updateOffered}
+                  onOpen={openSettings}
                 />
               </div>
             )}

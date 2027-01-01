@@ -1,11 +1,7 @@
-import { FamIconButton, RowButton } from '../../design/familiars-ui';
+import { RowButton } from '../../design/familiars-ui';
 import { Icon } from '../../design/minimal-icons';
-import {
-  LEFT_RAIL_HINT,
-  LEFT_RAIL_SHORTCUT,
-  SETTINGS_HINT,
-  SETTINGS_SHORTCUT,
-} from '../rail-shortcuts';
+import { LEFT_RAIL_HINT, LEFT_RAIL_SHORTCUT } from '../rail-shortcuts';
+import { SettingsButton } from '../settings-button';
 import { finishedRuns } from './row-state';
 
 /** The list's title, which is also the control that pins or hides it, and Settings. */
@@ -62,21 +58,12 @@ export function SidebarHeader({
           </span>
         </RowButton>
       )}
-      <FamIconButton
-        icon="sliders-horizontal"
+      <SettingsButton
+        label="Settings"
         size="sm"
-        label={updateOffered ? 'Settings, update available' : 'Settings'}
-        title={SETTINGS_HINT}
-        aria-keyshortcuts={SETTINGS_SHORTCUT}
-        aria-haspopup="dialog"
-        className={
-          updateOffered
-            ? 'coven-sidebar-settings coven-sidebar-settings--update'
-            : 'coven-sidebar-settings'
-        }
-        onClick={(event) =>
-          onOpenSettings(updateOffered ? 'about' : 'general', event.currentTarget)
-        }
+        className="coven-sidebar-settings"
+        updateOffered={updateOffered}
+        onOpen={onOpenSettings}
       />
     </div>
   );

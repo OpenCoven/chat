@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { defaultUpdateStore } from '../../lib/updater';
 import { ChatLayout, type ChatLayoutProps } from '../chat-layout';
 import { PREFERENCES_KEY, readPreferences } from '../preferences';
 import { PEEK_DELAY_MS } from './use-reveal';
@@ -64,7 +65,10 @@ const rows = () =>
   );
 
 beforeEach(() => localStorage.clear());
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe('the pin', () => {
   const pin = () => within(sidebar()).getByRole('button', { name: /^(Pin|Unpin) familiars/ });
@@ -315,6 +319,21 @@ describe('revealing the folded list', () => {
     fireEvent.keyDown(row, { key: 'Escape' });
     expect(row).toHaveFocus();
     expect(p.onCancel).toHaveBeenCalledOnce();
+  });
+});
+
+describe('an update that is ready', () => {
+  it('shows on the settings button in view, folded or pinned', () => {
+    vi.spyOn(defaultUpdateStore, 'state').mockReturnValue({
+      kind: 'available',
+      version: '9.9.9',
+      currentVersion: '0.1.0',
+    } as ReturnType<typeof defaultUpdateStore.state>);
+    render(<ChatLayout {...props()} />);
+    // Folded, the list's own button is out of sight, so the chat's carries it.
+    const main = within(screen.getByRole('main'));
+    fireEvent.click(main.getByRole('button', { name: 'Open settings, update available' }));
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toHaveTextContent('9.9.9');
   });
 });
 
