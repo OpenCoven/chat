@@ -19,35 +19,51 @@ type LifecycleProps = {
 function ArchiveButton({
   restore,
   descriptionId,
+  error,
   disabled,
   pending,
   onChange,
 }: Pick<LifecycleProps, 'disabled' | 'pending' | 'onChange'> & {
   restore: boolean;
   descriptionId?: string;
+  error?: string;
 }) {
   // Pending is shared with Delete. Only the initiating button stays focusable.
   const [requested, setRequested] = useState(false);
+  const [failure, setFailure] = useState<string>();
+  const started = useRef(false);
   useEffect(() => {
-    if (requested && !pending) setRequested(false);
-  }, [pending, requested]);
+    if (requested && !pending) {
+      if (started.current) setFailure(error);
+      setRequested(false);
+    }
+    if (!error || pending) setFailure(undefined);
+    started.current = requested && pending;
+  }, [error, pending, requested]);
   const running = requested && pending;
   return (
-    <FamButton
-      size="sm"
-      busy={running}
-      aria-describedby={descriptionId}
-      aria-busy={running || undefined}
-      aria-disabled={running || undefined}
-      disabled={!running && (disabled || pending)}
-      onClick={() => {
-        if (disabled || pending) return;
-        setRequested(true);
-        onChange(restore ? 'active' : 'archived');
-      }}
-    >
-      {restore ? 'Restore chat' : 'Archive chat'}
-    </FamButton>
+    <>
+      <FamButton
+        size="sm"
+        busy={running}
+        aria-describedby={descriptionId}
+        aria-busy={running || undefined}
+        aria-disabled={running || undefined}
+        disabled={!running && (disabled || pending)}
+        onClick={() => {
+          if (disabled || pending) return;
+          setRequested(true);
+          onChange(restore ? 'active' : 'archived');
+        }}
+      >
+        {restore ? 'Restore chat' : 'Archive chat'}
+      </FamButton>
+      {failure && failure === error && (
+        <p className="fr-field-error coven-archive-failure" role="alert">
+          {failure}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -119,6 +135,7 @@ export function ChatLifecycleActions({
         {!archived && (
           <ArchiveButton
             restore={false}
+            error={error}
             disabled={disabled}
             pending={pending}
             onChange={onChange}

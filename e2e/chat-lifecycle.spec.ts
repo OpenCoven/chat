@@ -176,7 +176,7 @@ for (const restore of [false, true]) {
     await expect(control).toBeFocused();
     await page.keyboard.press('Enter');
     refuse();
-    await expect(page.getByText(/Library busy/)).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: 'Library busy' })).toBeVisible();
     await expect(control).toBeEnabled();
     await expect(control).toBeFocused();
     expect(calls).toBe(1);
@@ -191,6 +191,27 @@ for (const restore of [false, true]) {
     }
   });
 }
+
+test.describe('archive in the details drawer', () => {
+  test.use({ viewport: { width: 480, height: 820 } });
+
+  test('shows a refusal in the open drawer while the thread is inert', async ({ page }) => {
+    await expect(page.getByText('Retained local history.')).toBeVisible();
+    await page.getByRole('button', { name: 'Show inspector' }).click();
+    await page.exposeFunction('beforeLifecycle', () => {
+      throw Error('Library busy');
+    });
+    const drawer = page.getByRole('complementary', { name: 'Familiar inspector' });
+    const archive = drawer.getByRole('button', { name: 'Archive chat' });
+    await archive.press('Enter');
+    await expect(archive).toBeEnabled();
+    await expect(drawer.getByRole('alert')).toContainText('Library busy');
+    await expect(archive).toBeFocused();
+    await drawer.getByRole('button', { name: 'Close inspector' }).click();
+    await expect(page.getByRole('main').getByRole('alert')).toContainText('Library busy');
+    await expect(page.getByRole('alert')).toHaveCount(1);
+  });
+});
 
 test('confirms app-local delete and never lists tombstones', async ({ page }) => {
   await expect(page.getByRole('textbox', { name: 'Message Lifecycle familiar' })).toBeEnabled();
