@@ -66,3 +66,115 @@ describe('CopyButton', () => {
     expect(rows.match(/attribute\('data-state'\)\) === 'copied'/g)).toHaveLength(2);
   });
 });
+
+it('ignores a stale clipboard denial instead of retrying it over a newer copy', async () => {
+  let reject!: (reason: Error) => void;
+  const old = new Promise<void>((_, fail) => {
+    reject = fail;
+  });
+  stub(vi.fn().mockReturnValueOnce(old).mockResolvedValue(undefined));
+  const fallback = vi.fn(() => false);
+  Object.defineProperty(document, 'execCommand', { configurable: true, value: fallback });
+  render(<CopyButton text="draft" label="Copy reply" />);
+  const button = screen.getByRole('button', { name: 'Copy reply' });
+  fireEvent.click(button);
+  await act(async () => {
+    fireEvent.click(button);
+  });
+  await act(async () => {
+    reject(new Error('late refusal'));
+  });
+  expect(fallback).not.toHaveBeenCalled();
+  expect(button).toHaveAttribute('data-state', 'copied');
+});
+
+it('discards pending and completed feedback when the source changes', async () => {
+  let done!: () => void;
+  stub(
+    vi
+      .fn()
+      .mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          done = resolve;
+        }),
+      )
+      .mockResolvedValue(undefined),
+  );
+  const view = render(<CopyButton text="old" label="Copy reply" />);
+  const button = screen.getByRole('button', { name: 'Copy reply' });
+  fireEvent.click(button);
+  view.rerender(<CopyButton text="new" label="Copy reply" />);
+  await act(async () => {
+    done();
+  });
+  expect(button).toHaveAttribute('data-state', 'idle');
+  await act(async () => {
+    fireEvent.click(button);
+  });
+  expect(button).toHaveAttribute('data-state', 'copied');
+  view.rerender(<CopyButton text="next" label="Copy reply" />);
+  expect(button).toHaveAttribute('data-state', 'idle');
+});
+
+it('restarts the feedback interval on repeated success', async () => {
+  vi.useFakeTimers();
+  try {
+    stub(vi.fn().mockResolvedValue(undefined));
+    render(<CopyButton text="same" label="Copy reply" />);
+    const button = screen.getByRole('button', { name: 'Copy reply' });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    act(() => {
+      vi.advanceTimersByTime(1900);
+    });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(button).toHaveAttribute('data-state', 'copied');
+    act(() => {
+      vi.advanceTimersByTime(1850);
+    });
+    expect(button).toHaveAttribute('data-state', 'idle');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('still reports a copy of a reply that has grown since', async () => {
+  let done!: () => void;
+  let refuse!: (reason: Error) => void;
+  stub(
+    vi
+      .fn()
+      .mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          done = resolve;
+        }),
+      )
+      .mockReturnValueOnce(
+        new Promise<void>((_, fail) => {
+          refuse = fail;
+        }),
+      ),
+  );
+  Object.defineProperty(document, 'execCommand', { configurable: true, value: () => false });
+  const view = render(<CopyButton text="One" label="Copy reply" />);
+  const button = screen.getByRole('button', { name: 'Copy reply' });
+  fireEvent.click(button);
+  view.rerender(<CopyButton text="One two" label="Copy reply" />);
+  await act(async () => {
+    done();
+  });
+  view.rerender(<CopyButton text="One two three" label="Copy reply" />);
+  expect(button).toHaveAttribute('data-state', 'copied');
+  fireEvent.click(button);
+  view.rerender(<CopyButton text="One two three four" label="Copy reply" />);
+  await act(async () => {
+    refuse(new Error('refused'));
+  });
+  expect(button).toHaveAttribute('data-state', 'failed');
+});

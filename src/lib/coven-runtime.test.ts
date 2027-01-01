@@ -36,6 +36,9 @@ describe('Coven runtime', () => {
     });
     for (const bad of [
       { ...good, missing: 'yes' },
+      { ...good, startedMs: 8_640_000_000_000_001 },
+      { ...good, startedMs: -1 },
+      { ...good, startedMs: 0.5 },
       { ...good, status: 'done' },
       { ...good, toFamiliarId: '' },
       { ...good, tooLarge: false },
@@ -71,15 +74,31 @@ describe('Coven runtime', () => {
     const invoke = vi.fn().mockResolvedValue([request]);
     const runtime = createCovenRuntime({ available: () => true, invoke });
     expect(await runtime.pendingApprovals()).toEqual([request]);
-    for (const bad of [{ ...request, summary: 7 }, { ...request, id: null }, 'x']) {
+    for (const bad of [
+      { ...request, summary: 7 },
+      { ...request, requestedAt: -1 },
+      { ...request, requestedAt: 0.5 },
+      { ...request, requestedAt: 3 },
+      { ...request, expiresAt: 1 },
+      { ...request, expiresAt: Number.POSITIVE_INFINITY },
+      { ...request, id: null },
+      'x',
+    ]) {
       invoke.mockResolvedValue([bad]);
       await expect(runtime.pendingApprovals()).rejects.toThrow('invalid native result');
     }
     const line = { at: 1, event: 'allowed', approvalId: 'a', familiarId: 'nova', device: 'iphone' };
     invoke.mockResolvedValue([line]);
     expect(await runtime.permissionLog()).toEqual([line]);
+    for (const at of [0, 8_640_000_000_000_000]) {
+      invoke.mockResolvedValue([{ ...line, at }]);
+      expect(await runtime.permissionLog()).toEqual([{ ...line, at }]);
+    }
     for (const bad of [
       { ...line, event: 'forged' },
+      { ...line, at: Number.NaN },
+      { ...line, at: Number.POSITIVE_INFINITY },
+      { ...line, at: 8_640_000_000_000_001 },
       { ...line, device: 'tablet' },
     ]) {
       invoke.mockResolvedValue([bad]);
@@ -226,6 +245,8 @@ describe('Coven runtime', () => {
     { description: {} },
     { emoji: ['🔮'] },
     { workspace: 42 },
+    { order: {} },
+    { pronouns: ['they'] },
     { description: 'x'.repeat(4097) },
   ])('rejects non-string or oversized optional familiar metadata', async (extra) => {
     const runtime = createCovenRuntime({
@@ -294,12 +315,14 @@ describe('Coven runtime', () => {
     },
   );
 
-  it('preserves optional native PNG thumbnails', async () => {
+  it('preserves Order metadata alongside native PNG thumbnails', async () => {
     const familiars = [
       {
         id: 'sage',
         name: 'sage',
         displayName: 'Sage',
+        order: 'weaver',
+        pronouns: 'they/them',
         avatarUrl: 'data:image/png;base64,iVBORw0KGgo=',
       },
       { id: 'nova', name: 'nova', displayName: 'Nova' },

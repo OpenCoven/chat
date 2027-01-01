@@ -31,6 +31,7 @@ export const ALLOWED_PERMISSIONS = [
   'allow-companion-enable',
   'allow-companion-disable',
   'allow-companion-forget',
+  'allow-companion-set-network',
   'allow-companion-active-run',
   'core:event:allow-listen',
   'core:event:allow-unlisten',

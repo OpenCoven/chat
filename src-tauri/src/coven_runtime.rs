@@ -33,6 +33,8 @@ pub(crate) mod attachments;
 #[path = "child_env.rs"]
 pub(crate) mod child_env;
 
+#[path = "familiar_orders.rs"]
+mod familiar_orders;
 #[path = "familiar_projects.rs"]
 mod familiar_projects;
 #[cfg(windows)]
@@ -1660,6 +1662,29 @@ fn hydrate_familiars_value(value: &Value) -> Result<Value, String> {
             None
         }
     };
+    // Older CLIs omit the Order. Share a single optional lookup across workers.
+    let orders = if familiars.iter().all(|f| reported_order(f).is_some()) {
+        Default::default()
+    } else {
+        familiar_orders::load().unwrap_or_else(|error| {
+            eprintln!("Coven Chat: Order emblems unavailable ({error}).");
+            Default::default()
+        })
+    };
+    hydrate_roster(familiars, projects.as_ref(), &orders)
+}
+
+fn hydrate_roster(
+    familiars: &[Value],
+    projects: Option<&familiar_projects::ProjectAccess>,
+    orders: &familiar_orders::Orders,
+) -> Result<Value, String> {
+    let hydrate = |f: &Value| -> Result<Value, String> {
+        let mut familiar = normalize_familiar(f, crate::familiar_avatar::read_avatar)?;
+        attach_order(&mut familiar, f, orders);
+        attach_project_access(&mut familiar, projects, string(f, "id")?);
+        Ok(familiar)
+    };
     if familiars.len() >= 4 {
         let workers = thread::available_parallelism()
             .map(|n| n.get())
@@ -1671,16 +1696,10 @@ fn hydrate_familiars_value(value: &Value) -> Result<Value, String> {
             let handles: Vec<_> = familiars
                 .chunks(chunk_size)
                 .map(|chunk| {
-                    let projects = projects.as_ref();
                     scope.spawn(move || {
                         chunk
                             .iter()
-                            .map(|f| {
-                                let mut familiar =
-                                    normalize_familiar(f, crate::familiar_avatar::read_avatar)?;
-                                attach_project_access(&mut familiar, projects, string(f, "id")?);
-                                Ok(familiar)
-                            })
+                            .map(hydrate)
                             .collect::<Result<Vec<_>, String>>()
                     })
                 })
@@ -1698,13 +1717,38 @@ fn hydrate_familiars_value(value: &Value) -> Result<Value, String> {
     }
     familiars
         .iter()
-        .map(|f| {
-            let mut familiar = normalize_familiar(f, crate::familiar_avatar::read_avatar)?;
-            attach_project_access(&mut familiar, projects.as_ref(), string(f, "id")?);
-            Ok(familiar)
-        })
+        .map(hydrate)
         .collect::<Result<Vec<_>, String>>()
         .map(Value::Array)
+}
+
+fn reported_order(reported: &Value) -> Option<&str> {
+    reported
+        .get("order")?
+        .as_str()
+        .map(str::trim)
+        .filter(|order| !order.is_empty() && order.len() <= 128)
+}
+
+/// Sets the Order and pronouns that pick a familiar's emblem. A Coven that
+/// reports the Order itself wins over the roster file. Overlong text is left
+/// out: the window refuses a whole list over one bad field.
+fn attach_order(familiar: &mut Value, reported: &Value, orders: &familiar_orders::Orders) {
+    let declared = reported
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|id| orders.get(id))
+        .map(String::as_str);
+    if let Some(order) = reported_order(reported).or(declared) {
+        familiar["order"] = order.into();
+    }
+    if let Some(pronouns) = reported
+        .get("pronouns")
+        .and_then(Value::as_str)
+        .filter(|text| text.len() <= 128)
+    {
+        familiar["pronouns"] = pronouns.into();
+    }
 }
 
 fn normalize_familiar(
@@ -5121,6 +5165,43 @@ mod tests {
         fs::remove_file(data.join("chat-canonical-v1.json")).unwrap();
         fs::remove_dir(transcripts).unwrap();
         fs::remove_dir(data).unwrap();
+    }
+
+    #[test]
+    fn order_emblems_survive_serial_and_parallel_hydration() {
+        let orders = familiar_orders::Orders::from([("one".into(), "weaver".into())]);
+        let roster: Vec<_> = ["one", "two", "three", "four"].into_iter()
+            .map(|id| json!({"id":id,"name":id,"display_name":id,"order":if id=="one" {" "} else {"supreme"},"pronouns":"he/him"}))
+            .collect();
+        for size in [2, 4] {
+            let result = hydrate_roster(&roster[..size], None, &orders).unwrap();
+            assert_eq!(result[0]["order"], "weaver");
+            assert_eq!(result[1]["order"], "supreme");
+            assert_eq!(result[1]["pronouns"], "he/him");
+            assert_eq!(result[size - 1]["id"], roster[size - 1]["id"]);
+        }
+    }
+
+    #[test]
+    fn the_order_comes_from_coven_or_else_the_roster_file() {
+        let orders = familiar_orders::Orders::from([("nova".into(), "supreme".into())]);
+        let attach = |reported: Value| {
+            let mut familiar = json!({});
+            attach_order(&mut familiar, &reported, &orders);
+            familiar
+        };
+        assert_eq!(
+            attach(json!({"id":"nova","pronouns":"she/her"})),
+            json!({"order":"supreme","pronouns":"she/her"})
+        );
+        assert_eq!(
+            attach(json!({"id":"nova","order":"muse"})),
+            json!({"order":"muse"})
+        );
+        assert_eq!(
+            attach(json!({"id":"other","pronouns":"x".repeat(129),"order":null})),
+            json!({})
+        );
     }
 
     #[test]

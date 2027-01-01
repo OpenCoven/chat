@@ -127,6 +127,16 @@ describe('tableSource', () => {
     });
   });
 
+  it('preserves lone carriage returns and mixed Markdown row endings', () => {
+    for (const text of ['| a |\r|---|\r| 1 |', '| a |\r\n|---|\r| 1 |']) {
+      expect(tableSource(text, tableNode(0, text.length, 1, 1))).toMatchObject({
+        kind: 'ready',
+        source: text,
+      });
+      expect(tableSource(text, tableNode(0, text.length, 1, 2))).toEqual({ kind: 'unavailable' });
+    }
+  });
+
   it('accepts a header-only table', () => {
     const text = '| a | b |\n|---|---|';
     expect(tableSource(text, tableNode(0, text.length, 2, 0))).toMatchObject({
@@ -387,6 +397,11 @@ describe('table controls in a message', () => {
     expect(screen.queryByRole('dialog', REVIEW)).toBeNull();
     expect(expanded()).toBeInTheDocument();
     expect(link).toHaveFocus();
+    for (const signal of [{ repeat: true }, { isComposing: true }, { keyCode: 229 }]) {
+      fireEvent.keyDown(link, { key: 'Escape', ...signal });
+      expect(expanded()).toBeInTheDocument();
+      expect(link).toHaveFocus();
+    }
     fireEvent.click(link);
     fireEvent.click(within(screen.getByRole('dialog', REVIEW)).getByRole('link', { name: 'Open' }));
     expect(navigation.opened).toEqual([address]);

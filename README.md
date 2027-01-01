@@ -14,7 +14,7 @@ happen. You don't need Cave, a Cave pairing, or a separate demo build.
 
 ### Availability
 
-Download the installers and checksums for the [v0.1.12 prerelease](https://github.com/OpenCoven/chat/releases/tag/v0.1.12). From v0.1.3 or later, save your work and choose **Settings › About › Check for updates**, then **Restart to update**.
+Download the installers and checksums from the newest prerelease on the [Releases page](https://github.com/OpenCoven/chat/releases). From v0.1.3 or later, save your work and choose **Settings › About › Check for updates**, then **Restart to update**.
 
 If you saw “unsupported ward_audit schema fingerprint”, keep your database, familiars and conversations in place. Choose **Update Coven** if prompted. Chat can install its own compatible CLI without replacing your terminal copy. If the error persists, finish any active work, update other apps sharing the same database and choose **Check again**. Share the version report without local paths or messages. Avoid downgrading or deleting any database files.
 
@@ -25,7 +25,7 @@ On Fedora, use the new AppImage directly if the old window could not open. On Ub
 | macOS, Apple silicon or Intel | `.dmg` for your processor | Signed and notarized |
 | Windows, x64 | `.exe` or `.msi` | Both installers are Authenticode-signed and timestamped. See the release notes for installation instructions. |
 | Linux, x64 | `.deb` or `.AppImage` | Unsigned. Needs glibc 2.39 or newer (Ubuntu 24.04 or later, for example), the ALSA library (`libasound2t64` on Ubuntu), and for AppImage the system Wayland client (`libwayland-client0` on Ubuntu, `libwayland-client` on Fedora), even under X11; on older systems such as Ubuntu 22.04 or Debian 12, setup can't finish |
-| iPhone companion | Distributed separately through TestFlight | Requires a paired, awake Mac on the same local network; [companion guide](docs/iphone-companion.md) |
+| iPhone companion | Distributed separately through TestFlight | Requires a paired, awake Mac on the same local network or tailnet; [companion guide](docs/iphone-companion.md) |
 | Browser preview | Developer UI preview only | Cannot reach Coven or run chats; use the desktop app |
 
 This is early `0.x` software. Chat checks for updates and installs one only when you ask it to restart and update (see [Updates](#updates)). Versions through v0.1.2 can't update themselves, so install a newer one from the Releases page by hand. Check the release notes and verify your installer against that release's `SHA256SUMS`. The README describes current source; a published installer may not include changes merged after its tag.
@@ -76,7 +76,7 @@ The window title names the familiar you're viewing, such as `Astra — Coven Cha
 have ended in other chats you haven't opened yet, the title leads with a count, so a window in the
 background shows that a reply is waiting.
 
-Every familiar's portrait stays on screen. On the wide and medium tiers, the familiar list folds
+Every familiar's avatar stays on screen. On the wide and medium tiers, the familiar list folds
 to a 60px column of avatars on the left, one round avatar per familiar. Choose an avatar to switch
 to that familiar. The selected familiar's avatar has a ring, the familiar answering now has a
 softly pulsing ring, and an avatar carries a dot for a finished run you haven't opened yet (red
@@ -521,7 +521,7 @@ files, each at most 64 KiB. Chat validates the selected bytes and passes them to
 file contents, not just filenames. You can send files with or without a message. The `coven-code`
 engine doesn't accept image or PDF input through this transport, so Chat rejects binary files.
 
-Unsent attachments stay in the current window. Failed or cancelled sends keep them available to retry or remove. After you send, click the file’s card in history or focus it and press Enter or Space to read Chat’s saved copy. This also works in archived chats. If the saved copy is unavailable, the preview explains how to attach the original again. Native staging is private and bounded to 64 MiB of retained files, and your originals are never modified.
+Unsent attachments stay in the current window. Failed or cancelled sends keep them available to retry or remove. After you send, click the file’s card in history or focus it and press Enter or Space to read Chat’s saved copy. This also works in archived chats. Use **Previous** and **Next** to read files longer than 500 lines. **Copy** copies the entire file even when you’re on the last page. If Chat can’t open a saved copy, choose **Retry preview**. If there’s no copy to retry, attach the original again in an active chat. Native staging is private and bounded to 64 MiB of retained files, and your originals are never modified.
 
 Sending clears the submitted text and attachment cards immediately, so you can compose the next message while the familiar responds. A failed or cancelled send restores its attachments. If you edited the new draft during the run, Chat keeps your edits and asks you to choose **Use files** or remove the previous files before sending. It also asks if the familiar’s chat was replaced or deleted since you attached them. Otherwise Chat restores the original text too.
 
@@ -693,6 +693,8 @@ under `src/vendor/novnc` (MPL-2.0); see its `README.md` for provenance.
 
 ## Familiar avatars
 
+Chat shows the emblem of each familiar’s Order throughout the window. For the Supreme, Chat uses the lioness by default and the lion for explicitly masculine pronouns. If Coven omits the Order, Chat looks it up by familiar ID in the local `familiars.toml`. If the Order is unknown or the emblem cannot load, Chat falls back to the familiar’s portrait, then its initial.
+
 Your familiar's portrait lives at
 `~/.coven/workspaces/familiars/<familiarName>/avatars/<familiarName>.png`.
 The verified directory is `avatars`, not `assets`. Chat resolves it from the workspace Coven
@@ -703,7 +705,7 @@ file. It recognizes PNG or JPEG content, including JPEG portraits saved with a `
 familiar without a portrait keeps its initial as a fallback, and the webview never receives general
 filesystem access.
 
-The **Add context** picker lists familiars as rows with their portrait, name, ID, role and purpose. A click, a tap or **Enter** inserts the reference.
+The **Add context** picker lists familiars as rows with their avatar, name, ID, role and purpose. A click, a tap or **Enter** inserts the reference.
 
 Click the familiar's avatar or name beside an assistant reply to open their portrait in the inspector without leaving the conversation. Hover over the portrait or move focus to its Purpose region to read the familiar's configured role and purpose.
 

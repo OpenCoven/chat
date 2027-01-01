@@ -5,6 +5,7 @@ const NATIVE_COMMANDS: &[&str] = &[
     "companion_enable",
     "companion_disable",
     "companion_forget",
+    "companion_set_network",
     "companion_active_run",
     "coven_runtime_status",
     "coven_runtime_familiars",

@@ -1,6 +1,6 @@
 # Roadmap
 
-> **Status (2026-12-29).** Each issue’s latest owner update takes precedence over this roadmap. Refresh the release section when the candidate or its publication status changes.
+> **Status (2026-12-31).** Each issue’s latest owner update takes precedence over this roadmap. Refresh the release section when the candidate or its publication status changes.
 
 Use this plan to distinguish published features, work on main and remaining acceptance checks. See the [September conformance log](archive/2026-09-conformance-log.md) for the earlier consolidation work.
 
@@ -10,13 +10,15 @@ Run budgets shipped in v0.1.4 and v0.1.5. Published-runtime verification complet
 
 Published Chat v0.1.5 reopened the original attachment on macOS, Windows and Ubuntu, completing [#700](https://github.com/OpenCoven/chat/issues/700). [Cave acceptance record](https://github.com/OpenCoven/coven-cave/issues/4781#issuecomment-7289900541)
 
-## Next
+## Next: v0.1.16
 
-No release is being prepared. [Order avatars](https://github.com/OpenCoven/chat/issues/1142) go in the one after v0.1.14, as Val decided on 2026-12-30. Open desktop work is tracked in [#1020](https://github.com/OpenCoven/chat/issues/1020).
+v0.1.16 collects 29 reviewed fixes and the [Order emblems](https://github.com/OpenCoven/chat/issues/1142) into one tested build. [#1229](https://github.com/OpenCoven/chat/issues/1229) lists the fixes, what was repaired in review and what was tested. It needs a conformance repin after it. Val publishes it.
 
-Coven's release check needs a record for the newest published Chat, so Coven's next release needs a [new qualification](https://github.com/OpenCoven/chat/issues/1046) with v0.1.14.
+Fixes opened after that list was made wait for the release after it. Open desktop work is tracked in [#1020](https://github.com/OpenCoven/chat/issues/1020).
 
-**Held:** #1078, #1086, #1084's virtualized list, and [following again on some wheel scrolls](https://github.com/OpenCoven/chat/pull/1152).
+Coven's release check needs a record for the newest published Chat, so Coven's next release needs a [new qualification](https://github.com/OpenCoven/chat/issues/1046).
+
+**Held:** #1078, #1086, #1084's virtualized list, #1132 and [following again on some wheel scrolls](https://github.com/OpenCoven/chat/pull/1152).
 
 ## Settled decisions
 
@@ -69,7 +71,7 @@ The [desktop sweep](https://github.com/OpenCoven/chat/issues/793) also delivered
 | [Familiar rows](https://github.com/OpenCoven/chat/issues/808) and [drawers](https://github.com/OpenCoven/chat/issues/851) | A VoiceOver user checks activity and unsent draft announcements, completed replies behind each drawer and Escape focus restoration. On the [installed Debian candidate](https://github.com/OpenCoven/chat/issues/829#issuecomment-7648236289), Orca announced the width and resize keys on first focus. |
 | [Surface claims](https://github.com/OpenCoven/chat/issues/780) | Confirm that a real Claude Code session rooted in Chat records an edit in the primary ledger. |
 | [Installers](https://github.com/OpenCoven/chat/issues/520), [link review](https://github.com/OpenCoven/chat/issues/515), [setup headings](https://github.com/OpenCoven/chat/issues/962) and [two Macs](https://github.com/OpenCoven/chat/issues/818) | Use the [v0.1.13 operator plan](verification/v0.1.13-operator-plan.md) once v0.1.13 is published. It also has the VoiceOver checks above. |
-| [Updater](https://github.com/OpenCoven/chat/issues/539) | Windows NSIS and the historical v0.1.3 “Up to date” observation remain open. Apple silicon, [Intel Mac](https://github.com/OpenCoven/chat/issues/539#issuecomment-7452888756), Windows MSI, Debian and AppImage have upgrade receipts through v0.1.5. |
+| [Updater](https://github.com/OpenCoven/chat/issues/539) | The published v0.1.14 [updated itself to v0.1.15](https://github.com/OpenCoven/chat/actions/runs/53054598626) from inside the window on both Macs, both Windows installers, Debian and the AppImage, and kept its chats. The historical v0.1.3 “Up to date” observation remains open. |
 | [iPhone pairing](https://github.com/OpenCoven/chat/issues/465) and [mobile program](https://github.com/OpenCoven/chat/issues/612) | Run the five physical checks on TestFlight 0.3.0 (1910) with Chat v0.1.3. Remote access, media, sharing and notifications also need [mobile transport](https://github.com/OpenCoven/coven/issues/1744), relay and APNs configuration. |
 
 ## Integration and ownership
