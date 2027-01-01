@@ -173,13 +173,31 @@ test('a long custom ID cannot silently select its first 200 characters', async (
   await expect(custom).toBeFocused();
   await expect(custom).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: testInfo.outputPath('long-model.png') });
+  const close = dialog.getByRole('button', { name: 'Close settings' });
+  const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
+  const send = page.getByRole('button', { name: 'Send', exact: true });
+  const prompt = 'Use the corrected ID';
+  await close.click();
+  await composer.fill(prompt);
+  await send.click();
+  await expect(page.getByRole('alert')).toContainText('The model in Settings › Model');
+  await expect(composer).toHaveValue(prompt);
+  expect(await page.evaluate(() => window.__covenFixture.inputs)).toEqual([]);
+
+  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Model', exact: true }).click();
+  await expect(custom).toHaveValue(`${limit}x`);
+  await custom.focus();
+  await custom.evaluate((field: HTMLInputElement) =>
+    field.setSelectionRange(field.value.length, field.value.length),
+  );
   await custom.press('Backspace');
   await expect(custom).toHaveValue(limit);
   await expect(custom).not.toHaveAttribute('aria-invalid', 'true');
-  await dialog.getByRole('button', { name: 'Close settings' }).click();
-  await page.getByRole('textbox', { name: 'Message Local familiar' }).fill('Use the corrected ID');
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await close.click();
+  await expect(composer).toHaveValue(prompt);
+  await send.click();
   await expect
-    .poll(() => page.evaluate(() => window.__covenFixture.inputs?.at(-1)))
-    .toMatchObject({ model: limit });
+    .poll(() => page.evaluate(() => window.__covenFixture.inputs))
+    .toMatchObject([{ model: limit, prompt }]);
 });
