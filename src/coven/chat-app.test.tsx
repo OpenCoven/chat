@@ -995,6 +995,31 @@ describe('canonical familiar controller', () => {
     expect(screen.getByTestId('finished')).toHaveTextContent('{}');
   });
 
+  it('restores the draft and offers one explicit retry when a run fails silently', async () => {
+    const api = runtime();
+    vi.mocked(api.send).mockRejectedValueOnce(new Error('  '));
+    await ready(api);
+    draft('say hello');
+    click('Send');
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('say hello'));
+    expect(screen.getByRole('alert')).toHaveTextContent('The run failed. Coven gave no reason.');
+    expect(api.send).toHaveBeenCalledOnce();
+    click('Try again');
+    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.send).mock.calls[1]?.[0].prompt).toBe('say hello');
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+
+  it('preserves multiline runtime diagnostics exactly when there is a reason', async () => {
+    const api = runtime();
+    const report = 'Could not continue.\n  More details.';
+    vi.mocked(api.send).mockRejectedValueOnce(report);
+    await ready(api);
+    draft('say hello');
+    click('Send');
+    expect((await screen.findByRole('alert')).textContent).toBe(report);
+  });
+
   it("sends the restored draft again from the failed run's notice", async () => {
     const api = runtime();
     vi.mocked(api.send).mockRejectedValueOnce(new Error('engine exited'));

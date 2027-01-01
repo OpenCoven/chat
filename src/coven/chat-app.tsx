@@ -1173,7 +1173,10 @@ export function ChatApp({
       if (!run.cancelRequested) outcome = projected.budget?.unfinished ? 'unfinished' : 'reply';
     } catch (failure) {
       providerInterrupted = providerInterruptions(streamed).size > 0;
-      publish(streamed, providerInterrupted ? '' : errorText(failure));
+      const fallback = run.cancelRequested
+        ? 'You stopped this run.'
+        : 'The run failed. Coven gave no reason.';
+      publish(streamed, providerInterrupted ? '' : runtimeReason(failure, fallback));
       if (!run.cancelRequested) outcome = 'error';
     } finally {
       acceptingEvents = false;
