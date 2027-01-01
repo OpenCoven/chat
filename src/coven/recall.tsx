@@ -289,6 +289,7 @@ const Entry = memo(function Entry({
   grouped,
   today,
   onDayChange,
+  saving,
   saveError,
   included,
   actions,
@@ -301,6 +302,7 @@ const Entry = memo(function Entry({
   grouped: boolean;
   today: string;
   onDayChange: (day: string) => void;
+  saving: boolean;
   /** Why this result's last memory change wasn't saved. */
   saveError: string;
   /** The draft already holds this result's quote. */
@@ -326,19 +328,13 @@ const Entry = memo(function Entry({
     const { draft, onDraft } = actions.current;
     onDraft(draftQuote(draft, quote).toggle());
   }
-  const [saving, setSaving] = useState(false);
   const fields = useId();
   const longNote = bytes(body) > 4096;
   const longSubject = bytes(subject) > 128;
   async function submit(remove: boolean) {
-    setSaving(true);
-    try {
-      const { save } = actions.current;
-      if (remove) await save(result, kind, '', hit.memory ? 'retracted' : 'dismissed');
-      else await save(result, kind, body, hit.memory ? 'corrected' : 'pinned', subject, expires);
-    } finally {
-      setSaving(false);
-    }
+    const { save } = actions.current;
+    if (remove) await save(result, kind, '', hit.memory ? 'retracted' : 'dismissed');
+    else await save(result, kind, body, hit.memory ? 'corrected' : 'pinned', subject, expires);
   }
   return (
     <article>
@@ -515,6 +511,8 @@ export function Recall({
   const [tick, setTick] = useState(0);
   const [progress, setProgress] = useState('Preparing history…');
   const [partialHistory, setPartialHistory] = useState(false);
+  // A search can unmount and restore the same editor before its write finishes.
+  const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
   const [saveError, setSaveError] = useState({ key: '', text: '' });
   const [error, setError] = useState('');
   const [page, setPage] = useState<Page>();
@@ -845,6 +843,9 @@ export function Recall({
   const shown = invalid ? undefined : page;
   const days = shown && groupByDay(shown.hits, (hit) => hit.day);
   const save: SaveMemory = async (hit, kind, body, state, subject, expires) => {
+    const key = resultKey(hit);
+    if (saving.has(key)) return;
+    setSaving((current) => new Set(current).add(key));
     setSaveError({ key: '', text: '' });
     try {
       await recall(scope, 'remember', { ...reference(hit), kind, body, state, subject, expires });
@@ -860,7 +861,13 @@ export function Recall({
       setPage((current) => current && afterWrite(current, hit, saved));
       setTick((x) => x + 1);
     } catch (e) {
-      setSaveError({ key: resultKey(hit), text: String(e) });
+      setSaveError({ key, text: String(e) });
+    } finally {
+      setSaving((current) => {
+        const next = new Set(current);
+        next.delete(key);
+        return next;
+      });
     }
   };
   const actions = useRef<EntryActions>({ open: () => {}, save, draft, onDraft });
@@ -877,6 +884,7 @@ export function Recall({
         onDayChange={setToday}
         archived={archived}
         included={quoted && draftQuote(draft, quoteRecall(hit, today)).included}
+        saving={saving.has(resultKey(hit))}
         saveError={saveError.key === resultKey(hit) ? saveError.text : ''}
         actions={actions}
       />

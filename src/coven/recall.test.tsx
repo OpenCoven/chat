@@ -441,6 +441,32 @@ it('prevents double submissions and keeps edits on a failed memory save', async 
   expect(screen.getByRole('alert')).toHaveTextContent('Save failed');
 });
 
+it('keeps a pending memory write locked when search remounts its result', async () => {
+  const write = deferred();
+  await showRecall((q) => {
+    if (q.action === 'remember') return write.promise;
+    if (q.action === 'search' && q.query) return { hits: [], more: false };
+  });
+  fireEvent.click(button('Memory and context'));
+  fireEvent.click(button('Pin memory'));
+  const search = screen.getByRole('searchbox');
+  change(search, 'absent');
+  await settle();
+  expect(screen.queryByRole('article')).toBeNull();
+  change(search, '');
+  await settle();
+  fireEvent.click(button('Memory and context'));
+  expect(button('Pin memory')).toBeDisabled();
+  expect(button('Dismiss')).toBeDisabled();
+  expect(screen.getByText('Saving memory…')).toBeVisible();
+  fireEvent.click(button('Dismiss'));
+  expect(requests('remember')).toHaveLength(1);
+  write.reject(Error('Busy'));
+  await settle();
+  expect(button('Pin memory')).toBeEnabled();
+  expect(screen.getByRole('alert')).toHaveTextContent('Busy');
+});
+
 it('checks memory limits in bytes before asking the host to save', async () => {
   await showRecall();
   fireEvent.click(button('Memory and context'));
