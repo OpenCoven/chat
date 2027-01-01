@@ -94,6 +94,7 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
   // Keep Turn off available for a previously enabled companion. Never present
   // a stale pairing code or offer to turn the listener on from a failed read.
   const currentStatus = readError ? undefined : status;
+  // During automatic startup, enabled can mean a request still waiting for a listener.
   const link = currentStatus?.enabled ? currentStatus.pairingLink : undefined;
   const tailscale = currentStatus?.network === 'tailscale';
   useEffect(() => {
@@ -211,14 +212,16 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
           </label>
         )}
         <output>
-          <StatusPill tone={!busy && currentStatus?.enabled ? 'active' : 'neutral'}>
+          <StatusPill tone={!busy && link ? 'active' : 'neutral'}>
             {busy
               ? 'Checking companion…'
-              : currentStatus?.enabled
-                ? 'Companion is on'
-                : currentStatus
-                  ? 'Companion is off'
-                  : 'Companion unavailable'}
+              : !currentStatus
+                ? 'Companion unavailable'
+                : link
+                  ? 'Companion is on'
+                  : currentStatus.enabled
+                    ? 'Waiting for companion'
+                    : 'Companion is off'}
           </StatusPill>
         </output>
         {readError && (

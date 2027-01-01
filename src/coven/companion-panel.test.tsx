@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Companion } from '../lib/companion';
+import type { Companion, CompanionStatus } from '../lib/companion';
 import { CompanionPanel } from './companion-panel';
 
 beforeEach(() => {
@@ -169,8 +169,8 @@ it('does not restore a stale pairing link from polling after Turn off', async ()
 });
 
 function pendingStatus() {
-  let resolve!: (value: { enabled: boolean }) => void;
-  const promise = new Promise<{ enabled: boolean }>((done) => {
+  let resolve!: (value: CompanionStatus) => void;
+  const promise = new Promise<CompanionStatus>((done) => {
     resolve = done;
   });
   return { promise, resolve };
@@ -208,7 +208,7 @@ it('waits for a slow check before polling again and stops on close', async () =>
       await vi.advanceTimersByTimeAsync(15000);
     });
     expect(api.status).toHaveBeenCalledTimes(2);
-    await act(async () => pending.resolve({ enabled: true }));
+    await act(async () => pending.resolve({ enabled: true, pairingLink: link }));
     expect(screen.getByText('Companion is on')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close companion' }));
     await act(async () => {
@@ -277,6 +277,45 @@ it('stops advertising stale pairing details while preserving the option to turn 
     expect(api.disable).not.toHaveBeenCalled();
     expect(api.setNetwork).not.toHaveBeenCalled();
     expect(api.forget).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('waits for the restored listener before showing a running companion', async () => {
+  vi.useFakeTimers();
+  try {
+    const api = client();
+    vi.mocked(api.status)
+      .mockResolvedValueOnce({
+        enabled: true,
+        network: 'tailscale',
+        restoreOnLaunch: true,
+        error: 'Network unavailable',
+      })
+      .mockResolvedValue({
+        enabled: true,
+        network: 'tailscale',
+        restoreOnLaunch: true,
+        pairingLink: link,
+      });
+    render(<CompanionPanel client={api} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'iPhone companion' }));
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('Network unavailable');
+    expect(screen.queryByText('Companion is on')).toBeNull();
+    expect(screen.getByText('Waiting for companion')).toBeVisible();
+    expect(screen.queryByLabelText('Private pairing link')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Turn off' })).toBeEnabled();
+    expect(screen.getByRole('checkbox', { name: /Start the companion/ })).toBeDisabled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(screen.getByText('Companion is on')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByLabelText('Private pairing link')).toHaveValue(link);
+    expect(api.enable).not.toHaveBeenCalled();
   } finally {
     vi.useRealTimers();
   }
