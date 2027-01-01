@@ -2686,6 +2686,18 @@ describe('phone run synchronization', () => {
     expect(api.readSession).toHaveBeenLastCalledWith(first.id);
   });
 
+  it('withdraws the active chat refusal on switching to archived conversations', async () => {
+    const api = runtime();
+    vi.mocked(api.listSessions).mockResolvedValue([first, { ...second, archived: true }]);
+    vi.mocked(api.changeChatLifecycle).mockRejectedValueOnce(new Error('Archive refused'));
+    await ready(api);
+    click('Archive');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Archive refused');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show archived' }));
+    expect(screen.getByTestId('head')).toHaveTextContent(second.id);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('keeps Reload chat off a phone listing failure', async () => {
     const api = runtime();
     const finish = await readyForSync(api);

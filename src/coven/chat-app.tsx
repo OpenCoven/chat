@@ -1622,7 +1622,10 @@ export function ChatApp({
         if (lifecyclePending.current) return;
         archivedRef.current = value;
         setArchived(value);
-        navigate(selectCanonical(navigationRef.current, familiars, sessions, value));
+        const current = navigationRef.current;
+        const next = selectCanonical(current, familiars, sessions, value);
+        if (next.familiarId !== current.familiarId) setError('');
+        navigateForRead(next);
       }}
       selectedArchived={Boolean(selectedSession?.archived)}
       cliArchived={cliArchived}
