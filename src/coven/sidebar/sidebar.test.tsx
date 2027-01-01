@@ -158,6 +158,20 @@ describe('a window that narrows', () => {
     expect(screen.getByRole('button', { name: 'Show familiars' })).toHaveFocus();
   });
 
+  it('moves no focus when nothing had it', () => {
+    const resize = resizable(1440);
+    render(<ChatLayout {...props()} />);
+    // The details are open here, and close as the window narrows.
+    if (!screen.queryByRole('complementary', { name: 'Familiar inspector' })) {
+      fireEvent.click(screen.getByRole('button', { name: 'Show inspector' }));
+    }
+    (document.activeElement as HTMLElement).blur();
+    resize(1000);
+    expect(document.body).toHaveFocus();
+    resize(600);
+    expect(document.body).toHaveFocus();
+  });
+
   it('leaves focus in the message box', () => {
     const resize = resizable(1440);
     render(<ChatLayout {...props()} />);

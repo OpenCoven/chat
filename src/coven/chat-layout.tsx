@@ -269,12 +269,19 @@ function useFocusReturn(
   opener: RefObject<HTMLElement | null>,
   shell: RefObject<HTMLElement | null>,
   panel: RefObject<HTMLElement | null>,
+  /** The window's tier, and whether nothing had focus when it last changed. */
+  tier: string,
+  idle: boolean,
 ) {
   const wasOpen = useRef(open);
+  const wasTier = useRef(tier);
   useEffect(() => {
     const closed = wasOpen.current && !open;
+    const resized = wasTier.current !== tier;
     wasOpen.current = open;
-    if (!closed) return;
+    wasTier.current = tier;
+    // A rail that a resize folded away took no focus with it if there was none.
+    if (!closed || (resized && idle)) return;
     const active = document.activeElement;
     // A drawer that closed because the window widened is still there, as a column.
     const gone = panel.current?.getAttribute('aria-hidden') === 'true';
@@ -286,7 +293,7 @@ function useFocusReturn(
       ? opener.current
       : shell.current?.querySelector<HTMLElement>(`[data-opens="${rail}"]`);
     target?.focus();
-  }, [rail, open, opener, shell, panel]);
+  }, [rail, open, opener, shell, panel, tier, idle]);
 }
 
 /** The Recall result with this key, when the panel still lists it. */
@@ -1067,8 +1074,10 @@ export function ChatLayout(props: ChatLayoutProps) {
   // the same render as the new tier: one render later, the open inspector would be
   // a drawer for a moment, and the covered chat would lose the writer's focus.
   const [foldedFor, setFoldedFor] = useState(tier);
+  const [resizedIdle, setResizedIdle] = useState(false);
   if (foldedFor !== tier) {
     setFoldedFor(tier);
+    setResizedIdle(document.activeElement === document.body);
     if (tier !== 'wide') setInspector(false);
     setDrawerOpen(false);
   }
@@ -1147,8 +1156,24 @@ export function ChatLayout(props: ChatLayoutProps) {
   const inspectorOpener = useRef<HTMLElement | null>(null);
   // Off the compact tier the list is always in reach, so pinning and unpinning
   // leave focus alone; only a drawer that closes sends it back.
-  useFocusReturn('sidebar', drawers && drawerOpen, sidebarOpener, shellRef, sidebarRef);
-  useFocusReturn('inspector', inspector, inspectorOpener, shellRef, inspectorRef);
+  useFocusReturn(
+    'sidebar',
+    drawers && drawerOpen,
+    sidebarOpener,
+    shellRef,
+    sidebarRef,
+    tier,
+    resizedIdle,
+  );
+  useFocusReturn(
+    'inspector',
+    inspector,
+    inspectorOpener,
+    shellRef,
+    inspectorRef,
+    tier,
+    resizedIdle,
+  );
   // Narrowing folds the list into a closed drawer. Focus inside it moves to the
   // tab that took its place, before the browser drops it from a hidden control.
   useLayoutEffect(() => {
