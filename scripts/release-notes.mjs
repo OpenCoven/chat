@@ -98,12 +98,24 @@ function checkDownloadTable(tag, markdown) {
   const problems = [];
   for (const row of markdown.split('\n')) {
     if (!row.trimStart().startsWith('|')) continue;
-    const [, computer, file] = row.split('|').map((cell) => cell.trim());
+    const [, computer, file, instructions = ''] = row.split('|').map((cell) => cell.trim());
     const url = file?.match(/\]\(([^)\s]+)\)/)?.[1];
     if (!url?.startsWith(downloadPrefix(tag))) continue;
     const suffix = packages.find(([pattern]) => pattern.test(computer))?.[1];
     if (suffix && !url.endsWith(suffix)) {
       problems.push(`use a download ending in ${suffix} for ${computer}`);
+    }
+    // A copied command can reference another valid asset from this release.
+    // Check each command, including the launch after chmod, against its row.
+    const asset = url.slice(downloadPrefix(tag).length);
+    for (const [, command] of instructions.matchAll(/`([^`]+)`/g)) {
+      for (const [name] of command.matchAll(
+        /(?:Open)?Coven\.Chat_[^\s'"]+?\.(?:deb|AppImage|msi|exe|dmg)\b/g,
+      )) {
+        if (encodeURIComponent(name) !== asset) {
+          problems.push(`the ${computer} command names ${name}, use ${asset}`);
+        }
+      }
     }
   }
   return problems;

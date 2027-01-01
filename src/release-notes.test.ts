@@ -281,3 +281,22 @@ describe('download table', () => {
     },
   );
 });
+
+test('checks every installation command against the package on its own row', () => {
+  const tag = 'v0.1.15';
+  const notes = readFileSync(`docs/release-notes/${tag}.md`, 'utf8');
+  const deb = 'Coven.Chat_0.1.15_amd64.deb';
+  const image = 'Coven.Chat_0.1.15_amd64.AppImage';
+  const wrong = notes
+    .replace(`apt install ./${deb}`, `apt install ./${image}`)
+    .replace(`then \`./${image}`, `then \`./${deb}`);
+  expect(
+    checkNotes(tag, wrong, {
+      previous: 'v0.1.14',
+      index: `[${tag}](${tag}.md)`,
+    }),
+  ).toEqual([
+    `the Debian or Ubuntu, x64 command names ${image}, use ${deb}`,
+    `the Linux x64, portable app command names ${deb}, use ${image}`,
+  ]);
+});
