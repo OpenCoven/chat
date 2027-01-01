@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { App, Native, until, walk } from './driver.mjs';
 import { startModelFixture } from './fixture.mjs';
 import { instrument } from './launch-trace.mjs';
-import { nativeStages } from './native-stages.mjs';
+import { diagnosticBuildConfig, nativeStages } from './native-stages.mjs';
 import { fixtureStages } from './observer-stages.mjs';
 import { pairedProfiles } from './paired-profiles.mjs';
 import { watchProfile } from './profile-interrupt.mjs';
@@ -24,7 +24,8 @@ assert(Number.isSafeInteger(+count) && +count > 0, 'Expected a positive sample c
 
 const profile = process.env.CHAT_DESKTOP_STAGES === '1';
 const root = resolve(process.env.CARGO_TARGET_DIR || 'src-tauri/target');
-const target = profile ? join(root, 'synthetic-stages') : root;
+const buildConfig = diagnosticBuildConfig({ profile, targetRoot: root, mode });
+const target = buildConfig.targetDir;
 const binary = join(target, 'release/opencoven-chat');
 // Held from the start, so an interrupted build still reaches the cleanup below.
 const interrupted = watchProfile(() => undefined);
@@ -121,7 +122,7 @@ async function measure(home, port, binary, results, save, stages) {
     launchStart = start;
     if (profile) {
       probes = nativeStages();
-      env.CHAT_SYNTHETIC_PROFILE = '1';
+      Object.assign(env, buildConfig.childEnv);
     }
     child = spawn(binary, [], {
       cwd: home,
@@ -267,7 +268,6 @@ try {
     }
   }
   if (mode === '--paired') {
-    assert(!profile, 'Host stage timings add work: leave them out of a paired comparison');
     await pairedProfiles({
       roots: [baseline, candidate],
       output,
@@ -285,7 +285,7 @@ try {
         'pnpm',
         'app:build',
         '--no-bundle',
-        ...(profile ? ['--features', 'desktop-profile'] : []),
+        ...buildConfig.buildFeatures,
         '--config',
         '{"identifier":"ai.opencoven.chat.performance"}',
       ],
