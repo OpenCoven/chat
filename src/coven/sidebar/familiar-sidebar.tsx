@@ -1,6 +1,6 @@
 import { type RefObject, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CovenApproval } from '../../lib/coven-runtime';
-import { useStepShortcut } from '../rail-shortcuts';
+import { plainKey, useStepShortcut } from '../rail-shortcuts';
 import { buildRoster, matchesFamiliar, type SidebarChat, type SidebarFamiliar } from './roster';
 import { type RunEnd, rowState } from './row-state';
 import { SidebarContent } from './sidebar-content';
@@ -117,9 +117,7 @@ export function FamiliarSidebar(props: FamiliarSidebarProps) {
       onKeyDown={(event) => {
         // Keyboard focus keeps the folded list out over the chat, so Escape from
         // inside it goes back there. Unclaimed, the key would stop a run instead.
-        if (event.key !== 'Escape' || event.defaultPrevented || drawer || open) return;
-        // Still held from clearing the search, or cancelling what an input method composes.
-        if (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229) return;
+        if (event.key !== 'Escape' || !plainKey(event.nativeEvent) || drawer || open) return;
         event.preventDefault();
         props.onLeave();
       }}

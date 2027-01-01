@@ -43,19 +43,22 @@ describe('the sidebar search', () => {
     expect(onChooseFirst).toHaveBeenCalledOnce();
   });
 
-  it('leaves a modified key to the field, such as Shift and Arrow Down to select', () => {
+  it('leaves a held, modified or composing key to the field', () => {
     onEnterList.mockClear();
     onChooseFirst.mockClear();
     render(<Search />);
-    for (const key of ['ArrowDown', 'Enter']) {
-      for (const held of ['shiftKey', 'altKey', 'ctrlKey', 'metaKey']) {
-        const press = createEvent.keyDown(field(), { key, [held]: true });
+    type('ced');
+    const others = ['shiftKey', 'altKey', 'ctrlKey', 'metaKey', 'repeat', 'isComposing'];
+    for (const key of ['ArrowDown', 'Enter', 'Escape']) {
+      for (const held of [...others.map((name) => ({ [name]: true })), { keyCode: 229 }]) {
+        const press = createEvent.keyDown(field(), { key, ...held });
         fireEvent(field(), press);
         expect(press.defaultPrevented).toBe(false);
       }
     }
     expect(onEnterList).not.toHaveBeenCalled();
     expect(onChooseFirst).not.toHaveBeenCalled();
+    expect(field()).toHaveValue('ced');
   });
 
   it('takes a name as typed: nothing corrects, capitalises or underlines it', () => {
