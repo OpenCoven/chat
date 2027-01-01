@@ -49,16 +49,40 @@ function showCurrent(scroller: HTMLElement) {
   else if (box.bottom > view.bottom) scroller.scrollTop += below;
 }
 
+/** Whether the current row was wholly in view while the list was `height` tall. */
+function fitted(scroller: HTMLElement, height: number): boolean {
+  const row = scroller.querySelector('[aria-current="true"]');
+  if (!row) return false;
+  const top = scroller.getBoundingClientRect().top;
+  const box = row.getBoundingClientRect();
+  return box.top >= top && box.bottom <= top + height;
+}
+
 /**
  * Brings the current row into view when the choice changes, however it was
  * made: a step from the keyboard, or the chat Chat reopened with. A list the
  * reader is scrolling, or one that merely reorders, stays where it is.
  *
+ * A row in view also stays in view as the list changes height. That is a window
+ * made shorter, or a launch whose stylesheet lands after the first render: until
+ * then the list is as tall as its rows, and has nothing to scroll.
+ *
  * `current` names the choice and is empty while nothing should move.
  */
 export function useCurrentInView(ref: RefObject<HTMLElement | null>, current: string) {
   useLayoutEffect(() => {
-    if (ref.current && current) showCurrent(ref.current);
+    const scroller = ref.current;
+    if (!scroller || !current) return;
+    showCurrent(scroller);
+    if (typeof ResizeObserver === 'undefined') return;
+    let height = scroller.clientHeight;
+    const observer = new ResizeObserver(() => {
+      if (scroller.clientHeight === height) return;
+      if (fitted(scroller, height)) showCurrent(scroller);
+      height = scroller.clientHeight;
+    });
+    observer.observe(scroller);
+    return () => observer.disconnect();
   }, [ref, current]);
 }
 

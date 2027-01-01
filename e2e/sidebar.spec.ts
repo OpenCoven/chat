@@ -119,6 +119,39 @@ test.describe('the chosen familiar in a long list', () => {
     await expect.poll(() => hiddenBy(page)).toBe(0);
   });
 
+  test('stays in view when the window gets shorter', async ({ page }) => {
+    await open(page, { familiars: 40 });
+    for (let step = 1; step <= 12; step++) await page.keyboard.press('ControlOrMeta+BracketRight');
+    await expect(page.locator('.coven-agent-row[aria-current="true"]')).toHaveAttribute(
+      'aria-label',
+      'Familiar 12',
+    );
+    expect(await hiddenBy(page)).toBe(0);
+    await page.setViewportSize({ width: 1440, height: 420 });
+    await expect.poll(() => hiddenBy(page)).toBe(0);
+    // A reader who scrolled it away is left where they are.
+    await scroller(page).evaluate((list) => list.scrollTo(0, 1500));
+    await page.setViewportSize({ width: 1440, height: 600 });
+    await expect.poll(() => hiddenBy(page)).toBeGreaterThan(0);
+    expect(await scroller(page).evaluate((list) => list.scrollTop)).toBeGreaterThan(1000);
+  });
+
+  test('is in view after a relaunch whose styles come late', async ({ page }) => {
+    await open(page, { familiars: 40 });
+    for (let step = 1; step <= 20; step++) await page.keyboard.press('ControlOrMeta+BracketRight');
+    await expect(page.locator('.coven-agent-row[aria-current="true"]')).toHaveAttribute(
+      'aria-label',
+      'Familiar 20',
+    );
+    await page.route('**/*.css', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await route.continue();
+    });
+    await page.reload();
+    await expect(page.locator('.fr-conv-scroll')).toHaveCSS('overflow-y', 'auto');
+    await expect.poll(() => hiddenBy(page)).toBe(0);
+  });
+
   test('is found again once a search ends', async ({ page }) => {
     await open(page, { familiars: 40 });
     await page.getByRole('searchbox').fill('Familiar 33');
