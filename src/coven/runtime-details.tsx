@@ -36,7 +36,7 @@ export function RuntimeDetails({ label, hint }: Readonly<{ label?: string; hint?
     setDetails(null);
     try {
       const result = await invoke<Details>('setup_check', { diagnosticsOnly: true });
-      if (!result?.support?.state) throw new Error();
+      if (!validDetails(result)) throw new Error();
       setDetails(result);
     } catch {
       setFailed(true);
@@ -96,4 +96,34 @@ export function RuntimeDetails({ label, hint }: Readonly<{ label?: string; hint?
       ) : null}
     </div>
   );
+}
+
+// Native diagnostics are JSON at runtime. Older replies may omit supplemental
+// metadata, but selection details must be coherent before rendering or sharing.
+function validDetails(result: Details) {
+  if (!result?.support || (result.path !== null && typeof result.path !== 'string')) return false;
+  const { state, cli, source, recommended, daemonCheck, matchesLaunchPath } = result.support;
+  if (!['managed', 'external', 'npm', 'none'].includes(source)) return false;
+  if ((state === 'missing') !== (source === 'none')) return false;
+  if (cli !== null && (typeof cli !== 'string' || !/^coven [v.0-9]{1,64}$/.test(cli))) return false;
+  if (daemonCheck !== undefined && daemonCheck !== 'clear' && daemonCheck !== 'blocked')
+    return false;
+  if (
+    matchesLaunchPath !== undefined &&
+    matchesLaunchPath !== null &&
+    typeof matchesLaunchPath !== 'boolean'
+  )
+    return false;
+  switch (state) {
+    case 'missing':
+      return cli === null && result.path === null;
+    case 'slow':
+      return cli === null;
+    case 'qualified':
+      return cli !== null;
+    case 'unverified':
+      return typeof recommended === 'string' && recommended.length > 0;
+    default:
+      return false;
+  }
 }
