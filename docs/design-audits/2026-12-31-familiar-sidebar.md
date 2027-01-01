@@ -11,7 +11,6 @@ To make them again, run `e2e/design-review/sidebar.review.ts` with `e2e/design-r
 | Forty familiars | Folded, revealed and pinned, and five folded for comparison | [before](2026-12-31-familiar-sidebar/before-forty.png) | [after](2026-12-31-familiar-sidebar/after-forty.png) |
 | Whole window | Folded, revealed and pinned at 1680x1000 | [before](2026-12-31-familiar-sidebar/before-window.png) | [after](2026-12-31-familiar-sidebar/after-window.png) |
 | Compact, closed | 480x520, dark and light | [before](2026-12-31-familiar-sidebar/before-compact-closed.png) | [after](2026-12-31-familiar-sidebar/after-compact-closed.png) |
-
 | The app | Folded; opened from the keyboard; pinned after a relaunch; a run that failed | | [app](2026-12-31-familiar-sidebar/app.png) |
 
 The look was already on `main`, so the differences are small:
