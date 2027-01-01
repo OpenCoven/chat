@@ -1433,6 +1433,13 @@ describe('live run row', () => {
     expect(screen.getByText('Chat with Astra')).toBeInTheDocument();
   });
 
+  it('uses the row fallback for an unnamed live tool and trims the reported name', () => {
+    const view = render(<ChatLayout {...props()} messages={[tool('1', '  ')]} />);
+    expect(screen.getByText('Running Tool…')).toBeVisible();
+    view.rerender(<ChatLayout {...props()} messages={[tool('1', '  Read  ')]} />);
+    expect(screen.getByText('Running Read…', { normalizer: (text) => text })).toBeVisible();
+  });
+
   it('names the executing tool, marks its row as running, and reports stopping', () => {
     const view = render(<ChatLayout {...props()} messages={[tool('1', 'Bash')]} />);
     expect(screen.getByText('Running Bash…')).toBeVisible();

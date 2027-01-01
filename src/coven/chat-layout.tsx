@@ -108,6 +108,7 @@ import {
 import { type LoadRfb, ScreenViewer } from './screen-viewer';
 import { isApplePlatform, SettingsDialog, type SettingsSection } from './settings-dialog';
 import { SetupStep } from './setup-step';
+import { toolLabel } from './tool-activity';
 import { UpdatesPanel, useUpdateOffered } from './updates-panel';
 import { useNow } from './use-now';
 import { useViewportTier } from './viewport';
@@ -1798,7 +1799,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   // and the status says so instead of "responding".
   const runningTool =
     runHere && !checking && lastMessage?.tool && lastMessage.tool.result === undefined
-      ? lastMessage.tool.name
+      ? toolLabel(lastMessage.tool.name)
       : undefined;
   // Consecutive tool rows render as one activity list; the transcript is
   // otherwise one element per message. Derived per transcript, not per
