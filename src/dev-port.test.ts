@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -155,5 +156,41 @@ describe('dev server port', () => {
     expect(result.stderr).toContain('EMFILE');
     expect(result.stderr).not.toContain('already in use');
     expect(result.stderr).not.toContain('OPENCOVEN_CHAT_DEV_PORT=');
+  });
+
+  it.each([true, false])('uses the project Tauri CLI when present (%s)', async (installed) => {
+    const root = mkdtempSync(resolve(tmpdir(), 'chat launcher '));
+    try {
+      const port = await holdPort();
+      await new Promise<void>((done) => servers.pop()?.close(() => done()));
+      for (const file of ['app-dev.mjs', 'dev-port.mjs']) {
+        copyFileSync(resolve(projectRoot, 'scripts', file), resolve(root, file));
+      }
+      if (installed) {
+        const cli = resolve(root, 'node_modules/@tauri-apps/cli');
+        mkdirSync(cli, { recursive: true });
+        writeFileSync(
+          resolve(cli, 'tauri.js'),
+          'console.log(JSON.stringify(process.argv.slice(2))); process.exitCode = 23;',
+        );
+      }
+      const args = ['--verbose', '--', 'two words', 'literal "quotes"'];
+      const result = spawnSync(process.execPath, [resolve(root, 'app-dev.mjs'), ...args], {
+        cwd: root,
+        encoding: 'utf8',
+        env: { ...process.env, OPENCOVEN_CHAT_DEV_PORT: String(port), NODE_PATH: '', PATH: '' },
+        timeout: 10_000,
+      });
+      if (installed) {
+        expect(result.status, result.stderr).toBe(23);
+        expect(JSON.parse(result.stdout)).toEqual(tauriDevArgs(port, args));
+      } else {
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('corepack pnpm install:clean');
+        expect(result.stderr).not.toContain('Unhandled');
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

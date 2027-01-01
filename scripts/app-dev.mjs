@@ -4,6 +4,7 @@
 // stack trace followed by Tauri's "beforeDevCommand terminated", which said
 // nothing about what to do. See scripts/dev-port.mjs for OPENCOVEN_CHAT_DEV_PORT.
 import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { devPort, portInUseMessage, portIsFree, tauriDevArgs } from './dev-port.mjs';
 
 let port;
@@ -28,9 +29,23 @@ try {
   process.exit(1);
 }
 
-const child = spawn('tauri', tauriDevArgs(port, process.argv.slice(2)), {
+// Invoke the same local entry point on every platform. In particular, the
+// inline JSON and user arguments must reach Tauri without cmd.exe parsing them.
+let cli;
+try {
+  cli = createRequire(import.meta.url).resolve('@tauri-apps/cli/tauri.js');
+} catch {
+  console.error(
+    'Cannot find the Tauri CLI. Run corepack pnpm install:clean in the Chat checkout and try again.',
+  );
+  process.exit(1);
+}
+const child = spawn(process.execPath, [cli, ...tauriDevArgs(port, process.argv.slice(2))], {
   stdio: 'inherit',
-  shell: process.platform === 'win32',
+});
+child.once('error', (error) => {
+  console.error(`Could not start Tauri (${error.code ?? 'process error'}).`);
+  process.exitCode = 1;
 });
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => child.kill(signal));

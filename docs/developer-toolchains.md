@@ -41,6 +41,8 @@ retries work.
 
 Use a free port from 1024 through 65535, such as 4180. Avoid 4190 for WebKit. A server can bind it successfully while the webview cannot open the page.
 
+The desktop launcher runs the Tauri CLI installed with this checkout using the active Node executable. If it is missing, run `corepack pnpm install:clean` from the repository root.
+
 ## Conformance boundary notes (Phase 1 harness)
 
 Most of these notes describe the Phase 1 conformance harness and the unmounted SDK
