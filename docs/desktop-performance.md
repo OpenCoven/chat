@@ -17,6 +17,8 @@ A third workload adds one line of streamed TypeScript before each edit with 500 
 
 Use a logged-in macOS desktop with Swift, the Tauri build prerequisites and Accessibility access for the test driver. Set `COVEN_BIN` to the native Coven CLI 0.5.3 executable and `ENGINE_BIN` to the coven-code 0.9.4 executable for this Mac. Use actual binaries so the copies run without a package launcher. The check builds an optimized executable with its own app identifier. It needs no provider credentials.
 
+This benchmark keeps a fixed pair for comparable measurements. The [compatibility manifest](../runtime-compatibility.json) recommends Coven 0.5.5 for installation. Coven 0.5.3 originally pins engine 0.9.3, so supply the separate 0.9.4 executable even if the CLI reports that older pin. The observer checks copies in a temporary home before building and confirms the selected engine in each sample. Leave the installed runtime unchanged. A passing benchmark does not qualify an installer.
+
 The observer compiles a temporary Swift driver and checks its Accessibility access before building Chat. It never requests access. If access is missing, stop and use a desktop configured for this check. The driver edits and presses controls in its own test window through Accessibility, so the benchmark does not require screen recording or global input events.
 
 ```sh
