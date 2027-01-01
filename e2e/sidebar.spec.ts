@@ -85,6 +85,18 @@ test.describe('a list longer than the window', () => {
     await expect(list).toHaveCSS('mask-image', 'none');
   });
 
+  test('hides its scrollbar only while it is folded', async ({ page }) => {
+    await open(page, { familiars: 40 });
+    const list = scroller(page);
+    await expect(list).toHaveCSS('scrollbar-width', 'none');
+    await page.mouse.move(COLUMN / 2, 300);
+    await expect(list).toHaveCSS('scrollbar-width', 'thin');
+    await page.mouse.move(900, 300);
+    await expect(list).toHaveCSS('scrollbar-width', 'none');
+    await page.keyboard.press('ControlOrMeta+Backslash');
+    await expect(list).toHaveCSS('scrollbar-width', 'thin');
+  });
+
   test('says nothing when everyone fits, and keeps up with a search', async ({ page }) => {
     await open(page, { familiars: 40 });
     const list = scroller(page);

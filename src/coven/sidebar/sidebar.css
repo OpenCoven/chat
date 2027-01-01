@@ -313,17 +313,22 @@
 
 .coven-chat:not([data-tier="compact"]) .fr-conv-scroll {
   padding-inline: 6px;
+  scrollbar-width: thin;
+}
+
+/* A scrollbar would cover the avatars, so the folded column has none. */
+.coven-chat:not([data-tier="compact"], [data-sidebar="open"]) .fr-sidebar:not(
+    [data-peek],
+    :has(:focus-visible)
+  )
+  .fr-conv-scroll {
   scrollbar-width: none;
 }
 
-.coven-chat:not([data-tier="compact"]) .fr-conv-scroll::-webkit-scrollbar {
+.coven-chat:not([data-tier="compact"], [data-sidebar="open"])
+  .fr-sidebar:not([data-peek], :has(:focus-visible))
+  .fr-conv-scroll::-webkit-scrollbar {
   display: none;
-}
-
-.coven-chat:not([data-tier="compact"])
-  .fr-sidebar:is([data-peek], :has(:focus-visible))
-  .fr-conv-scroll {
-  scrollbar-width: thin;
 }
 
 /* ---------------------------------------------------------------- menu item */
