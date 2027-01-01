@@ -310,6 +310,18 @@ describe('revealing the folded list', () => {
     expect(screen.getByRole('textbox', { name: 'Message Astra' })).toHaveFocus();
   });
 
+  it('stays when Escape only cancels what an input method is composing', () => {
+    const p = props({ busy: true, runFamiliarId: 'a' });
+    render(<ChatLayout {...p} />);
+    const search = screen.getByRole('searchbox', { name: 'Search familiars' });
+    search.focus();
+    for (const composing of [{ isComposing: true }, { keyCode: 229 }]) {
+      fireEvent.keyDown(search, { key: 'Escape', ...composing });
+      expect(search).toHaveFocus();
+    }
+    expect(p.onCancel).not.toHaveBeenCalled();
+  });
+
   it('leaves Escape to the run when it is pinned beside the chat', () => {
     localStorage.setItem(PREFERENCES_KEY, JSON.stringify({ sidebarPinned: true }));
     const p = props({ busy: true, runFamiliarId: 'a' });

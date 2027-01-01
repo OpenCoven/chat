@@ -118,6 +118,8 @@ export function FamiliarSidebar(props: FamiliarSidebarProps) {
         // Keyboard focus keeps the folded list out over the chat, so Escape from
         // inside it goes back there. Unclaimed, the key would stop a run instead.
         if (event.key !== 'Escape' || event.defaultPrevented || drawer || open) return;
+        // The same key that cancels what an input method is composing.
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
         event.preventDefault();
         props.onLeave();
       }}
