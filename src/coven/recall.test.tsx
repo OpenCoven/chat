@@ -428,6 +428,23 @@ it('returns focus to the current query when retrying a failed replacement', asyn
   expect(button(/Original decision/)).toHaveFocus();
 });
 
+it('keeps focus on Load more when a skipped page adds no results', async () => {
+  await showRecall((q) => {
+    if (q.action !== 'search') return undefined;
+    if (q.offset === 20) return { hits: [], more: true, stale: true };
+    const first = q.offset ?? 0;
+    return { hits: [{ ...hit, first, excerpt: `Row ${first}.` }], more: first < 40 };
+  });
+  const more = loadMore();
+  more.focus();
+  fireEvent.click(more);
+  await settle();
+  expect(more).toHaveFocus();
+  fireEvent.click(more);
+  await settle();
+  expect(button(/Row 40\./)).toHaveFocus();
+});
+
 it('loads past a first batch the host skipped entirely', async () => {
   const rows = rowsOf(30);
   await showRecall((q) =>

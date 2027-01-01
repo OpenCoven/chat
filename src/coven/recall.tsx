@@ -729,7 +729,9 @@ export function Recall({
       if (active === document.body || active?.classList.contains('recall-more')) {
         const hits = panel.current?.querySelectorAll<HTMLElement>('.recall-hit');
         // The first result Load more added, so reading continues where it stopped.
-        (hits?.[added] ?? hits?.[hits.length - 1] ?? search.current)?.focus();
+        // If every row in this batch changed, keep Load more within reach.
+        const more = page.more ? panel.current?.querySelector<HTMLElement>('.recall-more') : null;
+        (hits?.[added] ?? more ?? hits?.[hits.length - 1] ?? search.current)?.focus();
       }
     }
   }, [page, pending]);
