@@ -136,6 +136,25 @@ export function parseChecksums(text) {
   return { entries, problems };
 }
 
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+// Return a failure in the publish job's JSON summary even if staging was interrupted.
+function readManifest(releaseDir, fail) {
+  const text = readFileSync(join(releaseDir, UPDATER_MANIFEST), 'utf8');
+  let manifest;
+  try {
+    manifest = JSON.parse(text);
+  } catch {
+    fail(`${UPDATER_MANIFEST} is not valid JSON. Regenerate the feed and checksums.`);
+    return undefined;
+  }
+  if (!isRecord(manifest?.platforms)) {
+    fail(`${UPDATER_MANIFEST} must contain a platforms object.`);
+    return undefined;
+  }
+  return manifest;
+}
+
 export function smokeTestRelease({
   releaseDir,
   root,
@@ -220,18 +239,19 @@ export function smokeTestRelease({
       if (!artifacts.has(sig.slice(0, -'.sig'.length)))
         fail(`Signature ${sig} matches no updater artifact.`);
     }
-    const platforms = [...artifacts.values()].flat();
-    if (!hasManifest) {
-      fail(`The updater is on but ${UPDATER_MANIFEST} is missing.`);
-    } else {
-      const manifest = JSON.parse(readFileSync(join(releaseDir, UPDATER_MANIFEST), 'utf8'));
+    const platforms = [];
+    const manifest = hasManifest ? readManifest(releaseDir, fail) : undefined;
+    if (!hasManifest) fail(`The updater is on but ${UPDATER_MANIFEST} is missing.`);
+    if (manifest) {
+      const expectedPlatforms = [...artifacts.values()].flat();
       if (manifest.version !== version)
         fail(
           `${UPDATER_MANIFEST} version ${JSON.stringify(manifest.version)} does not match ${version}.`,
         );
-      const entries = manifest.platforms ?? {};
+      const entries = manifest.platforms;
       for (const key of Object.keys(entries))
-        if (!platforms.includes(key)) fail(`${UPDATER_MANIFEST} names unexpected platform ${key}.`);
+        if (!expectedPlatforms.includes(key))
+          fail(`${UPDATER_MANIFEST} names unexpected platform ${key}.`);
       for (const [name, keys] of artifacts) {
         const signature = files.has(`${name}.sig`)
           ? readFileSync(join(releaseDir, `${name}.sig`), 'utf8').trim()
@@ -242,6 +262,11 @@ export function smokeTestRelease({
             fail(`${UPDATER_MANIFEST} has no ${key} entry.`);
             continue;
           }
+          if (!isRecord(entry)) {
+            fail(`${UPDATER_MANIFEST} ${key} must be an object.`);
+            continue;
+          }
+          platforms.push(key);
           const path = `/${tag ?? `v${version}`}/${encodeURIComponent(name)}`;
           if (typeof entry.url !== 'string' || !entry.url.endsWith(`/releases/download${path}`))
             fail(`${UPDATER_MANIFEST} ${key} does not point at ${name} in this release.`);

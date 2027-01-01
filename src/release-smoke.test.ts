@@ -439,6 +439,52 @@ describe('release smoke test', () => {
       );
     });
 
+    it('keeps the CLI summary and checksum failures when staging truncates latest.json', () => {
+      const { dir } = updaterRelease();
+      writeFileSync(join(dir, 'latest.json'), '{"version":');
+      const result = spawnSync(
+        process.execPath,
+        [
+          join(projectRoot, 'scripts/release-smoke.mjs'),
+          '--dir',
+          dir,
+          '--root',
+          withUpdater(),
+          '--version',
+          VERSION,
+          '--updater',
+          'on',
+        ],
+        { encoding: 'utf8' },
+      );
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('::error::latest.json is not valid JSON');
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        ok: false,
+        failures: expect.arrayContaining([
+          'SHA256SUMS digest for latest.json does not match its bytes.',
+        ]),
+        updater: { platforms: [] },
+      });
+    });
+
+    it('reports malformed platform records without claiming they were staged', () => {
+      const { dir, names, manifest } = updaterRelease();
+      for (const invalid of [null, { ...manifest, platforms: [] }]) {
+        rewrite(dir, names, invalid);
+        const report = smoke(dir, { root: withUpdater(), updater: 'on' });
+        expect(report.failures).toContain('latest.json must contain a platforms object.');
+        expect(report.updater).toMatchObject({ platforms: [] });
+      }
+      const platforms = { ...manifest.platforms, 'linux-x86_64': null };
+      rewrite(dir, names, { ...manifest, platforms });
+      const report = smoke(dir, { root: withUpdater(), updater: 'on' });
+      expect(report.failures).toContain('latest.json linux-x86_64 must be an object.');
+      expect(report.updater).toMatchObject({
+        platforms: Object.keys(platforms).filter((key) => key !== 'linux-x86_64'),
+      });
+    });
+
     it('fails an artifact without its signature, and a signature with no artifact', () => {
       const { dir, names } = updaterRelease();
       const deb = `Coven.Chat_${VERSION}_amd64.deb`;
