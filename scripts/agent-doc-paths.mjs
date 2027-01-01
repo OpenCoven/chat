@@ -12,7 +12,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { posix } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 /** Docs checked besides every Markdown file under docs/agents/. */
 export const AGENT_DOCS = Object.freeze([
@@ -187,7 +186,7 @@ export function checkAgentDocPaths(root = process.cwd()) {
   return problems;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (import.meta.main) {
   const problems = checkAgentDocPaths();
   for (const { doc, line, path, reason } of problems) {
     console.error(`${doc}:${line}: ${reason}: ${path}`);

@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { describe, expect, onTestFinished, test } from 'vitest';
@@ -188,5 +188,17 @@ describe('agent doc paths', () => {
         'docs/agents/handoff.md:1: link target not found: ../gone.md',
       );
     }
+  });
+
+  test('running the checker through a directory alias still reports broken links', () => {
+    const root = checkout('[missing](docs/gone.md)', []);
+    const alias = join(root, 'linked-scripts');
+    symlinkSync(resolve('scripts'), alias, 'junction');
+    const result = spawnSync(process.execPath, [join(alias, 'agent-doc-paths.mjs')], {
+      cwd: root,
+      encoding: 'utf8',
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('AGENTS.md:1: link target not found: docs/gone.md');
   });
 });
