@@ -31,6 +31,8 @@ export function RuntimeDetails({ label, hint }: Readonly<{ label?: string; hint?
   const [failed, setFailed] = useState(false);
   if (!canUseTauriCommands()) return null;
   async function check() {
+    // Leave the button focusable for retry while rejecting repeated activations.
+    if (busy) return;
     setBusy(true);
     setFailed(false);
     setDetails(null);
@@ -53,7 +55,12 @@ export function RuntimeDetails({ label, hint }: Readonly<{ label?: string; hint?
           {hint ? <p className="coven-settings-row-hint">{hint}</p> : null}
         </div>
       ) : null}
-      <FamButton busy={busy} disabled={busy} onClick={() => void check()}>
+      <FamButton
+        busy={busy}
+        aria-disabled={busy || undefined}
+        aria-busy={busy || undefined}
+        onClick={() => void check()}
+      >
         {busy ? 'Checking Coven…' : 'Check Coven version'}
       </FamButton>
       {failed ? (
