@@ -93,13 +93,25 @@ export function extractReferences(markdown) {
       const path = codeSpanPath(match[1]);
       if (path) references.push({ kind: 'code', line: index + 1, path });
     }
-    for (const match of line.matchAll(/\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)) {
-      const target = match[1].split('#')[0];
+    // Accept an angle-bracket destination with spaces, or a bare destination
+    // with one level of balanced parentheses and an optional quoted title.
+    const links = /\]\((?:<([^<>]+)>|((?:[^()\s]|\([^()\s]*\))+))(?:\s+"[^"]*")?\)/g;
+    for (const match of line.matchAll(links)) {
+      const target = (match[1] ?? match[2]).split(/[?#]/)[0];
       if (target === '' || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(target)) continue;
       references.push({ kind: 'link', line: index + 1, path: target });
     }
   });
   return references;
+}
+
+function linkPath(target) {
+  try {
+    return decodeURIComponent(target);
+  } catch {
+    // Keep malformed escapes visible to the missing-path diagnostic.
+    return target;
+  }
 }
 
 function trackedFiles(root) {
@@ -136,7 +148,9 @@ export function checkAgentDocPaths(root = process.cwd()) {
     for (const ref of extractReferences(readFileSync(at(doc), 'utf8'))) {
       if (ref.kind === 'link' || ref.path.includes('/')) {
         const link = ref.kind === 'link';
-        const resolved = posix.join(link ? posix.dirname(doc) : '.', ref.path);
+        const resolved = link
+          ? posix.join(posix.dirname(doc), linkPath(ref.path))
+          : posix.normalize(ref.path);
         const label = link ? 'link target' : 'path';
         if (!existsSync(at(resolved))) {
           problems.push({ doc, line: ref.line, path: ref.path, reason: `${label} not found` });

@@ -133,4 +133,25 @@ describe('agent doc paths', () => {
       { doc: 'AGENTS.md', line: 1, path: 'moved.ts', reason: 'tracked file is missing' },
     ]);
   });
+
+  test('resolves encoded and bracketed relative destinations and keeps the original missing path', () => {
+    const root = checkout(
+      [
+        '[guide](docs/on%20board.md?plain=1#install)',
+        '[guide](<docs/on board.md> "install")',
+        '[design](docs/layout(v2).md)',
+        '[heading](docs/chapter%231.md#start)',
+        '[stale](docs/lost%20guide.md#start)',
+        '[malformed](docs/bad%2.md)',
+      ].join('\n'),
+      ['docs/on board.md', 'docs/layout(v2).md', 'docs/chapter#1.md'],
+    );
+    expect(checkAgentDocPaths(root)).toEqual([
+      { doc: 'AGENTS.md', line: 5, path: 'docs/lost%20guide.md', reason: 'link target not found' },
+      { doc: 'AGENTS.md', line: 6, path: 'docs/bad%2.md', reason: 'link target not found' },
+    ]);
+    expect(extractReferences('[stale](<docs/stale guide.md>)')).toEqual([
+      { kind: 'link', line: 1, path: 'docs/stale guide.md' },
+    ]);
+  });
 });
