@@ -21,6 +21,7 @@ if (!(await portIsFree(port))) {
 
 const child = spawn('tauri', tauriDevArgs(port, process.argv.slice(2)), {
   stdio: 'inherit',
+  cwd: new URL('../', import.meta.url),
   shell: process.platform === 'win32',
 });
 for (const signal of ['SIGINT', 'SIGTERM']) {
