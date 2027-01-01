@@ -290,6 +290,30 @@ function openedResult(panel: HTMLElement | null, key: string | undefined) {
   );
 }
 
+// Keep the paragraph: WebKitGTK omitted a flex-item span's text from AT-SPI
+// and exposed only the Copy error button (native run 43006448055).
+function ErrorText({ id, text }: Readonly<{ id: string; text: string }>) {
+  const paragraph = useRef<HTMLParagraphElement>(null);
+  const [scrollable, setScrollable] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new reason can fill the same space
+  useLayoutEffect(() => {
+    const node = paragraph.current;
+    if (!node) return;
+    node.scrollTop = 0;
+    const measure = () => setScrollable(node.scrollHeight > node.clientHeight);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [text]);
+  return (
+    <p ref={paragraph} className="coven-error-text" id={id} tabIndex={scrollable ? 0 : undefined}>
+      {text}
+    </p>
+  );
+}
+
 /** WebKitGTK, Chat's webview on Linux, which names its platform `X11; … Linux`. */
 function inWebKitGtk(): boolean {
   return /\(X11;[^)]*\bLinux\b/.test(navigator.userAgent);
@@ -2045,12 +2069,7 @@ export function ChatLayout(props: ChatLayoutProps) {
       aria-labelledby={nameAlertForOrca ? errorTextId : undefined}
     >
       <Icon name={props.stopped ? 'stop-circle' : 'warning-circle-fill'} size={16} />
-      {/* A paragraph, not a span: WebKitGTK gave AT-SPI a span laid out
-                    as a flex item without its text, so on Linux the alert held
-                    only its Copy error button (native run 43006448055). */}
-      <p className="coven-error-text" id={errorTextId}>
-        {props.error}
-      </p>
+      <ErrorText id={errorTextId} text={props.error} />
       {props.onReloadChat && !props.loading ? (
         <FamButton size="sm" className="coven-error-retry" onClick={props.onReloadChat}>
           Reload chat

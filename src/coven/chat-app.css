@@ -394,6 +394,9 @@
 
 .coven-error-text {
   flex: 1 1 auto;
+  min-height: calc(1lh + 8px);
+  max-height: min(12lh, 25dvh);
+  overflow-y: auto;
   min-width: 0;
   margin: 0;
   padding-block: 4px;
@@ -401,6 +404,13 @@
   line-height: max(20px, 1.5em);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* Fit whole lines plus the paragraph's vertical padding. */
+@supports (max-height: round(down, 25dvh, 1lh)) {
+  .coven-error-text {
+    max-height: calc(min(12lh, round(down, 25dvh, 1lh)) + 8px);
+  }
 }
 
 .coven-notice--diagnostic .coven-notice-text {

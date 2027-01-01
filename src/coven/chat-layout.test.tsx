@@ -101,6 +101,23 @@ describe('empty transcript copy', () => {
     expect(screen.queryByText(/Send the first message/)).not.toBeInTheDocument();
   });
 
+  it('keeps the reading position until the diagnostic changes', () => {
+    const props = {
+      ...layoutProps(),
+      familiars: [{ id: 'f', name: 'Wren' }],
+      familiarId: 'f',
+      connected: true,
+    };
+    const reason = 'First diagnostic.\n'.repeat(30);
+    const { rerender } = render(<ChatLayout {...props} error={reason} />);
+    const paragraph = screen.getByText(/First diagnostic/);
+    paragraph.scrollTop = 95;
+    rerender(<ChatLayout {...props} error={reason} draft="more detail" />);
+    expect(paragraph.scrollTop).toBe(95);
+    rerender(<ChatLayout {...props} error={'Replacement.\n'.repeat(30)} />);
+    expect(screen.getByText(/Replacement/).scrollTop).toBe(0);
+  });
+
   it('puts an error in a paragraph, which AT-SPI exposes with its text', () => {
     // On Linux, WebKitGTK exposed a span laid out as a flex item with no text,
     // so the alert held only its Copy error button (native run 43006448055).
