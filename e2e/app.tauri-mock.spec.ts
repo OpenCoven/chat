@@ -1740,6 +1740,7 @@ test('resizes the inspector by pointer and keyboard within the room the window l
     textSize: 'default',
     groupTools: true,
     inspectorWidth: 600,
+    sidebarPinned: false,
     harness: 'coven-code',
     model: '',
     maxTurns: 50,
