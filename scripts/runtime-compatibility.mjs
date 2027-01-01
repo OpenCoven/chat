@@ -62,6 +62,7 @@ export function validate(m) {
 // Generate only the pin literals. Preserve the installer's executable allowlists.
 export function syncPins(m, write = false) {
   validate(m);
+  const changes = [];
   for (const [kind, path, constant, version] of [
     ['cli', 'src-tauri/src/coven_install.rs', 'COVEN_VERSION', m.recommended],
     ['engine', 'src-tauri/src/setup.rs', 'ENGINE_VERSION', m.engine.chatMinimum],
@@ -88,13 +89,15 @@ export function syncPins(m, write = false) {
           : `{\n            Some("${row.sha256}")`;
       next = next.slice(0, offset + start.length) + rest.replace(pattern, pin);
     }
-    if (write) writeFileSync(local(path), next);
-    else
+    if (write) {
+      if (next !== source) changes.push({ path, next, source });
+    } else
       assert.ok(
         source === next,
         `Stale pins in ${path}. Run node scripts/runtime-compatibility.mjs --write`,
       );
   }
+  for (const { path, next } of changes) writeFileSync(local(path), next);
 }
 
 export function verifyRelease(m, kind, release) {

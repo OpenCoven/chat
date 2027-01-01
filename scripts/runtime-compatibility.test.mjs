@@ -248,3 +248,24 @@ test('engine qualification matches setup stable u64 triples, even when a prerele
   changed.reviewedSources[policy.recommended].engineDefault = overflow;
   assert.throws(() => validate(changed));
 });
+
+function refresh(root, ...flags) {
+  return spawnSync(process.execPath, ['scripts/runtime-compatibility.mjs', '--write', ...flags], {
+    cwd: root,
+    encoding: 'utf8',
+    timeout: 10000,
+  });
+}
+
+test('a malformed second installer leaves the stale first installer intact', (t) => {
+  const root = checkout(t);
+  const cli = join(root, 'src-tauri/src/coven_install.rs');
+  const engine = join(root, 'src-tauri/src/setup.rs');
+  const stale = readFileSync(cli, 'utf8').replace(policy.recommended, '0.0.0');
+  writeFileSync(cli, stale);
+  writeFileSync(engine, readFileSync(engine, 'utf8').replaceAll('ENGINE_VERSION', 'UNKNOWN'));
+  const result = refresh(root);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /ENGINE_VERSION/);
+  assert.equal(readFileSync(cli, 'utf8'), stale);
+});
