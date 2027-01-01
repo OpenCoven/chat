@@ -216,7 +216,14 @@ export function Composer({
         <ul className="oc-composer-attachments" aria-label="Attachments">
           {attachments.map((attachment) => {
             const remove =
-              onRemoveAttachment && !disabled ? () => onRemoveAttachment(attachment.id) : undefined;
+              onRemoveAttachment && !disabled
+                ? () => {
+                    // Both the card and its preview disappear when the file goes.
+                    // Return to this draft before unmounting the focused control.
+                    document.getElementById(fieldId)?.focus();
+                    onRemoveAttachment(attachment.id);
+                  }
+                : undefined;
             return (
               <li key={attachment.id}>
                 {renderAttachment ? (
