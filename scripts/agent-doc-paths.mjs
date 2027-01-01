@@ -89,14 +89,17 @@ export function extractReferences(markdown) {
       fence = marker[1];
       return;
     }
-    for (const match of line.matchAll(/(?<!`)`([^`]+)`(?!`)/g)) {
-      const path = codeSpanPath(match[1]);
+    // Code spans may illustrate link syntax. Match equal-length delimiters
+    // and inspect only the surrounding prose for link destinations.
+    const prose = line.replace(/(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/g, (_, _ticks, span) => {
+      const path = codeSpanPath(span);
       if (path) references.push({ kind: 'code', line: index + 1, path });
-    }
+      return ' ';
+    });
     // Accept an angle-bracket destination with spaces, or a bare destination
     // with one level of balanced parentheses and an optional quoted title.
     const links = /\]\((?:<([^<>]+)>|((?:[^()\s]|\([^()\s]*\))+))(?:\s+"[^"]*")?\)/g;
-    for (const match of line.matchAll(links)) {
+    for (const match of prose.matchAll(links)) {
       const target = (match[1] ?? match[2]).split(/[?#]/)[0];
       if (target === '' || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(target)) continue;
       references.push({ kind: 'link', line: index + 1, path: target });

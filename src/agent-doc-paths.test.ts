@@ -154,4 +154,18 @@ describe('agent doc paths', () => {
       { kind: 'link', line: 1, path: 'docs/stale guide.md' },
     ]);
   });
+
+  test('checks code paths with matching delimiters without following links inside examples', () => {
+    const markdown = [
+      'Example `[guide](draft.md)` and [guide](docs/README.md).',
+      'Use ``src/coven/chat-app.tsx`` or `src/ui/composer.tsx`.',
+      'Literal ``[link](`file.md`)`` followed by [real](notes.md).',
+    ].join('\n');
+    expect(extractReferences(markdown)).toEqual([
+      { kind: 'link', line: 1, path: 'docs/README.md' },
+      { kind: 'code', line: 2, path: 'src/coven/chat-app.tsx' },
+      { kind: 'code', line: 2, path: 'src/ui/composer.tsx' },
+      { kind: 'link', line: 3, path: 'notes.md' },
+    ]);
+  });
 });
