@@ -82,6 +82,24 @@ export function isApplePlatform(): boolean {
   return /Mac|iPhone|iPad/i.test(nav?.platform || nav?.userAgent || '');
 }
 
+const KEY_NAMES: Readonly<Record<string, string>> = {
+  '⌘': 'Command',
+  Ctrl: 'Control',
+  '⇧': 'Shift',
+  '↑': 'Up arrow',
+  '↓': 'Down arrow',
+  Esc: 'Escape',
+  '\\': 'Backslash',
+  '[': 'Left bracket',
+  ']': 'Right bracket',
+  ',': 'Comma',
+};
+
+function keyName(key: string, apple: boolean) {
+  if (key === '⏎') return apple ? 'Return' : 'Enter';
+  return KEY_NAMES[key] ?? key;
+}
+
 /** The window's shortcuts, spelled for the reader's platform. */
 export function shortcutList(
   apple: boolean,
@@ -95,9 +113,15 @@ export function shortcutList(
     { keys: [mod, '['], label: 'Previous familiar' },
     { keys: [mod, ']'], label: 'Next familiar' },
     { keys: [mod, 'F'], label: 'Find in the conversation' },
+    { keys: ['⏎'], label: 'Next match in Find' },
+    { keys: [shift, '⏎'], label: 'Previous match in Find' },
     { keys: [mod, ','], label: 'Open settings' },
-    { keys: ['⏎'], label: 'Send the message' },
+    { keys: ['⏎'], label: 'Send the message or insert the highlighted suggestion' },
     { keys: [shift, '⏎'], label: 'Start a new line' },
+    { keys: ['↑'], label: 'Previous inline suggestion' },
+    { keys: ['↓'], label: 'Next inline suggestion' },
+    { keys: ['Tab'], label: 'Insert the highlighted suggestion' },
+    { keys: ['Esc'], label: 'Dismiss inline suggestions' },
     { keys: ['Space'], label: 'Preview a focused attachment' },
     { keys: ['Esc'], label: 'Stop a run, or close a dialog or panel' },
   ];
@@ -941,12 +965,18 @@ function DevicesSection({ companion }: SettingsDialogProps) {
 }
 
 function ShortcutsSection() {
+  const apple = isApplePlatform();
   return (
     <Group>
-      {shortcutList(isApplePlatform()).map((shortcut) => (
+      {shortcutList(apple).map((shortcut) => (
         <div className="coven-settings-row coven-shortcut" key={shortcut.label}>
-          <p>{shortcut.label}</p>
-          <span className="coven-shortcut-keys">
+          <p>
+            {shortcut.label}
+            <span className="coven-sr-only">
+              . Press {shortcut.keys.map((key) => keyName(key, apple)).join(' plus ')}.
+            </span>
+          </p>
+          <span className="coven-shortcut-keys" aria-hidden="true">
             {shortcut.keys.map((key) => (
               <Kbd key={key}>{key}</Kbd>
             ))}
