@@ -3,8 +3,7 @@
 //
 // The publish job also checks download links against the staged release assets.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { join, resolve } from 'node:path';
 
 export const NOTES_DIR = 'docs/release-notes';
 export const INDEX = `${NOTES_DIR}/README.md`;
@@ -255,6 +254,9 @@ export function checkReleaseNotes(root = process.cwd(), tag = undefined) {
     }
   }
   for (const problem of checkIndex(index, tags, tag)) results.push({ file: INDEX, problem });
+  if (!tags.length && !results.length) {
+    results.push({ file: NOTES_DIR, problem: 'no release notes found' });
+  }
   return results;
 }
 
@@ -284,13 +286,18 @@ export function checkAssetLinks(tag, markdown, assets) {
   return problems;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (import.meta.main) {
+  const root = resolve(import.meta.dirname, '..');
   const tag = process.argv[2];
-  const results = checkReleaseNotes(process.cwd(), tag);
+  const results = checkReleaseNotes(root, tag);
   const assetDir = process.argv[3];
   if (assetDir && results.length === 0) {
     const file = `${NOTES_DIR}/${tag}.md`;
-    for (const problem of checkAssetLinks(tag, readFileSync(file, 'utf8'), readdirSync(assetDir))) {
+    for (const problem of checkAssetLinks(
+      tag,
+      readFileSync(join(root, file), 'utf8'),
+      readdirSync(assetDir),
+    )) {
       results.push({ file, problem });
     }
   }

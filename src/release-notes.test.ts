@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -325,4 +326,32 @@ describe('malformed release tags', () => {
       'v1.2.3-alpha-beta.01foo',
     ]);
   });
+});
+
+test('an empty inventory cannot establish release readiness', () => {
+  expect(checkReleaseNotes(repo({}))).toEqual([
+    { file: 'docs/release-notes', problem: 'no release notes found' },
+  ]);
+});
+
+test('the CLI reads its own notes and resolves staged assets from the caller', () => {
+  const tag = 'v0.0.1-demo.1';
+  const owner = repo({ [INDEX]: `[${tag}](${tag}.md)`, [`docs/release-notes/${tag}.md`]: '' });
+  const caller = repo({});
+  const script = join(owner, 'scripts/release-notes.mjs');
+  mkdirSync(join(owner, 'scripts'));
+  copyFileSync(join(import.meta.dirname, '../scripts/release-notes.mjs'), script);
+  mkdirSync(join(caller, 'assets'));
+  const run = () =>
+    spawnSync(process.execPath, [script, tag, 'assets'], {
+      cwd: caller,
+      encoding: 'utf8',
+      timeout: 10000,
+    });
+  const result = run();
+  expect(result.status, result.stderr).toBe(0);
+  writeFileSync(join(caller, 'assets/unlisted.dmg'), '');
+  const missing = run();
+  expect(missing.status).toBe(1);
+  expect(missing.stderr).toContain('add a download link for unlisted.dmg');
 });
