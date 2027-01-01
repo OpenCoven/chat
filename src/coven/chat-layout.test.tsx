@@ -2671,9 +2671,9 @@ describe('last run, engine output and the refresh control', () => {
     'announces the phone outcome %s without the previous desktop time',
     (outcome, text) => {
       const { rerender } = render(
-        <ChatLayout {...base()} busy lastRun={{ ms: 75000, outcome: 'reply' }} />,
+        <ChatLayout {...base()} busy lastRuns={{ a: { ms: 75000, outcome: 'reply' } }} />,
       );
-      rerender(<ChatLayout {...base()} lastRun={{ ms: null, outcome }} />);
+      rerender(<ChatLayout {...base()} lastRuns={{ a: { ms: null, outcome } }} />);
       expect(screen.getByLabelText('Run announcements')).toHaveTextContent(`Astra: ${text}`);
       fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
       const activity = screen.getByRole('region', { name: 'Activity' });
@@ -2689,7 +2689,7 @@ describe('last run, engine output and the refresh control', () => {
     const { rerender } = render(<ChatLayout {...base()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
     expect(screen.getByRole('region', { name: 'Activity' })).not.toHaveTextContent('Last run');
-    rerender(<ChatLayout {...base()} lastRun={{ ms: 75_000, outcome: 'reply' }} />);
+    rerender(<ChatLayout {...base()} lastRuns={{ a: { ms: 75_000, outcome: 'reply' } }} />);
     expect(screen.getByRole('region', { name: 'Activity' })).toHaveTextContent(
       'Last runReplied in 1m 15s',
     );
@@ -3040,16 +3040,20 @@ describe('run-end announcements', () => {
       <ChatLayout {...props()} familiarId="a" busy runFamiliarId="a" runStartedAt={Date.now()} />,
     );
     expect(region()).toHaveTextContent('');
-    rerender(<ChatLayout {...props()} familiarId="a" lastRun={{ ms: 12_000, outcome: 'reply' }} />);
+    rerender(
+      <ChatLayout {...props()} familiarId="a" lastRuns={{ a: { ms: 12_000, outcome: 'reply' } }} />,
+    );
     expect(region()).toHaveTextContent('Astra: Replied in 12s');
     // Idle renders after that say nothing new.
-    rerender(<ChatLayout {...props()} familiarId="c" lastRun={{ ms: 12_000, outcome: 'reply' }} />);
+    rerender(
+      <ChatLayout {...props()} familiarId="c" lastRuns={{ c: { ms: 12_000, outcome: 'reply' } }} />,
+    );
     expect(region()).toHaveTextContent('Astra: Replied in 12s');
   });
 
   it('speaks again when a later run ends with the very same words', () => {
     const idle = () => (
-      <ChatLayout {...props()} familiarId="a" lastRun={{ ms: 12_000, outcome: 'reply' }} />
+      <ChatLayout {...props()} familiarId="a" lastRuns={{ a: { ms: 12_000, outcome: 'reply' } }} />
     );
     const busy = () => (
       <ChatLayout
@@ -3057,7 +3061,7 @@ describe('run-end announcements', () => {
         familiarId="a"
         busy
         runFamiliarId="a"
-        lastRun={{ ms: 12_000, outcome: 'reply' }}
+        lastRuns={{ a: { ms: 12_000, outcome: 'reply' } }}
       />
     );
     const { rerender } = render(busy());
@@ -3071,6 +3075,26 @@ describe('run-end announcements', () => {
     expect(second).toHaveTextContent('Astra: Replied in 12s');
     // A fresh node, so the live region saw a mutation for the second run.
     expect(second).not.toBe(first);
+  });
+
+  it.each([
+    ['stopped', "Astra's run stopped in another chat"],
+    ['unfinished', "Astra's work is unfinished in another chat"],
+  ] as const)('announces a background %s independently of the unread reply', (outcome, message) => {
+    const unread = { a: 'reply' } as const;
+    const { rerender } = render(
+      <ChatLayout {...props()} familiarId="c" busy runFamiliarId="a" finished={unread} />,
+    );
+    rerender(
+      <ChatLayout
+        {...props()}
+        familiarId="c"
+        finished={unread}
+        lastRuns={{ a: { ms: null, outcome }, c: { ms: 8500, outcome: 'error' } }}
+      />,
+    );
+    expect(region()).toHaveTextContent(message);
+    expect(screen.getByRole('button', { name: 'Astra (new reply)' })).toBeVisible();
   });
 
   it('says which familiar replied or failed in another chat', () => {

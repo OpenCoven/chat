@@ -30,6 +30,7 @@ vi.mock('./chat-layout', () => ({
 }));
 
 function MockLayout(props: ChatLayoutProps) {
+  const lastRun = props.lastRuns?.[props.familiarId];
   useLayoutEffect(() => {
     counters.observe(props.sessionId, Boolean(props.loading));
   });
@@ -75,7 +76,7 @@ function MockLayout(props: ChatLayoutProps) {
       <output data-testid="checking">{String(props.reconciling)}</output>
       <output data-testid="drafts">{JSON.stringify(props.drafts ?? {})}</output>
       <output data-testid="finished">{JSON.stringify(props.finished ?? {})}</output>
-      <output data-testid="last-run">{props.lastRun ? props.lastRun.outcome : 'none'}</output>
+      <output data-testid="last-run">{lastRun ? lastRun.outcome : 'none'}</output>
       {props.onContinue ? (
         <button type="button" onClick={() => props.onContinue?.(choice.value)}>
           Continue saved work
@@ -88,11 +89,7 @@ function MockLayout(props: ChatLayoutProps) {
         </button>
       )}
       <output data-testid="last-run-ms">
-        {props.lastRun?.ms === null
-          ? 'unknown'
-          : props.lastRun && props.lastRun.ms > 2_000
-            ? 'slow'
-            : 'quick'}
+        {lastRun?.ms === null ? 'unknown' : lastRun && lastRun.ms > 2_000 ? 'slow' : 'quick'}
       </output>
       <output data-testid="connected">{String(props.connected)}</output>
       <output data-testid="ready">{String(props.ready)}</output>

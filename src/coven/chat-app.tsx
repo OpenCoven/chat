@@ -1703,7 +1703,7 @@ export function ChatApp({
           }
         : {})}
       runStartedAt={runStartedAt}
-      {...(lastRuns[navigation.familiarId] ? { lastRun: lastRuns[navigation.familiarId] } : {})}
+      lastRuns={lastRuns}
       finished={finished}
       loading={loading}
       reconciling={phoneRun ? phoneRun.status !== 'running' : reconciling}

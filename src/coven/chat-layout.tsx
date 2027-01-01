@@ -199,8 +199,8 @@ export type ChatLayoutProps = Readonly<{
   onLoadEarlier?: () => void;
   /** When the active run started (epoch ms); the status shows how long it has run. */
   runStartedAt?: number;
-  /** How the shown familiar's most recent run in this window ended, and how long it took. */
-  lastRun?: LastRun;
+  /** Latest outcome for each familiar, independent of unread badges. */
+  lastRuns?: Readonly<Record<string, LastRun>>;
   /**
    * Familiars whose run ended while another was shown, by outcome, until they
    * are opened again. Their rows say so.
@@ -1499,6 +1499,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   // that reported it simply disappears. Only the busy-to-idle edge speaks.
   // Each completion remounts the text node, so two identical results still
   // mutate the live region; a bare string would be deduplicated by React.
+  const lastRun = props.lastRuns?.[props.familiarId];
   const [announcement, setAnnouncement] = useState({ text: '', n: 0 });
   const previousRun = useRef({ busy: props.busy, id: runFamiliarId, name: runName });
   useEffect(() => {
@@ -1508,21 +1509,29 @@ export function ChatLayout(props: ChatLayoutProps) {
     if (!previous.busy || props.busy) return;
     if (previous.id === props.familiarId) {
       announce(
-        props.lastRun
-          ? `${previous.name}: ${lastRunText(props.lastRun)}`
-          : `${previous.name}'s run ended`,
+        lastRun ? `${previous.name}: ${lastRunText(lastRun)}` : `${previous.name}'s run ended`,
       );
       return;
     }
-    const outcome = props.finished?.[previous.id];
-    announce(
-      outcome === 'reply'
-        ? `${previous.name} replied in another chat`
-        : outcome === 'error'
-          ? `${previous.name}'s run failed in another chat`
-          : `${previous.name}'s run ended in another chat`,
-    );
-  }, [props.busy, runFamiliarId, runName, props.familiarId, props.lastRun, props.finished]);
+    // A stopped phone turn leaves an earlier unread reply on the rail.
+    // Announce what ended, without consuming or repeating that badge.
+    const outcome = props.lastRuns?.[previous.id]?.outcome ?? props.finished?.[previous.id];
+    const message = {
+      reply: ' replied',
+      error: "'s run failed",
+      stopped: "'s run stopped",
+      unfinished: "'s work is unfinished",
+    };
+    announce(`${previous.name}${outcome ? message[outcome] : "'s run ended"} in another chat`);
+  }, [
+    props.busy,
+    runFamiliarId,
+    runName,
+    props.familiarId,
+    lastRun,
+    props.lastRuns,
+    props.finished,
+  ]);
   const title = windowTitle(familiar?.name, pendingRuns);
   const onWindowTitle = props.onWindowTitle;
   useEffect(() => {
@@ -3254,10 +3263,10 @@ export function ChatLayout(props: ChatLayoutProps) {
                                   : `${name} is responding`}
                       </span>
                     </div>
-                    {props.lastRun ? (
+                    {lastRun ? (
                       <div className="fr-row">
                         <span className="fr-row-label">Last run</span>
-                        <span className="fr-row-value">{lastRunText(props.lastRun)}</span>
+                        <span className="fr-row-value">{lastRunText(lastRun)}</span>
                       </div>
                     ) : null}
                     {props.budget ? (
