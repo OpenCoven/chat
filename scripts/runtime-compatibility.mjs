@@ -96,7 +96,9 @@ function planPins(m, write) {
         kind === 'cli'
           ? `Some(release(\n            "${row.asset}",\n            "${row.sha256}",\n            ${row.size.toLocaleString('en-US').replaceAll(',', '_')},`
           : `{\n            Some("${row.sha256}")`;
-      next = next.slice(0, offset) + rest.replace(pattern, pin);
+      next =
+        next.slice(0, offset) +
+        rest.replace(pattern, pin.replaceAll('\n', source.includes('\r\n') ? '\r\n' : '\n'));
     }
     if (write) {
       if (next !== source) changes.push({ path, next, source });

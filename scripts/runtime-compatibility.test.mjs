@@ -353,3 +353,15 @@ test('a failed live check cannot promote unverified pins', (t) => {
   assert.match(result.stderr, /gh ENOENT/);
   assert.equal(readFileSync(path, 'utf8'), stale);
 });
+
+test('Windows checkouts compare cleanly and preserve CRLF when regenerating pins', (t) => {
+  const root = checkout(t);
+  for (const name of ['setup.rs', 'coven_install.rs']) {
+    const path = join(root, 'src-tauri/src', name);
+    const expected = readFileSync(path, 'utf8').replace(/\r?\n/g, '\r\n');
+    writeFileSync(path, expected.replace(/"[0-9a-f]{64}"/, `"${'0'.repeat(64)}"`));
+    const result = refresh(root);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(path, 'utf8'), expected);
+  }
+});
