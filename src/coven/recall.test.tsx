@@ -1048,6 +1048,46 @@ it('identifies a failed undo after Local history is closed', async () => {
   expect(alert).toHaveTextContent('Library busy');
 });
 
+it('keeps focus on Filters after restoring a hidden group removes its button', async () => {
+  let restored = false;
+  await showRecall((q) => {
+    if (q.action === 'groups')
+      return restored ? { ...recallGroups, refinements: [] } : recallGroups;
+    if (q.action === 'split') restored = true;
+  });
+  fireEvent.click(button('Local history'));
+  const restore = button('Show former again');
+  restore.focus();
+  fireEvent.click(restore);
+  await settle();
+  expect(restore).not.toBeInTheDocument();
+  expect(button('Filters, 1 on')).toHaveFocus();
+});
+
+it('does not pull focus back from search when a delayed hide finishes', async () => {
+  const hide = deferred();
+  await editGroup((q) => (q.action === 'refine' ? hide.promise : undefined));
+  const action = button('Hide release');
+  action.focus();
+  fireEvent.click(action);
+  const search = screen.getByRole('searchbox');
+  search.focus();
+  hide.resolve(true);
+  await settle();
+  expect(action).not.toBeInTheDocument();
+  expect(search).toHaveFocus();
+});
+
+it('moves focus from the named Hide action to the remaining Filters control', async () => {
+  await editGroup();
+  const action = button('Hide release');
+  action.focus();
+  fireEvent.click(action);
+  await settle();
+  expect(action).not.toBeInTheDocument();
+  expect(button('Filters')).toHaveFocus();
+});
+
 it('merges a topic into another by choosing it, not by typing its name', async () => {
   vi.useFakeTimers();
   call.mockImplementation(async (_, { request }) => {

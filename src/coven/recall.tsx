@@ -802,7 +802,12 @@ export function Recall({
     filterButton.current?.focus();
   }
   // Rename, merge, hide and undo can all affect the same set of aliases.
-  async function updateGroup(kind: string, original: string, replacement?: string) {
+  async function updateGroup(
+    trigger: HTMLButtonElement,
+    kind: string,
+    original: string,
+    replacement?: string,
+  ) {
     if (changingGroup) return;
     const ticket = navigation.current;
     const action = replacement === undefined ? 'split' : 'refine';
@@ -811,7 +816,9 @@ export function Recall({
       await recall(scope, action, { kind, query: original, body: replacement });
       if (ticket === navigation.current) {
         filter(kind === 'topic' ? setTopic : setProject, replacement ?? original);
-        if (replacement === '') filterButton.current?.focus();
+        // The action disappears or becomes disabled. Follow the filter only
+        // if the reader hasn't already moved somewhere else.
+        if (document.activeElement === trigger) filterButton.current?.focus();
       }
       setTick((x) => x + 1);
       setGroupUpdate(undefined);
@@ -1204,7 +1211,7 @@ export function Recall({
             <FamButton
               disabled={!trimmedName || !!renameError}
               aria-disabled={changingGroup || undefined}
-              onClick={() => void updateGroup(axis, group, trimmedName)}
+              onClick={(event) => void updateGroup(event.currentTarget, axis, group, trimmedName)}
             >
               Save name
             </FamButton>
@@ -1234,7 +1241,7 @@ export function Recall({
               <FamButton
                 disabled={!destination}
                 aria-disabled={changingGroup || undefined}
-                onClick={() => void updateGroup(axis, group, destination)}
+                onClick={(event) => void updateGroup(event.currentTarget, axis, group, destination)}
               >
                 Merge
               </FamButton>
@@ -1244,10 +1251,11 @@ export function Recall({
             size="sm"
             className="recall-hide"
             title={group}
+            aria-label={`Hide ${group}`}
             aria-disabled={changingGroup || undefined}
-            onClick={() => void updateGroup(axis, group, '')}
+            onClick={(event) => void updateGroup(event.currentTarget, axis, group, '')}
           >
-            Hide<span className="coven-sr-only"> {group}</span>
+            Hide
           </FamButton>
           <small className="fr-field-hint">
             Local history lists what you renamed, merged or hid, and undoes it.
@@ -1375,7 +1383,7 @@ export function Recall({
             size="sm"
             key={axis + original}
             aria-disabled={changingGroup || undefined}
-            onClick={() => void updateGroup(axis, original)}
+            onClick={(event) => void updateGroup(event.currentTarget, axis, original)}
           >
             {replacement ? `Separate ${original} from ${replacement}` : `Show ${original} again`}
           </FamButton>
