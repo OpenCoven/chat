@@ -1094,8 +1094,12 @@ export function ChatLayout(props: ChatLayoutProps) {
   // Cmd/Ctrl+K: the sidebar must be open (and no longer inert) before the
   // search box can take focus, so the request is settled after that render.
   const [searchFocus, setSearchFocus] = useState(0);
+  // Each request is answered once: pinning or resizing later must not repeat it.
+  const searchFocused = useRef(0);
   useEffect(() => {
-    if (searchFocus && (sidebar || tier !== 'compact')) searchRef.current?.focus();
+    if (searchFocus === searchFocused.current || (!sidebar && tier === 'compact')) return;
+    searchFocused.current = searchFocus;
+    searchRef.current?.focus();
   }, [searchFocus, sidebar, tier]);
   // Choosing a familiar hands focus to the composer once it can accept it.
   // The request is filed before the host switches, so it waits while the old

@@ -126,6 +126,21 @@ describe('the pin', () => {
     expect(row).toHaveFocus();
   });
 
+  it('leaves focus in the message box after Cmd/Ctrl+K was used once', () => {
+    const resize = resizable(1440);
+    render(<ChatLayout {...props()} />);
+    fireEvent.keyDown(window, { key: 'k', code: 'KeyK', metaKey: true });
+    expect(search()).toHaveFocus();
+    const message = screen.getByRole('textbox', { name: 'Message Astra' });
+    message.focus();
+    fireEvent.keyDown(window, { key: '\\', code: 'Backslash', metaKey: true });
+    expect(message).toHaveFocus();
+    resize(1000);
+    expect(message).toHaveFocus();
+    fireEvent.keyDown(window, { key: 'k', code: 'KeyK', metaKey: true });
+    expect(search()).toHaveFocus();
+  });
+
   it('writes nothing until the reader pins', () => {
     render(<ChatLayout {...props()} />);
     expect(localStorage.getItem(PREFERENCES_KEY)).toBeNull();
