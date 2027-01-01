@@ -930,6 +930,7 @@ function AboutSection({
   refreshDisabled,
   updates,
 }: SettingsDialogProps) {
+  const refreshHint = useId();
   return (
     <>
       <div className="coven-about-hero">
@@ -944,9 +945,24 @@ function AboutSection({
       <Group title="Coven CLI">
         <Row
           label={connected ? 'Connected' : 'Not connected'}
-          hint={status || 'Chat has not reached the Coven CLI yet.'}
+          hintId={refreshHint}
+          hint={
+            <>
+              {status || 'Chat has not reached the Coven CLI yet.'}
+              {refreshDisabled ? (
+                <span style={{ display: 'block' }}>
+                  Refresh is unavailable during replies, loading and chat changes. Try again when
+                  they finish.
+                </span>
+              ) : null}
+            </>
+          }
           control={
-            <FamButton disabled={refreshDisabled} onClick={onRefresh}>
+            <FamButton
+              aria-describedby={refreshHint}
+              disabled={refreshDisabled}
+              onClick={onRefresh}
+            >
               Refresh local data
             </FamButton>
           }

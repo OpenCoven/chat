@@ -76,3 +76,18 @@ test('reasoning hints follow the current chat even when new chats use a differen
   expect(think).not.toHaveAccessibleDescription(/Codex/);
   expect(screen.queryByText(/Codex does not use this speed/)).toBeNull();
 });
+
+test('refresh keeps the connection status and retires the wait message after a busy period', () => {
+  const onRefresh = vi.fn();
+  const { rerender } = render(settings('about', { onRefresh, refreshDisabled: true }));
+  const refresh = screen.getByRole('button', { name: 'Refresh local data' });
+  expect(refresh).toBeDisabled();
+  expect(refresh).toHaveAccessibleDescription(/replies.*loading.*chat changes/);
+  expect(screen.getByText('Coven is available')).toBeInTheDocument();
+  rerender(settings('about', { onRefresh }));
+  expect(refresh).toBeEnabled();
+  expect(screen.queryByText(/replies.*loading.*chat changes/)).toBeNull();
+  expect(refresh).not.toHaveAccessibleDescription(/chat changes/);
+  fireEvent.click(refresh);
+  expect(onRefresh).toHaveBeenCalledOnce();
+});
