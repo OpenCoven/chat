@@ -68,14 +68,16 @@ For each synthetic turn, `sendToFixtureMs` includes the Send button action throu
 
 ## Diagnostic host stages
 
-On a Mac with the prerequisites above, run one diagnostic home before comparing optimized builds.
+On a Mac with the prerequisites above, verify the bounded stage recorder and observer parser locally, then run one diagnostic home before comparing optimized builds.
 
 ```sh
+cargo test --manifest-path src-tauri/Cargo.toml --lib profile_stage_macro_compiles_to_noop_in_default_builds
+cargo test --manifest-path src-tauri/Cargo.toml --lib --features desktop-profile desktop_profile
 node --test scripts/native-acceptance/native-stages.test.mjs
 CHAT_DESKTOP_STAGES=1 node scripts/native-acceptance/desktop-performance.mjs "$COVEN_BIN" "$ENGINE_BIN" 1
 ```
 
-This builds with the optional Cargo feature `desktop-profile` under a separate target directory. The feature also requires a switch passed by the observer to the disposable child. Normal builds compile out the probes. The observer accepts only fixed stage names and numeric timings. It rejects missing initialization, malformed stage records and saturation at 2,048 spans per process. The diagnostic adds work, so leave the variable unset for before-and-after latency comparisons.
+This builds with the optional Cargo feature `desktop-profile` under a separate `synthetic-stages` target directory. The feature also requires the `CHAT_SYNTHETIC_PROFILE=1` switch passed by the observer to the disposable child. Normal and release builds leave `desktop-profile` disabled and compile out the probes with zero runtime overhead. Both the Rust recorder (`Stage`) and the observer accept only fixed stage names and numeric timings, rejecting arbitrary labels, payloads, paths, missing initialization, malformed records and saturation at 2,048 spans per process. The driver refuses to combine `CHAT_DESKTOP_STAGES=1` with `--paired`, because diagnostic spans add work and must stay out of before-and-after latency comparisons.
 
 In each version 1 `native` object, `entryObservedMs` is the Node observer's elapsed time from before spawn until receipt of the native entry marker, including pipe scheduling. Rust `offsetUs` and `durationUs` use a process-local monotonic clock starting at the first probe in the application run function. Reopening resets this clock and the synthetic sequence numbers. Never subtract offsets from observer times. After stdout drains, each launch row includes its completed spans. Group by home and launch, then order by sequence. The nine `send_turn_with_history` spans in start order correspond to the fresh turn and eight resumes. Missing or extra completed turns invalidate the diagnostic. Unfinished spans at termination are unavailable. Check stage coverage before drawing conclusions.
 
