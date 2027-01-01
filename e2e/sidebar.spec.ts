@@ -25,9 +25,16 @@ async function open(
 ) {
   await page.setViewportSize({ width, height });
   await installRuntimeFixture(page, { population: familiars, ...(names ? { names } : {}) });
+  // Set once the page is parsed, as an element marked sooner is thrown away, but
+  // before Chat draws: turned round later, the list would fold across the window.
+  if (rtl) {
+    await page.addInitScript(() => {
+      document.addEventListener('readystatechange', () => {
+        if (document.readyState === 'interactive') document.documentElement.dir = 'rtl';
+      });
+    });
+  }
   await page.goto('/');
-  // Once the page is parsed: an element marked before that is thrown away.
-  if (rtl) await page.evaluate(() => document.documentElement.setAttribute('dir', 'rtl'));
   await expect(page.locator('button.coven-agent-row')).toHaveCount(familiars);
   await page.evaluate(() => document.fonts.ready);
   if (rtl) await restPointerClear(page);
