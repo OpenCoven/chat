@@ -260,3 +260,24 @@ describe('download destinations', () => {
     ).toEqual([`link SHA256SUMS to ${prefix}SHA256SUMS`]);
   });
 });
+
+describe('download table', () => {
+  const tag = 'v0.1.15';
+  const notes = readFileSync(`docs/release-notes/${tag}.md`, 'utf8');
+  const context = { previous: 'v0.1.14', index: `[${tag}](${tag}.md)` };
+
+  test.each([
+    ['Mac with Apple silicon', 'Mac with Intel processor', '_x64.dmg'],
+    ['Windows x64, all users', 'Windows x64, current user', '_x64-setup.exe'],
+    ['Linux x64, portable app', 'Debian or Ubuntu, x64', '_amd64.deb'],
+    ['Debian or Ubuntu, x64', 'Mac with Apple silicon', '_aarch64.dmg'],
+  ])(
+    'checks the package for %s even with correct filenames and destinations',
+    (from, to, suffix) => {
+      const wrong = notes.replace(`| ${from} |`, `| ${to} |`);
+      expect(checkNotes(tag, wrong, context)).toEqual([
+        `use a download ending in ${suffix} for ${to}`,
+      ]);
+    },
+  );
+});

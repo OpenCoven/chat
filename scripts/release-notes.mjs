@@ -82,10 +82,37 @@ export function changelogLine(previous, tag) {
 
 const downloadPrefix = (tag) => `https://github.com/OpenCoven/chat/releases/download/${tag}/`;
 
+// Only infer a package for the download table's recognized computer
+// descriptions. Other tables and prose remain free-form.
+const packages = [
+  [/^Mac(?:OS)?\b.*\b(?:Apple silicon|arm64|aarch64)\b/i, '_aarch64.dmg'],
+  [/^Mac(?:OS)?\b.*\b(?:Intel|x64)\b/i, '_x64.dmg'],
+  [/^Windows x64, current user$/i, '_x64-setup.exe'],
+  [/^Windows x64, all users$/i, '_x64_en-US.msi'],
+  [/^(?:Debian|Ubuntu).*\bx64\b/i, '_amd64.deb'],
+  [/^Linux x64, portable app$/i, '_amd64.AppImage'],
+];
+
+function checkDownloadTable(tag, markdown) {
+  if (HISTORICAL.includes(tag)) return [];
+  const problems = [];
+  for (const row of markdown.split('\n')) {
+    if (!row.trimStart().startsWith('|')) continue;
+    const [, computer, file] = row.split('|').map((cell) => cell.trim());
+    const url = file?.match(/\]\(([^)\s]+)\)/)?.[1];
+    if (!url?.startsWith(downloadPrefix(tag))) continue;
+    const suffix = packages.find(([pattern]) => pattern.test(computer))?.[1];
+    if (suffix && !url.endsWith(suffix)) {
+      problems.push(`use a download ending in ${suffix} for ${computer}`);
+    }
+  }
+  return problems;
+}
+
 // Checking a set of URLs misses swapped destinations. A filename offered
 // to the reader must link to that same file, including the checksum list.
-function checkNamedDownloads(tag, markdown) {
-  const problems = [];
+function checkDownloads(tag, markdown) {
+  const problems = checkDownloadTable(tag, markdown);
   const named =
     /\[(?:Download )?`?((?:Open)?Coven\.Chat(?:\.Demo)?_[^\]\s`]+|SHA256SUMS(?:\.txt)?)`?\]\(([^)\n]*)\)/g;
   for (const [, name, url] of markdown.matchAll(named)) {
@@ -129,7 +156,7 @@ export function checkNotes(tag, raw, { previous, index }) {
       problems.push(`an installer filename names version ${named}; this release is ${version}`);
     }
   }
-  problems.push(...checkNamedDownloads(tag, markdown));
+  problems.push(...checkDownloads(tag, markdown));
   const placeholder = PLACEHOLDER.exec(markdown);
   if (placeholder) problems.push(`replace the placeholder "${placeholder[0]}"`);
   const comparisons = markdown.match(/\*\*Full changelog:\*\*/gi)?.length ?? 0;
@@ -211,7 +238,7 @@ export function checkAssetLinks(tag, markdown, assets) {
     ].map(([, url]) => url),
   );
   const published = new Set(assets.map((name) => prefix + encodeURIComponent(name)));
-  const problems = checkNamedDownloads(tag, markdown);
+  const problems = checkDownloads(tag, markdown);
   for (const url of links) {
     if (!published.has(url)) problems.push(`download link does not match a staged asset: ${url}`);
   }
