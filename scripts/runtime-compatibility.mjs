@@ -123,7 +123,14 @@ export function verifySource(m, version, { commit, cargo, models, engine, engine
     packages[0].match(/^source = "([^"]+)"$/m)?.[1],
     `git+https://github.com/OpenCoven/coven-threads?rev=${source.threads}#${source.threads}`,
   );
-  const protocol = models.match(/^pub const PROTOCOL_VERSION: &str = "([^"]+)";$/m)?.[1];
+  // A second definition behind #[cfg] could give another platform a different protocol.
+  const definitions = models
+    .split(/\r?\n/)
+    .filter(
+      (line) => /\bconst\s+PROTOCOL_VERSION\b/.test(line) && !line.trimStart().startsWith('//'),
+    );
+  assert.equal(definitions.length, 1, 'Expected one reviewed daemon protocol definition');
+  const protocol = definitions[0].match(/^pub const PROTOCOL_VERSION: &str = "([^"]+)";$/m)?.[1];
   assert.ok(m.daemon.includes(protocol), 'Unreviewed daemon protocol');
   assert.equal(engine.match(/^version = "([^"]+)"$/m)?.[1], source.engineDefault);
   assert.match(engine, /^contract = 1$/m);

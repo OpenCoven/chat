@@ -88,6 +88,14 @@ source = "git+https://github.com/OpenCoven/coven-threads?rev=${threads}#${thread
     engineRelease: { tag_name: `v${engineDefault}`, draft: false, prerelease: false, assets },
   };
   verifySource(policy, version, fixture);
+  for (const second of [
+    fixture.models,
+    'pub const PROTOCOL_VERSION: &str = "coven.daemon.v2";',
+    '  pub const PROTOCOL_VERSION: &str = WINDOWS_PROTOCOL;',
+  ]) {
+    const models = `#[cfg(unix)]\n${fixture.models}\n#[cfg(windows)]\n${second}`;
+    assert.throws(() => verifySource(policy, version, { ...fixture, models }), /daemon protocol/);
+  }
   for (const patch of [
     { commit: '0'.repeat(40) },
     { cargo: fixture.cargo.replace(threads, '1'.repeat(40)) },
