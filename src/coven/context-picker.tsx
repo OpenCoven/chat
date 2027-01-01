@@ -126,6 +126,13 @@ export function ContextPicker({
           className="fr-popover chat-context-panel"
           popover={supportsPopover ? 'auto' : undefined}
           aria-label="Add chat context"
+          onBlur={(event) => {
+            // Let Tab reach the next control without hiding it behind the picker.
+            // A pointer press inside the panel can blur search without a focus target.
+            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+              setOpenedDraft(null);
+            }
+          }}
           onToggle={(event) => {
             if (event.newState === 'closed') setOpenedDraft(null);
           }}

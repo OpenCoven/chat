@@ -19,5 +19,14 @@ test('Tab leaves a long context list without focusing a different choice or inse
   await expect(search).toBeFocused();
   await tab(page);
   await expect(page.getByRole('button', { name: /Hand off/ })).toBeFocused();
+  await expect(search).toBeHidden();
+  const trigger = page.getByRole('button', { name: 'Add context', exact: true });
+  await trigger.click();
+  await expect(search).toBeFocused();
+  await tab(page, true);
+  await expect(page.getByRole('button', { name: 'Close context picker' })).toBeFocused();
+  await tab(page, true);
+  await expect(trigger).toBeFocused();
+  await expect(search).toBeHidden();
   await expect(draft).toHaveValue('Keep this draft');
 });
