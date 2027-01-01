@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -104,4 +105,42 @@ it('requires notes to serialize as text', () => {
   expect(() => buildUpdaterManifest({ ...stage(), notes: [] as unknown as string })).toThrow(
     /notes.*string/,
   );
+});
+
+function command(options: ReturnType<typeof stage>, extra: string[] = []) {
+  const { releaseDir, version, tag, repo } = options;
+  return spawnSync(
+    process.execPath,
+    [
+      join(import.meta.dirname, '../scripts/updater-manifest.mjs'),
+      '--dir',
+      releaseDir,
+      '--version',
+      version,
+      '--tag',
+      tag,
+      '--repo',
+      repo,
+      '--out',
+      join(releaseDir, 'latest.json'),
+      ...extra,
+    ],
+    { encoding: 'utf8', cwd: releaseDir, timeout: 10000 },
+  );
+}
+
+it.each([
+  ['--out', 'other.json'],
+  ['--repo', 'other/team'],
+  ['constructor', 'value'],
+  ['--dir', '  '],
+])('rejects ambiguous argument %s before writing', (flag, value) => {
+  const options = stage();
+  const path = join(options.releaseDir, 'latest.json');
+  writeFileSync(path, 'previous');
+  const result = command(options, [flag, value]);
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain(flag);
+  expect(result.stdout).toBe('');
+  expect(readFileSync(path, 'utf8')).toBe('previous');
 });

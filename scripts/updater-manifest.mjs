@@ -69,6 +69,7 @@ function parseArguments(argv) {
   const options = {};
   for (let index = 0; index < argv.length; index += 2) {
     const key = {
+      __proto__: null,
       '--dir': 'releaseDir',
       '--version': 'version',
       '--tag': 'tag',
@@ -76,11 +77,13 @@ function parseArguments(argv) {
       '--out': 'out',
     }[argv[index]];
     const value = argv[index + 1];
-    if (key === undefined || value === undefined || value.startsWith('--')) {
+    if (key === undefined || !value?.trim() || value.startsWith('--')) {
       throw new Error(
         `Usage: updater-manifest.mjs --dir <release> --version <x.y.z> --tag <vX.Y.Z> --repo <owner/name> --out <latest.json> (bad argument ${argv[index]})`,
       );
     }
+    if (Object.hasOwn(options, key))
+      throw new Error(`Duplicate ${argv[index]}. Provide each updater option exactly once.`);
     options[key] = value;
   }
   for (const required of ['releaseDir', 'version', 'tag', 'repo', 'out'])
