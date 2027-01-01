@@ -931,6 +931,9 @@ function AboutSection({
   updates,
 }: SettingsDialogProps) {
   const refreshHint = useId();
+  const [refreshFocused, setRefreshFocused] = useState(false);
+  // A workspace reload temporarily clears connected while retaining the previous status.
+  const checking = !connected && refreshDisabled;
   return (
     <>
       <div className="coven-about-hero">
@@ -944,12 +947,16 @@ function AboutSection({
       {updates ? <Group title="Updates">{updates}</Group> : null}
       <Group title="Coven CLI">
         <Row
-          label={connected ? 'Connected' : 'Not connected'}
+          label={checking ? 'Checking Coven…' : connected ? 'Connected' : 'Not connected'}
           hintId={refreshHint}
           hint={
             <>
-              {status || 'Chat has not reached the Coven CLI yet.'}
-              {refreshDisabled ? (
+              <span aria-live="polite">
+                {checking
+                  ? 'Waiting for local data.'
+                  : status || 'Chat has not reached the Coven CLI yet.'}
+              </span>
+              {refreshDisabled && !checking ? (
                 <span style={{ display: 'block' }}>
                   Refresh is unavailable during replies, loading and chat changes. Try again when
                   they finish.
@@ -960,8 +967,14 @@ function AboutSection({
           control={
             <FamButton
               aria-describedby={refreshHint}
-              disabled={refreshDisabled}
-              onClick={onRefresh}
+              aria-busy={checking || undefined}
+              aria-disabled={refreshDisabled || undefined}
+              disabled={refreshDisabled && !refreshFocused}
+              onFocus={() => setRefreshFocused(true)}
+              onBlur={() => setRefreshFocused(false)}
+              onClick={() => {
+                if (!refreshDisabled) onRefresh();
+              }}
             >
               Refresh local data
             </FamButton>

@@ -1,0 +1,58 @@
+import { expect, test } from '@playwright/test';
+import { installRuntimeFixture } from './fixtures/runtime';
+
+test('About keeps the keyboard retry through local refresh failure and recovery', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 480, height: 520 });
+  await installRuntimeFixture(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  const about = dialog.getByRole('button', { name: 'About', exact: true });
+  await about.click();
+  const refresh = dialog.getByRole('button', { name: 'Refresh local data' });
+  const healthy = dialog.getByText(/Coven fixture/);
+  await expect(healthy).toBeVisible();
+  await page.evaluate(() => {
+    type Host = { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
+    const host = (window as unknown as { __TAURI_INTERNALS__: Host }).__TAURI_INTERNALS__;
+    const invoke = host.invoke;
+    let reads = 0;
+    host.invoke = async (command, args) => {
+      if (command === 'coven_runtime_status') {
+        const read = ++reads;
+        window.__covenFixture.calls.push('manual-refresh');
+        await new Promise<void>((resolve) => {
+          window.addEventListener('finish-refresh', () => resolve(), { once: true });
+        });
+        if (read === 1) throw new Error('Status unavailable');
+      }
+      return invoke(command, args);
+    };
+  });
+  const finish = () => page.evaluate(() => window.dispatchEvent(new Event('finish-refresh')));
+  await refresh.press('Enter');
+  await expect(refresh).toHaveAttribute('aria-busy', 'true');
+  await expect(refresh).toBeFocused();
+  await expect(refresh).toBeDisabled();
+  await expect(healthy).toHaveCount(0);
+  await expect(dialog.getByText('Not connected', { exact: true })).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  await finish();
+  await expect(refresh).toBeEnabled();
+  await expect(refresh).toBeFocused();
+  await expect(dialog.getByText(/Coven could not be loaded/)).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(refresh).toHaveAttribute('aria-busy', 'true');
+  await about.focus();
+  await finish();
+  await expect(healthy).toBeVisible();
+  await expect(about).toBeFocused();
+  await expect(dialog.getByText(/Coven could not be loaded/)).toHaveCount(0);
+  expect(
+    await page.evaluate(() =>
+      window.__covenFixture.calls.filter((call) => call === 'manual-refresh'),
+    ),
+  ).toHaveLength(2);
+});
