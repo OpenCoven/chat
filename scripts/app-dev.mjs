@@ -14,8 +14,17 @@ try {
   process.exit(2);
 }
 
-if (!(await portIsFree(port))) {
-  console.error(portInUseMessage(port));
+try {
+  if (!(await portIsFree(port))) {
+    console.error(portInUseMessage(port));
+    process.exit(1);
+  }
+} catch (error) {
+  const hint =
+    error.code === 'EMFILE' || error.code === 'ENFILE'
+      ? 'Check the open file limit and close unused processes before retrying.'
+      : 'Check whether this process can listen on the loopback address.';
+  console.error(`Cannot check 127.0.0.1:${port} (${error.code ?? 'listener error'}). ${hint}`);
   process.exit(1);
 }
 

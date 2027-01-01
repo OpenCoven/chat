@@ -36,9 +36,12 @@ export function tauriDevArgs(port, extra = []) {
 
 // Resolves to true when 127.0.0.1:<port> can be bound right now.
 export function portIsFree(port, host = '127.0.0.1') {
-  return new Promise((resolvePromise) => {
+  return new Promise((resolvePromise, reject) => {
     const server = createServer();
-    server.once('error', () => resolvePromise(false));
+    server.once('error', (error) => {
+      if (error.code === 'EADDRINUSE') resolvePromise(false);
+      else reject(error);
+    });
     server.listen({ port, host, exclusive: true }, () => {
       server.close(() => resolvePromise(true));
     });

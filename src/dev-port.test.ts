@@ -133,4 +133,27 @@ describe('dev server port', () => {
       'OPENCOVEN_CHAT_DEV_PORT=4180 corepack pnpm app:dev',
     );
   });
+
+  it('distinguishes listener resource errors from a port collision', () => {
+    // Limit the simulated failure to a disposable launcher process.
+    const fixture = `
+      import { Server } from 'node:net';
+      Server.prototype.listen = function () {
+        this.emit('error', Object.assign(new Error('too many files'), { code: 'EMFILE' }));
+        return this;
+      };
+      await import('./scripts/app-dev.mjs');
+    `;
+    const result = spawnSync(process.execPath, ['--input-type=module', '--eval', fixture], {
+      cwd: projectRoot,
+      encoding: 'utf8',
+      env: { ...process.env, OPENCOVEN_CHAT_DEV_PORT: '4180', PATH: '' },
+      timeout: 10_000,
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('127.0.0.1:4180');
+    expect(result.stderr).toContain('EMFILE');
+    expect(result.stderr).not.toContain('already in use');
+    expect(result.stderr).not.toContain('OPENCOVEN_CHAT_DEV_PORT=');
+  });
 });
