@@ -200,6 +200,7 @@ export function ContextPicker({
           <div
             id={`${id}-options`}
             role="listbox"
+            tabIndex={-1}
             aria-label="Known context"
             className="chat-context-options"
           >
@@ -224,6 +225,7 @@ export function ContextPicker({
                     return (
                       <RowButton
                         role="option"
+                        tabIndex={-1}
                         id={optionId}
                         key={reference.key}
                         ref={index === activeIndex ? activeOption : undefined}
