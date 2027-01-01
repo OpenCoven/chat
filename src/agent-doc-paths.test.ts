@@ -54,4 +54,23 @@ describe('agent doc paths', () => {
       { kind: 'link', line: 1, path: 'docs/agent-notes.md' },
     ]);
   });
+
+  test('ignores shorter and mismatched fences in Markdown examples', () => {
+    const markdown = [
+      '````md',
+      '```ts',
+      '`example.ts`',
+      '```',
+      '`````',
+      '~~~md',
+      '```',
+      '~~~ still part of the example',
+      '[example](docs/fiction.md)',
+      '~~~',
+      '[real](docs/guide.md)',
+    ].join('\n');
+    expect(extractReferences(markdown)).toEqual([
+      { kind: 'link', line: 11, path: 'docs/guide.md' },
+    ]);
+  });
 });

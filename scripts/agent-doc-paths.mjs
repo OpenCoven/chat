@@ -76,13 +76,19 @@ export function codeSpanPath(span) {
 /** Inline code spans and relative link targets outside fenced code blocks. */
 export function extractReferences(markdown) {
   const references = [];
-  let fenced = false;
+  let fence = '';
   markdown.split('\n').forEach((line, index) => {
-    if (/^\s*(?:```|~~~)/.test(line)) {
-      fenced = !fenced;
+    const marker = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      // A closing fence must use the same character, be at least as long,
+      // and have no trailing info string.
+      if (marker?.[1].startsWith(fence) && !marker[2].trim()) fence = '';
       return;
     }
-    if (fenced) return;
+    if (marker && (marker[1][0] !== '`' || !marker[2].includes('`'))) {
+      fence = marker[1];
+      return;
+    }
     for (const match of line.matchAll(/(?<!`)`([^`]+)`(?!`)/g)) {
       const path = codeSpanPath(match[1]);
       if (path) references.push({ kind: 'code', line: index + 1, path });
