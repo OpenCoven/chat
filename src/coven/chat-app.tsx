@@ -462,7 +462,18 @@ export function ChatApp({
         setPartial(Boolean(result.hasMore));
         setError(clearHistoryError);
       } catch (failure) {
-        if (ownsSync()) setError(errorText(failure));
+        if (!ownsSync()) return;
+        // Only a read that took ownership of this chat can be retried by Reload chat.
+        if (!request) setError(errorText(failure));
+        else {
+          const text = failure instanceof Error ? failure.message : failure;
+          setError({
+            history:
+              typeof text === 'string' && text.trim()
+                ? text
+                : 'Could not load this chat. Coven gave no reason.',
+          });
+        }
       } finally {
         // A same-head sync supersedes the selection read and inherits its lock.
         if (request && ownsSync()) setLoading(false);

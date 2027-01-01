@@ -2465,9 +2465,8 @@ describe('phone run synchronization', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('releases a pending selection when terminal phone synchronization takes over and fails', async () => {
+  async function readyForSync(api: CovenRuntime) {
     localStorage.clear();
-    const api = runtime();
     let receive: (value: import('../lib/companion-runs').CompanionRunEvent) => void = () => {};
     await act(async () => {
       render(
@@ -2481,17 +2480,47 @@ describe('phone run synchronization', () => {
       );
     });
     await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    return () =>
+      act(async () => receive({ runId: 'remote', familiarId: 'g', status: 'completed' }));
+  }
+
+  it('keeps Reload chat off a phone listing failure', async () => {
+    const api = runtime();
+    const finish = await readyForSync(api);
+    vi.mocked(api.listSessions).mockRejectedValueOnce(new Error('Listing unavailable'));
+    await finish();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Listing unavailable');
+    expect(screen.queryByRole('button', { name: 'Reload chat' })).toBeNull();
+  });
+
+  it('offers Reload chat even when a phone history read fails without a reason', async () => {
+    const api = runtime();
+    const finish = await readyForSync(api);
+    vi.mocked(api.readSession).mockRejectedValueOnce(new Error(' '));
+    await finish();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load this chat');
+    click('Reload chat');
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(api.readSession).toHaveBeenLastCalledWith(first.id);
+  });
+
+  it('releases a pending selection when terminal phone synchronization takes over and fails', async () => {
+    const api = runtime();
+    const finish = await readyForSync(api);
     const pending = deferred<CovenSessionRead>();
     vi.mocked(api.readSession)
       .mockReturnValueOnce(pending.promise)
       .mockRejectedValueOnce(new Error('Saved history unavailable'));
     click('Other familiar');
     expect(screen.getByRole('textbox')).toBeDisabled();
-    await act(async () => receive({ runId: 'remote', familiarId: 'g', status: 'completed' }));
+    await finish();
     expect(await screen.findByRole('alert')).toHaveTextContent('Saved history unavailable');
     await act(async () => pending.resolve({ session: second, events: [] }));
     expect(screen.getByRole('textbox')).toBeEnabled();
     expect(screen.getByRole('alert')).toHaveTextContent('Saved history unavailable');
+    click('Reload chat');
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(api.readSession).toHaveBeenLastCalledWith(second.id);
   });
 
   it('coalesces phone events while an authoritative history read is slow', async () => {
