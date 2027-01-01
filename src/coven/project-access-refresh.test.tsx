@@ -48,3 +48,23 @@ test('a pending project refresh keeps a retry target and ignores repeated activa
   expect(refresh).toHaveBeenCalledTimes(2);
   expect(close).toHaveFocus();
 });
+
+test('the result distinguishes unreadable grants from a successful empty refresh', async () => {
+  const refresh = vi.fn().mockResolvedValue(undefined);
+  const { rerender } = render(access(refresh, true));
+  const button = screen.getByRole('button', { name: 'Refresh project access' });
+  await act(async () => {
+    fireEvent.click(button);
+  });
+  expect(screen.getByText(/Project access is still unknown/)).toHaveAttribute(
+    'aria-live',
+    'polite',
+  );
+  expect(screen.queryByText(/Project access refreshed/)).toBeNull();
+  await act(async () => {
+    fireEvent.click(button);
+    rerender(access(refresh));
+  });
+  expect(screen.getByText(/Project access refreshed/)).toHaveAttribute('aria-live', 'polite');
+  expect(screen.getByText(/No project access is declared/)).toBeVisible();
+});

@@ -723,22 +723,20 @@ function FamiliarAccess({
   chatHarness,
 }: SettingsDialogProps) {
   const [query, setQuery] = useState('');
-  const [refreshing, setRefreshing] = useState(false);
-  const [refreshError, setRefreshError] = useState('');
+  const [refresh, setRefresh] = useState<'idle' | 'pending' | 'done' | 'failed'>('idle');
+  const refreshing = refresh === 'pending';
   async function refreshAccess() {
     if (refreshing || refreshDisabled) return;
     if (!onRefreshProjectAccess) {
       onRefresh();
       return;
     }
-    setRefreshing(true);
-    setRefreshError('');
+    setRefresh('pending');
     try {
       await onRefreshProjectAccess();
+      setRefresh('done');
     } catch {
-      setRefreshError('Could not refresh project access. Try again.');
-    } finally {
-      setRefreshing(false);
+      setRefresh('failed');
     }
   }
   if (!familiar) {
@@ -765,7 +763,15 @@ function FamiliarAccess({
         />
         <div className="fr-row-copy">
           <p className="coven-settings-row-label">{familiar.name}</p>
-          <p className="coven-settings-row-hint">Declared in Coven's project registry and grants</p>
+          <p className="coven-settings-row-hint" aria-live="polite">
+            {refreshing
+              ? 'Checking the project registry and grants…'
+              : refresh === 'done'
+                ? familiar.projectAccessUnavailable
+                  ? 'Project access is still unknown. Check the registry and grants in Coven.'
+                  : 'Project access refreshed.'
+                : "Declared in Coven's project registry and grants"}
+          </p>
         </div>
         <FamButton
           size="sm"
@@ -778,7 +784,7 @@ function FamiliarAccess({
           {refreshing ? 'Refreshing project access…' : 'Refresh project access'}
         </FamButton>
       </div>
-      {refreshError ? (
+      {refresh === 'failed' ? (
         <Notice tone="danger" alert title="Couldn't refresh project access">
           Try again. If it keeps failing, check that Coven is running.
         </Notice>
