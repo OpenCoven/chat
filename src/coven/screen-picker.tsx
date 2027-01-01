@@ -273,8 +273,10 @@ function Devices({ devices, choose, saved, updateLogin, changing }: Picker) {
           icon="arrow-clockwise"
           aria-describedby={devices.error ? errorId : undefined}
           label="Refresh devices"
-          disabled={devices.refreshing}
+          aria-disabled={devices.refreshing || undefined}
+          aria-busy={devices.refreshing || undefined}
           onClick={() => {
+            if (devices.refreshing) return;
             void devices.refresh();
             void saved.refresh();
           }}
@@ -379,8 +381,12 @@ function CloudMachines({
             icon="arrow-clockwise"
             aria-describedby={cloud.error && !problem && !signingIn ? errorId : undefined}
             label="Refresh cloud machines"
-            disabled={busy || cloud.refreshing}
-            onClick={refreshCloud}
+            disabled={busy}
+            aria-disabled={cloud.refreshing || undefined}
+            aria-busy={cloud.refreshing || undefined}
+            onClick={() => {
+              if (!cloud.refreshing) refreshCloud();
+            }}
           />
         ) : null}
       </div>

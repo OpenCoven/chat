@@ -82,3 +82,33 @@ it('leaves the loading state on blank failures and recovers each directory separ
   expect(cloud.queryByRole('alert')).toBeNull();
   expect(source.devices).toHaveBeenCalledTimes(2);
 });
+
+it('keeps each refresh focused and ignores repeated activation while its lookup is pending', async () => {
+  const source = directory();
+  await show(source);
+  for (const [name, read] of [
+    ['Refresh devices', source.devices],
+    ['Refresh cloud machines', source.account],
+  ] as const) {
+    let refuse!: (error: Error) => void;
+    const pending = new Promise<never>((_, reject) => {
+      refuse = reject;
+    });
+    read.mockReturnValueOnce(pending);
+    const refresh = button(name);
+    refresh.focus();
+    fireEvent.click(refresh);
+    expect(refresh).toHaveFocus();
+    expect(refresh).toBeEnabled();
+    expect(refresh).toHaveAttribute('aria-disabled', 'true');
+    expect(refresh).toHaveAttribute('aria-busy', 'true');
+    fireEvent.click(refresh);
+    expect(read).toHaveBeenCalledTimes(2);
+    await act(async () => refuse(Error('Temporarily unavailable')));
+    expect(refresh).toHaveFocus();
+    expect(refresh).not.toHaveAttribute('aria-disabled', 'true');
+    expect(refresh).not.toHaveAttribute('aria-busy', 'true');
+  }
+  expect(source.savedDevices).toHaveBeenCalledTimes(2);
+  expect(screen.getAllByText('Temporarily unavailable')).toHaveLength(2);
+});
