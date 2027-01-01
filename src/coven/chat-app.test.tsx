@@ -2727,6 +2727,24 @@ describe('phone run synchronization', () => {
     expect(screen.getByRole('textbox')).toBeEnabled();
   });
 
+  it.each(['Archive', 'Restore', 'Confirmed delete'])(
+    'explains a blank %s refusal and permits a fresh attempt',
+    async (action) => {
+      const api = runtime();
+      vi.mocked(api.listSessions).mockResolvedValue([first, { ...second, archived: true }]);
+      vi.mocked(api.changeChatLifecycle).mockRejectedValueOnce(new Error('  '));
+      await ready(api);
+      if (action === 'Restore') {
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Show archived' }));
+        await waitFor(() => expect(screen.getByRole('button', { name: action })).toBeEnabled());
+      }
+      await act(async () => click(action));
+      expect(screen.getByRole('alert')).toHaveTextContent(/Coven gave no reason/);
+      await act(async () => click(action));
+      expect(api.changeChatLifecycle).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it('keeps Reload chat off a phone listing failure', async () => {
     const api = runtime();
     const finish = await readyForSync(api);

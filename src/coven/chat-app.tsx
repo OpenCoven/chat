@@ -1497,7 +1497,12 @@ export function ChatApp({
     } catch (failure) {
       if (lifetime.current !== life || navigationRef.current.sessionId !== current.sessionId)
         return;
-      const reason = errorText(failure);
+      const action = next === 'active' ? 'restore' : next === 'archived' ? 'archive' : 'delete';
+      const text = failure instanceof Error ? failure.message : failure;
+      const reason =
+        typeof text === 'string' && text.trim()
+          ? text
+          : `Could not ${action} this chat. Coven gave no reason.`;
       // A refused change leaves the same unread history in place. Do not
       // resurrect its recovery action if a newer read has taken ownership.
       if (request === readId.current && typeof notice !== 'string' && 'history' in notice) {
