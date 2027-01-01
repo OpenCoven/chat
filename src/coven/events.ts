@@ -113,25 +113,44 @@ const SUMMARY_LIMIT = 80;
 export const RAW_LIMIT = 16 * 1024;
 export const RAW_TRUNCATED = '\n… input truncated at 16 KiB; the run received all of it.';
 
+function inputPreview(serialized: string): string {
+  // Each UTF-16 code unit takes at most three UTF-8 bytes. For larger inputs
+  // encodeInto stops at the last complete character that fits in the preview.
+  if (serialized.length * 3 <= RAW_LIMIT) return serialized;
+  const { read } = new TextEncoder().encodeInto(serialized, new Uint8Array(RAW_LIMIT));
+  return read === serialized.length ? serialized : serialized.slice(0, read) + RAW_TRUNCATED;
+}
+
+function compactArguments(line: string): string {
+  if (line.length <= SUMMARY_LIMIT) return line;
+  let end = 0;
+  let count = 0;
+  for (const character of line) {
+    if (count === SUMMARY_LIMIT) return line.slice(0, end) + '…';
+    end += character.length;
+    count++;
+  }
+  return line;
+}
+
 /**
  * The one-line argument summary uses the same key preference as the engine's
  * own `⚒ Name(arg)` notice, so a structured call reads like a prose one.
  */
 export function summarizeToolInput(input: unknown): { args: string; raw: string } {
   const serialized = input === undefined ? '' : JSON.stringify(input, null, 2);
-  const raw =
-    serialized.length > RAW_LIMIT
-      ? `${serialized.slice(0, RAW_LIMIT)}${RAW_TRUNCATED}`
-      : serialized;
-  if (!record(input))
-    return { args: raw.length > SUMMARY_LIMIT ? `${raw.slice(0, SUMMARY_LIMIT)}…` : raw, raw };
+  const raw = inputPreview(serialized);
+  if (!record(input)) {
+    const line = Array.isArray(input) ? JSON.stringify(input) : raw;
+    return { args: compactArguments(line), raw };
+  }
   const preferred = SUMMARY_KEYS.map((key) => input[key]).find(
     (value): value is string => typeof value === 'string' && value.trim() !== '',
   );
   const line =
-    preferred?.split('\n')[0] ?? (Object.keys(input).length ? JSON.stringify(input) : '');
-  const args = line.length > SUMMARY_LIMIT ? `${line.slice(0, SUMMARY_LIMIT)}…` : line;
-  return { args, raw };
+    preferred?.trimStart().split(/[\r\n\u2028\u2029]/, 1)[0] ??
+    (Object.keys(input).length ? JSON.stringify(input) : '');
+  return { args: compactArguments(line), raw };
 }
 
 /**
