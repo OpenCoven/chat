@@ -216,6 +216,7 @@ export function ChatApp({
   const archivedRef = useRef(false);
   const [changingLifecycle, setChangingLifecycle] = useState(false);
   const lifecyclePending = useRef<symbol | null>(null);
+  const lifecycleRevision = useRef(0);
   const [attachments, setAttachments] = useState<Record<string, ChatAttachment[]>>({});
   const attachmentRef = useRef(attachments);
   const [attaching, setAttaching] = useState(false);
@@ -422,6 +423,7 @@ export function ChatApp({
       const value = pending;
       pending = undefined;
       const life = lifetime.current;
+      const revision = lifecycleRevision.current;
       let request = 0;
       let selected = '';
       let requestedHead = '';
@@ -429,6 +431,7 @@ export function ChatApp({
         return (
           alive &&
           lifetime.current === life &&
+          lifecycleRevision.current === revision &&
           (!request ||
             (readId.current === request &&
               navigationRef.current.familiarId === selected &&
@@ -437,7 +440,7 @@ export function ChatApp({
       }
       try {
         const next = await runtime.listSessions();
-        if (!alive || lifetime.current !== life) return;
+        if (!ownsSync()) return;
         publishListing(next);
         const current = navigationRef.current;
         const head = next.find((item) => item.familiarId === current.familiarId);
@@ -482,6 +485,9 @@ export function ChatApp({
           setPhoneRun(null);
           setCancelling(false);
         }
+        // A successful lifecycle change made the pending list obsolete. Ask again
+        // for any other familiar's new reply, coalescing it with newer phone activity.
+        if (!request && lifecycleRevision.current !== revision) pending ??= value;
         syncing = false;
         if (alive && pending)
           timer = setTimeout(() => {
@@ -1392,6 +1398,7 @@ export function ChatApp({
     try {
       await runtime.changeChatLifecycle(current.sessionId, next);
       if (lifetime.current !== life) return;
+      ++lifecycleRevision.current;
       const nextSessions =
         next === 'deleted'
           ? sessions.filter((item) => item.id !== current.sessionId)

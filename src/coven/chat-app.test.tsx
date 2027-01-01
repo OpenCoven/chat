@@ -2484,6 +2484,50 @@ describe('phone run synchronization', () => {
       act(async () => receive({ runId: 'remote', familiarId: 'g', status: 'completed' }));
   }
 
+  it('keeps a deleted head out of the composer when an older phone listing returns', async () => {
+    const api = runtime();
+    const finish = await readyForSync(api);
+    const stale = deferred<CovenSession[]>();
+    vi.mocked(api.listSessions).mockReturnValueOnce(stale.promise).mockResolvedValue([second]);
+    await finish();
+    await waitFor(() => expect(api.listSessions).toHaveBeenCalledTimes(2));
+    click('Confirmed delete');
+    await waitFor(() => expect(screen.getByTestId('head')).toBeEmptyDOMElement());
+    draft('fresh replacement');
+    await act(async () => stale.resolve([first, second]));
+    expect(screen.getByTestId('head')).toBeEmptyDOMElement();
+    expect(screen.getByRole('button', { name: 'Confirmed delete' })).toBeDisabled();
+    expect(api.readSession).toHaveBeenCalledOnce();
+    expect(screen.getByRole('textbox')).toHaveValue('fresh replacement');
+  });
+
+  it('keeps archive and restore results when an older phone listing returns', async () => {
+    const api = runtime();
+    const finish = await readyForSync(api);
+    const active = [first, second];
+    const archived = [{ ...first, archived: true }, second];
+    const stale = deferred<CovenSession[]>();
+    vi.mocked(api.listSessions).mockReturnValueOnce(stale.promise).mockResolvedValue(archived);
+    await finish();
+    await waitFor(() => expect(api.listSessions).toHaveBeenCalledTimes(2));
+    click('Archive');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(second.id));
+    await act(async () => stale.resolve(active));
+    expect(screen.queryByRole('button', { name: 'First familiar' })).toBeNull();
+    await waitFor(() => expect(api.listSessions).toHaveBeenCalledTimes(3));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show archived' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Restore' })).toBeEnabled());
+    const earlier = deferred<CovenSession[]>();
+    vi.mocked(api.listSessions).mockReturnValueOnce(earlier.promise).mockResolvedValue(active);
+    await finish();
+    await waitFor(() => expect(api.listSessions).toHaveBeenCalledTimes(4));
+    click('Restore');
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    await act(async () => earlier.resolve(archived));
+    expect(screen.getByRole('textbox')).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'First familiar' })).toBeInTheDocument();
+  });
+
   it('keeps Reload chat off a phone listing failure', async () => {
     const api = runtime();
     const finish = await readyForSync(api);
