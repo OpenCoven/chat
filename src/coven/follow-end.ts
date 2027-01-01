@@ -1,5 +1,4 @@
-/** This close to the end, scrolling down counts as reaching it. */
-const NEAR = 80;
+import { clampScrollTop, NEAR_BOTTOM_PX, scrollLimit } from './reading-anchor';
 
 /**
  * Decides whether the message list follows its end (#1131).
@@ -28,12 +27,22 @@ export class EndFollower {
     this.put = null;
   }
 
+  /**
+   * Resumes following from the current end of the same list without leaving
+   * `fresh` armed, so an immediate upward scroll before the next frame is
+   * never swallowed as part of the reset.
+   */
+  followFrom(list: HTMLElement) {
+    this.restart();
+    this.moveTo(list, scrollLimit(list));
+  }
+
   /** Reads where the list is now. Call it before moving the list. */
   look(list: HTMLElement) {
-    const max = limit(list);
+    const max = scrollLimit(list);
     if (Math.abs(list.scrollTop - this.top) >= 1) this.put = null;
     // Past either end, as in a bounce, is still the end.
-    const top = Math.min(Math.max(list.scrollTop, 0), max);
+    const top = clampScrollTop(list.scrollTop, max);
     // Less to scroll through takes the list up with it. So does a taller list,
     // even if more text has arrived since and hides that it happened.
     const shorter = max < this.max;
@@ -51,18 +60,18 @@ export class EndFollower {
       this.down += top - highest;
       // The browser moves the list down with content added above the reader. That
       // gets no nearer the end, so it isn't the reader coming back.
-      if (away <= NEAR) this.following ||= away < wasAway - 0.5;
+      if (away <= NEAR_BOTTOM_PX) this.following ||= away < wasAway - 0.5;
       // Momentum can carry the list a little further just as a long block arrives.
-      else if (this.down > NEAR) this.following = false;
+      else if (this.down > NEAR_BOTTOM_PX) this.following = false;
     } else if (shorter && away <= 1) this.following = true;
-    if (away <= NEAR) this.down = 0;
+    if (away <= NEAR_BOTTOM_PX) this.down = 0;
     this.record(list);
-    return { following: this.following, far: away > NEAR };
+    return { following: this.following, far: away > NEAR_BOTTOM_PX };
   }
 
   /** Moves the list and remembers that Chat did it. */
   moveTo(list: HTMLElement, top: number) {
-    const to = Math.min(Math.max(top, 0), limit(list));
+    const to = clampScrollTop(top, scrollLimit(list));
     // In WebKit, setting the position cancels a wheel scroll it hasn't applied
     // yet. With every word of a reply doing that, the reader couldn't get away.
     if (this.put !== to || Math.abs(list.scrollTop - this.top) >= 1) list.scrollTop = top;
@@ -74,10 +83,8 @@ export class EndFollower {
   /** Takes the list as it is, when Chat moved it some other way. */
   record(list: HTMLElement) {
     this.fresh = false;
-    this.max = limit(list);
+    this.max = scrollLimit(list);
     this.content = list.scrollHeight;
-    this.top = Math.min(Math.max(list.scrollTop, 0), this.max);
+    this.top = clampScrollTop(list.scrollTop, this.max);
   }
 }
-
-const limit = (list: HTMLElement) => Math.max(0, list.scrollHeight - list.clientHeight);

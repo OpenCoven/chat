@@ -1252,6 +1252,92 @@ describe('canonical familiar controller', () => {
     expect(screen.getByText('Earlier turn')).toBeVisible();
   });
 
+  it('publishes verifiedParent after a deferred successor read and clears it on familiar navigation', async () => {
+    const api = runtime();
+    const next = { ...first, id: 'saved' };
+    const successorRead = deferred<CovenSessionRead>();
+    vi.mocked(api.readSession).mockImplementation((id, depth, parent) => {
+      if (id === next.id && parent === first.id) return successorRead.promise;
+      return Promise.resolve({
+        session: id === second.id ? second : first,
+        events: depth === 2 ? [{ type: 'output', text: 'Earlier turn', session_id: first.id }] : [],
+        hasMore: id === first.id,
+      });
+    });
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: next.id,
+      events: [{ type: 'system', subtype: 'init', session_id: next.id }],
+    }));
+    await ready(api);
+    click('Load earlier turns');
+    await screen.findByText('Earlier turn');
+    draft('keep reading');
+    click('Send');
+    await waitFor(() => expect(api.readSession).toHaveBeenLastCalledWith(next.id, 2, first.id));
+    // While the deferred successor read is in flight, the current transcript remains visible.
+    expect(screen.getByTestId('head')).toHaveTextContent(first.id);
+    expect(screen.getByText('Earlier turn')).toBeVisible();
+
+    await act(async () =>
+      successorRead.resolve({
+        session: next,
+        events: [
+          { type: 'output', text: 'Earlier turn', session_id: first.id },
+          { type: 'output', text: 'Saved reply', session_id: next.id },
+        ],
+        hasMore: true,
+      }),
+    );
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
+    expect(screen.getByTestId('head')).toHaveAttribute('data-parent', first.id);
+    expect(screen.getByText('Earlier turn')).toBeVisible();
+    expect(screen.getByText('Saved reply')).toBeVisible();
+
+    // Navigating to another familiar clears verifiedParent so the view resets to latest.
+    click('Other familiar');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(second.id));
+    expect(screen.getByTestId('head')).not.toHaveAttribute('data-parent');
+  });
+
+  it('ignores a deferred successor read that finishes after navigating to another familiar', async () => {
+    const api = runtime();
+    const next = { ...first, id: 'saved' };
+    const successorRead = deferred<CovenSessionRead>();
+    vi.mocked(api.readSession).mockImplementation((id, _depth, parent) => {
+      if (id === next.id && parent === first.id) return successorRead.promise;
+      return Promise.resolve({
+        session: id === second.id ? second : first,
+        events:
+          id === second.id
+            ? [{ type: 'output', text: 'Second familiar chat', session_id: second.id }]
+            : [],
+      });
+    });
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: next.id,
+      events: [{ type: 'system', subtype: 'init', session_id: next.id }],
+    }));
+    await ready(api);
+    draft('in flight');
+    click('Send');
+    await waitFor(() => expect(api.readSession).toHaveBeenLastCalledWith(next.id, 1, first.id));
+    click('Other familiar');
+    await screen.findByText('Second familiar chat');
+
+    await act(async () =>
+      successorRead.resolve({
+        session: next,
+        events: [{ type: 'output', text: 'Late saved reply', session_id: next.id }],
+      }),
+    );
+    expect(screen.getByTestId('familiar')).toHaveTextContent('g');
+    expect(screen.getByTestId('head')).toHaveTextContent(second.id);
+    expect(screen.getByTestId('head')).not.toHaveAttribute('data-parent');
+    expect(screen.queryByText('Late saved reply')).toBeNull();
+  });
+
   it('stops offering earlier turns at the deepest read', async () => {
     const api = runtime();
     vi.mocked(api.readSession).mockImplementation(async (id: string) => ({
