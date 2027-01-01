@@ -1,6 +1,37 @@
-import { memo, type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { FamButton } from '../design/familiars-ui';
 import { CopyButton } from './copy-button';
+
+// WebKit can focus the pane without scrolling it on a horizontal arrow.
+// Leave editing, selection and assistive shortcuts to the browser.
+function panCode(event: KeyboardEvent<HTMLElement>) {
+  const pane = event.currentTarget;
+  if (
+    (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') ||
+    event.target !== pane ||
+    event.defaultPrevented ||
+    event.nativeEvent.isComposing ||
+    event.keyCode === 229 ||
+    event.altKey ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    pane.ownerDocument.getSelection()?.isCollapsed === false ||
+    pane.scrollWidth <= pane.clientWidth
+  )
+    return;
+  event.preventDefault();
+  pane.scrollLeft += event.key === 'ArrowRight' ? 40 : -40;
+}
 
 export const CodeBlock = memo(function CodeBlock({
   language,
@@ -55,6 +86,7 @@ export const CodeBlock = memo(function CodeBlock({
       <section
         className="coven-code-viewport"
         ref={viewport}
+        onKeyDown={scrollable ? panCode : undefined}
         aria-label={scrollable ? (language ? `${language} code` : 'Code block') : undefined}
         tabIndex={scrollable ? 0 : undefined}
       >

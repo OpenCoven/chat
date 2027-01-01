@@ -22,6 +22,9 @@ test('a keyboard reader can pan long unwrapped code and skip it after wrapping',
   await expect(code).toHaveCSS('outline-style', 'solid');
   await page.keyboard.press('ArrowRight');
   await expect.poll(() => code.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => code.evaluate((el) => el.scrollLeft)).toBe(0);
+  await expect(code).toBeFocused();
   await wrap.press('Enter');
   await expect(wrap).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => code.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
