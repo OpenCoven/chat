@@ -81,6 +81,7 @@ import { appendQuote } from './quote-selection';
 import {
   LEFT_RAIL_HINT,
   LEFT_RAIL_SHORTCUT,
+  plainKey,
   RIGHT_RAIL_HINT,
   RIGHT_RAIL_SHORTCUT,
   useFindShortcut,
@@ -1184,8 +1185,12 @@ export function ChatLayout(props: ChatLayoutProps) {
   useEffect(() => {
     if (!scrim) return;
     const onKey = (event: KeyboardEvent) => {
-      // A dialog takes its own Escape; the rails behind it stay put.
-      if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+      // A dialog takes its own Escape, and so does a search that it clears: the
+      // rails stay put.
+      if (event.key !== 'Escape' || !plainKey(event) || document.querySelector('dialog[open]')) {
+        return;
+      }
+      event.preventDefault();
       if (drawers) setDrawerOpen(false);
       setInspector(false);
     };
@@ -2552,7 +2557,10 @@ export function ChatLayout(props: ChatLayoutProps) {
                     if (!event.defaultPrevented) mentionCompletion.onKeyDown(event);
                     if (event.key !== 'Escape' || event.defaultPrevented) return;
                     // An open drawer takes Escape before the run does; the run keeps going.
-                    if (scrim) event.preventDefault();
+                    if (scrim) {
+                      event.preventDefault();
+                      if (!event.repeat) closeDrawers();
+                    }
                     // So do a list laid over the chat and the find bar, in that order,
                     // and focus stays in this field.
                     else if (

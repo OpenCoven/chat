@@ -452,6 +452,28 @@ describe('an update that is ready', () => {
 });
 
 describe('the compact drawer', () => {
+  it('clears its search with one Escape and closes with the next', () => {
+    resizable(390);
+    render(<ChatLayout {...props()} />);
+    const tab = screen.getByRole('button', { name: 'Show familiars' });
+    fireEvent.click(tab);
+    search().focus();
+    fireEvent.change(search(), { target: { value: 'ced' } });
+    fireEvent.keyDown(search(), { key: 'Escape' });
+    expect(search()).toHaveValue('');
+    for (const other of [
+      { repeat: true },
+      { isComposing: true },
+      { keyCode: 229 },
+      { ctrlKey: true },
+    ]) {
+      fireEvent.keyDown(search(), { key: 'Escape', ...other });
+      expect(search()).toHaveFocus();
+    }
+    fireEvent.keyDown(search(), { key: 'Escape' });
+    expect(tab).toHaveFocus();
+  });
+
   it('gives focus to its tab when it closes, even if the click that opened it never had it', () => {
     resizable(480);
     render(<ChatLayout {...props()} />);
