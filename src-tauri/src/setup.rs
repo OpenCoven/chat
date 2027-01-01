@@ -725,10 +725,14 @@ impl SetupStep {
 /// prints in case it could not open the browser itself.
 fn link_in(line: &str) -> Option<&str> {
     let start = line.find("https://")?;
-    let link = line[start..]
-        .split(char::is_whitespace)
-        .next()?
-        .trim_end_matches(['.', ',', ')', ']', '>', '"', '\'']);
+    let rest = &line[start..];
+    let token = rest.split_whitespace().next()?;
+    // execute_command_lines stops at 2048 characters. Without a delimiter
+    // there, we can't tell whether the rest of a link was cut off.
+    if token.len() == rest.len() && line.chars().count() >= 2048 {
+        return None;
+    }
+    let link = token.trim_end_matches(['.', ',', ')', ']', '>', '"', '\'']);
     (link.len() > "https://".len()
         && link.len() <= 2048
         && link.chars().all(|c| c.is_ascii_graphic()))
@@ -768,7 +772,8 @@ fn stream_tool(
             return Ok(());
         }
         last.clone_from(&text);
-        if let Some(link) = link_in(&text) {
+        // Look before shown_line removes tabs and shortens the display text.
+        if let Some(link) = link_in(line) {
             on_event(json!({ "type": "link", "url": link }))?;
         }
         on_event(json!({ "type": "line", "text": text }))
@@ -1627,7 +1632,51 @@ esac
         );
         assert_eq!(link_in("Waiting for the browser…"), None);
         assert_eq!(link_in("https://"), None);
+        let at_limit = format!("{}https://example.org/", "🪄".repeat(2028));
+        assert_eq!(link_in(&at_limit), None);
+        let delimited = format!("https://example.org/ {}", "x".repeat(2027));
+        assert_eq!(link_in(&delimited), Some("https://example.org/"));
         assert_eq!(link_in(&format!("https://{}", "a".repeat(3000))), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn setup_stream_keeps_complete_links_separate_from_short_progress_lines() {
+        let long_link = format!("https://example.org/start?step={}", "x".repeat(700));
+        let line = format!("Open {long_link} to continue");
+        let clipped = format!("https://example.org/{}", "x".repeat(2500));
+        let mut events = Vec::new();
+        let (code, last) = stream_tool(
+            Command::new("/bin/sh"),
+            &[
+                "-c",
+                r#"printf '%s\n' "$@""#,
+                "fixture",
+                &line,
+                "https://example.org/next\tthen return to Chat",
+                &clipped,
+            ],
+            Duration::from_secs(10),
+            &AtomicBool::new(false),
+            &mut |event| {
+                events.push(event);
+                Ok(())
+            },
+        )
+        .unwrap();
+
+        assert_eq!(code, 0);
+        assert_eq!(last, shown_line(&clipped));
+        assert_eq!(events[0], json!({"type": "link", "url": long_link}));
+        assert_eq!(
+            events[1],
+            json!({"type": "line", "text": shown_line(&line)})
+        );
+        assert_eq!(
+            events[2],
+            json!({"type": "link", "url": "https://example.org/next"})
+        );
+        assert_eq!(events.len(), 5);
     }
 
     #[test]
