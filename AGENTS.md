@@ -190,6 +190,7 @@ Start here instead of grepping blind. `CLAUDE.md` has the directory-level map.
 | Attachment read/model helper | `src/coven/attachments.ts` |
 | Assistant message rendering (Markdown to DOM); where responses' typography starts | `src/coven/formatted-message.tsx` |
 | App shell and chat composition | `src/coven/chat-app.tsx`, `src/coven/chat-layout.tsx` |
+| Familiar sidebar: list, search, pin and hover reveal, with its own stylesheet | `src/coven/sidebar/`, starting at `familiar-sidebar.tsx` |
 | Runtime bridge (the TypeScript send path to the CLI) | `src/lib/coven-runtime.ts` |
 | Host-side attachment staging (text files sent with `--stream-json-input`, Coven Code familiars only) | `src-tauri/src/chat_attachments.rs` |
 | Event and message types | `src/coven/events.ts` |
