@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ChatLayout, type ChatLayoutProps } from '../chat-layout';
+import { ChatLayout, type ChatLayoutProps, PEEK_DELAY_MS } from '../chat-layout';
 import { PREFERENCES_KEY, readPreferences } from '../preferences';
 
 /** The familiar sidebar as the window mounts it: inside the real layout (#1238). */
@@ -206,5 +206,23 @@ describe('the empty list', () => {
     empty({ connected: false, ready: false });
     expect(sidebar()).toHaveTextContent('Connect to your local Coven CLI to see your familiars.');
     expect(within(sidebar()).getByRole('button', { name: 'Check again' })).toBeEnabled();
+  });
+});
+
+describe('revealing the folded list', () => {
+  const rest = () => act(() => vi.advanceTimersByTime(PEEK_DELAY_MS));
+  const mouse = { pointerType: 'mouse', clientX: 30, clientY: 200 };
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it('waits while a drag from the chat passes over it, and comes once the button is up', () => {
+    render(<ChatLayout {...props()} />);
+    fireEvent.pointerEnter(sidebar(), { ...mouse, buttons: 1 });
+    fireEvent.pointerMove(sidebar(), { ...mouse, buttons: 1 });
+    rest();
+    expect(sidebar()).not.toHaveAttribute('data-peek');
+    fireEvent.pointerMove(sidebar(), { ...mouse, buttons: 0 });
+    rest();
+    expect(sidebar()).toHaveAttribute('data-peek', 'true');
   });
 });

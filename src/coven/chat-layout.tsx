@@ -2128,12 +2128,15 @@ export function ChatLayout(props: ChatLayoutProps) {
           data-peek={(!drawers && peek) || undefined}
           data-filtered={Boolean(query.trim()) || undefined}
           onPointerEnter={(event) => {
-            if (drawers || event.pointerType !== 'mouse') return;
+            // A held button is a drag that began elsewhere, such as selecting
+            // text in the chat: the list stays out of its way.
+            if (drawers || event.pointerType !== 'mouse' || event.buttons) return;
             armPeek();
           }}
           onPointerMove={(event) => {
             // After a choice folds it, resting on the avatars again reveals it.
             if (drawers || event.pointerType !== 'mouse' || peek || peekTimer.current) return;
+            if (event.buttons) return;
             const press = pressPoint.current;
             if (
               press &&
