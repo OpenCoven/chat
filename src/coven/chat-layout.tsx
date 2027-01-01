@@ -108,6 +108,14 @@ import { type LoadRfb, ScreenViewer } from './screen-viewer';
 import { isApplePlatform, SettingsDialog, type SettingsSection } from './settings-dialog';
 import { SetupStep } from './setup-step';
 import { buildRoster, matchesFamiliar } from './sidebar/roster';
+import {
+  finishedRuns,
+  isLive,
+  ROW_CAPTION,
+  type RowState,
+  rowName,
+  rowState,
+} from './sidebar/row-state';
 import { useCurrentInView, useScrollEdges } from './sidebar/scroll-edges';
 import { useReveal } from './sidebar/use-reveal';
 import { UpdatesPanel, useUpdateOffered } from './updates-panel';
@@ -1057,16 +1065,22 @@ type RowActions = {
 };
 
 // A draft or stream update should only redraw rows whose own data changed.
+const CAPTION_CLASS: Readonly<Record<RowState, string>> = {
+  checking: 'coven-agent-live',
+  stopping: 'coven-agent-live',
+  responding: 'coven-agent-live',
+  asks: 'coven-agent-asks',
+  reply: 'coven-agent-done',
+  unfinished: 'coven-agent-done',
+  error: 'coven-agent-done coven-agent-done--error',
+};
+
 const FamiliarRow = memo(function FamiliarRow({
   item,
   thread,
   index,
-  live,
-  checking,
-  cancelling,
+  state,
   draft,
-  done,
-  asks,
   rowIdPrefix,
   selected,
   disabled,
@@ -1076,42 +1090,22 @@ const FamiliarRow = memo(function FamiliarRow({
   item: ChatLayoutProps['familiars'][number];
   thread: ChatLayoutProps['sessions'][number] | undefined;
   index: number;
-  live: boolean;
-  checking: boolean;
-  cancelling: boolean;
+  state: RowState | undefined;
   draft: string;
-  done: NonNullable<ChatLayoutProps['finished']>[string] | undefined;
-  asks: boolean;
   rowIdPrefix: string;
   selected: boolean;
   disabled: boolean | undefined;
   now: number;
   actions: RefObject<RowActions>;
 }) {
-  const doneLabel =
-    done === 'unfinished' ? 'Work unfinished' : done === 'error' ? 'Run failed' : 'New reply';
-  // The name carries what the row shows beside the familiar's
-  // name, so a screen reader moving down the list hears which
-  // familiar is busy and where a message waits unsent (#808).
-  const state = live
-    ? checking
-      ? 'checking saved chat'
-      : cancelling
-        ? 'stopping'
-        : 'responding'
-    : asks
-      ? 'asks for permission'
-      : done
-        ? doneLabel.toLowerCase()
-        : '';
-  const states = [state, draft ? 'unsent draft' : ''].filter(Boolean);
+  const marked = state !== undefined && !isLive(state);
   const previewId = `${rowIdPrefix}-${index}-preview`;
   return (
     <li>
       <RowButton
         className="fr-conv coven-agent-row"
         style={{ '--coven-row': Math.min(index, 12) } as CSSProperties}
-        aria-label={states.length ? `${item.name} (${states.join(', ')})` : item.name}
+        aria-label={rowName(item.name, state, Boolean(draft))}
         // The draft itself, or else the last message, as the row shows it.
         aria-describedby={previewId}
         // Folded, the name is out of sight, so the tooltip leads with it.
@@ -1123,8 +1117,8 @@ const FamiliarRow = memo(function FamiliarRow({
       >
         <span
           className="coven-agent-face"
-          data-live={live || undefined}
-          data-mark={asks ? 'asks' : done ? done : undefined}
+          data-live={isLive(state) || undefined}
+          data-mark={marked ? state : undefined}
         >
           <FamiliarAvatar
             name={item.name}
@@ -1132,23 +1126,13 @@ const FamiliarRow = memo(function FamiliarRow({
             avatarUrl={item.avatarUrl}
             size={36}
           />
-          {asks || done ? <span className="coven-agent-mark" aria-hidden="true" /> : null}
+          {marked ? <span className="coven-agent-mark" aria-hidden="true" /> : null}
         </span>
         <span className="coven-agent-copy">
           <span className="fr-conv-top">
             <span className="fr-conv-title">{item.name}</span>
-            {live ? (
-              <span className="fr-conv-time coven-agent-live">
-                {checking ? 'Checking…' : cancelling ? 'Stopping…' : 'Responding…'}
-              </span>
-            ) : asks ? (
-              <span className="fr-conv-time coven-agent-asks">Asks permission</span>
-            ) : done ? (
-              <span
-                className={`fr-conv-time coven-agent-done${done === 'error' ? ' coven-agent-done--error' : ''}`}
-              >
-                {doneLabel}
-              </span>
+            {state ? (
+              <span className={`fr-conv-time ${CAPTION_CLASS[state]}`}>{ROW_CAPTION[state]}</span>
             ) : (
               <FamiliarTime updatedAt={thread?.updatedAt} now={now} />
             )}
@@ -1165,7 +1149,7 @@ const FamiliarRow = memo(function FamiliarRow({
               {thread?.preview ||
                 (thread
                   ? 'Continue your conversation'
-                  : live
+                  : isLive(state)
                     ? 'Starting your conversation'
                     : 'Start a conversation')}
             </span>
@@ -2043,11 +2027,7 @@ export function ChatLayout(props: ChatLayoutProps) {
             // While the scrim is up it owns the surface; a reserved tab sitting
             // over it would swallow the dismiss click.
             hidden={sidebar || scrim}
-            aria-label={
-              pendingRuns
-                ? `Show familiars (${pendingRuns} finished ${pendingRuns === 1 ? 'run' : 'runs'})`
-                : 'Show familiars'
-            }
+            aria-label={`Show familiars${finishedRuns(pendingRuns)}`}
             aria-controls="coven-familiars-sidebar"
             aria-expanded={false}
             aria-keyshortcuts={LEFT_RAIL_SHORTCUT}
@@ -2117,12 +2097,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                 // the panels over instead of covering them.
                 <RowButton
                   className="fr-rail-toggle coven-rail-pin"
-                  aria-label={
-                    (sidebar ? 'Unpin familiars' : 'Pin familiars') +
-                    (pendingRuns
-                      ? ` (${pendingRuns} finished ${pendingRuns === 1 ? 'run' : 'runs'})`
-                      : '')
-                  }
+                  aria-label={`${sidebar ? 'Unpin' : 'Pin'} familiars${finishedRuns(pendingRuns)}`}
                   aria-pressed={sidebar}
                   aria-keyshortcuts={LEFT_RAIL_SHORTCUT}
                   title={LEFT_RAIL_HINT}
@@ -2213,25 +2188,25 @@ export function ChatLayout(props: ChatLayoutProps) {
                   {agents.map((item, index) => {
                     const live = props.busy && item.id === runFamiliarId;
                     const thread = heads.get(item.id);
-                    const done = live ? undefined : props.finished?.[item.id];
-                    const asks =
-                      !live && Boolean(props.approvals?.some((a) => a.familiarId === item.id));
+                    const state = rowState({
+                      live,
+                      checking,
+                      cancelling: props.cancelling,
+                      asks: Boolean(props.approvals?.some((a) => a.familiarId === item.id)),
+                      done: props.finished?.[item.id],
+                    });
                     return (
                       <FamiliarRow
                         key={item.id}
                         item={item}
                         index={index}
                         thread={thread}
-                        live={live}
-                        checking={live && checking}
-                        cancelling={live && props.cancelling}
+                        state={state}
                         draft={props.drafts?.[item.id]?.trim() ?? ''}
-                        done={done}
-                        asks={asks}
                         rowIdPrefix={rowIdPrefix}
                         selected={item.id === props.familiarId}
                         disabled={props.lifecycleBusy}
-                        now={!live && !asks && !done && thread?.updatedAt ? now : 0}
+                        now={!state && thread?.updatedAt ? now : 0}
                         actions={rowActions}
                       />
                     );
