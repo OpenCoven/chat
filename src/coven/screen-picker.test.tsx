@@ -112,3 +112,28 @@ it('keeps each refresh focused and ignores repeated activation while its lookup 
   expect(source.savedDevices).toHaveBeenCalledTimes(2);
   expect(screen.getAllByText('Temporarily unavailable')).toHaveLength(2);
 });
+
+it('announces filtered devices and returns focus to search after clearing', async () => {
+  const source = directory();
+  source.devices.mockResolvedValue([
+    studio,
+    { ...studio, id: 'builder', name: 'Build machine', os: 'linux', compatible: false },
+  ]);
+  await show(source);
+  const search = screen.getByRole('searchbox', { name: 'Search my devices' });
+  const status = screen.getByRole('status', { name: 'Device search results' });
+  fireEvent.change(search, { target: { value: 'linux' } });
+  expect(status).toHaveTextContent('1 matching device');
+  expect(screen.queryByText('Studio Mac')).toBeNull();
+  fireEvent.change(search, { target: { value: 'unknown' } });
+  expect(status).toHaveTextContent('0 matching devices');
+  const clear = button('Clear device search');
+  clear.focus();
+  fireEvent.click(clear);
+  expect(search).toHaveFocus();
+  expect(search).toHaveValue('');
+  expect(status).toHaveTextContent('2 devices');
+  expect(screen.getByText('Studio Mac')).toBeVisible();
+  expect(clear).not.toBeInTheDocument();
+  expect(source.devices).toHaveBeenCalledOnce();
+});

@@ -253,6 +253,7 @@ function DirectoryAlert({ id, list, message }: { id: string; list: string; messa
 function Devices({ devices, choose, saved, updateLogin, changing }: Picker) {
   const [query, setQuery] = useState('');
   const errorId = useId();
+  const search = useRef<HTMLInputElement>(null);
   const savedIds = new Set(saved.value?.map((record) => record.id));
   const rows = devices.value
     ?.filter((d) => `${d.name} ${osName(d.os)}`.toLowerCase().includes(query.trim().toLowerCase()))
@@ -262,6 +263,7 @@ function Devices({ devices, choose, saved, updateLogin, changing }: Picker) {
         Number(b.online) - Number(a.online) ||
         a.name.localeCompare(b.name),
     );
+  const count = rows?.length ?? 0;
   return (
     <section className="coven-screen-group" aria-label="My devices">
       <div className="coven-screen-bar">
@@ -291,12 +293,30 @@ function Devices({ devices, choose, saved, updateLogin, changing }: Picker) {
       ) : (
         <>
           <SearchField
+            ref={search}
             aria-label="Search my devices"
             spellCheck={false}
             placeholder="Search by name or system"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            trailing={
+              query && (
+                <FamIconButton
+                  icon="x"
+                  size="xs"
+                  label="Clear device search"
+                  onClick={() => {
+                    setQuery('');
+                    search.current?.focus();
+                  }}
+                />
+              )
+            }
           />
+          <output className="coven-sr-only" aria-label="Device search results">
+            {count} {query.trim() ? 'matching ' : ''}
+            {count === 1 ? 'device' : 'devices'}
+          </output>
           <p>Online shows Tailscale status. Connect to check Screen Sharing.</p>
           {rows?.length ? (
             <ul className="fr-card coven-screen-list">
