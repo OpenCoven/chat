@@ -1011,6 +1011,43 @@ it('blocks competing group changes while allowing navigation during a rename', a
   expect(screen.getByRole('searchbox')).toHaveFocus();
 });
 
+it('recovers a refused rename without retrying the index or leaving a load error', async () => {
+  let fail = true;
+  await editGroup((q) => {
+    if (q.action === 'refine' && fail) throw Error('Library busy');
+  });
+  change(screen.getByLabelText('Rename'), 'Deployment');
+  fireEvent.click(button('Save name'));
+  await settle();
+  expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t update the topic');
+  expect(screen.getByRole('alert')).toHaveTextContent('Library busy');
+  expect(screen.queryByRole('button', { name: 'Retry Recall' })).toBeNull();
+  expect(screen.getByLabelText('Rename')).toHaveValue('Deployment');
+  fail = false;
+  fireEvent.click(button('Save name'));
+  await settle();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(button('Remove filter: Deployment')).toBeVisible();
+  expect(requests('step')).toHaveLength(1);
+});
+
+it('identifies a failed undo after Local history is closed', async () => {
+  const undo = deferred();
+  await showRecall((q) => {
+    if (q.action === 'groups') return recallGroups;
+    if (q.action === 'split') return undo.promise;
+  });
+  fireEvent.click(button('Local history'));
+  fireEvent.click(button('Show former again'));
+  fireEvent.click(button('Local history'));
+  undo.reject(Error('Library busy'));
+  await settle();
+  const alert = screen.getByRole('alert');
+  expect(alert).toBeVisible();
+  expect(alert).toHaveTextContent('Couldn’t update the topic “former”');
+  expect(alert).toHaveTextContent('Library busy');
+});
+
 it('merges a topic into another by choosing it, not by typing its name', async () => {
   vi.useFakeTimers();
   call.mockImplementation(async (_, { request }) => {
