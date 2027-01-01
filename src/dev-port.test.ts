@@ -87,7 +87,11 @@ describe('dev server port', () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toBe(`${portInUseMessage(port)}\n`);
     const next = [4173, 4189, 65535].includes(port) ? 4180 : port + 1;
-    expect(result.stderr).toContain(`OPENCOVEN_CHAT_DEV_PORT=${next} corepack pnpm app:dev`);
+    expect(result.stderr).toContain(
+      process.platform === 'win32'
+        ? `set OPENCOVEN_CHAT_DEV_PORT=${next}&& corepack pnpm app:dev`
+        : `OPENCOVEN_CHAT_DEV_PORT=${next} corepack pnpm app:dev`,
+    );
   });
 
   it('app:dev refuses an unusable OPENCOVEN_CHAT_DEV_PORT before starting anything', () => {
@@ -115,5 +119,18 @@ describe('dev server port', () => {
     const next = devPort({ OPENCOVEN_CHAT_DEV_PORT: alternate });
     expect(next).not.toBe(port);
     expect(next).toBe(4180);
+  });
+
+  it('gives Windows a PowerShell inspection command and a one-run port override', () => {
+    const message = portInUseMessage(4173, 'win32');
+    expect(message).toContain('Get-NetTCPConnection -LocalPort 4173 -State Listen');
+    expect(message).not.toContain('lsof');
+    expect(message).toContain(
+      'cmd.exe /d /c "set OPENCOVEN_CHAT_DEV_PORT=4180&& corepack pnpm app:dev"',
+    );
+    expect(portInUseMessage(4173, 'darwin')).toContain('lsof -nP -iTCP:4173 -sTCP:LISTEN');
+    expect(portInUseMessage(4173, 'linux')).toContain(
+      'OPENCOVEN_CHAT_DEV_PORT=4180 corepack pnpm app:dev',
+    );
   });
 });

@@ -45,13 +45,21 @@ export function portIsFree(port, host = '127.0.0.1') {
   });
 }
 
-export function portInUseMessage(port) {
+export function portInUseMessage(port, platform = process.platform) {
   // Skip the separate preview port, WebKit's restricted 4190 and the end of the TCP range.
   const next = port === DEFAULT_DEV_PORT || port === 65535 || port + 1 === 4190 ? 4180 : port + 1;
+  const windows = platform === 'win32';
+  const inspect = windows
+    ? `Get-NetTCPConnection -LocalPort ${port} -State Listen | Select-Object OwningProcess`
+    : `lsof -nP -iTCP:${port} -sTCP:LISTEN`;
+  const retry = windows
+    ? `cmd.exe /d /c "set ${DEV_PORT_ENV}=${next}&& corepack pnpm app:dev"`
+    : `${DEV_PORT_ENV}=${next} corepack pnpm app:dev`;
   return [
     `Port ${port} on 127.0.0.1 is already in use, so the dev server cannot start.`,
-    'Another `pnpm dev` or `pnpm app:dev` (perhaps in another worktree) or an unrelated local server holds it;',
-    `\`lsof -nP -iTCP:${port} -sTCP:LISTEN\` shows which. To use another port for this run:`,
-    `  ${DEV_PORT_ENV}=${next} corepack pnpm app:dev`,
+    `Check which process holds it in ${windows ? 'PowerShell' : 'a terminal'}:`,
+    `  ${inspect}`,
+    'To use another port for this run:',
+    `  ${retry}`,
   ].join('\n');
 }
