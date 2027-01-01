@@ -84,8 +84,6 @@ import {
   LEFT_RAIL_SHORTCUT,
   RIGHT_RAIL_HINT,
   RIGHT_RAIL_SHORTCUT,
-  SEARCH_HINT,
-  SEARCH_SHORTCUT,
   SETTINGS_HINT,
   SETTINGS_SHORTCUT,
   useFindShortcut,
@@ -108,6 +106,7 @@ import { useCurrentInView, useScrollEdges } from './sidebar/scroll-edges';
 import { emptyReason, SidebarEmpty } from './sidebar/sidebar-empty';
 import { SidebarHeader } from './sidebar/sidebar-header';
 import { type RowActions, SidebarMenuItem } from './sidebar/sidebar-menu-item';
+import { SidebarSearch } from './sidebar/sidebar-search';
 import { useReveal } from './sidebar/use-reveal';
 import { UpdatesPanel, useUpdateOffered } from './updates-panel';
 import { useNow } from './use-now';
@@ -1781,6 +1780,7 @@ export function ChatLayout(props: ChatLayoutProps) {
     () => listed.filter((item) => matchesFamiliar(item, query)),
     [listed, query],
   );
+  const first = agents[0];
   const listRef = useRef<HTMLUListElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   useScrollEdges(scrollRef, agents.length);
@@ -1959,52 +1959,16 @@ export function ChatLayout(props: ChatLayoutProps) {
               onOpenChange={setSidebar}
               onOpenSettings={openSettings}
             />
-            <SearchField
-              className="coven-agent-search"
+            <SidebarSearch
               ref={searchRef}
-              aria-label="Search familiars"
-              aria-keyshortcuts={SEARCH_SHORTCUT}
-              title={SEARCH_HINT}
-              placeholder="Search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing) return;
-                if (event.key === 'ArrowDown') {
-                  event.preventDefault();
-                  rowButtons()[0]?.focus();
-                } else if (event.key === 'Enter') {
-                  const first = agents[0];
-                  if (!first || props.lifecycleBusy) return;
-                  event.preventDefault();
-                  chooseFamiliar(first.id);
-                } else if (event.key === 'Escape' && query) {
-                  event.preventDefault();
-                  setQuery('');
-                }
-              }}
-              trailing={
-                query ? (
-                  <FamIconButton
-                    icon="x"
-                    size="xs"
-                    label="Clear familiar search"
-                    onClick={() => {
-                      setQuery('');
-                      searchRef.current?.focus();
-                    }}
-                  />
-                ) : null
+              query={query}
+              count={agents.length}
+              onQueryChange={setQuery}
+              onEnterList={() => rowButtons()[0]?.focus()}
+              onChooseFirst={
+                first && !props.lifecycleBusy ? () => chooseFamiliar(first.id) : undefined
               }
             />
-            <output
-              className={query && agents.length ? 'coven-search-results' : 'coven-sr-only'}
-              aria-label="Familiar search results"
-              aria-live="polite"
-              aria-atomic="true"
-            >
-              {query ? `${agents.length} ${agents.length === 1 ? 'familiar' : 'familiars'}` : ''}
-            </output>
             <div className="fr-conv-scroll" ref={scrollRef}>
               {agents.length ? (
                 // WebKit drops the list role from a list drawn without bullets.
