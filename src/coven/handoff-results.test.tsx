@@ -45,3 +45,21 @@ it('describes the reply behind each Add result action without changing the quote
   fireEvent.click(cole);
   expect(add).toHaveBeenCalledExactlyOnceWith('From Cole.');
 });
+
+it('keeps a refused quote readable until retry, then clears the success message', async () => {
+  vi.useFakeTimers();
+  const add = vi
+    .fn<(result: string) => string | undefined>()
+    .mockReturnValueOnce('Shorten your draft.');
+  const [button] = await showResults(add);
+  if (!button) throw Error('Missing handoff action');
+  fireEvent.click(button);
+  await act(async () => vi.advanceTimersByTimeAsync(6000));
+  expect(screen.getByText('Shorten your draft.')).toBeVisible();
+  fireEvent.click(button);
+  expect(screen.queryByText('Shorten your draft.')).toBeNull();
+  expect(screen.getByText('Added to your message.')).toBeVisible();
+  await act(async () => vi.advanceTimersByTimeAsync(6000));
+  expect(screen.queryByText('Added to your message.')).toBeNull();
+  expect(add).toHaveBeenCalledTimes(2);
+});

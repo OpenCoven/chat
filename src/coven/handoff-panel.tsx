@@ -38,9 +38,9 @@ export function HandoffPanel({
 }: HandoffPanelProps) {
   const listId = useId();
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
-  const [notice, setNotice] = useState<{ run: string; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ run: string; text: string; failed: boolean } | null>(null);
   useEffect(() => {
-    if (!notice) return;
+    if (!notice || notice.failed) return;
     const timer = window.setTimeout(() => setNotice(null), 5000);
     return () => window.clearTimeout(timer);
   }, [notice]);
@@ -196,12 +196,14 @@ export function HandoffPanel({
                   <FamButton
                     size="sm"
                     aria-describedby={replyId}
-                    onClick={() =>
+                    onClick={() => {
+                      const failure = onAddResult(result);
                       setNotice({
                         run: handoff.runId,
-                        text: onAddResult(result) ?? 'Added to your message.',
-                      })
-                    }
+                        text: failure ?? 'Added to your message.',
+                        failed: failure !== undefined,
+                      });
+                    }}
                   >
                     Add result to message
                     <span hidden id={replyId}>
