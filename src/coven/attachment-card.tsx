@@ -229,7 +229,9 @@ function AttachmentPeek({
           <>
             <output className="coven-peek-status">
               {failed
-                ? 'The saved copy isn’t available. Close this preview and attach the original file again in an active chat.'
+                ? read
+                  ? 'Couldn’t open the saved copy. Choose Retry preview. If it still fails, close this preview and attach the original file again in an active chat.'
+                  : 'The saved copy isn’t available. Close this preview and attach the original file again in an active chat.'
                 : 'Opening the saved copy…'}
             </output>
             {failed && read && (

@@ -78,3 +78,24 @@ it('copies a draft file including its leading byte-order mark and CRLF', async (
     vi.unstubAllGlobals();
   }
 });
+
+it('recommends Retry preview before replacing a saved attachment', async () => {
+  render(
+    <ChatLayout
+      {...draft()}
+      messages={[
+        {
+          id: 'u',
+          role: 'user',
+          text: '',
+          attachments: [{ name: 'a.md', size: 1, source: { session: 's', index: 0 } }],
+        },
+      ]}
+      onReadAttachment={vi.fn().mockRejectedValue(new Error('temporary'))}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Preview a.md' }));
+  const preview = within(screen.getByRole('dialog'));
+  await preview.findByRole('button', { name: 'Retry preview' });
+  expect(preview.getByRole('status')).toHaveTextContent('Retry preview');
+});
