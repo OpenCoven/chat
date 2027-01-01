@@ -108,8 +108,18 @@ export const PREFERENCES_KEY = 'opencoven.chat.preferences.v1';
 
 /** Stored preferences, each field falling back to its default when absent or malformed. */
 export function readPreferences(): Preferences {
+  return storedPreferences() ?? DEFAULT_PREFERENCES;
+}
+
+function storedPreferences(): Preferences | undefined {
+  let raw: string | null;
   try {
-    const raw = localStorage.getItem(PREFERENCES_KEY);
+    raw = localStorage.getItem(PREFERENCES_KEY);
+  } catch {
+    // Missing storage is safe to initialize. Inaccessible storage may still hold choices.
+    return undefined;
+  }
+  try {
     if (raw === null) return DEFAULT_PREFERENCES;
     const value: unknown = JSON.parse(raw);
     if (typeof value !== 'object' || !value) return DEFAULT_PREFERENCES;
@@ -154,17 +164,32 @@ function writePreferences(preferences: Preferences) {
     localStorage.setItem(PREFERENCES_KEY, JSON.stringify(preferences));
   } catch {
     // Storage can be unavailable; the choice still holds for this window.
+    return false;
   }
+  return true;
+}
+
+function mergeEdits(saved: Preferences, previous: Preferences, next: Preferences): Preferences {
+  const edits = Object.fromEntries(
+    Object.entries(next).filter(
+      ([key, value]) => !Object.is(value, previous[key as keyof Preferences]),
+    ),
+  );
+  return { ...saved, ...edits };
 }
 
 /** The window's preferences and a setter that keeps storage in step. */
 export function useStoredPreferences() {
   const [preferences, setPreferences] = useState(readPreferences);
-  // Written only once the reader changes something, so an untouched window
-  // leaves storage as it found it.
-  const initial = useRef(preferences);
+  // Compare with this window's last successful save so a later edit retries
+  // interrupted changes without restoring stale choices from another window.
+  const previous = useRef(preferences);
   useEffect(() => {
-    if (preferences !== initial.current) writePreferences(preferences);
+    if (preferences === previous.current) return;
+    const saved = storedPreferences();
+    if (saved && writePreferences(mergeEdits(saved, previous.current, preferences))) {
+      previous.current = preferences;
+    }
   }, [preferences]);
   const update = useCallback(
     (patch: Partial<Preferences>) => setPreferences((previous) => ({ ...previous, ...patch })),
