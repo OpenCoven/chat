@@ -240,7 +240,10 @@ test.skipIf(process.platform === 'win32')(
       const dir = join(git('rev-parse', '--show-toplevel'), 'linked task');
       git('worktree', 'add', '-qb', 'topic', dir);
       mkdirSync(bin);
-      shim('git', '[ "$1" != "$FAIL" ] || exit 128\nPATH="$ORIGINAL_PATH" exec git "$@"');
+      shim(
+        'git',
+        '[ "$1" != "$FAIL" ] || exit 128\n[ "$1" != "$WARN" ] || echo "warning: inaccessible directory" >&2\nPATH="$ORIGINAL_PATH" exec git "$@"',
+      );
       shim(
         'lsof',
         `[ "$FAIL" != lsof ] || exit 1
@@ -279,6 +282,7 @@ fi`,
               CLOSED: '[[]]',
               BRANCHES: '[[]]',
               FAIL: '',
+              WARN: '',
               ...options,
             },
           }),
@@ -287,6 +291,9 @@ fi`,
         return { ...result.worktrees[1], reviews: result.branchReviews };
       };
       expect(run().verdict).toBe('removable');
+      const partial = run({ WARN: 'status' });
+      expect(partial).toMatchObject({ verdict: 'check', facts: { dirty: null } });
+      expect(partial.reasons).toContain('Git status unavailable');
       expect(run({ OPEN_FILE: join(dir, 'docs/project-coordination.md') })).toMatchObject({
         facts: { inUse: true },
         verdict: 'keep',
@@ -322,6 +329,7 @@ fi`,
       expect(run().verdict).toBe('check');
       writeFileSync(join(dir, 'change'), 'dirty');
       expect(run().verdict).toBe('keep');
+      expect(run({ WARN: 'status' })).toMatchObject({ verdict: 'keep', facts: { dirty: 1 } });
       expect(run({ FAIL: 'status' })).toMatchObject({ verdict: 'check', facts: { dirty: null } });
       git('-C', dir, 'add', 'change');
       git('-C', dir, 'commit', '--no-gpg-sign', '-qm', 'topic');

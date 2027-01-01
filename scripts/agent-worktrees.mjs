@@ -210,6 +210,19 @@ function hasArtifacts(path) {
   }
 }
 
+function dirtyPaths(path) {
+  const result = spawnSync(
+    'git',
+    ['status', '--porcelain', '-z', '--untracked-files=normal', '--ignore-submodules=none'],
+    { cwd: path, env: READ_ONLY_GIT, encoding: 'utf8' },
+  );
+  if (result.error || result.status !== 0) return null;
+  // Git can exit successfully after skipping an unreadable directory.
+  // A warning invalidates a clean result but cannot erase observed changes.
+  const count = result.stdout.split('\0').filter(Boolean).length;
+  return count === 0 && result.stderr ? null : count;
+}
+
 function inspectCheckout(path, head, root, now) {
   const admin = tryGit(path, ['rev-parse', '--path-format=absolute', '--git-dir']);
   const committed = Date.parse(tryGit(path, ['log', '-1', '--format=%cI']) ?? '');
@@ -222,13 +235,6 @@ function inspectCheckout(path, head, root, now) {
   } catch {
     /* Unknown activity must prevent retirement. */
   }
-  const status = tryGit(path, [
-    'status',
-    '--porcelain',
-    '-z',
-    '--untracked-files=normal',
-    '--ignore-submodules=none',
-  ]);
   const count = tryGit(path, ['rev-list', '--count', 'HEAD', '--not', '--remotes']);
   const ancestor = spawnSync(
     'git',
@@ -238,7 +244,7 @@ function inspectCheckout(path, head, root, now) {
   return {
     idleDays,
     artifacts: hasArtifacts(path),
-    dirty: status === null ? null : status.split('\0').filter(Boolean).length,
+    dirty: dirtyPaths(path),
     unpushed: count && /^\d+$/.test(count) ? Number(count) : null,
     merged: ancestor === 0 ? true : ancestor === 1 ? false : null,
   };
