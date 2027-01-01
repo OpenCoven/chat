@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type PointerEvent, useId, useRef } from 'react';
+import { type KeyboardEvent, type PointerEvent, useId, useLayoutEffect, useRef } from 'react';
 import {
   INSPECTOR_MAX_WIDTH,
   INSPECTOR_MIN_WIDTH,
@@ -53,6 +53,16 @@ export function InspectorResizer({
   onCommit: (width: number) => void;
 }>) {
   const drag = useRef<Drag | null>(null);
+  // If the grid becomes a drawer during capture, there is no handle
+  // left to receive pointerup. Discard the preview in the surviving shell.
+  useLayoutEffect(
+    () => () => {
+      if (!drag.current) return;
+      drag.current = null;
+      onPreview(null);
+    },
+    [onPreview],
+  );
   const describedBy = useId();
   const speaksValue = readerSpeaksSeparatorValue();
   const widest = settleInspectorWidth(INSPECTOR_MAX_WIDTH, room);
@@ -68,7 +78,7 @@ export function InspectorResizer({
     )
       node.releasePointerCapture(event.pointerId);
     onPreview(null);
-    onCommit(current.width);
+    if (current.width !== current.startWidth) onCommit(current.width);
   };
 
   const resolveDirection = () => (typeof direction === 'function' ? direction() : direction);
@@ -128,14 +138,15 @@ export function InspectorResizer({
         }}
         onPointerUp={finish}
         onPointerCancel={finish}
-        onLostPointerCapture={() => {
+        onLostPointerCapture={(event) => {
           // Capture can go without an up or cancel (a modal took the window,
           // say): whatever pointer held it, the drag ends where it was.
           const current = drag.current;
-          if (!current) return;
+          if (!current || (event.pointerId != null && event.pointerId !== current.pointerId))
+            return;
           drag.current = null;
           onPreview(null);
-          onCommit(current.width);
+          if (current.width !== current.startWidth) onCommit(current.width);
         }}
       />
       {/* WebKitGTK needs a rendered target to expose the relation when Orca first focuses the edge. */}

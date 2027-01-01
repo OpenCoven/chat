@@ -300,6 +300,13 @@ p.coven-settings-brand {
   font-size: var(--type-small);
 }
 
+/* Two home folders differ only at the start, which the clipping above hides. */
+.coven-access-path[data-full] {
+  direction: ltr;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .coven-permission-log {
   max-height: 320px;
   padding: 0;

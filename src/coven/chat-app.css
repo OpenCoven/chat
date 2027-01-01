@@ -1100,8 +1100,12 @@
 }
 
 .coven-chat .coven-compact-composer .oc-composer-field {
+  /* Older webviews use the textarea's estimated rows. */
+  field-sizing: content;
+  min-height: calc(24px + 20px);
   min-width: 0;
-  max-height: calc(24px * 8 + 20px);
+  /* Eight lines, or fewer in a short window: the controls below stay on screen. */
+  max-height: min(24px * 8 + 20px, max(24px * 2 + 20px, 50dvh - 144px));
   padding: 12px 16px 8px;
   font-size: var(--type-lead);
   line-height: 24px;

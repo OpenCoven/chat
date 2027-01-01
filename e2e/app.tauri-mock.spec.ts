@@ -1673,6 +1673,32 @@ test('keeps every avatar in view, opens details from the header and widens the s
   ).toEqual([true, true]);
 });
 
+test('discards a pending inspector resize when the handle becomes a drawer', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await installRuntimeFixture(page);
+  await page.goto('/');
+  const handle = page.getByRole('separator', { name: 'Resize inspector' });
+  const shell = page.locator('.coven-chat');
+  await expect(handle).toHaveAttribute('aria-valuenow', '360');
+  const box = await handle.boundingBox();
+  if (!box) throw Error('Missing inspector handle');
+  const x = box.x + box.width / 2;
+  await page.mouse.move(x, box.y + 300);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(x + 80, box.y + 300);
+    await expect(handle).toHaveAttribute('aria-valuenow', '440');
+    await page.setViewportSize({ width: 480, height: 700 });
+    await expect(handle).toHaveCount(0);
+    await expect(shell).not.toHaveAttribute('data-resizing', /./);
+  } finally {
+    await page.mouse.up();
+  }
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.getByRole('button', { name: 'Show inspector', exact: true }).click();
+  await expect(handle).toHaveAttribute('aria-valuenow', '360');
+});
+
 test('resizes the inspector by pointer and keyboard within the room the window leaves', async ({
   page,
 }) => {
@@ -1722,6 +1748,8 @@ test('resizes the inspector by pointer and keyboard within the room the window l
     .click();
   await expect.poll(width).toBe(480);
   await expect(handle).toHaveAttribute('aria-valuemax', '480');
+  // A click without movement must not save the temporarily constrained width.
+  await handle.click();
   await page
     .getByRole('button', { name: 'Unpin familiars', exact: true })
     .locator('.coven-rail-pin-icon')
@@ -2905,3 +2933,25 @@ for (const how of ['Escape', 'the Stop button'])
     await faces.nth(0).click();
     await expect(composer).toHaveValue('Pack the rope too.');
   });
+
+test('edits inline mentions without losing punctuation or sending the draft', async ({ page }) => {
+  await installRuntimeFixture(page, true, undefined, 2);
+  await page.goto('/');
+  const field = page.getByRole('textbox', { name: 'Message Local familiar' });
+  const suggestions = page.getByRole('listbox', { name: 'Context suggestions' });
+  await field.fill('(@Familiar 1)');
+  await field.press('ArrowLeft');
+  await expect(suggestions).toBeVisible();
+  await field.press('Tab');
+  await expect(field).toHaveValue('(@{Familiar 1} (id: "fixture-familiar-1"))');
+  await field.fill('@Familiar 1');
+  await expect(suggestions).toBeVisible();
+  await field.press('Shift+ArrowUp');
+  await expect(suggestions).toHaveCount(0);
+  await field.press('ArrowRight');
+  await expect(suggestions).toBeVisible();
+  await field.press('Shift+Enter');
+  await expect(field).toHaveValue('@Familiar 1\n');
+  await expect(suggestions).toHaveCount(0);
+  expect(await page.evaluate(() => window.__covenFixture.inputs?.length ?? 0)).toBe(0);
+});

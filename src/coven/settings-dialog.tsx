@@ -18,6 +18,7 @@ import {
   HARNESSES,
   isValidMaxTurns,
   isValidModel,
+  MAX_TURNS,
   MODEL_MAX,
   modelsByHarness,
   type Preferences,
@@ -417,7 +418,10 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
   const budgetId = useId();
   const budgetErrorId = useId();
   const maxTurns = preferences.maxTurns ?? DEFAULT_MAX_TURNS;
-  const [budgetText, setBudgetText] = useState(String(maxTurns));
+  const [budgetText, setBudgetText] = useState(
+    // Past 16 digits a number no longer spells what was typed (1e+25).
+    Number.isSafeInteger(maxTurns) ? String(maxTurns) : '',
+  );
   const validBudget = isValidMaxTurns(maxTurns);
   const [editingCustom, setEditingCustom] = useState(false);
   const { harness, model } = runOptions(preferences, chatHarness);
@@ -521,7 +525,7 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
                 'The most rounds one message or continuation may take. A round may run tools. The default is 50. Time, tokens and cost are separate.'
               ) : (
                 <span id={budgetErrorId} className="coven-settings-row-error">
-                  {/^\d{10}$/.test(budgetText)
+                  {budgetText && maxTurns > MAX_TURNS
                     ? 'That number is too large. Enter a smaller one before sending.'
                     : 'Enter a whole number, 1 or more, before sending.'}
                 </span>
@@ -533,7 +537,6 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
                 className="coven-model-rounds"
                 type="text"
                 inputMode="numeric"
-                maxLength={10}
                 value={budgetText}
                 aria-invalid={validBudget ? undefined : true}
                 aria-describedby={validBudget ? undefined : budgetErrorId}
@@ -639,9 +642,13 @@ function logLine(entry: PermissionLogEntry, name: string): string {
 }
 
 function PermissionLog({ onPermissionLog, familiarName }: SettingsDialogProps) {
+  const [attempt, retry] = useState(0);
+  const body = useRef<HTMLDivElement>(null);
   const [log, setLog] = useState<{ entries: PermissionLogEntry[]; error: string } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each explicit retry starts a new read.
   useEffect(() => {
     if (!onPermissionLog) return;
+    setLog(null);
     let alive = true;
     onPermissionLog()
       .then((entries) => {
@@ -651,48 +658,68 @@ function PermissionLog({ onPermissionLog, familiarName }: SettingsDialogProps) {
         if (alive)
           setLog({
             entries: [],
-            error: failure instanceof Error ? failure.message : String(failure),
+            error:
+              (failure instanceof Error ? failure.message : String(failure ?? '')).trim() ||
+              'Could not read the permission log.',
           });
       });
     return () => {
       alive = false;
     };
-  }, [onPermissionLog]);
+  }, [onPermissionLog, attempt]);
   return (
     <Group title="Permission log">
-      {log === null ? (
-        <p className="coven-settings-note">Reading the log…</p>
-      ) : log.error ? (
-        <p className="coven-settings-note coven-settings-row-error">{log.error}</p>
-      ) : log.entries.length === 0 ? (
-        <p className="coven-settings-note">
-          Nothing yet. When a familiar asks for permission, the request, your answer and each tool
-          call Coven reports from the allowed turn appear here.
-        </p>
-      ) : (
-        // WebKit, the window on macOS and Linux, drops the list role from a list
-        // drawn without markers unless the role is stated, so VoiceOver and Orca
-        // would read the log as loose lines.
-        // biome-ignore lint/a11y/useSemanticElements: it is an ol; WebKit needs the role stated too.
-        <ol
-          className="coven-permission-log"
-          // biome-ignore lint/a11y/noRedundantRoles: redundant everywhere but WebKit; see above.
-          role="list"
-          aria-label="Permission log, newest first"
-        >
-          {log.entries.map((entry, index) => (
-            <li
-              key={`${entry.approvalId}-${entry.at}-${index}`}
-              className="coven-permission-log-entry"
+      <div ref={body} tabIndex={-1}>
+        {log === null ? (
+          <p className="coven-settings-note">Reading the log…</p>
+        ) : log.error ? (
+          <div>
+            <p role="alert" className="coven-settings-note coven-settings-row-error">
+              {log.error}
+            </p>
+            <FamButton
+              size="sm"
+              onClick={() => {
+                // The button goes while the log is read again; focus must not go with it.
+                body.current?.focus();
+                retry((previous) => previous + 1);
+              }}
             >
-              <time dateTime={new Date(entry.at).toISOString()}>
-                {new Date(entry.at).toLocaleString()}
-              </time>
-              <span>{logLine(entry, familiarName?.(entry.familiarId) ?? entry.familiarId)}</span>
-            </li>
-          ))}
-        </ol>
-      )}
+              Retry permission log
+            </FamButton>
+          </div>
+        ) : log.entries.length === 0 ? (
+          <p className="coven-settings-note">
+            Nothing yet. When a familiar asks for permission, the request, your answer and each tool
+            call Coven reports from the allowed turn appear here.
+          </p>
+        ) : (
+          // WebKit, the window on macOS and Linux, drops the list role from a list
+          // drawn without markers unless the role is stated, so VoiceOver and Orca
+          // would read the log as loose lines.
+          // biome-ignore lint/a11y/useSemanticElements: it is an ol; WebKit needs the role stated too.
+          <ol
+            className="coven-permission-log"
+            // biome-ignore lint/a11y/noRedundantRoles: redundant everywhere but WebKit; see above.
+            role="list"
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: the permission log scrolls independently.
+            tabIndex={0}
+            aria-label="Permission log, newest first"
+          >
+            {log.entries.map((entry, index) => (
+              <li
+                key={`${entry.approvalId}-${entry.at}-${index}`}
+                className="coven-permission-log-entry"
+              >
+                <time dateTime={new Date(entry.at).toISOString()}>
+                  {new Date(entry.at).toLocaleString()}
+                </time>
+                <span>{logLine(entry, familiarName?.(entry.familiarId) ?? entry.familiarId)}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
     </Group>
   );
 }
@@ -712,6 +739,21 @@ function AccessSection(props: SettingsDialogProps) {
       {props.onPermissionLog ? <PermissionLog {...props} /> : null}
     </>
   );
+}
+
+/** Names a reader or a screen reader can't tell apart share one key. */
+function sameName(name: string) {
+  return name.normalize().replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function repeatedLabels(values: string[]) {
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const value of values) {
+    if (seen.has(value)) repeated.add(value);
+    seen.add(value);
+  }
+  return repeated;
 }
 
 function FamiliarAccess({
@@ -748,10 +790,17 @@ function FamiliarAccess({
     );
   }
   const all = familiar.projectAccess;
+  // Keep labels stable as the list narrows.
+  const repeatedNames = repeatedLabels(all.map((project) => sameName(project.name)));
+  const ambiguousPaths = repeatedLabels(all.map((project) => homeRelative(project.path)));
   const writes = all.filter((project) => project.access === 'write').length;
-  const needle = query.trim().toLowerCase();
+  const needle = query.trim().normalize().toLowerCase();
   const shown = needle
-    ? all.filter((project) => `${project.name} ${project.path}`.toLowerCase().includes(needle))
+    ? all.filter((project) =>
+        [project.name, project.path, homeRelative(project.path)].some((field) =>
+          field.normalize().toLowerCase().includes(needle),
+        ),
+      )
     : all;
   return (
     <>
@@ -804,6 +853,9 @@ function FamiliarAccess({
               onChange={(event) => setQuery(event.target.value)}
             />
           ) : null}
+          <output className="coven-sr-only" aria-live="polite" aria-label="Project filter results">
+            {needle ? `${shown.length} of ${all.length} projects` : ''}
+          </output>
           <section
             className="fr-card coven-access-scroll"
             aria-label="Project access list"
@@ -820,13 +872,25 @@ function FamiliarAccess({
                   <StatusPill tone={project.access === 'write' ? 'warning' : 'neutral'}>
                     {project.access === 'write' ? 'Read and write' : 'Read only'}
                   </StatusPill>
-                  <span className="coven-access-path" title={project.path}>
-                    <bdi dir="ltr">{homeRelative(project.path)}</bdi>
+                  <span
+                    className="coven-access-path"
+                    data-full={ambiguousPaths.has(homeRelative(project.path)) || undefined}
+                    title={project.path}
+                  >
+                    <bdi dir="ltr">
+                      {ambiguousPaths.has(homeRelative(project.path))
+                        ? project.path
+                        : homeRelative(project.path)}
+                    </bdi>
                   </span>
                   <CopyButton
                     className="coven-access-copy"
                     text={project.path}
-                    label={`Copy ${project.name} path`}
+                    label={
+                      repeatedNames.has(sameName(project.name))
+                        ? `Copy ${project.name} path: ${project.path}`
+                        : `Copy ${project.name} path`
+                    }
                   />
                 </li>
               ))}

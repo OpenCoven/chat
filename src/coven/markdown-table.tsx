@@ -98,7 +98,7 @@ export function analyzeTableSlice(slice: string, shape: TableShape): TableSource
     slice.length !== end - start
   )
     return { kind: 'unavailable' };
-  const lines = slice.split('\n');
+  const lines = slice.split(/\r\n?|\n/);
   if (!columns || lines.length !== rows + 2) return { kind: 'unavailable' };
   if (!lines[0]?.trim() || delimiterColumns(lines[1] ?? '') !== columns)
     return { kind: 'unavailable' };
@@ -283,7 +283,8 @@ function ExpandedTable({
           // Only the topmost flow closes: a link review above this stays its own.
           event.preventDefault();
           event.stopPropagation();
-          finish();
+          // A held Escape may have just dismissed a dialog above this one.
+          if (!event.repeat && !event.nativeEvent.isComposing && event.keyCode !== 229) finish();
           return;
         }
         if (event.key !== 'Tab') return;

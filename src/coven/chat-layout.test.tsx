@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScreenChannel, ScreenRelay } from '../lib/screen-relay';
 import {
   activityCounts,
@@ -1372,6 +1372,9 @@ describe('familiar list keyboard navigation', () => {
     const props = renderList();
     const search = screen.getByRole('searchbox', { name: 'Search familiars' });
     fireEvent.change(search, { target: { value: 'ced' } });
+    // WebKit sends the Enter that accepts a composed word with only its legacy code.
+    fireEvent.keyDown(search, { key: 'Enter', keyCode: 229 });
+    expect(props.onFamiliar).not.toHaveBeenCalled();
     fireEvent.keyDown(search, { key: 'Enter' });
     expect(props.onFamiliar).toHaveBeenCalledWith('c');
     fireEvent.keyDown(search, { key: 'Escape' });
@@ -1380,6 +1383,54 @@ describe('familiar list keyboard navigation', () => {
     fireEvent.change(search, { target: { value: 'zzz' } });
     fireEvent.keyDown(search, { key: 'Enter' });
     expect(props.onFamiliar).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('after a chat is deleted', () => {
+  // jsdom has no modal dialogs.
+  const proto = HTMLDialogElement.prototype as unknown as Record<string, unknown>;
+  beforeEach(() => {
+    proto.showModal = function showModal(this: HTMLDialogElement) {
+      this.open = true;
+    };
+    proto.close = function close(this: HTMLDialogElement) {
+      this.open = false;
+    };
+  });
+  afterEach(() => {
+    delete proto.showModal;
+    delete proto.close;
+  });
+  const chat = () => ({
+    ...layoutProps(),
+    ready: true,
+    connected: true,
+    familiarId: 'nova',
+    familiars: [{ id: 'nova', name: 'Nova' }],
+    sessionId: 'chat',
+    sessions: [{ id: 'chat', title: 'Chat', projectRoot: '/p' }],
+    onLifecycle: vi.fn(),
+  });
+
+  it('moves the keyboard to the composer, not out of the window', () => {
+    const all = chat();
+    const view = render(<ChatLayout {...all} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete from Chat' }));
+    expect(all.onLifecycle).toHaveBeenCalledWith('deleted');
+    view.rerender(<ChatLayout {...all} lifecycleBusy />);
+    view.rerender(<ChatLayout {...all} sessions={[]} sessionId="" messages={[]} />);
+    expect(screen.getByRole('textbox', { name: /^Message / })).toHaveFocus();
+  });
+
+  it('leaves the keyboard in the dialog when Coven refuses', () => {
+    const all = chat();
+    const view = render(<ChatLayout {...all} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete from Chat' }));
+    view.rerender(<ChatLayout {...all} lifecycleBusy />);
+    view.rerender(<ChatLayout {...all} error="Coven is busy." />);
+    expect(screen.getByRole('button', { name: 'Keep chat' })).toHaveFocus();
   });
 });
 
@@ -3583,6 +3634,43 @@ describe('dropping files onto the thread', () => {
     expect(screen.queryByText(/Drop text or code files/)).toBeNull();
   });
 
+  it.each(['drop', 'dragend', 'blur'])('clears pending drag depth on window %s', (type) => {
+    const p = base();
+    const { container } = render(<ChatLayout {...p} />);
+    const thread = container.querySelector('main.fr-thread') as HTMLElement;
+    fireEvent.dragEnter(thread, { dataTransfer: transfer([file]) });
+    fireEvent.dragEnter(thread, { dataTransfer: transfer([file]) });
+    fireEvent(window, new Event(type));
+    expect(thread).not.toHaveAttribute('data-dragging');
+    expect(p.onAttach).not.toHaveBeenCalled();
+    fireEvent.dragEnter(thread, { dataTransfer: transfer([file]) });
+    fireEvent.drop(thread, { dataTransfer: transfer([file]) });
+    expect(p.onAttach).toHaveBeenCalledExactlyOnceWith([file]);
+  });
+
+  it('keeps the prompt between nested elements when the drag no longer reports types', () => {
+    const { container } = render(<ChatLayout {...base()} />);
+    const thread = container.querySelector('main.fr-thread') as HTMLElement;
+    const child = thread.querySelector('header') as HTMLElement;
+    fireEvent.dragEnter(thread, { dataTransfer: transfer([file]) });
+    fireEvent.dragEnter(child, { dataTransfer: transfer([file]) });
+    fireEvent.dragLeave(thread, { dataTransfer: { types: [] } });
+    expect(thread).toHaveAttribute('data-dragging', 'true');
+    fireEvent.dragLeave(child, { dataTransfer: { types: [] } });
+    expect(thread).not.toHaveAttribute('data-dragging');
+  });
+
+  it('clears the prompt when the element under the drag was removed before it left', () => {
+    const { container } = render(<ChatLayout {...base()} />);
+    const thread = container.querySelector('main.fr-thread') as HTMLElement;
+    const gone = thread.appendChild(document.createElement('div'));
+    fireEvent.dragEnter(gone, { dataTransfer: transfer([file]) });
+    gone.remove();
+    fireEvent.dragEnter(thread, { dataTransfer: transfer([file]) });
+    fireEvent.dragLeave(thread, { dataTransfer: transfer([file]) });
+    expect(thread).not.toHaveAttribute('data-dragging');
+  });
+
   it('keeps a stray file drop from navigating the window', () => {
     render(<ChatLayout {...base()} />);
     const stray = new Event('drop', { bubbles: true, cancelable: true });
@@ -3703,6 +3791,144 @@ describe('find in the conversation', () => {
     familiarId: 'a',
     sessionId: 's',
     messages,
+  });
+
+  it('does not scroll back to the same message when the reply grows', async () => {
+    const view = render(<ChatLayout {...props()} />);
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true });
+    const find = await screen.findByRole('searchbox', { name: 'Find in conversation' });
+    fireEvent.change(find, { target: { value: 'lint' } });
+    const row = view.container.querySelector<HTMLElement>('[data-block-id="u1"]');
+    if (!row) throw new Error('Missing transcript row');
+    row.scrollIntoView = vi.fn();
+    view.rerender(
+      <ChatLayout
+        {...props()}
+        messages={[...messages, { id: 'a2', role: 'assistant', text: 'More lint output' }]}
+      />,
+    );
+    expect(row).toHaveAttribute('data-find-hit', 'true');
+    expect(row.scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('tracks a stepped result when earlier matches arrive', async () => {
+    const view = render(<ChatLayout {...props()} />);
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true });
+    const find = await screen.findByRole('searchbox', { name: 'Find in conversation' });
+    fireEvent.change(find, { target: { value: 'lint' } });
+    fireEvent.keyDown(find, { key: 'Enter' });
+    view.rerender(
+      <ChatLayout
+        {...props()}
+        messages={[{ id: 'older', role: 'user', text: 'lint' }, ...messages]}
+      />,
+    );
+    expect(view.container.querySelector('[data-find-id="t1"]')).toHaveAttribute(
+      'data-find-hit',
+      'true',
+    );
+    expect(view.container.querySelector('.coven-find-count')).toHaveTextContent('3 of 4');
+  });
+
+  it('matches equivalent Unicode forms in the transcript, tool output and familiar filter', () => {
+    const blocks = [
+      { kind: 'message' as const, message: { id: 'x', role: 'user' as const, text: 'café' } },
+      { kind: 'tools' as const, id: 'y', rows: [{ name: 'List', args: '', result: 'CAFÉ' }] },
+    ];
+    expect(findMatches(blocks, 'café').map((hit) => hit.id)).toEqual(['x', 'y#0']);
+    expect(findMatches(blocks, 'café').map((hit) => hit.id)).toEqual(['x', 'y#0']);
+    expect(matchesFamiliar({ id: 'a', name: 'José' }, 'José')).toBe(true);
+  });
+
+  it('keeps the find bar when Escape only cancels a composition in the composer', async () => {
+    render(<ChatLayout {...props()} />);
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true });
+    const find = await screen.findByRole('searchbox', { name: 'Find in conversation' });
+    const composer = screen.getByRole('textbox', { name: /^Message / });
+    act(() => composer.focus());
+    // WebKit ends the composition first, then sends the key with only its legacy code.
+    fireEvent.keyDown(composer, { key: 'Escape', keyCode: 229 });
+    expect(find).toBeInTheDocument();
+    fireEvent.keyDown(composer, { key: 'Escape' });
+    expect(find).not.toBeInTheDocument();
+  });
+
+  it('leaves composition and modified Enter with the find field', async () => {
+    const view = render(<ChatLayout {...props()} />);
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true });
+    const find = await screen.findByRole('searchbox', { name: 'Find in conversation' });
+    fireEvent.change(find, { target: { value: 'lint' } });
+    for (const signal of [
+      { isComposing: true },
+      { keyCode: 229 },
+      { ctrlKey: true },
+      { metaKey: true },
+      { altKey: true },
+    ]) {
+      fireEvent.keyDown(find, { key: 'Enter', ...signal });
+      expect(view.container.querySelector('.coven-find-count')).toHaveTextContent('1 of 3');
+      fireEvent.keyDown(find, { key: 'Escape', ...signal });
+      expect(find).toBeInTheDocument();
+    }
+  });
+
+  it('keeps a call marked and in view when the next call folds them into one group', async () => {
+    const call = (id: string, args: string) => ({
+      id,
+      role: 'tool',
+      text: 'Bash',
+      tool: { name: 'Bash', args },
+    });
+    const one = [call('1', 'pnpm lint')];
+    const view = render(<ChatLayout {...props()} messages={one} />);
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true });
+    const find = await screen.findByRole('searchbox', { name: 'Find in conversation' });
+    fireEvent.change(find, { target: { value: 'lint' } });
+    view.rerender(<ChatLayout {...props()} messages={[...one, call('2', 'ls')]} />);
+    const row = view.container.querySelector('[data-find-id="1"]');
+    expect(row).toHaveAttribute('data-find-hit', 'true');
+    expect(row?.closest('[hidden]')).toBeNull();
+  });
+
+  it('keeps the selected message when earlier turns renumber every row', async () => {
+    // Row ids are positions in the event list (events.ts), so earlier turns shift them all.
+    const rows = (...texts: string[]) =>
+      texts.map((text, id) => ({ id: String(id), role: 'user', text }));
+    const all = { ...props(), partialHistory: true, onLoadEarlier: vi.fn() };
+    const near = rows('lint one', 'lint two');
+    const far = rows('lint older', 'lint oldish', 'lint one', 'lint two');
+    const view = render(<ChatLayout {...all} messages={near} />);
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true });
+    const find = await screen.findByRole('searchbox', { name: 'Find in conversation' });
+    fireEvent.change(find, { target: { value: 'lint' } });
+    fireEvent.keyDown(find, { key: 'Enter' });
+    const scrolled = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrolled;
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Load earlier turns' }));
+      view.rerender(<ChatLayout {...all} messages={near} loading />);
+      view.rerender(<ChatLayout {...all} messages={far} loading />);
+      view.rerender(<ChatLayout {...all} messages={far} />);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+    expect(view.container.querySelectorAll('[data-find-hit]')).toHaveLength(1);
+    expect(view.container.querySelector('[data-find-hit]')).toHaveTextContent('lint two');
+    expect(view.container.querySelector('.coven-find-count')).toHaveTextContent('4 of 4');
+    expect(scrolled).not.toHaveBeenCalled();
+  });
+
+  it('brings a lone match back into view when the reader asks for it again', async () => {
+    const view = render(<ChatLayout {...props()} />);
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true });
+    const find = await screen.findByRole('searchbox', { name: 'Find in conversation' });
+    fireEvent.change(find, { target: { value: 'thanks' } });
+    const row = view.container.querySelector<HTMLElement>('[data-block-id="u2"]');
+    if (!row) throw new Error('Missing transcript row');
+    row.scrollIntoView = vi.fn();
+    fireEvent.keyDown(find, { key: 'Enter' });
+    expect(row.scrollIntoView).toHaveBeenCalledOnce();
   });
 
   it('matches message text and tool calls, case-insensitively, oldest first', () => {
