@@ -1334,7 +1334,7 @@ export function Recall({
             {replacement ? `Separate ${original} from ${replacement}` : `Show ${original} again`}
           </FamButton>
         ))}
-        <FamButton size="sm" onClick={() => retryIndex(true)}>
+        <FamButton size="sm" disabled={!!progress} onClick={() => retryIndex(true)}>
           Rebuild index
         </FamButton>
       </Disclosure>

@@ -1,0 +1,96 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { Recall } from './recall';
+
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock('@tauri-apps/api/core', async (original) => ({
+  ...(await original<typeof import('@tauri-apps/api/core')>()),
+  invoke,
+}));
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  invoke.mockReset();
+});
+
+const indexed = { more: false, partial: false };
+const page = {
+  hits: [
+    {
+      session: 'old',
+      hash: 'digest',
+      first: 1,
+      last: 1,
+      day: '2026-01-09T12:00:00Z',
+      role: 'user',
+      excerpt: 'Original decision',
+    },
+  ],
+  more: false,
+};
+
+const button = (name: string) => screen.getByRole('button', { name });
+const settle = () =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(200);
+  });
+
+async function mount(handle: (action: string) => unknown) {
+  vi.useFakeTimers();
+  const actions: string[] = [];
+  invoke.mockImplementation(async (_, { request }) => {
+    const action = request.action;
+    actions.push(action);
+    return (
+      handle(action) ??
+      (action === 'groups' ? { topics: [], projects: [] } : action === 'search' ? page : indexed)
+    );
+  });
+  await act(async () => {
+    render(
+      <Recall
+        familiar="f"
+        head="current"
+        archived={false}
+        onOpen={vi.fn()}
+        onDraft={vi.fn()}
+        draft=""
+      />,
+    );
+  });
+  await settle();
+  return actions;
+}
+
+function deferred() {
+  let resolve!: (value: typeof indexed) => void;
+  const promise = new Promise<typeof indexed>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+it('keeps a rebuild single-flight through the last index step', async () => {
+  const first = deferred();
+  const last = deferred();
+  let started = false;
+  const actions = await mount((action) => {
+    if (action === 'rebuild') {
+      started = true;
+      return first.promise;
+    }
+    if (action === 'step' && started) return last.promise;
+  });
+  fireEvent.click(button('Local history'));
+  const rebuild = button('Rebuild index');
+  fireEvent.click(rebuild);
+  fireEvent.click(rebuild);
+  expect(actions.filter((action) => action === 'rebuild')).toHaveLength(1);
+  first.resolve({ more: true, partial: false });
+  await settle();
+  expect(rebuild).toBeDisabled();
+  last.resolve(indexed);
+  await settle();
+  expect(rebuild).toBeEnabled();
+});
