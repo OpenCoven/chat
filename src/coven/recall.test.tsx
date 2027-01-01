@@ -931,6 +931,40 @@ it('points a stale page to Rebuild index in plain words', async () => {
   );
 });
 
+const recallGroups = {
+  topics: ['release', 'archive', 'fixtures'].map((name) => ({ name, count: 2, day: '2026-01-01' })),
+  projects: [{ name: 'notes', count: 1, day: '2026-02-01' }],
+  refinements: [{ axis: 'topic', original: 'former', replacement: '' }],
+};
+
+async function editGroup(handler?: (request: Request) => unknown, projects = false) {
+  await showRecall((q) => handler?.(q) ?? (q.action === 'groups' ? recallGroups : undefined));
+  fireEvent.click(button(projects ? 'Projects' : 'Topics'));
+  await settle();
+  fireEvent.click(button(projects ? /^notes/ : /^release/));
+  await settle();
+  fireEvent.click(button(projects ? 'Edit notes' : 'Edit release'));
+}
+
+it('checks trimmed group names against the host byte limit before saving', async () => {
+  await editGroup(undefined, true);
+  const rename = screen.getByLabelText('Rename');
+  change(rename, 'notes  ');
+  expect(button('Save name')).toBeDisabled();
+  change(rename, 'é'.repeat(51));
+  expect(rename).toHaveAccessibleDescription(/100 bytes/);
+  expect(rename).toHaveAttribute('aria-invalid', 'true');
+  fireEvent.click(button('Save name'));
+  expect(requests('refine')).toHaveLength(0);
+  change(rename, `  ${'é'.repeat(50)}`);
+  expect(rename).not.toHaveAttribute('aria-invalid', 'true');
+  fireEvent.click(button('Save name'));
+  await settle();
+  expect(requests('refine')).toEqual([
+    expect.objectContaining({ kind: 'project', query: 'notes', body: 'é'.repeat(50) }),
+  ]);
+});
+
 it('merges a topic into another by choosing it, not by typing its name', async () => {
   vi.useFakeTimers();
   call.mockImplementation(async (_, { request }) => {

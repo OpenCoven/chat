@@ -504,6 +504,7 @@ export function Recall({
   const [project, setProject] = useState('');
   const [kind, setKind] = useState('');
   const [rename, setRename] = useState('');
+  const renameErrorId = useId();
   const [merge, setMerge] = useState('');
   // A new object for every request, so asking for the same batch again searches again.
   const [batch, setBatch] = useState({ offset: 0 });
@@ -779,6 +780,13 @@ export function Recall({
   }
   const axis = view === 'Topics' ? 'topic' : 'project';
   const group = axis === 'topic' ? topic : project;
+  const trimmedName = rename.trim();
+  const renameError =
+    trimmedName && trimmedName === group
+      ? 'Choose a different name.'
+      : bytes(trimmedName) > 100
+        ? 'Shorten the name to 100 bytes or less. Accents and emoji can use several bytes.'
+        : '';
   const choose = axis === 'topic' ? setTopic : setProject;
   const related = [...new Set(page?.hits.flatMap((hit) => hit.topics ?? []))]
     .filter((name) => name !== topic && groups?.topics.some((g) => g.name === name))
@@ -1163,14 +1171,21 @@ export function Recall({
             <Field label="Rename">
               <TextInput
                 autoComplete="off"
+                aria-invalid={!!renameError}
+                aria-describedby={renameError ? renameErrorId : undefined}
                 value={rename}
                 onChange={(e) => setRename(e.target.value)}
               />
             </Field>
-            <FamButton disabled={!rename.trim()} onClick={() => refine(rename.trim())}>
+            <FamButton disabled={!trimmedName || !!renameError} onClick={() => refine(trimmedName)}>
               Save name
             </FamButton>
           </div>
+          {renameError && (
+            <p id={renameErrorId} className="fr-field-error" role="alert">
+              {renameError}
+            </p>
+          )}
           {groupList.some((g) => g.name !== group) && (
             <div className="recall-edit-row">
               <Field label="Merge into">
