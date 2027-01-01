@@ -1094,6 +1094,24 @@ describe('canonical familiar controller', () => {
     expect(screen.getByTestId('partial')).toHaveTextContent('false');
   });
 
+  it.each([new Error(''), '  \n', undefined, { private: 'fixture' }])(
+    'keeps a failed history read visible without a reason (%#)',
+    async (reason) => {
+      const api = runtime();
+      vi.mocked(api.readSession).mockRejectedValueOnce(reason);
+      await act(async () => {
+        render(<ChatApp runtime={api} />);
+      });
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Could not load this chat. Coven gave no reason.',
+      );
+      click('Reload chat');
+      await waitFor(() => expect(api.readSession).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+      expect(api.send).not.toHaveBeenCalled();
+    },
+  );
+
   it('offers to read the history again after a failed read, and only then', async () => {
     const api = runtime();
     vi.mocked(api.readSession).mockRejectedValueOnce(new Error('transcript locked'));

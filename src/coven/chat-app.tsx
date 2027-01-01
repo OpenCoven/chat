@@ -60,6 +60,12 @@ function markCliArchive(id: string) {
 function errorText(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
+// A blank error hides the notice and its recovery action. Preserve the
+// original diagnostic for copying, without stringifying arbitrary objects.
+function runtimeReason(error: unknown, fallback: string) {
+  const text = error instanceof Error ? error.message : error;
+  return typeof text === 'string' && text.trim() ? text : fallback;
+}
 function readNavigation(): {
   navigation: Navigation;
   error: string;
@@ -596,7 +602,7 @@ export function ChatApp({
           run.unread = true;
           return;
         }
-        const text = errorText(failure);
+        const text = runtimeReason(failure, 'Could not load this chat. Coven gave no reason.');
         setError({ history: text });
       })
       .finally(() => {
