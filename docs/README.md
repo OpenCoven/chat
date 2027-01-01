@@ -29,8 +29,9 @@ to the history table.
 | [packaged-acceptance.md](packaged-acceptance.md) | The installed-app acceptance workflow and its rows |
 | [phase1-conformance.md](phase1-conformance.md) | Protected Phase 1 procedure and dated run history. Check the [current lock](../phase1-conformance.lock.json) and [evidence](../manual/requirements.ts) before applying historical status to a new revision. |
 | [releasing.md](releasing.md) | How to cut, verify and roll back a release: the whole path from prep PR to verification record |
-| [v0.1.14 operator plan](verification/v0.1.14-operator-plan.md) | What a person should also check on v0.1.14: following a reply with a trackpad, and Japanese typing in the AppImage |
-| [v0.1.13 operator plan](verification/v0.1.13-operator-plan.md) | The checks only a person can do on v0.1.13: VoiceOver, Orca, two Macs, installers and links |
+| [Checks that need a person](verification/checks-for-a-person.md) | Everything still open that needs someone to listen, touch a device or sign in, shortest first, with times |
+| [v0.1.14 operator plan](verification/v0.1.14-operator-plan.md) | Replaced by the page above; kept as it was written |
+| [v0.1.13 operator plan](verification/v0.1.13-operator-plan.md) | Replaced by the page above; kept as it was written |
 | [v0.1.3 operator plan](verification/v0.1.3-operator-plan.md) | Hand-run installer, link review and updater checks on each desktop |
 | [roadmap.md](roadmap.md) | The plan: the next release and what each open issue waits on |
 
@@ -60,6 +61,7 @@ row in [release-notes/README.md](release-notes/README.md) links its record.
 | --- | --- | --- |
 | [Missions on Coven 0.5.3](verification/2026-12-16-missions-scoped-read.md) | 2026-12-16 | The published mission contract, the app driven against it, and the paid check that is still open |
 | [Recall and runtime](verification/2026-12-12-recall-runtime.md) | 2026-12-12 | Draft preservation, CLI compatibility and remaining release checks |
+| [v0.1.15](verification/2026-12-31-release-v0.1.15.md) | 2026-12-31 | iPhone over Tailscale, signed installers and Debian upgrades |
 | [v0.1.14](verification/2026-12-31-release-v0.1.14.md) | 2026-12-31 | Reply following, Coven 0.5.5 in setup, setup from nothing on four systems, signed installers and Debian upgrades |
 | [v0.1.13](verification/2026-12-31-release-v0.1.13.md) | 2026-12-31 | The new look, all six installers beside Coven 0.5.5, signed installers and Debian upgrades |
 | [v0.1.12](verification/2026-12-17-release-v0.1.12.md) | 2026-12-17 | Familiar handoffs, Missions on Coven 0.5.3, local-day Recall filters, signed installers and Debian upgrades |
