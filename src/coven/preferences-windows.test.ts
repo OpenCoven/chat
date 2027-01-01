@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   MAX_TURNS,
+  modelsByHarness,
   PREFERENCES_KEY,
   readPreferences,
   runOptions,
@@ -70,4 +71,34 @@ describe('saving preferences across windows', () => {
       expect(sendOptions(runOptions(editor.result.current[0])).maxTurns).toBe(35);
     },
   );
+
+  it('merges only edited engines, including an explicit reset to the harness default', () => {
+    const first = renderHook(useStoredPreferences);
+    const second = renderHook(useStoredPreferences);
+    act(() => first.result.current[1]({ model: 'a', models: { codex: 'a' } }));
+    act(() => second.result.current[1]({ model: 'b', models: { claude: 'b' } }));
+    expect(readPreferences().models).toEqual({ codex: 'a', claude: 'b' });
+
+    act(() => first.result.current[1]({ model: '', models: { codex: '' } }));
+    expect(readPreferences().models).toEqual({ codex: '', claude: 'b' });
+    expect(runOptions(first.result.current[0], 'claude').model).toBe('');
+  });
+
+  it('keeps newer per-engine choices when an older window migrates a legacy model on switch', () => {
+    localStorage.setItem(PREFERENCES_KEY, JSON.stringify({ harness: 'claude', model: 'gpt-5' }));
+    const older = renderHook(useStoredPreferences);
+    const newer = renderHook(useStoredPreferences);
+    const legacy = modelsByHarness(older.result.current[0]);
+    expect(legacy).toEqual({ codex: 'gpt-5' });
+    act(() => newer.result.current[1]({ model: 'gpt-6', models: { codex: 'gpt-6' } }));
+    act(() => older.result.current[1]({ harness: 'agy', models: legacy }));
+    expect(readPreferences()).toMatchObject({
+      harness: 'agy',
+      model: 'gpt-6',
+      models: { codex: 'gpt-6' },
+    });
+
+    act(() => older.result.current[1]({ model: 'gemini', models: { ...legacy, agy: 'gemini' } }));
+    expect(readPreferences().models).toEqual({ codex: 'gpt-6', agy: 'gemini' });
+  });
 });

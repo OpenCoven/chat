@@ -170,7 +170,7 @@ function writePreferences(preferences: Preferences) {
 }
 
 function mergeEdits(saved: Preferences, previous: Preferences, next: Preferences): Preferences {
-  const { maxTurns, ...fields } = next;
+  const { maxTurns, models, ...fields } = next;
   const edits = Object.fromEntries(
     Object.entries(fields).filter(
       ([key, value]) => !Object.is(value, previous[key as keyof Preferences]),
@@ -178,7 +178,17 @@ function mergeEdits(saved: Preferences, previous: Preferences, next: Preferences
   );
   // Incomplete input blocks this window's send but must not replace a usable allowance.
   if (isValidMaxTurns(maxTurns) && maxTurns !== previous.maxTurns) edits.maxTurns = maxTurns;
-  return { ...saved, ...edits };
+  if (!models || models === previous.models) return { ...saved, ...edits };
+
+  // A switch can copy every engine from a stale window. Resolve legacy IDs
+  // against the original harness before applying only the edited engines.
+  const before = modelsByHarness(previous);
+  const merged = { ...modelsByHarness(saved) };
+  for (const harness of HARNESSES) {
+    const model = models[harness];
+    if (model !== undefined && model !== before[harness]) merged[harness] = model;
+  }
+  return { ...saved, ...edits, models: merged };
 }
 
 /** The window's preferences and a setter that keeps storage in step. */
