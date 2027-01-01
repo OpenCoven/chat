@@ -3116,6 +3116,8 @@ export function ChatLayout(props: ChatLayoutProps) {
                 {onAttach ? (
                   <>
                     <input
+                      // A native picker may finish after the thread has changed.
+                      key={JSON.stringify([props.familiarId, props.sessionId])}
                       ref={fileInput}
                       type="file"
                       multiple
