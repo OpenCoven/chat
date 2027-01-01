@@ -1604,17 +1604,20 @@ export function ChatLayout(props: ChatLayoutProps) {
     };
   }, []);
   const hasFiles = (event: ReactDragEvent) => event.dataTransfer.types.includes('Files');
+  // A modal preview lives inside the thread. Its drops must never reach the draft behind it.
+  const modalOpen = () => Boolean(document.querySelector('dialog[open]'));
   const dropProps = {
     onDragEnter: (event: ReactDragEvent) => {
       if (!hasFiles(event)) return;
       event.preventDefault();
+      if (modalOpen()) return;
       dragOver.current = event.target;
       setDragging(true);
     },
     onDragOver: (event: ReactDragEvent) => {
       if (!hasFiles(event)) return;
       event.preventDefault();
-      event.dataTransfer.dropEffect = canRequestAttachment ? 'copy' : 'none';
+      event.dataTransfer.dropEffect = canRequestAttachment && !modalOpen() ? 'copy' : 'none';
     },
     onDragLeave: (event: ReactDragEvent) => {
       // Entering the next element comes before leaving the last one, so only
@@ -1626,6 +1629,7 @@ export function ChatLayout(props: ChatLayoutProps) {
       if (!hasFiles(event)) return;
       event.preventDefault();
       setDragging(false);
+      if (modalOpen()) return;
       const files = Array.from(event.dataTransfer.files);
       // Let the controller report an active-run rejection instead of swallowing the drop.
       if (canRequestAttachment && files.length) onAttach?.(files);

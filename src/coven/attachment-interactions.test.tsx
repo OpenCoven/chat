@@ -45,3 +45,20 @@ it.each([{ familiarId: 'g' }, { sessionId: 'replacement' }])(
     expect(props.onAttach).toHaveBeenCalledExactlyOnceWith([file]);
   },
 );
+
+it('does not attach files dropped onto an open preview', () => {
+  const props = draft();
+  render(<ChatLayout {...props} attachments={[{ id: 'a', name: 'a.md', bytes: [65] }]} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Preview a.md' }));
+  const dialog = screen.getByRole('dialog');
+  const file = new File(['draft'], 'later.txt');
+  const dataTransfer = { types: ['Files'], files: [file], dropEffect: 'copy' };
+  fireEvent.dragEnter(dialog, { dataTransfer });
+  fireEvent.dragOver(dialog, { dataTransfer });
+  expect(fireEvent.drop(dialog, { dataTransfer })).toBe(false);
+  expect(props.onAttach).not.toHaveBeenCalled();
+  expect(dataTransfer.dropEffect).toBe('none');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Close preview' }));
+  fireEvent.drop(screen.getByRole('main'), { dataTransfer });
+  expect(props.onAttach).toHaveBeenCalledExactlyOnceWith([file]);
+});
