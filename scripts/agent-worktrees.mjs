@@ -21,7 +21,7 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { lstatSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -290,9 +290,41 @@ function dirtyPaths(path) {
   return count === 0 && result.stderr ? null : count;
 }
 
-function inspectCheckout({ path, head, branch }, common, root, now) {
+function commitTimes(root, entries) {
+  // Git's object store is shared. Use the roster IDs verified by each
+  // checkout below, with bounded argument lists even on Windows.
+  const heads = [
+    ...new Set(
+      entries
+        .slice(1)
+        .map((entry) => entry.head)
+        .filter((head) => /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)),
+    ),
+  ];
+  const times = new Map();
+  const batchSize = 128;
+  for (let i = 0; i < heads.length; i += batchSize) {
+    const output = tryGit(root, [
+      'log',
+      '--no-walk=unsorted',
+      '--no-show-signature',
+      '--ignore-missing',
+      '--format=%H %cI',
+      ...heads.slice(i, i + batchSize),
+      '--',
+    ]);
+    // A failed batch or a missing object leaves the corresponding time unknown.
+    for (const line of output?.split('\n') ?? []) {
+      const [head, date] = line.split(' ');
+      times.set(head, Date.parse(date));
+    }
+  }
+  return times;
+}
+
+function inspectCheckout({ path, head, branch }, common, root, now, committed) {
   // A moved worktree can leave a stale registration pointing at another clone.
-  // Compare the complete response because checkout paths can contain newlines.
+  // Keep the variable admin path last; checkout paths can contain newlines.
   const identity = tryGit(path, [
     'rev-parse',
     '--path-format=absolute',
@@ -301,12 +333,13 @@ function inspectCheckout({ path, head, branch }, common, root, now) {
     'HEAD',
     '--symbolic-full-name',
     'HEAD',
+    '--absolute-git-dir',
   ]);
-  const expected = [common, path, head, branch ? `refs/heads/${branch}` : 'HEAD'].join('\n');
-  if (identity !== expected) return { checkoutVerified: false };
+  const expected = [common, path, head, branch ? `refs/heads/${branch}` : 'HEAD', ''].join('\n');
+  if (!identity?.startsWith(expected)) return { checkoutVerified: false };
+  const admin = identity.slice(expected.length);
+  if (join(dirname(admin)) !== join(common, 'worktrees')) return { checkoutVerified: false };
 
-  const admin = tryGit(path, ['rev-parse', '--path-format=absolute', '--git-dir']);
-  const committed = Date.parse(tryGit(path, ['log', '-1', '--format=%cI']) ?? '');
   let idleDays = null;
   try {
     if (admin && Number.isFinite(committed)) {
@@ -385,6 +418,7 @@ function audit({ root = process.cwd(), offline = false, idleDays = 3 } = {}) {
   ]);
   const inUse = inspectProcesses();
   const live = liveBranches(offline ? '' : repo);
+  const times = commitTimes(root, entries);
   const now = Date.now();
   const rows = entries.map((worktree, index) => {
     const primary = index === 0;
@@ -409,7 +443,11 @@ function audit({ root = process.cwd(), offline = false, idleDays = 3 } = {}) {
     if (!primary && !missing && !worktree.prunable) {
       const branch = worktree.branch;
       const info = live(branch, worktree.head);
-      Object.assign(facts, inspectCheckout(worktree, common, root, now), info);
+      Object.assign(
+        facts,
+        inspectCheckout(worktree, common, root, now, times.get(worktree.head)),
+        info,
+      );
       facts.prState = prStateFor(offline ? '' : repo, branch, worktree.head, info.open);
     }
     return { ...worktree, facts, ...classifyWorktree(facts, { idleDays }) };

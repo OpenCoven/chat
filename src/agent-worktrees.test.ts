@@ -323,7 +323,7 @@ describe.skipIf(process.platform === 'win32')(
       mkdirSync(bin);
       shim(
         'git',
-        '[ "$1" != "$FAIL" ] || exit 128\n[ "$1" != "$WARN" ] || echo "warning: inaccessible directory" >&2\nPATH="$ORIGINAL_PATH" exec git "$@"',
+        '[ -z "$AUDIT_TRACE" ] || echo "$@" >> "$AUDIT_TRACE"\n[ "$1" != "$FAIL" ] || exit 128\n[ "$1" != "$WARN" ] || echo "warning: inaccessible directory" >&2\nPATH="$ORIGINAL_PATH" exec git "$@"',
       );
       shim(
         'lsof',
@@ -432,6 +432,17 @@ fi`,
       });
       git('remote', 'set-url', 'origin', 'git@github.com:example/chat.git');
       expect(run().verdict).toBe('removable');
+    }, 30000);
+
+    test('batches commit dates but verifies each checkout and its index independently', () => {
+      const { run, root, git } = setupAudit();
+      git('worktree', 'add', '-q', '--detach', join(root, 'zz second'));
+      const trace = join(root, 'commands');
+      expect(run({ AUDIT_TRACE: trace }).verdict).toBe('removable');
+      const commands = readFileSync(trace, 'utf8').trim().split('\n');
+      expect(commands.filter((line) => line.startsWith('log '))).toHaveLength(1);
+      expect(commands.filter((line) => line.startsWith('status '))).toHaveLength(2);
+      expect(commands.filter((line) => line.endsWith(' --git-dir'))).toHaveLength(0);
     }, 30000);
 
     test('does not call a dangling registration symlink a missing directory', () => {
