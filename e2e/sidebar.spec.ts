@@ -175,6 +175,34 @@ test('the search glyph is part of the field: pressing it starts a search', async
   await expect(page.getByRole('searchbox', { name: 'Search familiars' })).toBeFocused();
 });
 
+test('a long name keeps its beginning, whichever way it reads', async ({ page }) => {
+  const names = [
+    'أمينة المكتبة الكبرى التي تحفظ كل الرسائل القديمة في الخزانة',
+    'Archivist of the Long Winter and Keeper of Unsent Letters',
+  ];
+  await open(page, { familiars: 2, names });
+  const kept = await page.evaluate(() =>
+    [...document.querySelectorAll('.fr-conv-title')].map((title) => {
+      const first = document.createRange();
+      first.setStart(title.firstChild as Node, 0);
+      first.setEnd(title.firstChild as Node, 1);
+      const letter = first.getBoundingClientRect();
+      const box = title.getBoundingClientRect();
+      const rtl = getComputedStyle(title).direction === 'rtl';
+      return {
+        cut: title.scrollWidth > title.clientWidth,
+        // The first letter starts at the edge its own script reads from.
+        begins: Math.abs(rtl ? box.right - letter.right : letter.left - box.left) < 3,
+        rtl,
+      };
+    }),
+  );
+  expect(kept).toEqual([
+    { cut: true, begins: true, rtl: true },
+    { cut: true, begins: true, rtl: false },
+  ]);
+});
+
 test('high contrast still shows who is chosen, and a filter left on', async ({
   page,
   browserName,
