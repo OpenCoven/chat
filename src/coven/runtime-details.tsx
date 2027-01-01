@@ -90,7 +90,10 @@ export function RuntimeDetails({ label, hint }: Readonly<{ label?: string; hint?
           ) : null}
           <p className="coven-runtime-copy">
             Copy version details without local paths.{' '}
-            <CopyButton label="Copy Coven version details" text={JSON.stringify(info)} />
+            <CopyButton
+              label="Copy Coven version details"
+              text={JSON.stringify(info, reportFields)}
+            />
           </p>
         </div>
       ) : null}
@@ -98,7 +101,21 @@ export function RuntimeDetails({ label, hint }: Readonly<{ label?: string; hint?
   );
 }
 
-// Native diagnostics are JSON at runtime. Older replies may omit supplemental
+// Copy only the documented scalar fields, even if diagnostics grow local context.
+const reportFields: (keyof Details['support'])[] = [
+  'state',
+  'cli',
+  'source',
+  'wardAudit',
+  'matchesLaunchPath',
+  'daemonCheck',
+  'chat',
+  'os',
+  'arch',
+  'recommended',
+];
+
+// Native diagnostics are JSON at runtime. A partial reply may omit supplemental
 // metadata, but selection details must be coherent before rendering or sharing.
 function validDetails(result: Details) {
   if (!result?.support || (result.path !== null && typeof result.path !== 'string')) return false;
@@ -114,6 +131,11 @@ function validDetails(result: Details) {
     typeof matchesLaunchPath !== 'boolean'
   )
     return false;
+  const { chat, os, arch, wardAudit } = result.support;
+  for (const tag of [chat, os, arch, wardAudit, recommended]) {
+    if (tag !== undefined && (typeof tag !== 'string' || !/^[a-zA-Z0-9_.+-]+$/.test(tag)))
+      return false;
+  }
   switch (state) {
     case 'missing':
       return cli === null && result.path === null;

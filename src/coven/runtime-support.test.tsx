@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, expect, test, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { RuntimeDetails } from './runtime-details';
 
 const invoke = vi.hoisted(() => vi.fn());
@@ -8,6 +8,10 @@ vi.mock('../lib/desktop-host', () => ({ canUseTauriCommands: () => true }));
 
 beforeEach(() => {
   invoke.mockReset();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 const support = {
@@ -48,6 +52,8 @@ test.each([
     { path, support: { ...support, state: 'unverified', recommended: null } },
   ],
   ['invalid PATH comparison', { path, support: { ...support, matchesLaunchPath: 'false' } }],
+  ['path in a version', { path, support: { ...support, chat: '/fixture/version' } }],
+  ['structured metadata', { path, support: { ...support, wardAudit: { path } } }],
   ['object in place of a path', { path: { location: path }, support }],
 ] as const)('a report with %s can be retried without exposing paths', async (_, reply) => {
   invoke.mockResolvedValueOnce(reply).mockResolvedValueOnce({ path, support });
@@ -81,3 +87,22 @@ test.each([
   fireEvent.click(screen.getByRole('button', { name: 'Check Coven version' }));
   expect(await screen.findByText(message)).toBeInTheDocument();
 });
+
+test.each([false, null])(
+  'copies only support fields when PATH match is %s',
+  async (matchesLaunchPath) => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const expected = { ...support, matchesLaunchPath };
+    invoke.mockResolvedValueOnce({
+      path,
+      support: { ...expected, debug: { path }, message: 'details' },
+    });
+    render(<RuntimeDetails label="Version" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Check Coven version' }));
+    expect(await screen.findByText(path)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Coven version details' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(writeText.mock.calls[0]?.[0] ?? 'null')).toEqual(expected);
+  },
+);
