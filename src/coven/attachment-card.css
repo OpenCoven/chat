@@ -126,7 +126,7 @@
 
 .coven-peek-body li[aria-current] {
   background: var(--selected-bg);
-  box-shadow: inset 3px 0 var(--accent-presence);
+  box-shadow: inset 3px 0 0 var(--accent-presence);
   scroll-margin-block-start: 3em;
 }
 
