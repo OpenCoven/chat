@@ -2714,6 +2714,19 @@ describe('phone run synchronization', () => {
     expect(api.readSession).toHaveBeenLastCalledWith(second.id);
   });
 
+  it('locks the replacement chat immediately after archive until its history arrives', async () => {
+    const api = runtime();
+    await ready(api);
+    const saved = deferred<CovenSessionRead>();
+    vi.mocked(api.readSession).mockReturnValueOnce(saved.promise);
+    counters.observe.mockClear();
+    click('Archive');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(second.id));
+    expect(counters.observe.mock.calls.find(([id]) => id === second.id)).toEqual([second.id, true]);
+    await act(async () => saved.resolve({ session: second, events: [] }));
+    expect(screen.getByRole('textbox')).toBeEnabled();
+  });
+
   it('keeps Reload chat off a phone listing failure', async () => {
     const api = runtime();
     const finish = await readyForSync(api);

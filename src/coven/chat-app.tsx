@@ -1493,7 +1493,7 @@ export function ChatApp({
         setLoading(true);
         setReads((n) => n + 1);
       }
-      navigate(selected);
+      navigateForRead(selected);
     } catch (failure) {
       if (lifetime.current !== life || navigationRef.current.sessionId !== current.sessionId)
         return;
