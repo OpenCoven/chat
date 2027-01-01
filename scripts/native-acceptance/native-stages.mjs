@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 
 export const MAX_SPANS = 2048;
 export const MAX_LINE_BYTES = 96;
@@ -127,4 +128,55 @@ export function nativeStages(clock = () => performance.now()) {
       };
     },
   };
+}
+
+/**
+ * Resolves the Cargo target directory, feature flags, and child opt-in switch
+ * for disposable desktop stage runs. Refuses to mix diagnostic profiling with
+ * paired latency comparisons, and omits all profiling flags on default builds.
+ */
+export function diagnosticBuildConfig({ profile, targetRoot, mode }) {
+  assert(typeof targetRoot === 'string' && targetRoot.length > 0, 'Expected a Cargo target root');
+  if (mode === '--paired') {
+    assert(!profile, 'Host stage timings add work: leave them out of a paired comparison');
+  }
+  if (!profile) {
+    return {
+      targetDir: targetRoot,
+      buildFeatures: [],
+      childEnv: {},
+    };
+  }
+  return {
+    targetDir: join(targetRoot, 'synthetic-stages'),
+    buildFeatures: ['--features', 'desktop-profile'],
+    childEnv: { CHAT_SYNTHETIC_PROFILE: '1' },
+  };
+}
+
+/**
+ * Summarizes validated version-1 native stage spans by fixed stage name.
+ * Rejects unknown stage names or invalid numeric durations.
+ */
+export function summarizeNativeStages(report) {
+  assert(
+    report && report.version === 1 && Array.isArray(report.spans),
+    'Invalid native stage report',
+  );
+  const byStage = {};
+  for (const span of report.spans) {
+    assert(
+      span &&
+        ALLOWED_STAGES.has(span.stage) &&
+        Number.isSafeInteger(span.durationUs) &&
+        span.durationUs >= 0,
+      'Invalid native stage span',
+    );
+    const entry = byStage[span.stage] ?? { count: 0, totalDurationUs: 0, maxDurationUs: 0 };
+    entry.count += 1;
+    entry.totalDurationUs += span.durationUs;
+    if (span.durationUs > entry.maxDurationUs) entry.maxDurationUs = span.durationUs;
+    byStage[span.stage] = entry;
+  }
+  return byStage;
 }
