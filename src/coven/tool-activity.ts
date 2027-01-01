@@ -8,9 +8,38 @@ export type MessageSegment =
   | Readonly<{ kind: 'text'; text: string }>
   | Readonly<{ kind: 'tool'; name: string; args: string }>;
 
-const MARKER = /[⚒✶✳][\uFE0E\uFE0F]?\s*([A-Za-z][\w.-]*)\(/gu;
+const MARKER = /[⚒✶✳][\uFE0E\uFE0F]?[^\S\r\n]*([A-Za-z][\w.-]*)\(/gu;
+const NEXT_MARKER = new RegExp(MARKER.source, 'uy');
 const HAS_MARKER = /[⚒✶✳]/u;
-const FENCE = /```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/gu;
+// A closing fence uses the opener's character, at least as many times,
+// followed only by spaces or tabs. Leave the line break in the prose.
+// Either can sit inside a list item or a quote; only an opener can share its
+// line with a list marker.
+const FENCE_LINE =
+  /^((?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*)(`{3,}|~{3,})([^\r\n]*)/gmu;
+function* fencedRanges(text: string) {
+  let open: { start: number; delimiter: string; column: number } | undefined;
+  for (const line of text.matchAll(FENCE_LINE)) {
+    const prefix = line[1] ?? '';
+    const delimiter = line[2];
+    const rest = line[3] ?? '';
+    if (!delimiter) continue;
+    if (!open) {
+      if (delimiter.startsWith('`') && rest.includes('`')) continue;
+      open = { start: line.index, delimiter, column: prefix.length };
+    } else if (
+      delimiter.startsWith(open.delimiter) &&
+      !/[^ \t]/.test(rest) &&
+      !/[^ \t>]/.test(prefix) &&
+      prefix.length <= open.column + 3
+    ) {
+      yield { start: open.start, end: line.index + line[0].length };
+      open = undefined;
+    }
+  }
+  if (open) yield { start: open.start, end: text.length };
+}
+
 const INLINE_CODE = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/gu;
 
 /**
@@ -36,14 +65,30 @@ function scanClosingParen(
   let quote: '"' | "'" | null = null;
   for (let index = openIndex; index < text.length; index += 1) {
     const char = text[index];
-    if (char === '\n' && (quote || text[index + 1] === '\n')) {
-      // A summary never spans a paragraph break, so any later `)` is prose.
-      return quote ? 'unterminated-quote' : -1;
+    if (char === '\n' || char === '\r') {
+      if (quote) return 'unterminated-quote';
+      if (char === '\r' && text[index + 1] === '\n') index += 1;
+      // Markdown also permits spaces and tabs on an otherwise blank line.
+      let next = index + 1;
+      while (text[next] === ' ' || text[next] === '\t') next += 1;
+      if (text[next] === '\n' || text[next] === '\r') return -1;
+      continue;
     }
     if (quote) {
       if (char === '\\' && quote === '"') index += 1;
       else if (char === quote) quote = null;
       continue;
+    }
+    // A new unquoted summary on its own line ends a truncated one; mid-line it
+    // is argument text. Avoid rescanning the rest of a streaming reply for
+    // every unfinished call.
+    if (
+      depth === 1 &&
+      /[\r\n]/.test(text[index - 1] ?? '') &&
+      (char === '⚒' || char === '✶' || char === '✳')
+    ) {
+      NEXT_MARKER.lastIndex = index;
+      if (NEXT_MARKER.test(text)) return -1;
     }
     if (quoting && (char === '"' || char === "'")) quote = char;
     else if (char === '(') depth += 1;
@@ -79,7 +124,7 @@ function segmentProse(text: string, into: MessageSegment[]): void {
     if (close === -1) {
       // A truncated summary never closes; end it at the next marker or line
       // and leave that terminator in place for the next pass.
-      const stop = text.slice(open + 1).search(/[⚒✶✳]|\n/u);
+      const stop = text.slice(open + 1).search(/[⚒✶✳\r\n]/u);
       argsEnd = stop === -1 ? text.length : open + 1 + stop;
       resume = argsEnd;
     } else {
@@ -99,13 +144,15 @@ function segmentProse(text: string, into: MessageSegment[]): void {
 }
 
 export function segmentToolCalls(text: string): readonly MessageSegment[] {
+  // Most replies contain no activity. Leave their Markdown as a single
+  // source string without walking every code block during streaming.
+  if (!HAS_MARKER.test(text)) return text.trim() ? [{ kind: 'text', text }] : [];
   const segments: MessageSegment[] = [];
   let cursor = 0;
-  FENCE.lastIndex = 0;
-  for (let fence = FENCE.exec(text); fence; fence = FENCE.exec(text)) {
-    segmentProse(text.slice(cursor, fence.index), segments);
-    segments.push({ kind: 'text', text: fence[0] });
-    cursor = fence.index + fence[0].length;
+  for (const { start, end } of fencedRanges(text)) {
+    segmentProse(text.slice(cursor, start), segments);
+    segments.push({ kind: 'text', text: text.slice(start, end) });
+    cursor = end;
   }
   segmentProse(text.slice(cursor), segments);
 

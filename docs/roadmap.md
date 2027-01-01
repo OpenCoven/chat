@@ -1,6 +1,6 @@
 # Roadmap
 
-> **Status (2026-12-29).** Each issue’s latest owner update takes precedence over this roadmap. Refresh the release section when the candidate or its publication status changes.
+> **Status (2026-12-31).** Each issue’s latest owner update takes precedence over this roadmap. Refresh the release section when the candidate or its publication status changes.
 
 Use this plan to distinguish published features, work on main and remaining acceptance checks. See the [September conformance log](archive/2026-09-conformance-log.md) for the earlier consolidation work.
 
@@ -10,17 +10,15 @@ Run budgets shipped in v0.1.4 and v0.1.5. Published-runtime verification complet
 
 Published Chat v0.1.5 reopened the original attachment on macOS, Windows and Ubuntu, completing [#700](https://github.com/OpenCoven/chat/issues/700). [Cave acceptance record](https://github.com/OpenCoven/coven-cave/issues/4781#issuecomment-7289900541)
 
-## Next: v0.1.14
+## Next: v0.1.16
 
-v0.1.13 works with Coven 0.5.3 and 0.5.5 ([#1159](https://github.com/OpenCoven/chat/issues/1159)), and its evidence is on [#1145](https://github.com/OpenCoven/chat/issues/1145). v0.1.14 follows it in [#1153](https://github.com/OpenCoven/chat/pull/1153). Coven's release check needs a record for the newest published Chat, so each Chat release needs a new [qualification](https://github.com/OpenCoven/chat/issues/1046) before Coven publishes again.
+v0.1.16 collects 29 reviewed fixes and the [Order emblems](https://github.com/OpenCoven/chat/issues/1142) into one tested build. [#1229](https://github.com/OpenCoven/chat/issues/1229) lists the fixes, what was repaired in review and what was tested. It needs a conformance repin after it. Val publishes it.
 
-On `main` since v0.1.12: finding Tailscale Macs and subscriber cloud desktops in **Screen** (#1006, #1016, #1018), **Install Update and Restart** in the Mac app menu (#1008), recovery for damaged handoff lists (#1007), wrapped long code and simpler Recall dates (#1010), encrypted chat snapshots for the iPhone companion (#1009), fewer repeated checks when you send a message (#994) or open setup (#1000), and from [#1020](https://github.com/OpenCoven/chat/issues/1020): keeping your place when a reply is saved (#1045, #1067), a **Checking…** state after each reply and a safer late Stop (#1028, #1030), and fewer checks when Chat opens (#1063, #1064, #1065). Open desktop work is tracked in #1020.
+Fixes opened after that list was made wait for the release after it. Open desktop work is tracked in [#1020](https://github.com/OpenCoven/chat/issues/1020).
 
-The waiting desktop work is combined, so two merges bring it in:
+Coven's release check needs a record for the newest published Chat, so Coven's next release needs a [new qualification](https://github.com/OpenCoven/chat/issues/1046).
 
-- **v0.1.13 is [#1130](https://github.com/OpenCoven/chat/pull/1130):** safer drafts, files and archives, the new look, [going back to a replying familiar](https://github.com/OpenCoven/chat/issues/1118), what [Antigravity can't do yet](https://github.com/OpenCoven/chat/issues/1127), and first-run setup that gets past [files in use on Windows](https://github.com/OpenCoven/chat/issues/1121) and [a Coven that's still starting](https://github.com/OpenCoven/chat/issues/1134).
-- **v0.1.14 is [#1153](https://github.com/OpenCoven/chat/pull/1153):** smoother long replies (#1138), [following a reply when it should](https://github.com/OpenCoven/chat/issues/1131), a clear message [when Coven is slow](https://github.com/OpenCoven/chat/issues/1141), a fix for [quick commands that hung on a Mac](https://github.com/OpenCoven/chat/issues/1146), and [Japanese typing in the AppImage](https://github.com/OpenCoven/chat/issues/1150). It needs a conformance repin after it. [What was tested](https://github.com/OpenCoven/chat/issues/1145)
-- **Held:** #1078, #1086 and #1084's virtualized list.
+**Held:** #1078, #1086, #1084's virtualized list, #1132 and [following again on some wheel scrolls](https://github.com/OpenCoven/chat/pull/1152).
 
 ## Settled decisions
 
@@ -69,7 +67,7 @@ The [desktop sweep](https://github.com/OpenCoven/chat/issues/793) also delivered
 | [Familiar rows](https://github.com/OpenCoven/chat/issues/808) and [drawers](https://github.com/OpenCoven/chat/issues/851) | A VoiceOver user checks activity and unsent draft announcements, completed replies behind each drawer and Escape focus restoration. On the [installed Debian candidate](https://github.com/OpenCoven/chat/issues/829#issuecomment-7648236289), Orca announced the width and resize keys on first focus. |
 | [Surface claims](https://github.com/OpenCoven/chat/issues/780) | Confirm that a real Claude Code session rooted in Chat records an edit in the primary ledger. |
 | [Installers](https://github.com/OpenCoven/chat/issues/520), [link review](https://github.com/OpenCoven/chat/issues/515), [setup headings](https://github.com/OpenCoven/chat/issues/962) and [two Macs](https://github.com/OpenCoven/chat/issues/818) | Use the [v0.1.13 operator plan](verification/v0.1.13-operator-plan.md) once v0.1.13 is published. It also has the VoiceOver checks above. |
-| [Updater](https://github.com/OpenCoven/chat/issues/539) | Windows NSIS and the historical v0.1.3 “Up to date” observation remain open. Apple silicon, [Intel Mac](https://github.com/OpenCoven/chat/issues/539#issuecomment-7452888756), Windows MSI, Debian and AppImage have upgrade receipts through v0.1.5. |
+| [Updater](https://github.com/OpenCoven/chat/issues/539) | The published v0.1.14 [updated itself to v0.1.15](https://github.com/OpenCoven/chat/actions/runs/53054598626) from inside the window on both Macs, both Windows installers, Debian and the AppImage, and kept its chats. The historical v0.1.3 “Up to date” observation remains open. |
 | [iPhone pairing](https://github.com/OpenCoven/chat/issues/465) and [mobile program](https://github.com/OpenCoven/chat/issues/612) | Run the five physical checks on TestFlight 0.3.0 (1910) with Chat v0.1.3. Remote access, media, sharing and notifications also need [mobile transport](https://github.com/OpenCoven/coven/issues/1744), relay and APNs configuration. |
 
 ## Integration and ownership

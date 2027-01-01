@@ -11,11 +11,20 @@
 const CALENDAR_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const SQLITE_UTC = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})$/;
 
+// Date's multi-argument constructor maps years below 100 into the 1900s.
+// Round-trip the fields so an impossible day cannot move a filter into another month.
+function calendarStart(value: string): Date | undefined {
+  const fields = CALENDAR_DATE.exec(value);
+  if (!fields) return undefined;
+  const date = new Date(2000, 0, 1);
+  date.setFullYear(Number(fields[1]), Number(fields[2]) - 1, Number(fields[3]));
+  return localDate(date) === value ? date : undefined;
+}
+
 /** The instant a value names, or undefined when it isn't a date. */
 export function recallTime(value: string | undefined): Date | undefined {
   if (!value) return undefined;
-  const calendar = CALENDAR_DATE.exec(value);
-  if (calendar) return new Date(Number(calendar[1]), Number(calendar[2]) - 1, Number(calendar[3]));
+  if (CALENDAR_DATE.test(value)) return calendarStart(value);
   const sqlite = SQLITE_UTC.exec(value);
   const time = Date.parse(sqlite ? `${sqlite[1]}T${sqlite[2]}Z` : value);
   return Number.isNaN(time) ? undefined : new Date(time);
@@ -57,14 +66,15 @@ export function dayTimeLabel(value: string | undefined, now = new Date()): strin
 }
 
 /**
- * The heading a result sits under: Today, Yesterday, This week, Last week,
+ * The heading a result sits under: Future, Today, Yesterday, This week, Last week,
  * then the month. Weeks run Monday to Sunday, as the Last week filter does.
  */
 export function groupLabel(value: string | undefined, now = new Date()): string {
   const date = recallTime(value);
   if (!date) return 'Undated';
   const ago = daysAgo(date, now);
-  if (ago <= 0) return 'Today';
+  if (ago < 0) return 'Future';
+  if (ago === 0) return 'Today';
   if (ago === 1) return 'Yesterday';
   const day = localDate(date);
   const [start, end] = lastWeek(now);
@@ -100,7 +110,7 @@ export function groupByDay<T>(
 
 export function localDate(date: Date) {
   const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return `${String(date.getFullYear()).padStart(4, '0')}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 /** Monday to Sunday of the reader's previous calendar week. */
@@ -121,12 +131,12 @@ export function lastMonth(now = new Date()): [string, string] {
 
 /** The instant a calendar date starts where the reader is, `days` later if asked. */
 function dayStart(value: string, days = 0): string {
-  const calendar = CALENDAR_DATE.exec(value);
-  // Not a date the host takes either; it says to check the dates.
-  if (!calendar) return value;
-  const start = new Date(2000, 0, 1);
-  // Not `new Date(y, m, d)`, which reads a half-typed year such as 0020 as 1920.
-  start.setFullYear(Number(calendar[1]), Number(calendar[2]) - 1, Number(calendar[3]) + days);
+  const start = calendarStart(value);
+  if (!start) return value;
+  if (days) {
+    start.setDate(start.getDate() + days);
+    start.setHours(0, 0, 0, 0);
+  }
   const instant = start.toISOString();
   // Past year 9999 the text grows a sign and more digits; keep the plain date.
   return instant.length === 24 ? instant : value;
@@ -165,7 +175,7 @@ export function highlight(text: string, query: string): { text: string; match: b
     .split(/\s+/)
     .slice(0, 12)
     .map((term) => ({
-      words: (term.match(WORD) ?? []).map(fold),
+      words: (term.match(WORD) ?? []).map(fold).filter(Boolean),
       prefix: term.endsWith('*'),
     }))
     .filter((term) => term.words.length > 0);
@@ -190,10 +200,18 @@ export function highlight(text: string, query: string): { text: string; match: b
     const first = tokens[i];
     const last = tokens[i + length - 1];
     if (!length || !first || !last) continue;
+    // Another phrase can begin inside the last match and extend past it.
+    if (first.start < at) {
+      const previous = parts.at(-1);
+      if (previous && last.end > at) {
+        previous.text += text.slice(at, last.end);
+        at = last.end;
+      }
+      continue;
+    }
     if (first.start > at) parts.push({ text: text.slice(at, first.start), match: false });
     parts.push({ text: text.slice(first.start, last.end), match: true });
     at = last.end;
-    i += length - 1;
   }
   if (at < text.length) parts.push({ text: text.slice(at), match: false });
   return parts;

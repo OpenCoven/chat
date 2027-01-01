@@ -19,7 +19,7 @@ import { App, familiarRow, Native, outline, sleep, until, walk } from './driver.
 import { startModelFixture } from './fixture.mjs';
 import { covenCli } from './installed-cli.mjs';
 import { runPending } from './rows.mjs';
-import { waitForUpgradeSetup } from './upgrade-setup.mjs';
+import { waitForFileChooser, waitForUpgradeSetup } from './upgrade-setup.mjs';
 
 const [phase, binary, directory, cli] = process.argv.slice(2);
 assert.ok(
@@ -38,6 +38,8 @@ const BASELINE_COVEN = {
   '0.1.11': '0.5.3',
   '0.1.12': '0.5.3',
   '0.1.13': '0.5.3',
+  '0.1.14': '0.5.5',
+  '0.1.15': '0.5.5',
 };
 assert.ok(Object.hasOwn(BASELINE_COVEN, baseline));
 const { qualified } = JSON.parse(
@@ -201,14 +203,7 @@ async function send(i) {
   const xdo = (...args) => execFileSync('xdotool', args, { encoding: 'utf8' }).trim();
   const editor = xdo('getactivewindow');
   await press('button', 'Attach file');
-  const chooser = await until(
-    'active GTK file chooser',
-    () => {
-      const id = xdo('getactivewindow');
-      return id !== editor && /open|select|choose/i.test(xdo('getwindowname', id)) && id;
-    },
-    20000,
-  );
+  const chooser = await waitForFileChooser(xdo, editor);
   // GTK first maps its window and only then makes the location entry available.
   await sleep(800);
   xdo('key', '--clearmodifiers', 'ctrl+l');

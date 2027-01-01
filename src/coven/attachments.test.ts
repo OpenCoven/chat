@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { formatAttachmentSize, MAX_ATTACHMENT_BYTES, readAttachments } from './attachments';
+import {
+  ATTACHMENT_ACCEPT,
+  formatAttachmentSize,
+  MAX_ATTACHMENT_BYTES,
+  readAttachments,
+} from './attachments';
 
 function file(name: string, bytes: Uint8Array) {
   const selected = new File([], name);
@@ -60,4 +65,45 @@ describe('formatAttachmentSize', () => {
     expect(formatAttachmentSize(40_000)).toBe('39 KiB');
     expect(formatAttachmentSize(MAX_ATTACHMENT_BYTES)).toBe('64 KiB');
   });
+});
+
+it('preflights the entire selection before reading any file', async () => {
+  const first = new File(['first'], 'first.txt');
+  let reads = 0;
+  Object.defineProperty(first, 'arrayBuffer', {
+    value: async () => {
+      reads++;
+      return new ArrayBuffer(0);
+    },
+  });
+  for (const invalid of [
+    file('image.png', new Uint8Array()),
+    file('bad:name.txt', new Uint8Array()),
+    file('large.txt', new Uint8Array(MAX_ATTACHMENT_BYTES + 1)),
+  ]) {
+    await expect(readAttachments([first, invalid])).rejects.toThrow(invalid.name);
+    expect(reads).toBe(0);
+  }
+});
+
+it('accepts every picker suffix on drop and refuses names without a matching final extension', async () => {
+  for (const ext of ATTACHMENT_ACCEPT.split(',')) {
+    const name = `file.part${ext.toUpperCase()}`;
+    expect((await readAttachments([file(name, new Uint8Array())]))[0]?.name).toBe(name);
+  }
+  for (const name of ['txt', 'notes.txt.png', 'notes.', 'test.jsx.']) {
+    await expect(readAttachments([file(name, new Uint8Array())])).rejects.toThrow('only UTF-8');
+  }
+});
+
+it('identifies a synchronous read failure without exposing the host error', async () => {
+  const unreadable = new File([], 'offline.md');
+  Object.defineProperty(unreadable, 'arrayBuffer', {
+    value: () => {
+      throw Error('private path');
+    },
+  });
+  await expect(readAttachments([unreadable])).rejects.toThrow(
+    /^offline\.md: the file couldn't be read\..*attach it again\.$/,
+  );
 });

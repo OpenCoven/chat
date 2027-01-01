@@ -17,3 +17,35 @@ test('panels that load after the chat bring no stylesheet with them', async ({ p
       .toBe(true);
   expect(requested.filter((path) => path.endsWith('.css'))).toEqual(atStart);
 });
+
+test('a missing Recall module leaves the draft editable and other panels available', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await installRuntimeFixture(page);
+  // A shared startup module also carries the recall- prefix.
+  const html = await (await page.request.get('/')).text();
+  await page.route(/\/recall-[^/]+\.js$/, (route) => {
+    const path = new URL(route.request().url()).pathname;
+    return html.includes(path) ? route.continue() : route.abort();
+  });
+  await page.goto('/');
+  const composer = page.getByRole('textbox', { name: 'Message Local familiar' });
+  // Recall mounts only for an established session.
+  await composer.fill('Start this chat');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Stop run' })).toBeVisible();
+  await page.evaluate(() => window.__covenFixture.finish?.());
+  await expect(composer).toHaveValue('');
+  await composer.fill('Still composing');
+  await page.getByRole('button', { name: 'Recall', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('This panel couldn’t load');
+  await expect(composer).toHaveValue('Still composing');
+  await composer.fill('Draft after failure');
+  // Nothing in this window can load it again, so the notice says what can.
+  await expect(page.getByRole('alert')).toContainText('copy your draft, then quit Chat');
+  await expect(page.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Handoffs', exact: true }).click();
+  await expect(page.getByText('No handoffs yet')).toBeVisible();
+  await expect(composer).toHaveValue('Draft after failure');
+});

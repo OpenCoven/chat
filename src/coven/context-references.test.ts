@@ -84,3 +84,33 @@ describe('context references', () => {
     expect(insertContextReference('', 0, 0, reference).value).toBe('#{chat} (path: "/work/chat") ');
   });
 });
+
+it('matches canonically equivalent Unicode without rewriting the visible identity or path', () => {
+  const path = '/work/Cafe\u0301';
+  const refs = contextReferences(
+    [
+      {
+        id: 'lune',
+        name: 'Étoile',
+        projectAccess: [{ name: 'work', path, access: 'read' }],
+      },
+    ],
+    'lune',
+  );
+  expect(matchContextReferences(refs, '@E\u0301toile')[0]?.text).toBe('@{Étoile} (id: "lune")');
+  expect(matchContextReferences(refs, '#Café')[0]?.detail).toBe(path);
+  expect(matchContextReferences(refs, '#Cafe')).toEqual([]);
+});
+
+it('keeps a space between a reference and a quotation it is not part of', () => {
+  const reference = contextReferences([{ id: 'lune', name: 'Lune' }], 'lune')[0];
+  if (!reference) throw new Error('missing reference');
+  const lune = '@{Lune} (id: "lune")';
+  expect(insertContextReference('He said "yes"', 13, 13, reference).value).toBe(
+    `He said "yes" ${lune} `,
+  );
+  expect(insertContextReference('"yes" is fine', 0, 0, reference).value).toBe(
+    `${lune} "yes" is fine`,
+  );
+  expect(insertContextReference('ask ""', 5, 5, reference).value).toBe(`ask "${lune}"`);
+});
