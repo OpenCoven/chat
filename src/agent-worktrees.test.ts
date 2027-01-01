@@ -159,6 +159,38 @@ describe('worktree audit', () => {
 });
 
 describe('retirement inventory', () => {
+  test.skipIf(process.platform === 'win32')(
+    'preserves trailing whitespace in the primary path instead of scanning a sibling',
+    () => {
+      const base = mkdtempSync(join(tmpdir(), 'chat-spaces-'));
+      onTestFinished(() => rmSync(base, { recursive: true, force: true }));
+      const root = join(base, 'source \n');
+      execFileSync('git', ['init', '-q', '-b', 'main', root]);
+      const primary = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+        cwd: root,
+        encoding: 'utf8',
+      }).slice(0, -1);
+      const local = join(primary, '.worktrees', 'local');
+      mkdirSync(join(local, '.git'), { recursive: true });
+      mkdirSync(join(base, 'source', '.worktrees', 'other', '.git'), { recursive: true });
+      const inventory = JSON.parse(
+        execFileSync(
+          process.execPath,
+          [
+            join(process.cwd(), 'scripts/agent-worktrees.mjs'),
+            '--offline',
+            '--json',
+            '--inventory',
+          ],
+          { cwd: root, encoding: 'utf8' },
+        ),
+      );
+      expect(inventory.worktrees[0]).toMatchObject({ path: primary, verdict: 'primary' });
+      expect(inventory.unregistered).toEqual([local]);
+    },
+    30000,
+  );
+
   test('protects a primary checkout with a separate Git directory and limits the inventory to its own tree', () => {
     const base = mkdtempSync(join(tmpdir(), 'chat-separated-'));
     onTestFinished(() => rmSync(base, { recursive: true, force: true }));

@@ -134,9 +134,14 @@ function git(cwd, args) {
   });
 }
 
+// Paths can end with spaces or newlines. Remove only Git's record terminator.
+function gitRecord(cwd, args) {
+  return git(cwd, args).replace(/\n$/, '');
+}
+
 function tryGit(cwd, args) {
   try {
-    return git(cwd, args).trim();
+    return gitRecord(cwd, args);
   } catch {
     return null;
   }
@@ -319,7 +324,7 @@ function primaryCheckout(root, common, listed) {
 
 /** Gathers facts for every worktree and classifies each one. */
 function audit({ root = process.cwd(), offline = false, idleDays = 3 } = {}) {
-  const common = git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']).trim();
+  const common = gitRecord(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
   const entries = parseWorktreeList(git(root, ['worktree', 'list', '--porcelain', '-z']));
   const primaryPath = primaryCheckout(root, common, entries[0]?.path);
   if (primaryPath && entries[0]) entries[0].path = primaryPath;
