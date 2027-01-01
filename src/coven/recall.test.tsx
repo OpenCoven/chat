@@ -362,6 +362,51 @@ const shownRows = () =>
 
 const loadMore = () => document.querySelector('.recall-more') as HTMLElement;
 
+it('retries just the failed exchange without losing an independent page retry', async () => {
+  const response = deferred();
+  let refused = true;
+  const open = await showRecall((q) => {
+    if (q.action === 'window') {
+      if (refused) throw Error('Read refused');
+      return response.promise;
+    }
+    if (q.action !== 'search') return undefined;
+    if (q.offset && refused) throw Error('Page refused');
+    return q.offset ? { hits: [], more: false } : { hits: [hit], more: true };
+  });
+  fireEvent.click(loadMore());
+  await settle();
+  const original = button(/Original decision/);
+  fireEvent.click(original);
+  await settle();
+  expect(screen.getByText(/Page refused/)).toBeVisible();
+  expect(within(screen.getByRole('article')).getByRole('alert')).toHaveTextContent('Read refused');
+  refused = false;
+  const retry = button('Retry exchange');
+  retry.focus();
+  fireEvent.click(retry);
+  expect(original).toHaveFocus();
+  expect(screen.queryByText(/Read refused/)).toBeNull();
+  const reads = requests('window');
+  expect(reads).toHaveLength(2);
+  expect(reads[1]).toEqual(reads[0]);
+  expect(requests('search')).toHaveLength(2);
+  expect(requests('step')).toHaveLength(1);
+  response.resolve({
+    first: 1,
+    events: [
+      { type: 'system', subtype: 'init', session_id: 'old' },
+      { type: 'text_delta', text: 'Original decision' },
+    ],
+  });
+  await settle();
+  expect(open).toHaveBeenCalledOnce();
+  fireEvent.click(button('Retry Recall'));
+  await settle();
+  expect(requests('search').map((q) => q.offset)).toEqual([0, 20, 20]);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
 it('tries a failed Load more again', async () => {
   const rows = rowsOf(30);
   let fail = true;
@@ -966,6 +1011,7 @@ it('does not substitute adjacent prose for a tool or a hidden delta', async () =
     await settle();
     expect(open).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toHaveTextContent('cannot be displayed');
+    expect(screen.queryByRole('button', { name: 'Retry exchange' })).toBeNull();
     cleanup();
   }
 });
