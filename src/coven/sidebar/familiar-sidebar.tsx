@@ -159,7 +159,11 @@ export function FamiliarSidebar(props: FamiliarSidebarProps) {
               searching={searching}
               canRefresh={props.canRefresh}
               refreshBlocked={props.refreshBlocked}
-              onClearSearch={() => setQuery('')}
+              onClearSearch={() => {
+                setQuery('');
+                // The button goes with the message, so the reader goes on in the field.
+                props.searchRef.current?.focus();
+              }}
               onRefresh={props.onRefresh}
             />
           }

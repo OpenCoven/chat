@@ -195,6 +195,16 @@ describe('a search', () => {
     expect(rows()).toEqual(['Astra', 'Bram', 'Cass']);
   });
 
+  it('goes on in the field after Clear search, whose button goes away', () => {
+    render(<ChatLayout {...props()} />);
+    type('zzz');
+    const clear = screen.getByRole('button', { name: 'Clear search' });
+    clear.focus();
+    fireEvent.click(clear);
+    expect(search()).toHaveValue('');
+    expect(search()).toHaveFocus();
+  });
+
   it('ends when Enter opens the first match', () => {
     render(<ChatLayout {...props()} />);
     type('cas');
