@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -294,6 +295,19 @@ fi`,
       };
       return { run, root, dir, script, git };
     }
+
+    test('audits real Git registration before accepting an unrelated clone at the same path', () => {
+      const { run, root, dir, git } = setupAudit();
+      renameSync(dir, join(root, 'moved'));
+      git('clone', '--quiet', '--local', '--branch', 'topic', root, dir);
+      utimesSync(join(dir, '.git/index'), 1577836800, 1577836800);
+      const row = run();
+      expect(row).toMatchObject({
+        verdict: 'keep',
+        facts: { dirty: null, unpushed: null, merged: null, idleDays: null },
+      });
+      expect(row.reasons).toContain('checkout identity unverified');
+    }, 30000);
 
     test('audits real Git state independently of inherited checkout and index overrides', () => {
       const { run, root, dir } = setupAudit();

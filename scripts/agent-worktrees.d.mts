@@ -8,6 +8,7 @@ export type WorktreeEntry = {
 
 export type WorktreeFacts = {
   primary: boolean;
+  checkoutVerified?: boolean;
   missing: boolean;
   locked: boolean;
   inUse: boolean | null;

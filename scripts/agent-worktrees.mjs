@@ -66,6 +66,7 @@ export function classifyWorktree(facts, { idleDays = 3 } = {}) {
     if (facts.locked) return { verdict: 'keep', reasons: ['missing but locked'] };
     return { verdict: 'prunable', reasons: ['directory is gone; verify ownership before pruning'] };
   }
+  if (facts.checkoutVerified === false) reasons.push('checkout identity unverified');
   if (facts.inUse === null) reasons.push('process inspection unavailable');
   if (facts.dirty === null) reasons.push('Git status unavailable');
   if (facts.unpushed === null) reasons.push('unpushed count unavailable');
@@ -89,6 +90,7 @@ export function classifyWorktree(facts, { idleDays = 3 } = {}) {
     reasons.push(`active ${facts.idleDays.toFixed(1)} day(s) ago`);
   const landed = facts.merged || facts.prState === 'merged';
   const blocking =
+    facts.checkoutVerified === false ||
     facts.inUse ||
     facts.locked ||
     facts.dirty > 0 ||
@@ -235,7 +237,21 @@ function dirtyPaths(path) {
   return count === 0 && result.stderr ? null : count;
 }
 
-function inspectCheckout(path, head, root, now) {
+function inspectCheckout({ path, head, branch }, common, root, now) {
+  // A moved worktree can leave a stale registration pointing at another clone.
+  // Compare the complete response because checkout paths can contain newlines.
+  const identity = tryGit(path, [
+    'rev-parse',
+    '--path-format=absolute',
+    '--git-common-dir',
+    '--show-toplevel',
+    'HEAD',
+    '--symbolic-full-name',
+    'HEAD',
+  ]);
+  const expected = [common, path, head, branch ? `refs/heads/${branch}` : 'HEAD'].join('\n');
+  if (identity !== expected) return { checkoutVerified: false };
+
   const admin = tryGit(path, ['rev-parse', '--path-format=absolute', '--git-dir']);
   const committed = Date.parse(tryGit(path, ['log', '-1', '--format=%cI']) ?? '');
   let idleDays = null;
@@ -254,6 +270,7 @@ function inspectCheckout(path, head, root, now) {
     { cwd: root, env: READ_ONLY_GIT, stdio: 'ignore' },
   ).status;
   return {
+    checkoutVerified: true,
     idleDays,
     artifacts: hasArtifacts(path),
     dirty: dirtyPaths(path),
@@ -314,7 +331,7 @@ function audit({ root = process.cwd(), offline = false, idleDays = 3 } = {}) {
       if (!primary && !missing && !worktree.prunable) {
         const branch = worktree.branch;
         const info = branch ? live(branch) : { protected: false, dependents: [], open: false };
-        Object.assign(facts, inspectCheckout(worktree.path, worktree.head, root, now), info);
+        Object.assign(facts, inspectCheckout(worktree, common, root, now), info);
         facts.prState = prStateFor(offline ? '' : repo, branch, worktree.head, info.open);
       }
       return { ...worktree, facts, ...classifyWorktree(facts, { idleDays }) };
