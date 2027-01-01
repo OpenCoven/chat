@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ChatLayout, type ChatLayoutProps, PEEK_DELAY_MS } from '../chat-layout';
+import { ChatLayout, type ChatLayoutProps } from '../chat-layout';
 import { PREFERENCES_KEY, readPreferences } from '../preferences';
+import { PEEK_DELAY_MS } from './use-reveal';
 
 /** The familiar sidebar as the window mounts it: inside the real layout (#1238). */
 

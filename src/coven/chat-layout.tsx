@@ -109,6 +109,7 @@ import { isApplePlatform, SettingsDialog, type SettingsSection } from './setting
 import { SetupStep } from './setup-step';
 import { buildRoster, matchesFamiliar } from './sidebar/roster';
 import { useCurrentInView, useScrollEdges } from './sidebar/scroll-edges';
+import { useReveal } from './sidebar/use-reveal';
 import { UpdatesPanel, useUpdateOffered } from './updates-panel';
 import { useNow } from './use-now';
 import { useViewportTier } from './viewport';
@@ -383,11 +384,6 @@ export const UNBUDGETED_TEXT = 'None: this chat started before Coven 0.5.1';
 export const RUNNING_PLACEHOLDER = 'Replying… (send when the reply ends · esc to stop)';
 /** The avatar rail's width with names revealed; chat-app.css's --coven-reveal-w. */
 const REVEAL_WIDTH = 272;
-/** How long a mouse rests on the folded list before its names reveal. */
-export const PEEK_DELAY_MS = 120;
-/** How far the pointer must move from a press before resting re-reveals the list. */
-export const PEEK_MOVE_PX = 6;
-
 const DRAFT_WAITS_NOTE = 'Your message stays here. You can send it when the reply ends.';
 
 /**
@@ -1187,30 +1183,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   // one errand; everywhere else the pin, which the reader keeps.
   const [drawerOpen, setDrawerOpen] = useState(false);
   const sidebar = tier === 'compact' ? drawerOpen : preferences.sidebarPinned;
-  // Off the compact tier a mouse resting on the folded list reveals its names
-  // after a short pause. Touch has no hover, and a tap must never leave the
-  // list open over the chat, so only a mouse pointer peeks.
-  const [peek, setPeek] = useState(false);
-  const peekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(peekTimer.current), []);
-  // Where the last press landed. A choice folds the list under a pointer that
-  // hasn't moved, and browsers send a pointermove at the same spot whenever
-  // the layout under it changes: only a real move away re-arms the reveal.
-  const pressPoint = useRef<{ x: number; y: number } | null>(null);
-  // Escape folded it under a resting pointer: it stays so until the pointer leaves.
-  const dismissed = useRef(false);
-  function armPeek() {
-    clearTimeout(peekTimer.current);
-    peekTimer.current = setTimeout(() => {
-      peekTimer.current = undefined;
-      setPeek(true);
-    }, PEEK_DELAY_MS);
-  }
-  function endPeek() {
-    clearTimeout(peekTimer.current);
-    peekTimer.current = undefined;
-    setPeek(false);
-  }
+  const reveal = useReveal(tier !== 'compact');
   const [inspector, setInspector] = useState(() => tier === 'wide');
   // Narrowing folds rails away; widening never forces them back open. They fold in
   // the same render as the new tier: one render later, the open inspector would be
@@ -1431,7 +1404,7 @@ export function ChatLayout(props: ChatLayoutProps) {
     if (drawers) setDrawerOpen(false);
     // A choice is made: the revealed list folds, as an overlay drawer closes,
     // so it no longer covers the conversation the pointer heads for next.
-    endPeek();
+    reveal.fold();
   }
   const familiar = props.familiars.find((item) => item.id === props.familiarId);
   const session = props.sessions.find((item) => item.id === props.sessionId);
@@ -1879,7 +1852,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   // Escape closes what's open before it touches the run: a drawer takes it first,
   // then the find bar, wherever focus is. Only then does it stop a run, and only
   // this chat's: a run in another chat stays with its own Stop control.
-  const revealed = !drawers && !sidebar && peek;
+  // Only a list laid over the chat is in the way; a pinned one is beside it.
+  const revealed = reveal.revealed && !sidebar;
   useWindowEscape(findOpen && !scrim && !revealed, closeFind);
   function stopRun() {
     // The Stop control goes away with the run, so its focus goes to the field at once.
@@ -1899,10 +1873,7 @@ export function ChatLayout(props: ChatLayoutProps) {
     stopRun,
   );
   // A list that hover laid over the chat can be put away without moving the mouse.
-  useWindowEscape(revealed && !scrim, () => {
-    dismissed.current = true;
-    endPeek();
-  });
+  useWindowEscape(revealed && !scrim, reveal.dismiss);
   function stepFind(direction: 1 | -1) {
     if (!matches.length) return;
     setFindAt(
@@ -2123,44 +2094,9 @@ export function ChatLayout(props: ChatLayoutProps) {
           aria-label="Familiars sidebar"
           aria-hidden={(drawers && !sidebar) || undefined}
           inert={drawers && !sidebar}
-          data-peek={(!drawers && peek) || undefined}
+          data-peek={reveal.revealed || undefined}
           data-filtered={Boolean(query.trim()) || undefined}
-          onPointerEnter={(event) => {
-            // A held button is a drag that began elsewhere, such as selecting
-            // text in the chat: the list stays out of its way.
-            if (drawers || event.pointerType !== 'mouse' || event.buttons) return;
-            armPeek();
-          }}
-          onPointerMove={(event) => {
-            // After a choice folds it, resting on the avatars again reveals it.
-            if (drawers || event.pointerType !== 'mouse' || peek || peekTimer.current) return;
-            if (event.buttons || dismissed.current) return;
-            const press = pressPoint.current;
-            if (
-              press &&
-              Math.hypot(event.clientX - press.x, event.clientY - press.y) < PEEK_MOVE_PX
-            ) {
-              return;
-            }
-            pressPoint.current = null;
-            armPeek();
-          }}
-          onPointerDown={(event) => {
-            // A press inside the list holds it open at once. Otherwise a click
-            // into a list that keyboard focus revealed would move focus off it,
-            // fold it before the release, and land on the chat beneath.
-            if (drawers || event.pointerType !== 'mouse') return;
-            clearTimeout(peekTimer.current);
-            peekTimer.current = undefined;
-            pressPoint.current = { x: event.clientX, y: event.clientY };
-            dismissed.current = false;
-            setPeek(true);
-          }}
-          onPointerLeave={() => {
-            pressPoint.current = null;
-            dismissed.current = false;
-            endPeek();
-          }}
+          {...reveal.handlers}
         >
           <div className="fr-sidebar-inner">
             <div className="coven-sidebar-heading">

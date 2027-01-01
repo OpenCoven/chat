@@ -13,8 +13,6 @@ import {
   liveRowText,
   missionsEmptyText,
   overviewEmptyText,
-  PEEK_DELAY_MS,
-  PEEK_MOVE_PX,
   PROMPT_LIMIT_BYTES,
   pathEnd,
   RUNNING_PLACEHOLDER,
@@ -26,6 +24,7 @@ import {
 import type { ChatMessage } from './events';
 import * as recency from './relative-time';
 import type { RfbClass } from './screen-viewer';
+import { PEEK_DELAY_MS, PEEK_MOVE_PX } from './sidebar/use-reveal';
 
 /** Opens Settings from the thread header and moves to a section. */
 function openSettingsAt(section: string) {
