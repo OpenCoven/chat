@@ -95,7 +95,10 @@ describe('UpdatesPanel', () => {
     expect(screen.getByRole('button', { name: 'Updating…' })).toBeDisabled();
     await act(async () => fail());
     expect(screen.getByText('The update failed')).toBeVisible();
-    expect(screen.getByText(/Download failed/)).toHaveTextContent(/Restart to update/);
+    expect(screen.getByText('Download failed.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Check again' })).toHaveAccessibleDescription(
+      /Download failed.*Restart to update/,
+    );
     expect(screen.queryByText(/timeout/)).toBeNull();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Check again' }));

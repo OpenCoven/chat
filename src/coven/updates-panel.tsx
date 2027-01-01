@@ -52,10 +52,7 @@ function copyFor(state: UpdateState, runActive: boolean): Copy {
     case 'failed':
       return {
         label: state.retry === 'install' ? 'The update failed' : "Couldn't check for updates",
-        hint:
-          state.retry === 'install'
-            ? `${state.message} Check again, then choose Restart to update if the update is still available.`
-            : state.message,
+        hint: state.message,
         action: state.retry === 'install' ? 'Check again' : 'Try again',
       };
   }
@@ -77,9 +74,12 @@ export function UpdatesPanel({
     <div className="coven-settings-row" aria-live="polite">
       <div className="fr-row-copy">
         <p className="coven-settings-row-label">{copy.label}</p>
-        <p id={hintId} className="coven-settings-row-hint">
-          {copy.hint}
-        </p>
+        <div id={hintId} className="coven-settings-row-hint">
+          <p>{copy.hint}</p>
+          {state.kind === 'failed' && state.retry === 'install' ? (
+            <p>Check again, then choose Restart to update if the update is still available.</p>
+          ) : null}
+        </div>
       </div>
       <div className="coven-updates-actions">
         {state.kind === 'failed' ? (
