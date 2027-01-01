@@ -493,6 +493,8 @@ export function ChatApp({
         // Stop now so a late rejection cannot replace this outcome.
         if (phoneRunRef.current?.runId === value.runId) {
           phoneRunRef.current = value;
+          setPhoneRun(value);
+          setCancelling(false);
           clearStopFailure(value.runId);
         }
         const unfinished = value.outcome === 'turn_budget_exhausted';
@@ -1702,7 +1704,7 @@ export function ChatApp({
       {...(lastRuns[navigation.familiarId] ? { lastRun: lastRuns[navigation.familiarId] } : {})}
       finished={finished}
       loading={loading}
-      reconciling={reconciling && !phoneRun}
+      reconciling={phoneRun ? phoneRun.status !== 'running' : reconciling}
       cancelling={cancelling}
       error={error || unavailableError || runOutputs[draftKey(navigation)]?.error || ''}
       // Only the run's own report of a Stop, never another error that happens to follow one.

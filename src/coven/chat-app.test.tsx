@@ -2651,6 +2651,32 @@ describe('phone run synchronization', () => {
     },
   );
 
+  it('shows Checking instead of a second Stop while a finished phone run reloads', async () => {
+    localStorage.clear();
+    const api = runtime();
+    let receive!: (value: import('../lib/companion-runs').CompanionRunEvent) => void;
+    const observe = vi.fn(async (callback: typeof receive) => {
+      receive = callback;
+      return () => {};
+    });
+    await act(async () => {
+      render(<ChatApp runtime={api} observePhoneRuns={observe} />);
+    });
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    const saved = deferred<CovenSessionRead>();
+    vi.mocked(api.readSession).mockReturnValueOnce(saved.promise);
+    const run = { runId: 'active-phone', familiarId: 'f' };
+    await act(async () => receive({ ...run, status: 'running' }));
+    expect(screen.getByTestId('checking')).toHaveTextContent('false');
+    await act(async () => receive({ ...run, status: 'completed' }));
+    expect(screen.getByTestId('checking')).toHaveTextContent('true');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    await act(async () => saved.resolve({ session: first, events: [] }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+    expect(screen.getByTestId('checking')).toHaveTextContent('false');
+    expect(api.cancel).not.toHaveBeenCalled();
+  });
+
   it('shows phone output, stops the shared run, and reloads saved history on completion', async () => {
     localStorage.clear();
     const api = runtime();
