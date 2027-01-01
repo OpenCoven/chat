@@ -182,23 +182,38 @@ function pages(repo, path, valid) {
   }
 }
 
+function validTip(sha) {
+  return typeof sha === 'string' && /^[a-f0-9]{40}$/.test(sha);
+}
+
+function validName(name) {
+  return typeof name === 'string' && name.length > 0;
+}
+
+function validMergeTime(value) {
+  if (value === null) return true;
+  if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) return false;
+  // Date.parse also accepts dates like February 31 by carrying into March.
+  return new Date(value).toISOString().replace('.000Z', 'Z') === value;
+}
+
 function liveBranches(repo) {
   const pulls = pages(
     repo,
     'pulls?state=open&per_page=100',
-    (p) => p.head.ref && p.base.ref && Number.isInteger(p.number),
+    (p) => validName(p.head.ref) && validName(p.base.ref) && Number.isInteger(p.number),
   );
   const branches = pages(
     repo,
     'branches?per_page=100',
-    (b) => b.name && typeof b.protected === 'boolean',
+    (b) => validName(b.name) && typeof b.protected === 'boolean',
   );
   return (branch, detachedHead) => {
     if (!branch) {
       // Detached checkouts have no branch protections or dependent bases.
       // Only a complete tip list can exclude an open PR at this commit.
       const active = pulls?.some((p) => p.head.sha === detachedHead);
-      const complete = pulls?.every((p) => /^[a-f0-9]{40}$/.test(p.head.sha));
+      const complete = pulls?.every((p) => validTip(p.head.sha));
       return { protected: false, dependents: [], open: active || (complete ? false : null) };
     }
     return {
@@ -221,15 +236,10 @@ function prStateFor(repo, branch, head, open) {
     `pulls?head=${filter}&state=closed&per_page=100`,
     (p) =>
       p.state === 'closed' &&
-      typeof p.head.ref === 'string' &&
-      p.head.ref.length > 0 &&
-      /^[a-f0-9]{40}$/.test(p.head.sha) &&
-      typeof p.base.ref === 'string' &&
-      p.base.ref.length > 0 &&
-      (p.merged_at === null ||
-        (typeof p.merged_at === 'string' &&
-          /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(p.merged_at) &&
-          Number.isFinite(Date.parse(p.merged_at)))),
+      validName(p.head.ref) &&
+      validTip(p.head.sha) &&
+      validName(p.base.ref) &&
+      validMergeTime(p.merged_at),
   );
   if (!closed) return 'unknown';
   // The same tip can have both a closed attempt and a later merge.

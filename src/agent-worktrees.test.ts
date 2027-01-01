@@ -388,13 +388,14 @@ fi`,
       const { run, git, dir } = setupAudit();
       git('-C', dir, 'switch', '--quiet', '--detach');
       const sha = git('rev-parse', 'HEAD');
-      const open = (tip?: string) => ({
+      const open = (tip?: unknown) => ({
         OPEN: JSON.stringify([
           [{ number: 1, head: { ref: 'other', sha: tip }, base: { ref: 'main' } }],
         ]),
       });
       expect(run(open(sha))).toMatchObject({ verdict: 'keep', facts: { prState: 'open' } });
       expect(run(open('a'.repeat(40))).verdict).toBe('removable');
+      expect(run(open([sha])).facts.prState).toBe('unknown');
       expect(run(open())).toMatchObject({ verdict: 'check', facts: { prState: 'unknown' } });
       expect(run({ FAIL: 'gh' }).verdict).toBe('check');
       expect(run({}, '--offline').verdict).toBe('check');
@@ -414,6 +415,9 @@ fi`,
         verdict: 'check',
         facts: { prState: 'unknown' },
       });
+      expect(history([{ ...row, merged_at: '2020-02-31T00:00:00Z' }]).facts.prState).toBe(
+        'unknown',
+      );
       expect(history([row], [merged]).facts.prState).toBe('merged');
       expect(history([merged], [row]).facts.prState).toBe('merged');
       expect(history([{ ...merged, base: { ref: 'other' } }]).facts.prState).toBe('none');
