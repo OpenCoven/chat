@@ -2662,6 +2662,26 @@ describe('last run, engine output and the refresh control', () => {
     familiarId: 'a',
   });
 
+  it.each([
+    ['reply', 'iPhone run replied'],
+    ['error', 'iPhone run failed'],
+    ['stopped', 'iPhone run stopped'],
+    ['unfinished', 'iPhone work unfinished'],
+  ] as const)(
+    'announces the phone outcome %s without the previous desktop time',
+    (outcome, text) => {
+      const { rerender } = render(
+        <ChatLayout {...base()} busy lastRun={{ ms: 75000, outcome: 'reply' }} />,
+      );
+      rerender(<ChatLayout {...base()} lastRun={{ ms: null, outcome }} />);
+      expect(screen.getByLabelText('Run announcements')).toHaveTextContent(`Astra: ${text}`);
+      fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
+      const activity = screen.getByRole('region', { name: 'Activity' });
+      expect(activity).toHaveTextContent(`Last run${text}`);
+      expect(activity).not.toHaveTextContent('1m 15s');
+    },
+  );
+
   it('accounts for the most recent run by outcome and duration', () => {
     expect(lastRunText({ ms: 75_000, outcome: 'reply' })).toBe('Replied in 1m 15s');
     expect(lastRunText({ ms: 12_000, outcome: 'error' })).toBe('Failed after 12s');

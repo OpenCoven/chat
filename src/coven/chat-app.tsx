@@ -23,7 +23,7 @@ import {
   MAX_ATTACHMENTS,
   readAttachments,
 } from './attachments';
-import { ChatLayout } from './chat-layout';
+import { ChatLayout, type LastRun } from './chat-layout';
 import { createLiveFrames, type LiveFrame, projectEvents, type ResearchAction } from './events';
 import { orderEmblem } from './order-emblem';
 import {
@@ -44,7 +44,6 @@ const MAX_HISTORY_DEPTH = 4;
 /** An open request can be answered on the phone, or expire, while this window watches. */
 const APPROVAL_POLL_MS = 5000;
 type Navigation = { familiarId: string; sessionId: string; drafts: Record<string, string> };
-type LastRun = { ms: number; outcome: 'reply' | 'error' | 'stopped' | 'unfinished' };
 type Notice = string | { history: string } | { stop: string; runId: string };
 function clearHistoryError(current: Notice) {
   return typeof current !== 'string' && 'history' in current ? '' : current;
@@ -497,18 +496,21 @@ export function ChatApp({
           setCancelling(false);
           clearStopFailure(value.runId);
         }
-        const unfinished = value.outcome === 'turn_budget_exhausted';
-        if (value.status === 'failed' && !unfinished)
-          setError(value.error || 'The iPhone run failed.');
-        if (navigationRef.current.familiarId !== value.familiarId && value.status !== 'stopped')
-          setFinished((old) => ({
-            ...old,
-            [value.familiarId]: unfinished
-              ? 'unfinished'
-              : value.status === 'failed'
-                ? 'error'
-                : 'reply',
-          }));
+        const outcome =
+          value.outcome === 'turn_budget_exhausted'
+            ? 'unfinished'
+            : value.status === 'failed'
+              ? 'error'
+              : value.status === 'stopped'
+                ? 'stopped'
+                : 'reply';
+        setLastRuns((previous) => ({
+          ...previous,
+          [value.familiarId]: { ms: null, outcome },
+        }));
+        if (outcome === 'error') setError(value.error || 'The iPhone run failed.');
+        if (navigationRef.current.familiarId !== value.familiarId && outcome !== 'stopped')
+          setFinished((old) => ({ ...old, [value.familiarId]: outcome }));
       }
       if (value.status === 'running') {
         if (phoneRunRef.current?.runId !== value.runId) {

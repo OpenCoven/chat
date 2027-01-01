@@ -88,7 +88,11 @@ function MockLayout(props: ChatLayoutProps) {
         </button>
       )}
       <output data-testid="last-run-ms">
-        {props.lastRun && props.lastRun.ms > 2_000 ? 'slow' : 'quick'}
+        {props.lastRun?.ms === null
+          ? 'unknown'
+          : props.lastRun && props.lastRun.ms > 2_000
+            ? 'slow'
+            : 'quick'}
       </output>
       <output data-testid="connected">{String(props.connected)}</output>
       <output data-testid="ready">{String(props.ready)}</output>
@@ -2676,6 +2680,41 @@ describe('phone run synchronization', () => {
     expect(screen.getByTestId('checking')).toHaveTextContent('false');
     expect(api.cancel).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['completed', undefined, 'reply'],
+    ['failed', undefined, 'error'],
+    ['failed', 'turn_budget_exhausted', 'unfinished'],
+    ['stopped', undefined, 'stopped'],
+  ] as const)(
+    'replaces desktop timing with the phone result %s / %s',
+    async (status, outcome, expected) => {
+      localStorage.clear();
+      const api = runtime();
+      let receive!: (event: import('../lib/companion-runs').CompanionRunEvent) => void;
+      const observe = vi.fn(async (callback: typeof receive) => {
+        receive = callback;
+        return () => {};
+      });
+      await act(async () => {
+        render(<ChatApp runtime={api} observePhoneRuns={observe} />);
+      });
+      await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+      draft('first');
+      click('Send');
+      await waitFor(() => expect(screen.getByTestId('last-run')).toHaveTextContent('reply'));
+      const run = { runId: 'phone', familiarId: 'f' };
+      await act(async () => receive({ ...run, status: 'running' }));
+      await act(async () => receive({ ...run, status, ...(outcome ? { outcome } : {}) }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+      expect(screen.getByTestId('last-run')).toHaveTextContent(expected);
+      expect(screen.getByTestId('last-run-ms')).toHaveTextContent('unknown');
+      draft('next');
+      click('Send');
+      await waitFor(() => expect(screen.getByTestId('last-run')).toHaveTextContent('reply'));
+      expect(screen.getByTestId('last-run-ms')).toHaveTextContent(/quick|slow/);
+    },
+  );
 
   it('shows phone output, stops the shared run, and reloads saved history on completion', async () => {
     localStorage.clear();

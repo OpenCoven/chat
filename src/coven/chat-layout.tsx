@@ -127,6 +127,12 @@ const LateHandoffPanel = latePanel(() => import('./handoff-panel').then((m) => m
 const LATE_PANELS = [LateRecall, LateMissionPanel, LateHandoffPanel];
 const LATE_PANELS_DELAY_MS = 1_000;
 
+// Companion events can start mid-run and carry no elapsed time.
+export type LastRun = Readonly<{
+  ms: number | null;
+  outcome: 'reply' | 'error' | 'stopped' | 'unfinished';
+}>;
+
 export type ChatLayoutProps = Readonly<{
   familiars: readonly {
     id: string;
@@ -194,7 +200,7 @@ export type ChatLayoutProps = Readonly<{
   /** When the active run started (epoch ms); the status shows how long it has run. */
   runStartedAt?: number;
   /** How the shown familiar's most recent run in this window ended, and how long it took. */
-  lastRun?: Readonly<{ ms: number; outcome: 'reply' | 'error' | 'stopped' | 'unfinished' }>;
+  lastRun?: LastRun;
   /**
    * Familiars whose run ended while another was shown, by outcome, until they
    * are opened again. Their rows say so.
@@ -472,9 +478,15 @@ export function accessSummary(
 }
 
 /** The Activity tab's account of the most recent run: how it ended, and how long it took. */
-export function lastRunText(
-  run: Readonly<{ ms: number; outcome: 'reply' | 'error' | 'stopped' | 'unfinished' }>,
-) {
+export function lastRunText(run: LastRun) {
+  if (run.ms === null) {
+    return {
+      reply: 'iPhone run replied',
+      error: 'iPhone run failed',
+      stopped: 'iPhone run stopped',
+      unfinished: 'iPhone work unfinished',
+    }[run.outcome];
+  }
   const took = formatElapsed(run.ms);
   if (run.outcome === 'reply') return `Replied in ${took}`;
   if (run.outcome === 'error') return `Failed after ${took}`;
