@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -365,3 +366,22 @@ test('Windows checkouts compare cleanly and preserve CRLF when regenerating pins
     assert.equal(readFileSync(path, 'utf8'), expected);
   }
 });
+
+test(
+  'a linked installer cannot redirect a refresh into another checkout',
+  { skip: process.platform === 'win32' },
+  (t) => {
+    const root = checkout(t);
+    const path = join(root, 'src-tauri/src/coven_install.rs');
+    const other = join(checkout(t), 'src-tauri/src/coven_install.rs');
+    const stale = readFileSync(other, 'utf8').replace(policy.recommended, '0.0.0');
+    writeFileSync(other, stale);
+    rmSync(path);
+    symlinkSync(other, path);
+    const result = refresh(root);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /regular file/);
+    assert.equal(readFileSync(other, 'utf8'), stale);
+    assert.equal(readFileSync(path, 'utf8'), stale);
+  },
+);

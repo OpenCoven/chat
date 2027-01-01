@@ -68,6 +68,7 @@ function planPins(m, write) {
     ['cli', 'src-tauri/src/coven_install.rs', 'COVEN_VERSION', m.recommended],
     ['engine', 'src-tauri/src/setup.rs', 'ENGINE_VERSION', m.engine.chatMinimum],
   ]) {
+    if (write) assert.ok(lstatSync(local(path)).isFile(), `Expected a regular file: ${path}`);
     const source = read(path);
     const declaration = new RegExp(
       `^(pub\\(crate\\) )?const ${constant}: &str = "[^"\\r\\n]+";`,
@@ -101,7 +102,7 @@ function planPins(m, write) {
         rest.replace(pattern, pin.replaceAll('\n', source.includes('\r\n') ? '\r\n' : '\n'));
     }
     if (write) {
-      if (next !== source) changes.push({ path, next, source });
+      changes.push({ path, next, source });
     } else
       assert.ok(
         source === next,
@@ -118,7 +119,11 @@ export function syncPins(m, write = false) {
 // Both installers share a directory, so each rename stays on one filesystem.
 // This recovers ordinary I/O errors. A process kill between renames can still
 // leave a mixed pair, with the originals in the staging directory.
-function replacePins(changes) {
+function replacePins(plan) {
+  const changes = plan.filter(({ source, next }) => source !== next);
+  for (const { path, source } of plan) {
+    assert.ok(read(path) === source, `Changed during refresh: ${path}`);
+  }
   if (!changes.length) return;
   const directory = mkdtempSync(local('src-tauri/src/.pin-refresh-'));
   const installed = [];
@@ -126,12 +131,14 @@ function replacePins(changes) {
   try {
     const staged = changes.map(({ path, source, next }) => {
       const destination = local(path);
-      const mode = lstatSync(destination).mode & 0o777;
+      const stat = lstatSync(destination);
+      assert.ok(stat.isFile(), `Expected a regular file: ${path}`);
+      const mode = stat.mode & 0o777;
       const backup = join(directory, basename(path));
       const candidate = `${backup}.next`;
       writeFileSync(backup, source, { mode });
       writeFileSync(candidate, next, { mode });
-      return { destination, candidate, backup, source };
+      return { destination, candidate, backup, source, next };
     });
     for (const row of staged) {
       assert.equal(
@@ -144,7 +151,13 @@ function replacePins(changes) {
     }
   } catch (error) {
     try {
-      for (const row of installed.reverse()) renameSync(row.backup, row.destination);
+      for (const row of installed.reverse()) {
+        assert.ok(
+          readFileSync(row.destination, 'utf8') === row.next,
+          `Edited during rollback: ${row.destination}`,
+        );
+        renameSync(row.backup, row.destination);
+      }
     } catch (rollback) {
       retain = true;
       throw new AggregateError([error, rollback], `Restore installer backups from ${directory}`);
