@@ -401,6 +401,21 @@ test('a drawer opens at the top, where news is, or as far down as the chosen fam
   expect(await top()).toBeGreaterThan(0);
 });
 
+test('one Escape from the list reaches the message box past an open details drawer', async ({
+  page,
+}) => {
+  await open(page, { width: 1000, height: 780 });
+  await page.getByRole('button', { name: 'Show inspector' }).click();
+  const details = page.locator('.fr-inspector');
+  await expect(details).not.toHaveAttribute('aria-hidden', 'true');
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(page.getByRole('searchbox', { name: 'Search familiars' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(details).toHaveAttribute('aria-hidden', 'true');
+  await expect(page.getByRole('textbox', { name: /^Message / })).toBeFocused();
+  await expect.poll(() => listAt(page, 200, 300)).toBe(false);
+});
+
 test('a drawer closed by clicking beside it hands focus to its tab', async ({ page }) => {
   await open(page, { width: 480, height: 520 });
   const tab = page.getByRole('button', { name: 'Show familiars', exact: true });

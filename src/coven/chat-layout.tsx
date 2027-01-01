@@ -1259,6 +1259,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   /** Back to the chat from a list over it. Letting go of focus is what folds the list. */
   function leaveSidebar() {
     reveal.dismiss();
+    // Open details cover the chat, which can't take focus until they close.
+    if (scrim) flushSync(closeDrawers);
     if (composerDisabled) activeControl()?.blur();
     else composerRef.current?.focus();
   }
