@@ -13,35 +13,50 @@ export function useUpdateOffered(store: UpdateStore = defaultUpdateStore): boole
   return useSyncExternalStore(store.subscribe, offered, offered);
 }
 
-type Copy = Readonly<{ label: string; hint: string }>;
+type Copy = Readonly<{ label: string; hint: string; action: string }>;
 
 function copyFor(state: UpdateState, runActive: boolean): Copy {
   switch (state.kind) {
     case 'idle':
       return {
         label: 'Look for a new version',
+        action: 'Check for updates',
         hint: 'Chat checks for a new version when it opens.',
       };
     case 'checking':
-      return { label: 'Checking for updates…', hint: 'Asking for the newest release.' };
+      return {
+        label: 'Checking for updates…',
+        action: 'Checking…',
+        hint: 'Asking for the newest release.',
+      };
     case 'current':
-      return { label: 'Up to date', hint: `You have the newest version, ${state.version}.` };
+      return {
+        label: 'Up to date',
+        action: 'Check again',
+        hint: `You have the newest version, ${state.version}.`,
+      };
     case 'available':
       return {
         label: `Version ${state.version} is available`,
+        action: 'Restart to update',
         hint: runActive
           ? 'Finish or stop the current reply first. Restarting would end it.'
           : `You have ${state.currentVersion}. Chat downloads ${state.version}, checks its signature, and restarts.`,
       };
     case 'installing':
       return {
-        label: 'Updating…',
+        label: 'Installing the update',
+        action: 'Updating…',
         hint: `Downloading and checking version ${state.version}. Chat restarts when it's done.`,
       };
     case 'failed':
       return {
         label: state.retry === 'install' ? 'The update failed' : "Couldn't check for updates",
-        hint: state.message,
+        hint:
+          state.retry === 'install'
+            ? `${state.message} Check again, then choose Restart to update if the update is still available.`
+            : state.message,
+        action: state.retry === 'install' ? 'Check again' : 'Try again',
       };
   }
 }
@@ -77,15 +92,16 @@ export function UpdatesPanel({
             disabled={runActive}
             onClick={() => void store.install()}
           >
-            Restart to update
+            {copy.action}
           </FamButton>
         ) : (
-          <FamButton busy={busy} disabled={busy} onClick={() => void store.check()}>
-            {state.kind === 'failed'
-              ? 'Try again'
-              : state.kind === 'current'
-                ? 'Check again'
-                : 'Check for updates'}
+          <FamButton
+            busy={busy}
+            aria-describedby={hintId}
+            disabled={busy}
+            onClick={() => void store.check()}
+          >
+            {copy.action}
           </FamButton>
         )}
       </div>
