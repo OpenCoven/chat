@@ -376,6 +376,9 @@ describe('revealing the folded list', () => {
     fireEvent.keyDown(search, { key: 'Escape' });
     expect(search).toHaveValue('');
     expect(search).toHaveFocus();
+    // Still held down, it is the same press.
+    fireEvent.keyDown(search, { key: 'Escape', repeat: true });
+    expect(search).toHaveFocus();
     fireEvent.keyDown(search, { key: 'Escape' });
     expect(screen.getByRole('textbox', { name: 'Message Astra' })).toHaveFocus();
   });
