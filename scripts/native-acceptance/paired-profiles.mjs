@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { arch, loadavg, release } from 'node:os';
@@ -21,7 +21,17 @@ function observerDigest() {
 }
 
 function cleanRevision(cwd) {
-  assert(!query(cwd, 'git', 'status', '--porcelain'), 'Build checkout must be clean');
+  // Git can omit unreadable directories with only a warning and a zero exit.
+  const result = spawnSync(
+    'git',
+    ['status', '--porcelain', '-z', '--untracked-files=normal', '--ignore-submodules=none'],
+    { cwd, encoding: 'utf8', env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } },
+  );
+  assert(
+    !result.error && result.status === 0 && !result.stderr,
+    'Cannot confirm build checkout status',
+  );
+  assert(!result.stdout, 'Build checkout must be clean');
   return query(cwd, 'git', 'rev-parse', 'HEAD');
 }
 

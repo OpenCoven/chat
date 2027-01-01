@@ -120,3 +120,20 @@ fi`,
   await assert.rejects(run(), /Build checkout revision changed/);
   assert.equal(existsSync(join(target, '1')), false);
 });
+
+test('detects untracked source hidden by Git status preferences', posix, async (t) => {
+  const { run, roots, shim } = fixture(t);
+  shim('git', 'PATH="${PATH#*:}" exec git -c status.showUntrackedFiles=no "$@"');
+  writeFileSync(join(roots[1], 'hidden.ts'), 'draft');
+  await assert.rejects(run(), /Build checkout must be clean/);
+});
+
+test('stops when Git reports partial status with a successful exit', posix, async (t) => {
+  const { run, shim } = fixture(t);
+  shim(
+    'git',
+    `if [ "$1" = status ]; then echo "warning: unreadable directory" >&2; fi
+PATH="\${PATH#*:}" exec git "$@"`,
+  );
+  await assert.rejects(run(), /Cannot confirm build checkout status/);
+});
