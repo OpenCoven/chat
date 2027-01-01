@@ -360,4 +360,19 @@ describe('coven-scratch-homes', () => {
     const bytes = Buffer.byteLength(result.stdout.trim());
     expect(result.stderr).toContain(`COVEN_HOME is ${bytes} bytes long`);
   });
+
+  test.skipIf(process.platform !== 'darwin')(
+    'keeps the Core Foundation home inside the disposable macOS home',
+    () => {
+      const result = run(
+        'console.log(JSON.stringify([process.env.HOME,process.env.CFFIXED_USER_HOME]))',
+        [],
+        { CFFIXED_USER_HOME: realHome },
+      );
+      expect(result.status).toBe(0);
+      const [home, coreFoundation] = JSON.parse(result.stdout);
+      expect(home).not.toBe(realHome);
+      expect(coreFoundation).toBe(home);
+    },
+  );
 });

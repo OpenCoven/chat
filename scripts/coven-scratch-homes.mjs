@@ -194,7 +194,10 @@ if (homeBytes > socketPathBudget) {
 }
 
 const [command, ...commandArgs] = args;
-const result = await runCommand(command, commandArgs, { ...process.env, ...scratch, ...xdg });
+const env = { ...process.env, ...scratch, ...xdg };
+// WebKit uses the Core Foundation home on macOS even when HOME is set.
+if (process.platform === 'darwin') env.CFFIXED_USER_HOME = scratch.HOME;
+const result = await runCommand(command, commandArgs, env);
 
 const after = snapshotEngine(realHome);
 const changed =
