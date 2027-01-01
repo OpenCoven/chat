@@ -318,6 +318,21 @@ describe('revealing the folded list', () => {
     expect(sidebar()).toHaveAttribute('data-peek', 'true');
   });
 
+  it('takes the pointer on the avatars, not one the keyboard opened the list over', () => {
+    render(<ChatLayout {...props()} />);
+    fireEvent.pointerEnter(sidebar(), { ...mouse, clientX: 150 });
+    fireEvent.pointerMove(sidebar(), { ...mouse, clientX: 160 });
+    rest();
+    expect(sidebar()).not.toHaveAttribute('data-peek');
+    fireEvent.pointerMove(sidebar(), { ...mouse, clientX: 30 });
+    rest();
+    expect(sidebar()).toHaveAttribute('data-peek', 'true');
+    // Once it is out, the pointer is free to cross it.
+    fireEvent.pointerMove(sidebar(), { ...mouse, clientX: 200 });
+    rest();
+    expect(sidebar()).toHaveAttribute('data-peek', 'true');
+  });
+
   it('is put away by Escape, before Escape stops a run, until the pointer comes back', () => {
     const p = props({ busy: true, runFamiliarId: 'a' });
     render(<ChatLayout {...p} />);
