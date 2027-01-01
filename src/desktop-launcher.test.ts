@@ -42,3 +42,10 @@ function launch(port: number) {
 it('starts Tauri in the checkout owning the launcher even when invoked from outside', () => {
   expect(launch(4180).cwd).toBe(checkout);
 });
+
+it('explains an explicit WebKit-restricted port without overriding the requested URL', () => {
+  const result = launch(4190);
+  expect(result.stderr).toMatch(/OPENCOVEN_CHAT_DEV_PORT=4190.*WebKit.*4173/);
+  expect(result.args.join(' ')).toContain('http://127.0.0.1:4190/');
+  expect(launch(4189).stderr).not.toContain('WebKit');
+});
