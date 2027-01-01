@@ -987,6 +987,30 @@ it('cannot merge into a target no longer offered after a group refresh', async (
   expect(requests('refine').at(-1)).toMatchObject({ query: 'release', body: 'fixtures' });
 });
 
+it('blocks competing group changes while allowing navigation during a rename', async () => {
+  const changeGroup = deferred();
+  await editGroup((q) => (q.action === 'refine' ? changeGroup.promise : undefined));
+  change(screen.getByLabelText('Rename'), 'Deployment');
+  change(screen.getByLabelText('Merge into'), 'archive');
+  fireEvent.click(button('Save name'));
+  expect(screen.getByLabelText('Rename')).toBeDisabled();
+  expect(screen.getByText('Saving group changes…')).toBeVisible();
+  fireEvent.click(button('Save name'));
+  fireEvent.click(button('Merge'));
+  fireEvent.click(button(/^Hide/));
+  fireEvent.click(button('Local history'));
+  fireEvent.click(button('Show former again'));
+  expect(requests('refine')).toHaveLength(1);
+  expect(requests('split')).toHaveLength(0);
+  fireEvent.click(button('Clear all'));
+  await settle();
+  changeGroup.resolve(true);
+  await settle();
+  expect(screen.queryByRole('button', { name: /Remove filter/ })).toBeNull();
+  expect(screen.queryByText('Saving group changes…')).toBeNull();
+  expect(screen.getByRole('searchbox')).toHaveFocus();
+});
+
 it('merges a topic into another by choosing it, not by typing its name', async () => {
   vi.useFakeTimers();
   call.mockImplementation(async (_, { request }) => {

@@ -506,6 +506,7 @@ export function Recall({
   const [rename, setRename] = useState('');
   const renameErrorId = useId();
   const [merge, setMerge] = useState('');
+  const [groupChange, setGroupChange] = useState<'refine' | 'split'>();
   // A new object for every request, so asking for the same batch again searches again.
   const [batch, setBatch] = useState({ offset: 0 });
   // What the shown results came from: the last batch read, and the refresh it
@@ -796,19 +797,26 @@ export function Recall({
     filter(set, name);
     filterButton.current?.focus();
   }
-  function refine(body: string) {
+  // Rename, merge, hide and undo can all affect the same set of aliases.
+  async function updateGroup(kind: string, original: string, replacement?: string) {
+    if (groupChange) return;
     const ticket = navigation.current;
-    void recall(scope, 'refine', { kind: axis, query: group, body })
-      .then(() => {
-        if (ticket === navigation.current) {
-          filter(choose, body);
-          // Hiding a group closes its Edit section, with the button just pressed.
-          if (!body) filterButton.current?.focus();
-        }
-        setTick((x) => x + 1);
-      })
-      .catch((e) => setError(String(e)));
+    const action = replacement === undefined ? 'split' : 'refine';
+    setGroupChange(action);
+    try {
+      await recall(scope, action, { kind, query: original, body: replacement });
+      if (ticket === navigation.current) {
+        filter(kind === 'topic' ? setTopic : setProject, replacement ?? original);
+        if (replacement === '') filterButton.current?.focus();
+      }
+      setTick((x) => x + 1);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setGroupChange(undefined);
+    }
   }
+  const groupStatus = <output className="fr-field-hint">Saving group changes…</output>;
   const chips: { key: string; label: string; clear: () => void }[] = [];
   if (after || before)
     chips.push({
@@ -1176,11 +1184,16 @@ export function Recall({
                 autoComplete="off"
                 aria-invalid={!!renameError}
                 aria-describedby={renameError ? renameErrorId : undefined}
+                disabled={!!groupChange}
                 value={rename}
                 onChange={(e) => setRename(e.target.value)}
               />
             </Field>
-            <FamButton disabled={!trimmedName || !!renameError} onClick={() => refine(trimmedName)}>
+            <FamButton
+              disabled={!trimmedName || !!renameError}
+              aria-disabled={!!groupChange || undefined}
+              onClick={() => void updateGroup(axis, group, trimmedName)}
+            >
               Save name
             </FamButton>
           </div>
@@ -1193,7 +1206,11 @@ export function Recall({
             <div className="recall-edit-row">
               <Field label="Merge into">
                 {/* Choosing only picks: a closed menu changes on one key press. */}
-                <Select value={destination} onChange={(e) => setMerge(e.target.value)}>
+                <Select
+                  disabled={!!groupChange}
+                  value={destination}
+                  onChange={(e) => setMerge(e.target.value)}
+                >
                   <option value="">Choose a {axis === 'topic' ? 'topic' : 'project'}…</option>
                   {destinations.map((g) => (
                     <option key={g.name} value={g.name}>
@@ -1202,12 +1219,22 @@ export function Recall({
                   ))}
                 </Select>
               </Field>
-              <FamButton disabled={!destination} onClick={() => refine(destination)}>
+              <FamButton
+                disabled={!destination}
+                aria-disabled={!!groupChange || undefined}
+                onClick={() => void updateGroup(axis, group, destination)}
+              >
                 Merge
               </FamButton>
             </div>
           )}
-          <FamButton size="sm" className="recall-hide" title={group} onClick={() => refine('')}>
+          <FamButton
+            size="sm"
+            className="recall-hide"
+            title={group}
+            aria-disabled={!!groupChange || undefined}
+            onClick={() => void updateGroup(axis, group, '')}
+          >
             Hide<span className="coven-sr-only"> {group}</span>
           </FamButton>
           <small className="fr-field-hint">
@@ -1215,6 +1242,7 @@ export function Recall({
           </small>
         </Disclosure>
       )}
+      {groupChange === 'refine' && groupStatus}
       {/* Another view or search can take away the result it belongs to. */}
       {saveError.text && !page?.hits.some((hit) => resultKey(hit) === saveError.key) && (
         <SaveError text={saveError.text} />
@@ -1334,20 +1362,13 @@ export function Recall({
           <FamButton
             size="sm"
             key={axis + original}
-            onClick={() => {
-              const ticket = navigation.current;
-              void recall(scope, 'split', { kind: axis, query: original })
-                .then(() => {
-                  if (ticket === navigation.current)
-                    filter(axis === 'topic' ? setTopic : setProject, original);
-                  setTick((x) => x + 1);
-                })
-                .catch((e) => setError(String(e)));
-            }}
+            aria-disabled={!!groupChange || undefined}
+            onClick={() => void updateGroup(axis, original)}
           >
             {replacement ? `Separate ${original} from ${replacement}` : `Show ${original} again`}
           </FamButton>
         ))}
+        {groupChange === 'split' && groupStatus}
         <FamButton size="sm" onClick={() => retryIndex(true)}>
           Rebuild index
         </FamButton>
