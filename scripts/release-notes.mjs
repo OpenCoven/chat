@@ -16,7 +16,16 @@ export const COMPARE_URL = 'https://github.com/OpenCoven/chat/compare';
  */
 export const HISTORICAL = Object.freeze(['v0.0.1-demo.1']);
 
-const TAG = /^v(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
+// Match the signed-tag workflow and exclude zero-padded numeric prerelease
+// identifiers so two filenames cannot represent the same release.
+const TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*))?$/;
+const INVALID_TAG = 'not a release tag such as v0.1.2';
+function tagParts(tag) {
+  const match = TAG.exec(tag);
+  if (match?.[4]?.split('.').some((part) => /^0\d+$/.test(part))) return null;
+  return match;
+}
+
 // The template's own placeholders (vX.Y.Z, vA.B.C) count too.
 const PLACEHOLDER = /\b(TODO|TBD|FIXME)\b|X\.Y\.Z|A\.B\.C/;
 const INSTALLER_VERSION = /(?:OpenCoven\.Chat|Coven\.Chat)_([0-9][^_\s`]*)_/g;
@@ -34,8 +43,9 @@ function compareIdentifier(a, b) {
 
 /** Orders tags by version; a prerelease sorts before its release. */
 export function compareTags(a, b) {
-  const [, ...pa] = TAG.exec(a) ?? [];
-  const [, ...pb] = TAG.exec(b) ?? [];
+  const pa = tagParts(a)?.slice(1);
+  const pb = tagParts(b)?.slice(1);
+  if (!pa || !pb) throw new Error(`${!pa ? a : b}: ${INVALID_TAG}`);
   for (let i = 0; i < 3; i++) {
     const diff = compareIdentifier(pa[i], pb[i]);
     if (diff !== 0) return diff;
@@ -52,15 +62,24 @@ export function compareTags(a, b) {
   return left.length - right.length;
 }
 
-/** Tags that have a notes file, oldest first. */
-export function listNotes(root = process.cwd()) {
-  return readdirSync(join(root, NOTES_DIR))
-    .filter((name) => name.endsWith('.md') && TAG.test(name.slice(0, -3)))
-    .map((name) => name.slice(0, -3))
-    .sort(compareTags);
+function discoverNotes(root) {
+  const tags = [];
+  const invalid = [];
+  for (const file of readdirSync(join(root, NOTES_DIR))) {
+    if (!/^v\d.*\.md$/.test(file)) continue;
+    const tag = file.slice(0, -3);
+    if (tagParts(tag)) tags.push(tag);
+    else invalid.push({ file: `${NOTES_DIR}/${file}`, problem: INVALID_TAG });
+  }
+  return { tags: tags.sort(compareTags), invalid };
 }
 
-const isPrerelease = (tag) => TAG.exec(tag)?.[4] !== undefined;
+/** Tags that have a notes file, oldest first. */
+export function listNotes(root = process.cwd()) {
+  return discoverNotes(root).tags;
+}
+
+const isPrerelease = (tag) => tagParts(tag)?.[4] !== undefined;
 
 /**
  * The release a tag's full changelog starts from, or null for the first. A
@@ -218,10 +237,10 @@ function checkIndex(index, tags, tag) {
  */
 export function checkReleaseNotes(root = process.cwd(), tag = undefined) {
   const index = existsSync(join(root, INDEX)) ? readFileSync(join(root, INDEX), 'utf8') : '';
-  const tags = listNotes(root);
-  const results = [];
+  const { tags, invalid } = discoverNotes(root);
+  const results = tag === undefined ? invalid : [];
   if (tag !== undefined) {
-    if (!TAG.test(tag)) return [{ file: tag, problem: 'not a release tag such as v0.1.2' }];
+    if (!tagParts(tag)) return [{ file: tag, problem: INVALID_TAG }];
     if (!tags.includes(tag)) {
       return [
         { file: `${NOTES_DIR}/${tag}.md`, problem: `write it from the template in ${INDEX}` },

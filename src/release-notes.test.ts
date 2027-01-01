@@ -300,3 +300,29 @@ test('checks every installation command against the package on its own row', () 
     `the Linux x64, portable app command names ${deb}, use ${image}`,
   ]);
 });
+
+describe('malformed release tags', () => {
+  test.each(['v01.2.3', 'v1.2.03', 'v1.2.3-rc..1', 'v1.2.3-rc.01', 'v1.2.3-'])(
+    'reports %s instead of counting it as a predecessor or silently skipping it',
+    (tag) => {
+      const file = `docs/release-notes/${tag}.md`;
+      const root = repo({
+        [INDEX]: '[v0.0.2](v0.0.2.md)',
+        'docs/release-notes/v0.0.2.md': ready('v0.0.2', null),
+        [file]: ready(tag, null),
+      });
+      expect(checkReleaseNotes(root)).toEqual([
+        { file, problem: 'not a release tag such as v0.1.2' },
+      ]);
+      expect(checkReleaseNotes(root, tag)).toEqual([
+        { file: tag, problem: 'not a release tag such as v0.1.2' },
+      ]);
+      expect(listNotes(root)).toEqual(['v0.0.2']);
+    },
+  );
+  test('retains prerelease hyphens and nonnumeric identifiers with leading zeros', () => {
+    expect(listNotes(repo({ 'docs/release-notes/v1.2.3-alpha-beta.01foo.md': '' }))).toEqual([
+      'v1.2.3-alpha-beta.01foo',
+    ]);
+  });
+});
