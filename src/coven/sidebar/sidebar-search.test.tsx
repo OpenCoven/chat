@@ -58,6 +58,13 @@ describe('the sidebar search', () => {
     expect(onChooseFirst).not.toHaveBeenCalled();
   });
 
+  it('takes a name as typed: nothing corrects, capitalises or underlines it', () => {
+    render(<Search />);
+    expect(field()).toHaveAttribute('autocorrect', 'off');
+    expect(field()).toHaveAttribute('autocapitalize', 'none');
+    expect(field()).toHaveAttribute('spellcheck', 'false');
+  });
+
   it('leaves Enter alone when there is nothing to choose', () => {
     render(<Search blocked />);
     const enter = createEvent.keyDown(field(), { key: 'Enter' });

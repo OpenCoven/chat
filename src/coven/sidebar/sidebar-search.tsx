@@ -33,6 +33,9 @@ export function SidebarSearch({
         aria-keyshortcuts={SEARCH_SHORTCUT}
         title={SEARCH_HINT}
         placeholder="Search"
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
         value={query}
         onChange={(event) => onQueryChange(event.target.value)}
         onKeyDown={(event) => {
