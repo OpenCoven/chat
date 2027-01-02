@@ -727,12 +727,15 @@ toolchain list.
 ```bash
 corepack enable
 pnpm install:clean
-pnpm exec playwright install chromium
 pnpm app:dev
 ```
 
-The default Vite port is `4173`. Browser smoke coverage uses a separate
-production preview on `4174`.
+The desktop app uses the Vite dev server on port `4173` by default. To run the browser tests, install both Playwright browsers after `pnpm install:clean`. The suite starts its own production preview on port `4174`.
+
+```bash
+pnpm exec playwright install chromium webkit
+pnpm test:e2e
+```
 
 | Script | Purpose |
 | --- | --- |

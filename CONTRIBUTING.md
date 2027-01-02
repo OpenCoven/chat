@@ -180,9 +180,10 @@ corepack pnpm cargo:clippy       # warnings are denied
 corepack pnpm cargo:test
 ```
 
-End-to-end tests use Playwright and bind a fixed preview port:
+The default end-to-end suite runs in Chromium and WebKit and starts its own preview server. Install both browsers on a fresh machine and again after upgrading Playwright if it reports a missing executable.
 
 ```bash
+corepack pnpm exec playwright install chromium webkit
 corepack pnpm test:e2e
 ```
 
