@@ -106,6 +106,15 @@ export const DEFAULT_PREFERENCES: Preferences = {
 
 export const PREFERENCES_KEY = 'opencoven.chat.preferences.v1';
 
+function validModels(models: Record<string, unknown>) {
+  return Object.fromEntries(
+    HARNESSES.flatMap((harness) => {
+      const model = models[harness];
+      return typeof model === 'string' && isValidModel(model) ? [[harness, model]] : [];
+    }),
+  );
+}
+
 /** Stored preferences, each field falling back to its default when absent or malformed. */
 export function readPreferences(): Preferences {
   try {
@@ -130,12 +139,7 @@ export function readPreferences(): Preferences {
           : DEFAULT_PREFERENCES.model,
       ...(record.models && typeof record.models === 'object' && !Array.isArray(record.models)
         ? {
-            models: Object.fromEntries(
-              HARNESSES.flatMap((harness) => {
-                const model = (record.models as Record<string, unknown>)[harness];
-                return typeof model === 'string' && isValidModel(model) ? [[harness, model]] : [];
-              }),
-            ),
+            models: validModels(record.models as Record<string, unknown>),
           }
         : {}),
       think: typeof record.think === 'boolean' ? record.think : DEFAULT_PREFERENCES.think,
@@ -151,7 +155,16 @@ export function readPreferences(): Preferences {
 
 function writePreferences(preferences: Preferences) {
   try {
-    localStorage.setItem(PREFERENCES_KEY, JSON.stringify(preferences));
+    // An invalid ID stays editable and blocks sending in this window only.
+    const { model, models, ...rest } = preferences;
+    localStorage.setItem(
+      PREFERENCES_KEY,
+      JSON.stringify({
+        ...rest,
+        model: isValidModel(model) ? model : '',
+        ...(models ? { models: validModels(models) } : {}),
+      }),
+    );
   } catch {
     // Storage can be unavailable; the choice still holds for this window.
   }

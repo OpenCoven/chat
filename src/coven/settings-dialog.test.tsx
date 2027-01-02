@@ -31,6 +31,39 @@ function HarnessSettings({
   );
 }
 
+it('keeps focus in a restored custom model field through replacement until a preset is selected', () => {
+  render(<HarnessSettings initial={{ ...DEFAULT_PREFERENCES, model: 'provider/saved' }} />);
+  const field = screen.getByRole('textbox', { name: 'Custom model ID' });
+  field.focus();
+  fireEvent.change(field, { target: { value: '' } });
+  expect(field).toHaveFocus();
+  fireEvent.change(field, { target: { value: 'provider/next' } });
+  expect(field).toHaveValue('provider/next');
+  fireEvent.change(screen.getByRole('combobox', { name: 'Model' }), {
+    target: { value: 'claude-opus-5-5' },
+  });
+  expect(field).not.toBeInTheDocument();
+});
+
+it('leaves a restored custom edit behind when switching to another engine’s preset', () => {
+  render(
+    <HarnessSettings
+      initial={{
+        ...DEFAULT_PREFERENCES,
+        models: { 'coven-code': 'provider/saved', codex: 'gpt-6-astra' },
+      }}
+    />,
+  );
+  const field = screen.getByRole('textbox', { name: 'Custom model ID' });
+  expect(field).toHaveValue('provider/saved');
+  fireEvent.change(field, { target: { value: 'provider/next' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Codex' }));
+  expect(screen.queryByRole('textbox', { name: 'Custom model ID' })).toBeNull();
+  expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue('gpt-6-astra');
+  fireEvent.click(screen.getByRole('button', { name: 'Coven Code' }));
+  expect(screen.getByRole('textbox', { name: 'Custom model ID' })).toHaveValue('provider/next');
+});
+
 describe('Settings › Model with Antigravity', () => {
   it('switches to Antigravity, lists canonical Gemini 4 and Orchestrator presets, and hides Model rounds', () => {
     render(<HarnessSettings />);

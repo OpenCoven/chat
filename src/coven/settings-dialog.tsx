@@ -449,7 +449,18 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
   const validBudget = isValidMaxTurns(maxTurns);
   const [editingCustom, setEditingCustom] = useState(false);
   const { harness, model } = runOptions(preferences, chatHarness);
-  const validModel = isValidModel(model);
+  const customInput = useRef<HTMLInputElement>(null);
+  const modelError = isValidModel(model)
+    ? null
+    : model.length > MODEL_MAX
+      ? `Use at most ${MODEL_MAX} characters for a custom model ID.`
+      : 'A custom model ID starts with a letter or digit and uses only letters, digits and _ . / : + -.';
+  useEffect(() => {
+    const input = customInput.current;
+    if (modelError && input && input === document.activeElement) {
+      input.labels?.[0]?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [modelError]);
   const groups = ENGINE_MODEL_GROUPS[harness] ?? [];
   const preset = groups.some(({ models }) => models.some(([id]) => id === model));
   const custom = editingCustom || (model !== '' && !preset);
@@ -510,17 +521,16 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
                 <Field
                   label="Custom model ID"
                   error={
-                    validModel ? null : (
+                    !modelError ? null : (
                       <span id={modelErrorId}>
-                        A custom model ID starts with a letter or digit and uses only letters,
-                        digits and _ . / : + -. Messages won't send until you correct it or clear
-                        it.
+                        {modelError} Messages won't send until you correct it or clear it.
                       </span>
                     )
                   }
                 >
                   <TextInput
                     mono
+                    ref={customInput}
                     id={customId}
                     // The error is inside the label too; it describes the field, not names it.
                     aria-label="Custom model ID"
@@ -529,11 +539,14 @@ function ModelSection({ preferences, onPreferences, chatHarness }: SettingsDialo
                     spellCheck={false}
                     autoComplete="off"
                     autoCapitalize="off"
-                    maxLength={MODEL_MAX}
                     value={model}
-                    aria-invalid={validModel ? undefined : true}
-                    aria-describedby={validModel ? undefined : modelErrorId}
-                    onChange={(event) => chooseModel(event.target.value.trim())}
+                    aria-invalid={modelError ? true : undefined}
+                    aria-describedby={modelError ? modelErrorId : undefined}
+                    onChange={(event) => {
+                      // A restored ID can pass through empty or a preset during replacement.
+                      setEditingCustom(true);
+                      chooseModel(event.target.value.trim());
+                    }}
                   />
                 </Field>
               ) : null}

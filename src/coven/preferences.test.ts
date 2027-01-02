@@ -1,3 +1,4 @@
+import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   canAttach,
@@ -7,10 +8,53 @@ import {
   readPreferences,
   runOptions,
   sendOptions,
+  useStoredPreferences,
 } from './preferences';
 
 describe('stored run preferences', () => {
   beforeEach(() => localStorage.clear());
+
+  it('keeps invalid edits in memory without persisting them in either model field', () => {
+    const { result } = renderHook(useStoredPreferences);
+    const invalid = 'pasted text';
+    act(() =>
+      result.current[1]({ model: invalid, models: { codex: 'gpt-6-astra', claude: invalid } }),
+    );
+    expect(runOptions(result.current[0], 'claude').model).toBe(invalid);
+    expect(localStorage.getItem(PREFERENCES_KEY)).not.toContain(invalid);
+    expect(readPreferences().models).toEqual({ codex: 'gpt-6-astra' });
+    act(() => result.current[1]({ model: 'custom', models: { claude: 'custom', codex: '' } }));
+    expect(readPreferences()).toMatchObject({
+      model: 'custom',
+      models: { claude: 'custom', codex: '' },
+    });
+  });
+
+  it('uses Engine default on reopen after an unfinished invalid replacement', () => {
+    const editor = renderHook(useStoredPreferences);
+    const saved = 'provider/saved';
+    act(() => editor.result.current[1]({ model: saved, models: { 'coven-code': saved } }));
+    expect(runOptions(readPreferences()).model).toBe(saved);
+    const invalid = 'm'.repeat(201);
+    act(() => editor.result.current[1]({ model: invalid, models: { 'coven-code': invalid } }));
+    expect(runOptions(editor.result.current[0]).model).toBe(invalid);
+    editor.unmount();
+
+    const reopened = renderHook(useStoredPreferences);
+    const options = runOptions(reopened.result.current[0]);
+    expect(options.model).toBe('');
+    expect(sendOptions(options)).not.toHaveProperty('model');
+  });
+
+  it('never revives a valid legacy ID when the only per-engine ID is malformed', () => {
+    localStorage.setItem(
+      PREFERENCES_KEY,
+      JSON.stringify({ harness: 'codex', model: 'gpt-6-astra', models: { codex: 'bad value' } }),
+    );
+    const preferences = readPreferences();
+    expect(preferences.model).toBe('gpt-6-astra');
+    expect(sendOptions(runOptions(preferences))).toEqual({ harness: 'codex' });
+  });
 
   it('starts every chat on Coven Code with a finite round allowance', () => {
     expect(readPreferences()).toEqual(DEFAULT_PREFERENCES);
