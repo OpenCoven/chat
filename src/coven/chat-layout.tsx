@@ -3622,6 +3622,8 @@ export function ChatLayout(props: ChatLayoutProps) {
             connected={props.connected}
             onRefresh={props.onRefresh}
             refreshDisabled={Boolean(props.busy || props.loading || props.lifecycleBusy)}
+            // A reload clears connected until it finishes. A phone run can outlast a failed one.
+            checking={props.loading && !props.connected}
             onRefreshProjectAccess={props.onRefreshProjectAccess}
             companion={<CompanionPanel />}
             updates={<UpdatesPanel runActive={Boolean(props.busy)} />}

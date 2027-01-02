@@ -156,6 +156,8 @@ export type SettingsDialogProps = Readonly<{
   connected: boolean;
   onRefresh: () => void;
   refreshDisabled: boolean;
+  /** The workspace itself is loading; a reply or chat change also disables refresh. */
+  checking?: boolean | undefined;
   onRefreshProjectAccess?: (() => Promise<void>) | undefined;
   /** The iPhone companion's opener, which owns its own dialog. */
   companion?: ReactNode;
@@ -802,7 +804,7 @@ function onAntigravity({
 function AccessSection(props: SettingsDialogProps) {
   return (
     <>
-      {props.familiar && !props.connected && !props.refreshDisabled ? (
+      {props.familiar && !props.connected && !props.checking ? (
         <Notice tone="warning" title="Local data may be out of date" alert>
           Chat could not reload the workspace. Check project access here or refresh local data in
           About.
@@ -1050,12 +1052,11 @@ function AboutSection({
   connected,
   onRefresh,
   refreshDisabled,
+  checking,
   updates,
 }: SettingsDialogProps) {
   const refreshHint = useId();
   const [refreshFocused, setRefreshFocused] = useState(false);
-  // A workspace reload temporarily clears connected while retaining the previous status.
-  const checking = !connected && refreshDisabled;
   return (
     <>
       <div className="coven-about-hero">
