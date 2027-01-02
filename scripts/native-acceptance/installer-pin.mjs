@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { App, Native, outline, until } from './driver.mjs';
 import { startModelFixture } from './fixture.mjs';
 import { pinFor, pinSource } from './installer-pin-source.mjs';
+import { installerResult } from './installer-result.mjs';
 import { Lane } from './rows.mjs';
 
 assert.equal(process.platform, 'darwin', 'This command uses the macOS native driver.');
@@ -62,6 +63,7 @@ writeFileSync(log, '');
 const fixture = await startModelFixture({ log });
 let child;
 let app;
+let completed = false;
 try {
   assert.ok((await native.call({ cmd: 'trust' })).accessibility, 'Accessibility access required');
   const fd = openSync(join(out, 'app.log'), 'w');
@@ -152,26 +154,23 @@ try {
   assert.equal(fixture.finishReview(), 1);
   await lane.idle();
   assert.ok(await app.count('link', 'Completion boundary'), 'Expected the completed transcript');
-  facts.outcome = 'completed';
+  completed = true;
 } finally {
-  const requests = readFileSync(log, 'utf8')
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => JSON.parse(line));
-  const count = requests.filter((row) => row.path === '/v1/messages').length;
-  facts.providerRequests = count;
+  let captured = false;
   try {
     const tree = await app?.snapshot();
     if (tree) {
       const transcript = outline(tree).join('\n');
       writeFileSync(join(out, 'last-tree.txt'), transcript);
     }
-    writeFileSync(join(out, 'result.json'), JSON.stringify(facts, null, 2));
-    console.log(facts);
+    captured = true;
   } finally {
     child?.kill();
     native.close();
     await fixture.close();
+    const result = installerResult(facts, () => readFileSync(log, 'utf8'), completed && captured);
+    writeFileSync(join(out, 'result.json'), JSON.stringify(result, null, 2));
+    console.log(result);
+    if (completed && captured) assert.equal(result.outcome, 'completed', result.problem);
   }
 }
-assert.ok(facts.providerRequests > 0, 'Expected a model request');

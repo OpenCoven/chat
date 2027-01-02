@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -109,6 +111,235 @@ describe('the candidate driver', () => {
       expect(lane(name)).toMatch(/node "\$here\/\$\{LANE_DRIVER:-run\.mjs\}"/);
     expect(lane('lane-windows.ps1')).toContain(
       "$driver = if ($env:LANE_DRIVER) { $env:LANE_DRIVER } else { 'run.mjs' }",
+    );
+  });
+});
+
+const buildPath = '../scripts/native-acceptance/candidate-build.mjs';
+const { installBuild } = await import(buildPath);
+describe('Coven candidate artifacts', () => {
+  const commit = 'a'.repeat(40);
+  const version = '0.5.6';
+  const digest = createHash('sha256').update('candidate').digest('hex');
+
+  function artifact(exe = 'coven') {
+    const directory = mkdtempSync(join(tmpdir(), 'candidate-build-'));
+    roots.push(directory);
+    const bin = join(directory, 'bin');
+    mkdirSync(bin);
+    const put = (name: string, body: string) => writeFileSync(join(directory, name), body);
+    put('build.txt', `commit ${commit}\r\nrustc\r\n`);
+    put('version.txt', `coven v${version} (engine not installed, pinned 0.9.4)\r\n`);
+    put('SHA256SUMS', `${digest}  ${exe}\r\n`);
+    put(exe, 'candidate');
+    return {
+      directory,
+      bin,
+      put,
+      install: () => installBuild(directory, bin, exe, commit, version),
+    };
+  }
+
+  it.each(['coven', 'coven.exe'])('checks the digest and installs exactly %s', (exe) => {
+    const { bin, install } = artifact(exe);
+    expect(install()).toBe(digest);
+    expect(readFileSync(join(bin, exe), 'utf8')).toBe('candidate');
+    expect(install).toThrow(/EEXIST/);
+  });
+
+  it.each([
+    ['build.txt', `commit ${commit}\ncommit other`],
+    ['build.txt', 'commit other'],
+    ['version.txt', 'coven v0.5.5'],
+    ['version.txt', `coven v${version}\nextra`],
+    ['SHA256SUMS', `${digest}  coven\n${digest} *coven`],
+    ['SHA256SUMS', `${digest}  coven\n${digest}  coven-afs-serve`],
+    ['SHA256SUMS', `${digest}  ../coven`],
+    ['coven', 'changed bytes'],
+  ])('refuses invalid %s before installing anything', (name, body) => {
+    const { bin, put, install } = artifact();
+    put(name, body);
+    expect(install).toThrow();
+    expect(existsSync(join(bin, 'coven'))).toBe(false);
+  });
+
+  it.skipIf(process.platform === 'win32')('rejects a stale fallback before executing it', () => {
+    const release = artifact();
+    const fallback = artifact();
+    const fail = '#!/bin/sh\nexit 1\n';
+    release.put('coven', fail);
+    release.put('SHA256SUMS', `${createHash('sha256').update(fail).digest('hex')}  coven`);
+    fallback.put('coven', '#!/bin/sh\n: > "$HOME/ran"\nexit 1\n');
+    const child = spawnSync(
+      process.execPath,
+      [
+        join(process.cwd(), 'scripts/native-acceptance/coven-candidate.mjs'),
+        '--app',
+        'x',
+        '--out',
+        'out',
+      ],
+      {
+        cwd: release.directory,
+        env: {
+          HOME: release.directory,
+          CANDIDATE_COVEN: release.directory,
+          CANDIDATE_COMPATIBLE: fallback.directory,
+          CANDIDATE_VERSION: version,
+          CANDIDATE_COMMIT: commit,
+        },
+        encoding: 'utf8',
+        timeout: 5000,
+      },
+    );
+    expect(child.status).toBe(1);
+    expect(child.stderr).toContain('does not match SHA256SUMS');
+    expect(existsSync(join(release.directory, 'ran'))).toBe(false);
+  });
+});
+
+const evidencePath = '../scripts/native-acceptance/candidate-evidence.mjs';
+const { installedEngine, sessionIds, sessionEvents } = await import(evidencePath);
+
+describe('shared engine evidence', () => {
+  const status = { installed: true, path: '/fixture/engine', version: '0.9.4' };
+  it('compares paths and actual versions independently of the two CLI pins', () => {
+    const engine = installedEngine({ ...status, pin: '0.9.3' });
+    expect(installedEngine({ ...status, version: 'v0.9.4', pin: '0.9.4' })).toEqual(engine);
+    expect(installedEngine({ ...status, version: '0.9.3' })).not.toEqual(engine);
+    expect(installedEngine({ ...status, path: '/other/engine' })).not.toEqual(engine);
+  });
+
+  it.each([
+    null,
+    {},
+    { installed: false },
+    { path: ' ' },
+    { path: null },
+    { version: 'unknown' },
+    { version: 1 },
+  ])('rejects incomplete status %j before deciding whether to repair', (change) => {
+    expect(() =>
+      installedEngine(change && Object.keys(change).length ? { ...status, ...change } : change),
+    ).toThrow(/engine status/);
+  });
+});
+
+describe('session comparison evidence', () => {
+  const event = { id: 'event', session_id: 's', kind: 'message', payload_json: '{}' };
+  it('preserves explicit empty lists and checks each identity', () => {
+    expect(sessionIds([])).toEqual([]);
+    expect(sessionIds({ sessions: [{ id: 's' }] })).toEqual(['s']);
+    expect(sessionEvents({ events: [], hasMore: false }, 's')).toEqual([]);
+    const page = { events: [event], nextCursor: { afterSeq: 1 }, hasMore: false };
+    expect(sessionEvents(page, 's')).toEqual([{ id: 'event', kind: 'message', payload: '{}' }]);
+    expect(sessionEvents([event], 's')).toEqual(sessionEvents(page, 's'));
+  });
+
+  it('rejects missing, duplicated or partial evidence', () => {
+    for (const bad of [{}, { events: [] }, [{ id: '' }], [{ id: 's' }, { id: 's' }]])
+      expect(() => sessionIds(bad)).toThrow(/session/);
+    for (const bad of [
+      {},
+      { sessions: [] },
+      { events: [] },
+      { events: [event], hasMore: true, nextCursor: { afterSeq: 1 } },
+      [null],
+      [{}],
+      [{ ...event, session_id: 'wrong' }],
+    ])
+      expect(() => sessionEvents(bad, 's')).toThrow(/events/);
+  });
+});
+
+const daemonPath = '../scripts/native-acceptance/candidate-daemon.mjs';
+const { daemonSocket, daemonEvidence } = await import(daemonPath);
+
+describe('candidate daemon evidence', () => {
+  const status = {
+    status: 'running',
+    pid: 17,
+    ok: true,
+    socket: `coven-daemon-v2-${randomBytes(16).toString('hex')}.sock`,
+  };
+  const health = {
+    ok: true,
+    daemon: { pid: 17 },
+    apiVersion: 'coven.daemon.v1',
+    covenVersion: '0.5.6',
+  };
+
+  it('requires an active status and restricts Windows requests to local Coven pipes', () => {
+    expect(daemonSocket('x', status, true)).toBe(`\\\\.\\pipe\\${status.socket}`);
+    for (const change of [
+      { status: 'stale' },
+      { status: 'stopped' },
+      { pid: null },
+      { ok: false },
+      { socket: 'other' },
+    ])
+      expect(() => daemonSocket('x', { ...status, ...change }, true)).toThrow(/daemon/);
+  });
+
+  async function observe(body: string, code = 200, interrupt?: 'abort' | 'truncate') {
+    const profile = mkdtempSync(join(tmpdir(), 'qa-'));
+    roots.push(profile);
+    const windows = process.platform === 'win32';
+    const controller = new AbortController();
+    const server = createServer((request, response) => {
+      if (request.url !== '/api/v1/health') return response.writeHead(404).end();
+      if (interrupt === 'abort') return controller.abort();
+      if (interrupt === 'truncate') {
+        response.writeHead(200, { 'Content-Length': body.length + 1 });
+        response.write(body);
+        return response.destroy();
+      }
+      return response.writeHead(code).end(body);
+    });
+    await new Promise<void>((resolve, reject) => {
+      server.on('error', reject).listen(daemonSocket(profile, status, windows), resolve);
+    });
+    try {
+      return await daemonEvidence({
+        profile,
+        windows,
+        status,
+        version: health.covenVersion,
+        protocols: [health.apiVersion],
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(2000)]),
+      });
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((done) => server.close(() => done()));
+    }
+  }
+
+  it('requires the peer process, expected release and protocol on the same live response', async () => {
+    await expect(observe(JSON.stringify(health))).resolves.toEqual({
+      pid: status.pid,
+      apiVersion: health.apiVersion,
+      covenVersion: health.covenVersion,
+    });
+    for (const change of [
+      { ok: false },
+      { daemon: { pid: 24 } },
+      { apiVersion: 'other' },
+      { covenVersion: '0.5.5' },
+    ])
+      await expect(observe(JSON.stringify({ ...health, ...change }))).rejects.toThrow(
+        /daemon health/,
+      );
+  });
+
+  it('fails boundedly on interruption and invalid HTTP responses without echoing their contents', async () => {
+    await expect(observe('', 200, 'abort')).rejects.toThrow(/timed out/);
+    await expect(observe(JSON.stringify(health), 200, 'truncate')).rejects.toThrow(/complete JSON/);
+    await expect(observe(JSON.stringify(health), 500)).rejects.toThrow(/complete JSON/);
+    await expect(observe(JSON.stringify({ ...health, excess: 'x'.repeat(65536) }))).rejects.toThrow(
+      /complete JSON/,
+    );
+    await expect(observe('private')).rejects.toThrow(
+      /^Expected a complete JSON response from Coven daemon health \(HTTP 200, at most 64 KiB\)$/,
     );
   });
 });

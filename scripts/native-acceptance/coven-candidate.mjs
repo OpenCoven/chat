@@ -6,7 +6,7 @@
 // own qualified copy, keep sending through a daemon upgrade, and open
 // a database the newer Coven has already changed.
 //
-//   CANDIDATE_COVEN=<folder with the coven executable> \
+//   CANDIDATE_COVEN=<workflow artifact with build.txt, version.txt and SHA256SUMS> \
 //   CANDIDATE_VERSION=<such as 0.5.4> CANDIDATE_COMMIT=<commit it was built from> \
 //   node scripts/native-acceptance/coven-candidate.mjs --app <installed binary> --out <dir>
 //     --lane <name> [--helper <macOS helper>] [--facts <json>]
@@ -16,24 +16,25 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import {
-  chmodSync,
   closeSync,
-  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   openSync,
-  readdirSync,
   readFileSync,
   renameSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { createServer, request } from 'node:http';
+import { createServer } from 'node:http';
 import { homedir, release, tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { engineMeetsMinimum, isCoven, setupNames } from '../runtime-compatibility-versions.mjs';
+import { installBuild } from './candidate-build.mjs';
+import { daemonEvidence } from './candidate-daemon.mjs';
+import { installedEngine, sessionEvents, sessionIds } from './candidate-evidence.mjs';
 import {
   App,
   Native,
@@ -52,9 +53,11 @@ import { compareStores, countRows, readStore } from './store-compare.mjs';
 import { chatDataDir, idOf, textOfAlert } from './unavailable-row.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const { recommended, engine: enginePolicy } = JSON.parse(
-  readFileSync(new URL('../../runtime-compatibility.json', import.meta.url), 'utf8'),
-);
+const {
+  recommended,
+  engine: enginePolicy,
+  daemon: protocols,
+} = JSON.parse(readFileSync(new URL('../../runtime-compatibility.json', import.meta.url), 'utf8'));
 // The lanes also pass run.mjs's screen reader and input method options.
 const { values: options } = parseArgs({
   strict: false,
@@ -100,15 +103,14 @@ const candidate = join(terminalBin, EXE);
 mkdirSync(terminalBin, { recursive: true });
 if (existsSync(candidate)) throw new Error(`${candidate} already exists; use a disposable runner`);
 function installCandidate(directory) {
-  for (const name of readdirSync(resolve(directory))) {
-    if (!/^coven(?:-afs-serve)?(?:\.exe)?$/.test(name)) continue;
-    copyFileSync(join(resolve(directory), name), join(terminalBin, name));
-    chmodSync(join(terminalBin, name), 0o755);
-  }
+  const digest = installBuild(directory, terminalBin, EXE, CANDIDATE_COMMIT, CANDIDATE_VERSION);
   const { status, error, stdout, stderr } = spawnSync(candidate, ['--version'], {
     encoding: 'utf8',
     timeout: 60_000,
   });
+  if (sha256(candidate) !== digest) throw new Error('Candidate changed while checking its version');
+  if (status === 0 && !isCoven(stdout, CANDIDATE_VERSION))
+    throw new Error('Installed candidate does not report the requested CLI version');
   return status === 0
     ? { ok: true, said: stdout.trim() }
     : { ok: false, said: (stderr || error?.message || `ended with ${status}`).trim() };
@@ -117,6 +119,7 @@ const started = installCandidate(CANDIDATE_COVEN);
 // The build Coven would release may not start on this system. That is a result in
 // itself; the other rows then use the same commit built for older systems.
 if (!started.ok && CANDIDATE_COMPATIBLE) {
+  unlinkSync(candidate);
   const compatible = installCandidate(CANDIDATE_COMPATIBLE);
   if (!compatible.ok) throw new Error(`Neither candidate build starts: ${compatible.said}`);
 }
@@ -201,51 +204,35 @@ const json = (cli, args, settings) => JSON.parse(must(cli, [...args, '--json'], 
 const managed = () => covenCli({ exists: () => false });
 const profileOf = (env) => env.COVEN_HOME || join(homedir(), '.coven');
 const database = (env = online) => join(profileOf(env), 'coven.sqlite3');
-const list = (value) => (Array.isArray(value) ? value : (value.sessions ?? value.events ?? []));
 
-/** What the running daemon calls itself, where a Unix socket makes it easy to ask. */
-async function daemonHealth(env = online) {
-  if (PLATFORM === 'windows') return null;
-  return new Promise((done) => {
-    const ask = request(
-      { socketPath: join(profileOf(env), 'coven.sock'), path: '/api/v1/health', timeout: 5_000 },
-      (response) => {
-        let body = '';
-        response.on('data', (chunk) => {
-          body += chunk;
-        });
-        response.on('end', () => {
-          try {
-            done(JSON.parse(body));
-          } catch {
-            done({ unreadable: body.slice(0, 200) });
-          }
-        });
-      },
-    );
-    ask.on('error', (error) => done({ error: error.code }));
-    ask.on('timeout', () => ask.destroy());
-    ask.end();
+/** Check the actual peer for the specific restart or launch in this row. */
+async function checkDaemon(row, cli, env = online) {
+  const evidence = await daemonEvidence({
+    profile: profileOf(env),
+    windows: PLATFORM === 'windows',
+    status: json(cli, ['daemon', 'status'], { env }),
+    version: cli === candidate ? CANDIDATE_VERSION : recommended,
+    protocols,
   });
+  row.note('daemon', evidence);
 }
 
 /** Every session one CLI can read, with its events and log. */
 function readSessions(cli, env = online) {
-  const sessions = {};
-  for (const { id } of list(json(cli, ['sessions', '--all'], { env }))) {
+  const sessions = Object.create(null);
+  const ids = sessionIds(json(cli, ['sessions', '--all'], { env }));
+  if (!ids.length) throw new Error('No sessions to compare in the populated profile');
+  for (const id of ids) {
     const shown = json(cli, ['sessions', 'show', id], { env });
-    const events = list(json(cli, ['sessions', 'events', id], { env }));
+    if (shown?.id !== id) throw new Error('Coven did not show the requested session');
+    const events = sessionEvents(json(cli, ['sessions', 'events', id], { env }), id);
     const log = must(cli, ['sessions', 'log', id], { env });
     sessions[id] = {
       conversation: shown.conversation_id ?? null,
       familiar: shown.familiar_id ?? null,
       harness: shown.harness,
       title: shown.title,
-      events: events.map((event) => ({
-        id: event.id ?? event.seq,
-        kind: event.kind,
-        payload: event.payload ?? event.payload_json ?? null,
-      })),
+      events,
       log,
     };
   }
@@ -265,7 +252,7 @@ function sessionDifferences(before, after) {
  */
 async function terminalTurn(cli, familiar, prompt, { from, env = online } = {}) {
   const cwd = join(profileOf(env), 'workspaces', 'familiars', familiar);
-  const ids = () => list(json(cli, ['sessions', '--all'], { env })).map((session) => session.id);
+  const ids = () => sessionIds(json(cli, ['sessions', '--all'], { env }));
   const known = new Set(ids());
   const args = [
     'run',
@@ -679,7 +666,7 @@ async function populate(row) {
   shot('populated');
   row.check('Chat quit normally', await quit());
   must(managed(), ['daemon', 'restart']);
-  row.note('daemon', await daemonHealth());
+  await checkDaemon(row, managed());
   populated = checkStore(row, `after ${recommended}`);
   populatedSessions = readSessions(managed());
   row.expect('conversations', Object.keys(populatedSessions).length, 3);
@@ -699,8 +686,7 @@ async function migrate(row) {
   );
   checkStore(row, 'after the candidate CLI', populated);
   must(candidate, ['daemon', 'restart']);
-  row.note('daemon status', json(candidate, ['daemon', 'status']));
-  row.note('daemon', await daemonHealth());
+  await checkDaemon(row, candidate);
   checkStore(row, 'after the candidate daemon', populated);
 }
 
@@ -710,6 +696,7 @@ async function daemon(row) {
   const { details } = await aboutDetails();
   row.expect('daemon check', details.daemonCheck, 'clear');
   row.expect('Chat still selects its own copy', details.source, 'managed');
+  await checkDaemon(row, candidate);
   checkStore(row, 'while the candidate daemon is running', populated);
   shot('daemon-ready');
 }
@@ -742,22 +729,25 @@ async function continuity(row) {
   row.note('copied version details', details);
   row.expect('state', details.state, 'qualified');
   row.expect('daemon check', details.daemonCheck, 'clear');
+  await checkDaemon(row, candidate);
   shot('continuity');
 }
 
 async function openChat(row) {
   const [name] = FAMILIARS;
   must(managed(), ['daemon', 'restart']);
+  await checkDaemon(row, managed());
   await select(name);
   const before = marker();
   await remember(name, before);
   must(candidate, ['daemon', 'restart']);
-  row.note('daemon', await daemonHealth());
+  await checkDaemon(row, candidate);
   await recall(name, before);
   const next = marker();
   await remember(name, next);
   await recall(name, next);
   row.expect('the same conversation', conversation(name).group, saved[name].group);
+  await checkDaemon(row, candidate);
   shot('open-chat-continued');
 }
 
@@ -773,7 +763,7 @@ async function alternate(row) {
     second.stdout.includes(`Recalled ${terminal.marker}`),
   );
   must(candidate, ['daemon', 'restart']);
-  row.note('daemon', await daemonHealth());
+  await checkDaemon(row, candidate);
   row.expect(
     'conversations the candidate reads differently',
     sessionDifferences(sessions, readSessions(candidate)),
@@ -781,7 +771,7 @@ async function alternate(row) {
   );
   const between = checkStore(row, 'after the candidate wrote', before);
   must(managed(), ['daemon', 'restart']);
-  row.note('daemon', await daemonHealth());
+  await checkDaemon(row, managed());
   const third = await terminalTurn(managed(), terminal.familiar, '[[recall]] Recall it again.', {
     from: second.id,
   });
@@ -817,11 +807,14 @@ async function withoutNetwork(row) {
 }
 
 async function engine(row) {
-  const status = (cli) => json(cli, ['engine', 'status']);
-  const [mine, theirs] = [status(managed()), status(candidate)];
-  row.note('engine through the managed copy', mine);
-  row.note('engine through the candidate', theirs);
-  row.expect('both start the same engine', theirs.path, mine.path);
+  const status = (cli, label) => {
+    const observed = json(cli, ['engine', 'status']);
+    row.note(label, observed);
+    return installedEngine(observed);
+  };
+  const mine = status(managed(), 'engine through the managed copy');
+  const theirs = status(candidate, 'engine through the candidate');
+  row.expect('both start the same engine at the same version', theirs, mine);
   row.check(
     `the engine is ${enginePolicy.chatMinimum} or newer`,
     engineMeetsMinimum(mine.version, enginePolicy.chatMinimum),
@@ -829,8 +822,7 @@ async function engine(row) {
   );
   // A terminal user may run the plain install, which takes that Coven's own pin.
   row.note('candidate `coven engine install`', must(candidate, ['engine', 'install']).trim());
-  const after = status(managed());
-  row.note('engine afterwards', { version: after.version, path: after.path });
+  const after = status(managed(), 'engine afterwards');
   await open();
   if (engineMeetsMinimum(after.version, enginePolicy.chatMinimum)) await chatScreen();
   else {
@@ -839,7 +831,7 @@ async function engine(row) {
     row.expect('Continue to Chat', await lane.app.count('button', 'Continue to Chat'), 0);
     await lane.app.click(await lane.app.one('button', 'Update the engine'));
     await chatScreen(10 * 60_000);
-    const repaired = status(managed());
+    const repaired = status(managed(), 'engine after repair');
     row.check(
       'Chat put a supported engine back',
       engineMeetsMinimum(repaired.version, enginePolicy.chatMinimum),
@@ -864,13 +856,13 @@ async function newStore(row) {
   const value = marker();
   const first = await terminalTurn(candidate, familiar, `[[remember]] ${value}`, { env });
   must(candidate, ['daemon', 'start'], { env });
-  row.note('daemon', await daemonHealth(env));
+  await checkDaemon(row, candidate, env);
   must(candidate, ['daemon', 'stop'], { env });
   const before = checkStore(row, `created by ${CANDIDATE_VERSION}`, null, env);
   const sessions = readSessions(candidate, env);
   try {
     must(managed(), ['daemon', 'start'], { env });
-    row.note('daemon', await daemonHealth(env));
+    await checkDaemon(row, managed(), env);
     row.expect(
       `conversations ${recommended} reads differently`,
       sessionDifferences(sessions, readSessions(managed(), env)),
