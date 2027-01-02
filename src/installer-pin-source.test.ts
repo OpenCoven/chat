@@ -75,3 +75,46 @@ test('a reformatted release table fails loudly instead of returning part of the 
   );
   expect(() => installerPin(bumped)).toThrow('coven-v9.9.9-macos-aarch64.tar.gz');
 });
+
+const resultModule = '../scripts/native-acceptance/installer-result.mjs';
+const { installerResult } = await import(resultModule);
+const request = { method: 'POST', path: '/v1/messages', token: 'reviewrace' };
+const initial = { outcome: 'incomplete' };
+
+test('installer completion needs the streamed review request and a finished transcript', () => {
+  const log = () => JSON.stringify(request);
+  expect(installerResult(initial, log, true)).toMatchObject({
+    outcome: 'completed',
+    providerRequests: 1,
+  });
+  expect(installerResult(initial, log, false)).toMatchObject({
+    outcome: 'incomplete',
+    providerRequests: 1,
+  });
+  for (const line of [
+    '',
+    JSON.stringify({ ...request, method: 'GET' }),
+    JSON.stringify({ ...request, token: 'other' }),
+  ])
+    expect(installerResult(initial, () => line, true)).toMatchObject({ outcome: 'incomplete' });
+});
+
+test('provider evidence distinguishes pre-dispatch rejection from unreadable or contradictory logs', () => {
+  const rejected = { outcome: 'run-budget capability rejected' };
+  expect(installerResult(rejected, () => '', false)).toEqual({ ...rejected, providerRequests: 0 });
+  expect(installerResult(rejected, () => JSON.stringify(request), false)).toMatchObject({
+    outcome: 'incomplete',
+    providerRequests: 1,
+  });
+  for (const read of [
+    () => '{}',
+    () => `${JSON.stringify(request)}\nprivate`,
+    () => {
+      throw new Error('private');
+    },
+  ]) {
+    const result = installerResult(rejected, read, false);
+    expect(result).toMatchObject({ outcome: 'incomplete', providerRequests: null });
+    expect(JSON.stringify(result)).not.toContain('private');
+  }
+});
