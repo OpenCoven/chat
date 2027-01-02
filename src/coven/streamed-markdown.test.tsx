@@ -202,4 +202,80 @@ describe('createStreamedMarkdown', () => {
       view.rerender(<Reply text={start + more} />);
     expect(drawnTables).toEqual([rows, rows]);
   });
+
+  test('streams a 200-line fenced code block with O(1) Markdown parses and exact equivalence', () => {
+    let parses = 0;
+    const countParses = () => () => {
+      parses += 1;
+    };
+    const render = createStreamedMarkdown({
+      ...options,
+      remarkPlugins: [remarkGfm, countParses],
+    });
+    let text = 'Intro paragraph.\n\n```ts\n';
+    expect(drawn(render(text))).toEqual(whole(text));
+    expect(parses).toBe(1);
+    for (let i = 0; i < 200; i += 1) {
+      text += `export const line${i} = ${i};\n`;
+      const result = render(text);
+      if (i === 0 || i === 1 || i === 50 || i === 199) {
+        expect(drawn(result)).toEqual(whole(text));
+      }
+    }
+    // Streaming 200 lines inside the unclosed fence must not re-run remark.
+    expect(parses).toBe(1);
+    text += '```\n\nDone.';
+    expect(drawn(render(text))).toEqual(whole(text));
+    expect(parses).toBe(2);
+  });
+
+  test('preserves custom pre component identity and node shape across open and closed fences', () => {
+    let parses = 0;
+    const countParses = () => () => {
+      parses += 1;
+    };
+    const customOptions = {
+      ...options,
+      remarkPlugins: [remarkGfm, countParses],
+      components: {
+        pre({ children, node }: { children?: ReactNode; node?: unknown }) {
+          const code = (
+            node as {
+              children?: Array<{
+                tagName?: string;
+                properties?: { className?: string[] };
+                children?: Array<{ value?: string }>;
+              }>;
+            }
+          )?.children?.find((child) => child.tagName === 'code');
+          const lang = code?.properties?.className?.[0] ?? 'none';
+          const raw = code?.children?.map((c) => c.value ?? '').join('') ?? '';
+          return (
+            <div data-lang={lang} data-len={raw.length}>
+              <pre>{children}</pre>
+            </div>
+          );
+        },
+      },
+    };
+    const render = createStreamedMarkdown(customOptions);
+    const wholeCustomOptions = { ...customOptions, remarkPlugins: [remarkGfm] };
+    const wholeCustom = (text: string) =>
+      drawn(
+        list(
+          (Markdown({ ...wholeCustomOptions, children: text }).props as { children?: ReactNode })
+            .children,
+        ),
+      );
+    let text = '```rust\n';
+    expect(drawn(render(text))).toEqual(wholeCustom(text));
+    for (let i = 0; i < 30; i += 1) {
+      text += `let x_${i} = ${i};\n`;
+      expect(drawn(render(text))).toEqual(wholeCustom(text));
+    }
+    expect(parses).toBe(1);
+    text += '```\n';
+    expect(drawn(render(text))).toEqual(wholeCustom(text));
+    expect(parses).toBe(2);
+  });
 });

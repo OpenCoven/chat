@@ -429,7 +429,7 @@ describe('canonical familiar controller', () => {
     click('Send');
     await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent('one'));
     expect(api.listSessions).toHaveBeenCalledTimes(1);
-    expect(api.readSession).toHaveBeenCalledExactlyOnceWith('one', 1, '');
+    expect(api.readSession).toHaveBeenCalledExactlyOnceWith('one', 1, '', { tailOnly: true });
     click('Other familiar');
     click('First familiar');
     await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent('one'));
@@ -671,6 +671,95 @@ describe('canonical familiar controller', () => {
     expect(screen.getByRole('log').textContent?.match(/Earlier reply/g)).toHaveLength(1);
     expect(screen.getByRole('log').textContent?.match(/New reply/g)).toHaveLength(1);
     expect(api.listSessions).toHaveBeenCalledTimes(parent === first.id ? 1 : 2);
+  });
+
+  it('settles a fresh root turn with tailOnly and adopts its events without relisting', async () => {
+    const api = runtime();
+    vi.mocked(api.listSessions).mockResolvedValue([second]);
+    vi.mocked(api.readSession).mockImplementation(async (id, _depth, parent, options) => {
+      if (options?.tailOnly && parent === '') {
+        return {
+          session: first,
+          events: [{ type: 'output', text: 'Fresh root reply', session_id: first.id }],
+          hasMore: false,
+          appendedTo: '',
+        };
+      }
+      return { session: id === second.id ? second : first, events: [] };
+    });
+    await ready(api);
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: first.id,
+      events: [{ type: 'system', subtype: 'init', session_id: first.id }],
+    }));
+    draft('hello fresh');
+    click('Send');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(first.id));
+    expect(api.readSession).toHaveBeenCalledWith(first.id, 1, '', { tailOnly: true });
+    expect(screen.getByRole('log')).toHaveTextContent('Fresh root reply');
+    expect(api.listSessions).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps tailOnly above 2000 small events when within byte and session budgets', async () => {
+    const api = runtime();
+    const next = { ...first, id: 'one-next' };
+    const manyDeltas = Array.from({ length: 2100 }, (_, i) => ({
+      type: 'text_delta',
+      text: `${i === 0 ? 'Earlier ' : ''}x`,
+      session_id: first.id,
+    }));
+    vi.mocked(api.readSession).mockImplementation(async (id, _depth, _parent, options) => {
+      if (options?.tailOnly) {
+        return {
+          session: next,
+          events: [{ type: 'output', text: 'Tail reply', session_id: next.id }],
+          hasMore: false,
+          appendedTo: first.id,
+        };
+      }
+      return { session: id === next.id ? next : first, events: manyDeltas };
+    });
+    await ready(api);
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: next.id,
+      events: [{ type: 'system', subtype: 'init', session_id: next.id }],
+    }));
+    draft('continue long stream');
+    click('Send');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
+    expect(api.readSession).toHaveBeenCalledWith(next.id, 1, first.id, { tailOnly: true });
+  });
+
+  it('falls back to a full read when history exceeds the tail byte budget', async () => {
+    const api = runtime();
+    const next = { ...first, id: 'one-next' };
+    const hugeChunk = 'z'.repeat(1_000_000);
+    const oversized = [
+      { type: 'output', text: hugeChunk, session_id: first.id },
+      { type: 'output', text: hugeChunk, session_id: first.id },
+      { type: 'output', text: hugeChunk, session_id: first.id },
+      { type: 'output', text: hugeChunk, session_id: first.id },
+    ];
+    vi.mocked(api.readSession).mockImplementation(async (id) => ({
+      session: id === next.id ? next : first,
+      events:
+        id === next.id
+          ? [{ type: 'output', text: 'Full read reply', session_id: next.id }]
+          : oversized,
+    }));
+    await ready(api);
+    vi.mocked(api.send).mockImplementationOnce(async ({ runId }) => ({
+      runId,
+      sessionId: next.id,
+      events: [{ type: 'system', subtype: 'init', session_id: next.id }],
+    }));
+    draft('big chat turn');
+    click('Send');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(next.id));
+    expect(api.readSession).toHaveBeenCalledWith(next.id, 1, first.id);
+    expect(api.readSession).not.toHaveBeenCalledWith(next.id, 1, first.id, { tailOnly: true });
   });
 
   it('reads the whole chat when a request was open as the message was sent', async () => {
@@ -2313,6 +2402,25 @@ describe('canonical familiar controller', () => {
     });
   });
 
+  it('keeps a blocked draft and shows one daemon recovery instruction without resending', async () => {
+    const api = runtime();
+    await ready(api);
+    const problem =
+      'The running Coven daemon is incompatible with Chat (0.5.6 / coven.daemon.v1). Leave active sessions running.';
+    vi.mocked(api.send).mockRejectedValueOnce(new Error(problem));
+    vi.mocked(api.listSessions).mockRejectedValueOnce(new Error(problem));
+    draft('pending');
+    click('Send');
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      `Could not reload chats. ${problem}`,
+    );
+    expect(screen.getByRole('textbox')).toBeDisabled();
+    click('Refresh');
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    expect(screen.getByRole('textbox')).toHaveValue('pending');
+    expect(api.send).toHaveBeenCalledOnce();
+  });
+
   it('leaves the window usable after the chats could not be reloaded', async () => {
     const api = runtime();
     await ready(api);
@@ -2321,6 +2429,7 @@ describe('canonical familiar controller', () => {
     draft('work');
     click('Send');
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not reload chats');
+    expect(screen.getByRole('alert')).toHaveTextContent('Engine failed');
     click('Other familiar');
     expect(screen.getByTestId('familiar')).toHaveTextContent('g');
     // Refresh waits for loading, so a read that can't start must not claim one.

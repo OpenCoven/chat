@@ -17,6 +17,8 @@ export function validate(m) {
   assert.equal(m.channel, 'stable');
   assert.equal(m.chat, JSON.parse(read('package.json')).version);
   assert.deepEqual(m.daemon, ['coven.daemon.v1']);
+  // Daemon only. OpenCoven/coven 8181bc7e223c572a60a53401fc50fb5959f5754c.
+  assert.deepEqual(m.reviewed_daemon_builds, ['0.5.5-8-g8181bc7e']);
   assert.equal(m.runBudget, 1);
   assert.deepEqual(m.wardAudit, {
     migrateFrom: ['0.1.3', '0.2.0'],

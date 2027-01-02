@@ -41,6 +41,28 @@ const STORAGE_KEY = 'opencoven.chat.navigation.v1';
 const STREAM_FLUSH_MS = 16;
 /** The host's cap on how far back one chat can be read (see `MAX_HISTORY_DEPTH`). */
 const MAX_HISTORY_DEPTH = 4;
+/** Matches host `HISTORY_SESSION_LIMIT` (64) and keeps margin below `OUTPUT_LIMIT` (4 MiB). */
+const TAIL_SESSION_LIMIT = 64;
+const TAIL_BYTE_LIMIT = 3_500_000;
+
+function withinTailBudget(
+  history: readonly CovenRunEvent[],
+  turn: readonly CovenRunEvent[],
+): boolean {
+  const sessions = new Set<string>();
+  let bytes = 0;
+  for (const list of [history, turn]) {
+    for (const item of list) {
+      if (typeof item.session_id === 'string' && item.session_id) {
+        sessions.add(item.session_id);
+        if (sessions.size > TAIL_SESSION_LIMIT) return false;
+      }
+      bytes += JSON.stringify(item).length + 1;
+      if (bytes > TAIL_BYTE_LIMIT) return false;
+    }
+  }
+  return true;
+}
 /** An open request can be answered on the phone, or expire, while this window watches. */
 const APPROVAL_POLL_MS = 5000;
 type Navigation = { familiarId: string; sessionId: string; drafts: Record<string, string> };
@@ -1123,6 +1145,7 @@ export function ChatApp({
     let streamedSession = '';
     let successor = '';
     let targetLost = false;
+    let sendFailure = '';
     let ownHead = current.sessionId;
     let flush: ReturnType<typeof setTimeout> | null = null;
     let completed = false;
@@ -1158,17 +1181,18 @@ export function ChatApp({
       // The depth on screen now. The run may have started before the reader left and returned.
       const requestedDepth =
         navigationRef.current.familiarId === current.familiarId ? depthRef.current : 1;
+      const isFreshRoot = !current.sessionId && eventsRef.current.length === 0;
+      const isResumedTail = Boolean(current.sessionId) && eventsRef.current.length > 0;
       const canTailAppend =
         !hadRequest &&
         // What the reader came back to is a copy from when they left.
         !run.left &&
-        Boolean(current.sessionId) &&
         requestedDepth === 1 &&
         !partialRef.current &&
         navigationRef.current.familiarId === current.familiarId &&
         navigationRef.current.sessionId === current.sessionId &&
-        eventsRef.current.length > 0 &&
-        eventsRef.current.length < 2000;
+        (isFreshRoot || isResumedTail) &&
+        withinTailBudget(eventsRef.current, streamed);
       const saved = await (canTailAppend
         ? runtime.readSession(successor, requestedDepth, current.sessionId, { tailOnly: true })
         : runtime.readSession(successor, requestedDepth, current.sessionId)
@@ -1311,7 +1335,8 @@ export function ChatApp({
       const fallback = run.cancelRequested
         ? 'You stopped this run.'
         : 'The run failed. Coven gave no reason.';
-      publish(streamed, providerInterrupted ? '' : runtimeReason(failure, fallback));
+      sendFailure = providerInterrupted ? '' : runtimeReason(failure, fallback);
+      publish(streamed, sendFailure);
       if (!run.cancelRequested) outcome = 'error';
     } finally {
       acceptingEvents = false;
@@ -1410,9 +1435,12 @@ export function ChatApp({
           if (lifetime.current === life) {
             targetLost = true;
             setRetryable(key, false);
-            setError(
-              `Could not reload chats. Refresh local data in the details panel before sending again. ${errorText(failure)}`,
-            );
+            const reason = runtimeReason(failure, 'Coven gave no reason.');
+            const primary = sendFailure && sendFailure !== reason ? `${sendFailure} ` : '';
+            const recovery = reason.startsWith('The running Coven daemon is incompatible with Chat')
+              ? reason
+              : `Refresh local data in the details panel before sending again. ${reason}`;
+            setError(`${primary}Could not reload chats. ${recovery}`);
             setAvailable(false);
             // Going offline drops any chat still being read, and Refresh waits for loading.
             setLoading(false);

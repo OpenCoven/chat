@@ -1,7 +1,7 @@
 use std::{
     collections::{HashMap, HashSet},
     fs::{self, File, OpenOptions},
-    io::{Read, Write},
+    io::{BufWriter, Read, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
@@ -776,22 +776,28 @@ fn runtime_command(program: &Path, args: &[String]) -> Command {
     }
 }
 
+struct RunProcessTarget<'a> {
+    program: &'a cli_selection::WorkspaceCli,
+    args: &'a [String],
+    cwd: Option<&'a Path>,
+    input_file: Option<File>,
+}
+
 fn run_process_input(
-    args: &[String],
-    cwd: Option<&Path>,
+    target: RunProcessTarget<'_>,
     cancel: &AtomicBool,
     timeout: Duration,
-    on_event: Option<&mut dyn FnMut(Value) -> Result<(), String>>,
-    input_file: Option<File>,
+    on_events: Option<&mut dyn FnMut(Vec<Value>) -> Result<(), String>>,
     diagnostics: Option<&mut ProcessReport>,
 ) -> Result<(), String> {
     profile_stage!(run_process_input);
     let mut output_bytes = 0usize;
+    let checked = target.program.checked_path()?;
     execute_command_output(
-        prepare_runtime_command(args, cwd, input_file)?,
+        prepare_selected_command(checked, target.args, target.cwd, target.input_file)?,
         cancel,
         timeout,
-        on_event,
+        on_events,
         diagnostics,
         |bytes| {
             output_bytes = output_bytes.saturating_add(bytes.len());
@@ -830,18 +836,24 @@ fn prepare_selected_command(
         command.current_dir(home()?);
     }
     command.env("PATH", tool_search_path()?);
-    // The engine reaches a Claude subscription through Claude Code, which it
-    // looks up on PATH alone; name it so a launch from Finder still finds it.
-    if std::env::var_os("COVEN_CODE_CLAUDE_BIN").is_none() {
-        if let Some(claude) = crate::setup::claude_path() {
-            command.env("COVEN_CODE_CLAUDE_BIN", claude);
+    // Only `coven run` invokes the engine or external harnesses; read-only
+    // metadata commands (`sessions`, `familiars`, `adapter`, `engine status`,
+    // `config paths`) do not consume these overrides, so avoid walking PATH
+    // for `claude` and `agy` on every metadata subprocess.
+    if args.first().is_some_and(|arg| arg == "run") {
+        // The engine reaches a Claude subscription through Claude Code, which it
+        // looks up on PATH alone; name it so a launch from Finder still finds it.
+        if std::env::var_os("COVEN_CODE_CLAUDE_BIN").is_none() {
+            if let Some(claude) = crate::setup::claude_path() {
+                command.env("COVEN_CODE_CLAUDE_BIN", claude);
+            }
         }
-    }
-    // The engine can also reach Google Antigravity models through `agy`, which
-    // it looks up on PATH alone; name it so a launch from Finder still finds it.
-    if std::env::var_os("COVEN_CODE_AGY_BIN").is_none() {
-        if let Some(agy) = crate::setup::agy_path() {
-            command.env("COVEN_CODE_AGY_BIN", agy);
+        // The engine can also reach Google Antigravity models through `agy`, which
+        // it looks up on PATH alone; name it so a launch from Finder still finds it.
+        if std::env::var_os("COVEN_CODE_AGY_BIN").is_none() {
+            if let Some(agy) = crate::setup::agy_path() {
+                command.env("COVEN_CODE_AGY_BIN", agy);
+            }
         }
     }
     Ok(command)
@@ -881,12 +893,23 @@ fn execute_command_bounded(
     command: Command,
     cancel: &dyn Cancellation,
     timeout: impl Into<CommandBudget>,
-    on_event: Option<&mut dyn FnMut(Value) -> Result<(), String>>,
+    mut on_event: Option<&mut dyn FnMut(Value) -> Result<(), String>>,
     output_limit: usize,
     diagnostics: Option<&mut ProcessReport>,
 ) -> Result<Vec<u8>, String> {
     let mut output = Vec::new();
-    execute_command_output(command, cancel, timeout, on_event, diagnostics, |bytes| {
+    let has_event = on_event.is_some();
+    let mut adapter = |batch: Vec<Value>| -> Result<(), String> {
+        if let Some(callback) = on_event.as_mut() {
+            for event in batch {
+                callback(event)?;
+            }
+        }
+        Ok(())
+    };
+    let on_events: Option<&mut dyn FnMut(Vec<Value>) -> Result<(), String>> =
+        has_event.then_some(&mut adapter as _);
+    execute_command_output(command, cancel, timeout, on_events, diagnostics, |bytes| {
         if output.len() + bytes.len() > output_limit {
             return Err("Coven output exceeded the local safety limit.".into());
         }
@@ -900,7 +923,7 @@ fn execute_command_output(
     mut command: Command,
     cancel: &dyn Cancellation,
     timeout: impl Into<CommandBudget>,
-    mut on_event: Option<&mut dyn FnMut(Value) -> Result<(), String>>,
+    mut on_events: Option<&mut dyn FnMut(Vec<Value>) -> Result<(), String>>,
     mut diagnostics: Option<&mut ProcessReport>,
     mut on_output: impl FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<(), String> {
@@ -991,9 +1014,10 @@ fn execute_command_output(
                     continue;
                 }
                 on_output(&bytes)?;
-                if let Some(callback) = on_event.as_mut() {
+                if let Some(callback) = on_events.as_mut() {
                     pending.extend_from_slice(&bytes);
                     let mut consumed = 0usize;
+                    let mut text_batch = Vec::new();
                     while let Some(offset) = pending[scan..].iter().position(|b| *b == b'\n') {
                         let end = scan + offset;
                         let line = &pending[consumed..=end];
@@ -1002,12 +1026,35 @@ fn execute_command_output(
                         if line.iter().all(u8::is_ascii_whitespace) {
                             continue;
                         }
-                        let event: Value = serde_json::from_slice(line)
-                            .map_err(|_| "Coven returned invalid stream JSON.")?;
-                        if event.get("type").and_then(Value::as_str).is_none() {
-                            return Err("Coven returned an invalid stream event.".into());
+                        let parsed = serde_json::from_slice::<Value>(line)
+                            .map_err(|_| "Coven returned invalid stream JSON.".to_string())
+                            .and_then(|event| {
+                                if event.get("type").and_then(Value::as_str).is_none() {
+                                    Err("Coven returned an invalid stream event.".into())
+                                } else {
+                                    Ok(event)
+                                }
+                            });
+                        let event = match parsed {
+                            Ok(event) => event,
+                            Err(error) => {
+                                if !text_batch.is_empty() {
+                                    callback(std::mem::take(&mut text_batch))?;
+                                }
+                                return Err(error);
+                            }
+                        };
+                        if event.get("type").and_then(Value::as_str) == Some("text_delta") {
+                            text_batch.push(event);
+                        } else {
+                            if !text_batch.is_empty() {
+                                callback(std::mem::take(&mut text_batch))?;
+                            }
+                            callback(vec![event])?;
                         }
-                        callback(event)?;
+                    }
+                    if !text_batch.is_empty() {
+                        callback(text_batch)?;
                     }
                     if consumed == pending.len() {
                         pending.clear();
@@ -1441,19 +1488,34 @@ pub(crate) async fn coven_runtime_status(
     profile_stage!(coven_runtime_status);
     blocking(move || {
         // A missing or slow CLI is a setup step, not a failure to read Coven.
-        let (daemon_status, (program, version)) = match cli_selection::daemon_preflight_status()
-            .and_then(|daemon| {
-                cli_selection::WorkspaceCli::select(cli_search_list())
-                    .map(|release| (daemon, release))
-            }) {
-            Ok(result) => result,
+        let daemon_status = match cli_selection::daemon_preflight_status() {
+            Ok(status) => status,
             Err(error) => return Ok(cli_selection::unavailable(error)),
         };
-        let engine = selected_json(
-            program.initial_path(),
-            &["engine", "status", "--json"],
-            &AtomicBool::new(false),
-        )?;
+        let handoff = if workspace == Some(true) {
+            take_startup_handoff(&SETUP_STARTUP_HANDOFF)
+        } else {
+            None
+        };
+        let (program, version, engine, stashed_familiars) = if let Some(handoff) = handoff {
+            (
+                handoff.program,
+                handoff.release,
+                handoff.engine_status,
+                handoff.raw_familiars,
+            )
+        } else {
+            let (program, version) = match cli_selection::WorkspaceCli::select(cli_search_list()) {
+                Ok(result) => result,
+                Err(error) => return Ok(cli_selection::unavailable(error)),
+            };
+            let engine = selected_json(
+                program.initial_path(),
+                &["engine", "status", "--json"],
+                &AtomicBool::new(false),
+            )?;
+            (program, version, engine, None)
+        };
         let (installed, engine_error) = engine_readiness(&engine)?;
         // Reuse the daemon health result already verified by `daemon_preflight_status`
         // rather than spawning a self-re-exec child process during startup/refresh.
@@ -1474,22 +1536,38 @@ pub(crate) async fn coven_runtime_status(
         if workspace == Some(true) && installed && engine_error.is_none() {
             // Only this startup or refresh shares the qualified path. Selected
             // session reads, later refreshes and sends still discover afresh.
-            status["workspace"] = read_workspace(&program, |cli| list_sessions(&app, Some(cli)))?;
+            status["workspace"] =
+                read_workspace_with_familiars(&program, stashed_familiars, |cli| {
+                    list_sessions(&app, Some(cli))
+                })?;
         }
         Ok(status)
     })
     .await
 }
 
+#[cfg(test)]
 fn read_workspace(
     program: &cli_selection::WorkspaceCli,
     listing: impl FnOnce(&cli_selection::WorkspaceCli) -> Result<Value, String>,
 ) -> Result<Value, String> {
+    read_workspace_with_familiars(program, None, listing)
+}
+
+fn read_workspace_with_familiars(
+    program: &cli_selection::WorkspaceCli,
+    stashed_familiars: Option<Value>,
+    listing: impl FnOnce(&cli_selection::WorkspaceCli) -> Result<Value, String>,
+) -> Result<Value, String> {
     thread::scope(|scope| {
         let roster = thread::Builder::new()
-            .spawn_scoped(scope, || {
+            .spawn_scoped(scope, move || {
                 cli_selection::daemon_preflight()?;
-                selected_familiars(program.checked_path()?)
+                let checked = program.checked_path()?;
+                match stashed_familiars {
+                    Some(raw) => hydrate_familiars_value(&raw),
+                    None => selected_familiars(checked),
+                }
             })
             .map_err(|_| "Cannot start the familiar list.")?;
         let sessions = listing(program);
@@ -1628,6 +1706,205 @@ fn take_familiars(handoff: &FamiliarsHandoff, program: &Path) -> Option<Value> {
     let mut guard = handoff.lock().ok()?;
     let (reading, value) = guard.take()?;
     (reading.key == key && reading.started.elapsed() <= HANDOFF_AGE).then_some(value)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct StartupHandoffKey {
+    cli: HandoffFileStamp,
+    engine: Option<HandoffFileStamp>,
+    coven_home_env: Option<std::ffi::OsString>,
+    coven_engine_bin_env: Option<std::ffi::OsString>,
+    coven_code_home_env: Option<std::ffi::OsString>,
+    path_env: Option<std::ffi::OsString>,
+    home_dir: Option<PathBuf>,
+    familiars_toml: Option<HandoffFileStamp>,
+    managed_engine_current: Option<HandoffFileStamp>,
+}
+
+/// Snapshot of the CLI, environment, and engine/roster files taken before
+/// `setup_check` runs its post-audit queries so any mid-check mutation
+/// invalidates the one-shot handoff into `coven_runtime_status(workspace: true)`.
+pub(crate) struct StartupReading {
+    cli_path: PathBuf,
+    higher_priority_absent: Vec<PathBuf>,
+    key: StartupHandoffKey,
+    started: Instant,
+}
+
+struct StashedStartup {
+    reading: StartupReading,
+    release: String,
+    engine_status: Value,
+    raw_familiars: Option<Value>,
+    takes_budgets: bool,
+}
+
+struct VerifiedStartupHandoff {
+    program: cli_selection::WorkspaceCli,
+    release: String,
+    engine_status: Value,
+    raw_familiars: Option<Value>,
+}
+
+type StartupHandoffSlot = Mutex<Option<StashedStartup>>;
+
+static SETUP_STARTUP_HANDOFF: StartupHandoffSlot = Mutex::new(None);
+
+fn managed_engine_current_stamp() -> Option<HandoffFileStamp> {
+    home()
+        .ok()
+        .and_then(|dir| handoff_file_stamp(&dir.join(".coven").join("engine").join("current")))
+}
+
+fn startup_handoff_key(program: &Path, engine_path: Option<&Path>) -> Option<StartupHandoffKey> {
+    let cli = handoff_file_stamp(program)?;
+    let engine = match engine_path {
+        Some(path) => Some(handoff_file_stamp(path)?),
+        None => None,
+    };
+    let familiars_toml = coven_profile_dir_for_handoff()
+        .and_then(|dir| handoff_file_stamp(&dir.join("familiars.toml")));
+    Some(StartupHandoffKey {
+        cli,
+        engine,
+        coven_home_env: std::env::var_os("COVEN_HOME"),
+        coven_engine_bin_env: std::env::var_os("COVEN_ENGINE_BIN"),
+        coven_code_home_env: std::env::var_os("COVEN_CODE_HOME"),
+        path_env: child_env::var_os("PATH"),
+        home_dir: home().ok(),
+        familiars_toml,
+        managed_engine_current: managed_engine_current_stamp(),
+    })
+}
+
+fn higher_priority_absent_candidates(selected: &Path) -> Vec<PathBuf> {
+    let selected_canonical = fs::canonicalize(selected).ok();
+    let mut absent = Vec::new();
+    for candidate in cli_search_list() {
+        if candidate == selected
+            || selected_canonical
+                .as_ref()
+                .is_some_and(|canon| fs::canonicalize(&candidate).ok().as_ref() == Some(canon))
+        {
+            break;
+        }
+        if fs::symlink_metadata(&candidate).is_err() {
+            absent.push(candidate);
+        }
+    }
+    absent
+}
+
+pub(crate) fn begin_setup_startup(program: &Path) -> Option<StartupReading> {
+    Some(StartupReading {
+        cli_path: program.to_path_buf(),
+        higher_priority_absent: higher_priority_absent_candidates(program),
+        key: startup_handoff_key(program, None)?,
+        started: Instant::now(),
+    })
+}
+
+/// Stashes the CLI identity, release, engine status, and optional raw familiars
+/// just read during `setup_check` for one-shot consumption by the immediately
+/// following initial `coven_runtime_status({ workspace: true })` call within
+/// `HANDOFF_AGE`. Later refreshes, session reads, and sends always qualify
+/// independently.
+pub(crate) fn stash_setup_startup(
+    reading: Option<StartupReading>,
+    release: String,
+    engine_status: Value,
+    raw_familiars: Option<Value>,
+    takes_budgets: bool,
+) {
+    stash_startup(
+        &SETUP_STARTUP_HANDOFF,
+        reading,
+        release,
+        engine_status,
+        raw_familiars,
+        takes_budgets,
+    );
+}
+
+fn stash_startup(
+    slot: &StartupHandoffSlot,
+    reading: Option<StartupReading>,
+    release: String,
+    engine_status: Value,
+    raw_familiars: Option<Value>,
+    takes_budgets: bool,
+) {
+    let Some(mut reading) = reading else {
+        return;
+    };
+    let engine_path = engine_status
+        .get("path")
+        .and_then(Value::as_str)
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute() && path.is_file());
+    let Some(after) = startup_handoff_key(&reading.cli_path, engine_path.as_deref()) else {
+        return;
+    };
+    // Any change to the CLI, environment, or roster during `setup_check`
+    // invalidates the handoff before it is even stored.
+    let mut expected_before = reading.key.clone();
+    expected_before.engine = after.engine.clone();
+    if after != expected_before {
+        return;
+    }
+    reading.key.engine = after.engine;
+    let raw_familiars = raw_familiars.filter(Value::is_array);
+    if let Ok(mut guard) = slot.lock() {
+        *guard = Some(StashedStartup {
+            reading,
+            release,
+            engine_status,
+            raw_familiars,
+            takes_budgets,
+        });
+    }
+}
+
+fn take_startup_handoff(slot: &StartupHandoffSlot) -> Option<VerifiedStartupHandoff> {
+    let stashed = slot.lock().ok()?.take()?;
+    if !stashed.takes_budgets || stashed.reading.started.elapsed() > HANDOFF_AGE {
+        return None;
+    }
+    if stashed
+        .reading
+        .higher_priority_absent
+        .iter()
+        .any(|path| fs::symlink_metadata(path).is_ok())
+    {
+        return None;
+    }
+    let engine_path = stashed
+        .reading
+        .key
+        .engine
+        .as_ref()
+        .map(|stamp| stamp.canonical.as_path());
+    let current_key = startup_handoff_key(&stashed.reading.cli_path, engine_path)?;
+    if current_key != stashed.reading.key {
+        return None;
+    }
+    #[cfg(unix)]
+    let program = {
+        let u = stashed.reading.key.cli.unix_identity;
+        cli_selection::WorkspaceCli::from_verified(
+            stashed.reading.cli_path,
+            (u.0, u.1, u.2, u.3, stashed.reading.key.cli.len),
+        )
+        .ok()?
+    };
+    #[cfg(not(unix))]
+    let program = cli_selection::WorkspaceCli::from_verified(stashed.reading.cli_path).ok()?;
+    Some(VerifiedStartupHandoff {
+        program,
+        release: stashed.release,
+        engine_status: stashed.engine_status,
+        raw_familiars: stashed.raw_familiars,
+    })
 }
 
 fn selected_familiars(program: &Path) -> Result<Value, String> {
@@ -1794,8 +2071,10 @@ fn list_sessions(
         let _storage = crate::chat_lifecycle::STORAGE_LOCK
             .lock()
             .map_err(|_| "Chat's archive and delete records are unavailable.")?;
-        let value = listing_with_program(&data, program)?;
-        let visible = visible_sessions(&data, &value)?;
+        let lifecycle = crate::chat_lifecycle::load(&data)?;
+        let existing = existing_transcript_ids(&data)?;
+        let value = listing_with_context(&data, program, &lifecycle, &existing)?;
+        let visible = visible_sessions_verified(&data, &value, &existing, get_session)?;
         if let Ok(mut records) = state.recall.lock() {
             records.refresh(&value);
         }
@@ -1873,9 +2152,18 @@ fn listing_with_program(
     data: &Path,
     program: Option<&cli_selection::WorkspaceCli>,
 ) -> Result<Value, String> {
-    profile_stage!(chat_session_listing);
     let lifecycle = crate::chat_lifecycle::load(data)?;
     let existing = existing_transcript_ids(data)?;
+    listing_with_context(data, program, &lifecycle, &existing)
+}
+
+fn listing_with_context(
+    data: &Path,
+    program: Option<&cli_selection::WorkspaceCli>,
+    lifecycle: &std::collections::BTreeMap<String, crate::chat_lifecycle::Lifecycle>,
+    existing: &HashSet<String>,
+) -> Result<Value, String> {
+    profile_stage!(chat_session_listing);
     // Recheck after waiting on storage, immediately before the ledger read.
     let path = if let Some(cli) = program {
         cli_selection::daemon_preflight()?;
@@ -1895,6 +2183,36 @@ fn listing_with_program(
         }
         crate::chat_origin::has_chat_origin(data, id)
     })
+}
+
+/// Projects rows that were already filtered by `listing_with_context` under
+/// the same `STORAGE_LOCK`, avoiding a second `read_dir` and a second
+/// `chat_origin::has_chat_origin` file open per session.
+fn visible_sessions_verified(
+    data: &Path,
+    value: &Value,
+    existing: &HashSet<String>,
+    mut lookup: impl FnMut(&str) -> Result<Value, String>,
+) -> Result<Value, String> {
+    let mut sessions = Vec::new();
+    for session in value
+        .get("sessions")
+        .and_then(Value::as_array)
+        .ok_or("Coven returned invalid sessions.")?
+    {
+        sessions.push(normalize_session(session)?);
+    }
+    let deadline = Instant::now() + READ_TIMEOUT;
+    crate::chat_canonical::project(data, &sessions, |id| {
+        if Instant::now() >= deadline
+            || !existing.contains(id)
+            || !crate::chat_origin::has_chat_origin(data, id).ok()?
+        {
+            return None;
+        }
+        normalize_session(&lookup(id).ok()?).ok()
+    })
+    .map(Value::Array)
 }
 
 fn visible_sessions(data: &Path, value: &Value) -> Result<Value, String> {
@@ -2052,14 +2370,15 @@ pub(crate) async fn coven_runtime_read(
 }
 
 /// The turn that just finished, on its own, when its saved message names `parent`
-/// as the chat it continued. `None` asks for the whole history instead.
+/// as the chat it continued (or `null` when `parent` is empty for a fresh root
+/// turn). `None` asks for the whole history instead.
 fn settled_tail(
     data: &Path,
     selected: &Value,
     parent: &str,
     budget: Budget,
 ) -> Result<Option<Value>, String> {
-    if parent.is_empty() || selected["status"] != "completed" {
+    if selected["status"] != "completed" {
         return Ok(None);
     }
     let id = string(selected, "id")?;
@@ -2073,7 +2392,11 @@ fn settled_tail(
         .find(|(event, _)| is_captured_input(event))
         .is_some_and(|(input, _)| {
             input["session_id"].as_str() == Some(id)
-                && input["parent_session_id"].as_str() == Some(parent)
+                && if parent.is_empty() {
+                    input.get("parent_session_id") == Some(&Value::Null)
+                } else {
+                    input["parent_session_id"].as_str() == Some(parent)
+                }
         });
     if !follows || sized.iter().map(|(_, size)| size).sum::<usize>() > budget.bytes {
         return Ok(None);
@@ -3168,6 +3491,63 @@ struct ResumePreflight {
     workspace: PathBuf,
 }
 
+/// Overlaps fresh-send `familiars --json` lookup with the harness capability
+/// check (`check_run_support` or `check_agy_support`), cancelling the support
+/// probe if the familiar or workspace check refuses the send first.
+fn fresh_preflight(
+    program: &Path,
+    familiar_id: &str,
+    input: &SendInput,
+    cancel: &AtomicBool,
+) -> Result<(String, PathBuf, Value), String> {
+    validate_id(familiar_id)?;
+    let harness = new_chat_harness(input);
+    let stop = SupportCancellation {
+        run: cancel,
+        refused: AtomicBool::new(false),
+    };
+    thread::scope(|scope| {
+        let worker = if harness == "coven-code" {
+            thread::Builder::new()
+                .spawn_scoped(scope, || check_run_support(program, &stop))
+                .ok()
+        } else if harness == "agy" {
+            thread::Builder::new()
+                .spawn_scoped(scope, || check_agy_support(program, &stop))
+                .ok()
+        } else {
+            None
+        };
+        let resolved = (|| {
+            let familiars = selected_json(program, &["familiars", "--json"], cancel)?;
+            let familiar = familiars
+                .as_array()
+                .ok_or("Coven returned invalid familiars.")?
+                .iter()
+                .find(|f| f.get("id").and_then(Value::as_str) == Some(familiar_id))
+                .ok_or("The selected familiar is not installed in Coven.")?;
+            let workspace = validated_workspace(PathBuf::from(string(familiar, "workspace")?))?;
+            Ok::<_, String>((workspace, familiars))
+        })();
+        if resolved.is_err() {
+            stop.refused.store(true, Ordering::SeqCst);
+        }
+        let support = worker.map(|job| {
+            job.join()
+                .unwrap_or_else(|_| Err("Could not check Coven compatibility.".into()))
+        });
+        let (workspace, familiars) = resolved?;
+        if let Some(support) = support {
+            support?;
+        } else if harness == "coven-code" {
+            check_run_support(program, cancel)?;
+        } else if harness == "agy" {
+            check_agy_support(program, cancel)?;
+        }
+        Ok((harness, workspace, familiars))
+    })
+}
+
 // Qualify one CLI for the two independent, read-only capability queries.
 // Nothing is retained between turns. The eventual run still selects afresh.
 fn check_run_support(program: &Path, cancel: &dyn Cancellation) -> Result<(), String> {
@@ -3222,6 +3602,21 @@ fn write_transcript_line(file: &mut impl Write, event: &Value) -> std::io::Resul
     let mut line = serde_json::to_vec(event)?;
     line.push(b'\n');
     file.write_all(&line)?;
+    file.flush()
+}
+
+/// Write a batch of complete JSONL transcript lines in a single write + flush
+/// before any event in the batch is published to the UI.
+fn write_transcript_lines(file: &mut impl Write, events: &[Value]) -> std::io::Result<()> {
+    if events.is_empty() {
+        return Ok(());
+    }
+    let mut bytes = Vec::with_capacity(events.len().saturating_mul(256));
+    for event in events {
+        serde_json::to_writer(&mut bytes, event)?;
+        bytes.push(b'\n');
+    }
+    file.write_all(&bytes)?;
     file.flush()
 }
 
@@ -3285,40 +3680,40 @@ fn send_turn_with_history(
             crate::chat_approvals::now_ms(),
         )?;
     }
-    // One qualified CLI for the read-only preflight. Dispatch and the
-    // post-run read independently verify the executable again.
-    let program = resolve_cli()?;
-    let (harness, workspace, resumed) = if let Some(id) = &input.session_id {
-        let checked = resume_preflight(&program, id, &input, cancel)?;
+    // Qualify one CLI for this single send (preflight through dispatch).
+    // `run_process_input` re-verifies file identity via `program.checked_path()`
+    // right before spawning `coven run`, and every later turn or read still
+    // qualifies independently.
+    cli_selection::daemon_preflight()?;
+    let (program, _) = cli_selection::WorkspaceCli::select(cli_search_list())?;
+    let (harness, workspace, resumed, fresh_familiars) = if let Some(id) = &input.session_id {
+        let checked = resume_preflight(program.initial_path(), id, &input, cancel)?;
         input.familiar_id = checked.familiar;
-        (checked.harness, checked.workspace, Some(checked.session))
-    } else if let Some(id) = &input.familiar_id {
-        validate_id(id)?;
-        let familiars = selected_json(&program, &["familiars", "--json"], cancel)?;
-        let familiar = familiars
-            .as_array()
-            .ok_or("Coven returned invalid familiars.")?
-            .iter()
-            .find(|f| f.get("id").and_then(Value::as_str) == Some(id))
-            .ok_or("The selected familiar is not installed in Coven.")?;
         (
-            new_chat_harness(&input),
-            validated_workspace(PathBuf::from(string(familiar, "workspace")?))?,
+            checked.harness,
+            checked.workspace,
+            Some(checked.session),
             None,
         )
+    } else if let Some(id) = &input.familiar_id {
+        let (harness, workspace, familiars) =
+            fresh_preflight(program.initial_path(), id, &input, cancel)?;
+        (harness, workspace, None, Some(familiars))
     } else {
         return Err("Select a familiar before sending a message.".into());
     };
-    if resumed.is_none() && harness == "coven-code" {
-        check_run_support(&program, cancel)?;
-    } else if resumed.is_none() && harness == "agy" {
-        check_agy_support(&program, cancel)?;
-    }
     let handoff = match &input.handoff {
-        Some(handoff) => Some(handoff_sender(
-            &cli_json(&["familiars", "--json"])?,
-            handoff,
-        )?),
+        Some(handoff) => {
+            let familiars = match fresh_familiars {
+                Some(ref existing) => std::borrow::Cow::Borrowed(existing),
+                None => std::borrow::Cow::Owned(selected_json(
+                    program.checked_path()?,
+                    &["familiars", "--json"],
+                    cancel,
+                )?),
+            };
+            Some(handoff_sender(&familiars, handoff)?)
+        }
         None => None,
     };
     let conversation = migration.as_ref().map_or_else(
@@ -3439,7 +3834,7 @@ fn send_turn_with_history(
         .as_ref()
         .map_or(input.prompt.as_str(), |(_, _, echo)| echo.as_str());
     let transcripts = transcripts_dir(data, true)?;
-    let mut transcript: Option<File> = None;
+    let mut transcript: Option<BufWriter<File>> = None;
     let mut events = Vec::new();
     let mut input_session: Option<String> = None;
     let mut action_reader = crate::chat_approvals::ActionReader::default();
@@ -3463,147 +3858,178 @@ fn send_turn_with_history(
         }
         Ok(())
     };
-    let mut observe = |mut event: Value| -> Result<(), String> {
-        #[cfg(feature = "desktop-profile")]
-        if !streamed.get() {
-            profile_stage!(first_event);
-        }
-        streamed.set(true);
-        // A protocol-1 recovery must first see Coven refuse the budgeted
-        // command before execution. No checkpoint has been spent or supplied.
-        if recovery.is_some() && budgeted.get() {
-            return Err(crate::chat_recovery::BUDGET_UNSUPPORTED.into());
-        }
-        crate::chat_recovery::capture_clock(
-            &mut event,
-            (crate::chat_approvals::now_ms() / 1000) as i64,
-        );
-        // Text holding Chat's note can only be the echo, whatever session it names.
-        if is_cli_input_echo(&event, &sent_prompt)
-            || (staged.is_some() && is_cli_input_echo(&event, echo_prompt))
-            || (input_session
-                .as_deref()
-                .is_some_and(|id| event.get("session_id").and_then(Value::as_str) == Some(id))
-                && (is_cli_input_echo(&event, echo_prompt)
-                    || is_cli_input_echo(&event, &input.prompt)))
+    let mut observe_batch = |mut batch: Vec<Value>| -> Result<(), String> {
+        if batch.len() > 1
+            && transcript.is_some()
+            && !(recovery.is_some() && budgeted.get())
+            && input.grant.is_none()
+            && batch
+                .iter()
+                .all(|event| event.get("type").and_then(Value::as_str) == Some("text_delta"))
         {
+            let now = (crate::chat_approvals::now_ms() / 1000) as i64;
+            for event in &mut batch {
+                crate::chat_recovery::capture_clock(event, now);
+            }
+            let file = transcript
+                .as_mut()
+                .ok_or("Coven stream did not begin with session identity.")?;
+            write_transcript_lines(file, &batch).map_err(|_| "Cannot save Coven transcript.")?;
+            for event in batch {
+                events.push(event.clone());
+                on_event(event)?;
+            }
             return Ok(());
         }
-        if input.grant.is_some() {
-            record_actions(action_reader.read(&event))?;
-        }
-        let mut captured_input = None;
-        let mut grant_notice_event = None;
-        if transcript.is_none()
-            && event.get("type").and_then(Value::as_str) == Some("system")
-            && event.get("subtype").and_then(Value::as_str) == Some("init")
-        {
-            let id = string(&event, "session_id")?;
-            validate_id(id)?;
-            let mut options = OpenOptions::new();
-            options.write(true).create_new(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
+        for mut event in batch {
+            #[cfg(feature = "desktop-profile")]
+            if !streamed.get() {
+                profile_stage!(first_event);
             }
-            transcript = Some(
-                options
-                    .open(transcripts.join(format!("{id}.jsonl")))
-                    .map_err(|_| "Cannot create the local Coven transcript.")?,
+            streamed.set(true);
+            // A protocol-1 recovery must first see Coven refuse the budgeted
+            // command before execution. No checkpoint has been spent or supplied.
+            if recovery.is_some() && budgeted.get() {
+                return Err(crate::chat_recovery::BUDGET_UNSUPPORTED.into());
+            }
+            crate::chat_recovery::capture_clock(
+                &mut event,
+                (crate::chat_approvals::now_ms() / 1000) as i64,
             );
-            // Preserve the exact submitted input even when the engine does not
-            // echo it. Matching CLI user echoes are suppressed above.
-            let mut record = input_record(id, &input);
-            if let Some(migration) = &migration {
-                record["legacy_parent_group"] = json!(migration.previous_group);
-            }
-            if let Some(sender) = &handoff {
-                record["handoff"] = json!({
-                    "from_familiar_id": sender.id,
-                    "from_name": sender.name,
-                    "from_session_id": sender.session_id,
-                });
-                // The turn has started; a record that can't name its session
-                // still has its outcome, so the run is not stopped for it.
-                if let Err(error) = handoffs::record_session(data, &input.run_id, id) {
-                    eprintln!("Handoff record [{}]: {error}", input.run_id);
-                }
-            }
-            captured_input = Some(record);
-            grant_notice_event = input.grant.as_ref().map(|_| {
-                json!({
-                    "type": "system", "subtype": "notice",
-                    "source": crate::chat_approvals::NOTICE_SOURCE, "session_id": id,
-                    "message": {"role": "system", "content": [{"type": "text", "text": crate::chat_approvals::GRANT_NOTICE}]},
-                })
-            });
-            input_session = Some(id.to_owned());
-        }
-        let unbudgeted_event =
-            (captured_input.is_some() && harness == "coven-code" && !budgeted.get())
-                .then(|| run_budget::unbudgeted(input_session.as_deref().unwrap_or_default()));
-        let file = transcript
-            .as_mut()
-            .ok_or("Coven stream did not begin with session identity.")?;
-        let initialized = captured_input.is_some();
-        let migration_notice = captured_input
-            .as_ref()
-            .and_then(|record| migration.as_ref().map(|m| m.notice(&record["session_id"])));
-        let mut published = Vec::new();
-        for event in std::iter::once(event)
-            .chain(captured_input)
-            .chain(migration_notice)
-            .chain(grant_notice_event)
-            .chain(unbudgeted_event)
-        {
-            write_transcript_line(file, &event).map_err(|_| "Cannot save Coven transcript.")?;
-            published.push(event);
-        }
-        if initialized {
-            file.sync_all()
-                .map_err(|_| "Cannot persist the new Chat thread.")?;
-            #[cfg(unix)]
-            File::open(&transcripts)
-                .and_then(|directory| directory.sync_all())
-                .map_err(|_| "Cannot persist the new Chat transcript directory.")?;
-            let _storage = crate::chat_lifecycle::STORAGE_LOCK
-                .lock()
-                .map_err(|_| "Chat's archive and delete records are unavailable.")?;
-            crate::chat_canonical::advance(
-                data,
-                &selected_familiar,
-                input.session_id.as_deref(),
-                input_session
+            // Text holding Chat's note can only be the echo, whatever session it names.
+            if is_cli_input_echo(&event, &sent_prompt)
+                || (staged.is_some() && is_cli_input_echo(&event, echo_prompt))
+                || (input_session
                     .as_deref()
-                    .ok_or("Coven omitted the new session identity.")?,
-            )?;
-            drop(_storage);
-            // Whatever this familiar was waiting on belonged to the turn before.
-            // When `input.grant` is absent, `supersede_before_send` already ran
-            // under the exclusive run slot; re-check only if the log changed or
-            // asking is active.
-            let _ = crate::chat_approvals::supersede_after_init(
-                data,
-                &selected_familiar,
-                crate::chat_approvals::now_ms(),
-            );
-        }
-        for event in published {
-            events.push(event.clone());
-            on_event(event)?;
+                    .is_some_and(|id| event.get("session_id").and_then(Value::as_str) == Some(id))
+                    && (is_cli_input_echo(&event, echo_prompt)
+                        || is_cli_input_echo(&event, &input.prompt)))
+            {
+                continue;
+            }
+            if input.grant.is_some() {
+                record_actions(action_reader.read(&event))?;
+            }
+            let mut captured_input = None;
+            let mut grant_notice_event = None;
+            if transcript.is_none()
+                && event.get("type").and_then(Value::as_str) == Some("system")
+                && event.get("subtype").and_then(Value::as_str) == Some("init")
+            {
+                let id = string(&event, "session_id")?;
+                validate_id(id)?;
+                let mut options = OpenOptions::new();
+                options.write(true).create_new(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    options.mode(0o600);
+                }
+                transcript = Some(BufWriter::with_capacity(
+                    16 * 1024,
+                    options
+                        .open(transcripts.join(format!("{id}.jsonl")))
+                        .map_err(|_| "Cannot create the local Coven transcript.")?,
+                ));
+                // Preserve the exact submitted input even when the engine does not
+                // echo it. Matching CLI user echoes are suppressed above.
+                let mut record = input_record(id, &input);
+                if let Some(migration) = &migration {
+                    record["legacy_parent_group"] = json!(migration.previous_group);
+                }
+                if let Some(sender) = &handoff {
+                    record["handoff"] = json!({
+                        "from_familiar_id": sender.id,
+                        "from_name": sender.name,
+                        "from_session_id": sender.session_id,
+                    });
+                    // The turn has started; a record that can't name its session
+                    // still has its outcome, so the run is not stopped for it.
+                    if let Err(error) = handoffs::record_session(data, &input.run_id, id) {
+                        eprintln!("Handoff record [{}]: {error}", input.run_id);
+                    }
+                }
+                captured_input = Some(record);
+                grant_notice_event = input.grant.as_ref().map(|_| {
+                    json!({
+                        "type": "system", "subtype": "notice",
+                        "source": crate::chat_approvals::NOTICE_SOURCE, "session_id": id,
+                        "message": {"role": "system", "content": [{"type": "text", "text": crate::chat_approvals::GRANT_NOTICE}]},
+                    })
+                });
+                input_session = Some(id.to_owned());
+            }
+            let unbudgeted_event =
+                (captured_input.is_some() && harness == "coven-code" && !budgeted.get())
+                    .then(|| run_budget::unbudgeted(input_session.as_deref().unwrap_or_default()));
+            let file = transcript
+                .as_mut()
+                .ok_or("Coven stream did not begin with session identity.")?;
+            let initialized = captured_input.is_some();
+            let migration_notice = captured_input
+                .as_ref()
+                .and_then(|record| migration.as_ref().map(|m| m.notice(&record["session_id"])));
+            let published: Vec<Value> = std::iter::once(event)
+                .chain(captured_input)
+                .chain(migration_notice)
+                .chain(grant_notice_event)
+                .chain(unbudgeted_event)
+                .collect();
+            write_transcript_lines(file, &published)
+                .map_err(|_| "Cannot save Coven transcript.")?;
+            if initialized {
+                file.get_ref()
+                    .sync_all()
+                    .map_err(|_| "Cannot persist the new Chat thread.")?;
+                #[cfg(unix)]
+                File::open(&transcripts)
+                    .and_then(|directory| directory.sync_all())
+                    .map_err(|_| "Cannot persist the new Chat transcript directory.")?;
+                let new_session = input_session
+                    .as_deref()
+                    .ok_or("Coven omitted the new session identity.")?;
+                if let Some(record) = published.get(1) {
+                    crate::chat_origin::prime_captured_input(data, new_session, record);
+                }
+                let _storage = crate::chat_lifecycle::STORAGE_LOCK
+                    .lock()
+                    .map_err(|_| "Chat's archive and delete records are unavailable.")?;
+                crate::chat_canonical::advance(
+                    data,
+                    &selected_familiar,
+                    input.session_id.as_deref(),
+                    new_session,
+                )?;
+                drop(_storage);
+                // Whatever this familiar was waiting on belonged to the turn before.
+                // When `input.grant` is absent, `supersede_before_send` already ran
+                // under the exclusive run slot; re-check only if the log changed or
+                // asking is active.
+                let _ = crate::chat_approvals::supersede_after_init(
+                    data,
+                    &selected_familiar,
+                    crate::chat_approvals::now_ms(),
+                );
+            }
+            for event in published {
+                events.push(event.clone());
+                on_event(event)?;
+            }
         }
         Ok(())
     };
     let mut admission = None;
     let mut process_report = ProcessReport::default();
     let mut run = run_process_input(
-        &args,
-        Some(&workspace),
+        RunProcessTarget {
+            program: &program,
+            args: &args,
+            cwd: Some(&workspace),
+            input_file: input_file()?,
+        },
         cancel,
         RUN_TIMEOUT,
-        Some(&mut observe),
-        input_file()?,
+        Some(&mut observe_batch),
         Some(&mut process_report),
     );
     // Coven resumes an engine history it never saw under run-budget v1, one
@@ -3635,13 +4061,17 @@ fn send_turn_with_history(
         } else {
             input_file()?
         };
+        let retry_args = run_budget::without_budget(&args);
         run = run_process_input(
-            &run_budget::without_budget(&args),
-            Some(&workspace),
+            RunProcessTarget {
+                program: &program,
+                args: &retry_args,
+                cwd: Some(&workspace),
+                input_file: retry_input,
+            },
             cancel,
             RUN_TIMEOUT,
-            Some(&mut observe),
-            retry_input,
+            Some(&mut observe_batch),
             Some(&mut process_report),
         );
     }
@@ -3729,7 +4159,8 @@ fn send_turn_with_history(
                 .ok_or("Coven omitted its session identity.")?;
             write_transcript_line(file, &event)
                 .map_err(|_| "Cannot save run-budget settlement.")?;
-            file.sync_all()
+            file.get_ref()
+                .sync_all()
                 .map_err(|_| "Cannot persist run-budget settlement.")?;
             events.push(event.clone());
             on_event(event.clone())?;
@@ -4054,7 +4485,7 @@ fn run_failure_message(report: Option<&str>) -> String {
 /// Keeps a failed run's report on the chat itself, as a notice line at the end
 /// of its transcript, and returns that event with the text for the error notice.
 fn record_run_failure(
-    file: &mut File,
+    file: &mut impl Write,
     session_id: &str,
     failure: &RunFailure,
     stderr: &str,
@@ -6380,6 +6811,36 @@ esac
     }
 
     #[test]
+    fn write_transcript_lines_batches_multiple_events_in_single_write_and_flush() {
+        #[derive(Default)]
+        struct Sink {
+            writes: Vec<Vec<u8>>,
+            flushes: usize,
+        }
+        impl Write for Sink {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.writes.push(bytes.to_vec());
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                self.flushes += 1;
+                Ok(())
+            }
+        }
+        let mut sink = Sink::default();
+        let events = [
+            json!({"type":"system","subtype":"init","session_id":"s1"}),
+            json!({"type":"user","source":"chat-input","session_id":"s1"}),
+            json!({"type":"text_delta","text":"hello"}),
+        ];
+        write_transcript_lines(&mut sink, &events).unwrap();
+        assert_eq!(sink.flushes, 1);
+        assert_eq!(sink.writes.len(), 1);
+        let expected: String = events.iter().map(|e| format!("{e}\n")).collect();
+        assert_eq!(sink.writes[0], expected.as_bytes());
+    }
+
+    #[test]
     fn record_run_failure_keeps_each_report_on_the_transcript() {
         let data = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         fs::create_dir_all(&data).unwrap();
@@ -7814,6 +8275,356 @@ esac
         });
         stash_familiars(&slot, reading, payload);
         assert_eq!(take_familiars(&slot, &cli), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn send_turn_reuses_checked_workspace_cli_and_rejects_mid_send_replacement() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let cli = temp.path().join("coven");
+        let log = temp.path().join("coven.log");
+        let version = format!(
+            "coven v{} (engine coven-code 0.9.4, pinned 0.9.4)",
+            crate::coven_install::COVEN_VERSION
+        );
+        fs::write(
+            &cli,
+            format!(
+                "#!/bin/sh\necho \"$*\" >> \"{}\"\ncase \"$*\" in\n  --version) echo '{version}' ;;\n  *) echo '{{\"type\":\"result\",\"is_error\":false}}' ;;\nesac\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+
+        let (program, _) = cli_selection::WorkspaceCli::select(vec![cli.clone()]).unwrap();
+        let cancel = AtomicBool::new(false);
+        let mut events = Vec::new();
+        let args = ["run".into(), "coven-code".into()];
+        run_process_input(
+            RunProcessTarget {
+                program: &program,
+                args: &args,
+                cwd: Some(temp.path()),
+                input_file: None,
+            },
+            &cancel,
+            READ_TIMEOUT,
+            Some(&mut |event| {
+                events.push(event);
+                Ok(())
+            }),
+            None,
+        )
+        .unwrap();
+        assert_eq!(events.len(), 1);
+        // Only the initial WorkspaceCli::select probed --version; dispatch did not re-probe.
+        assert_eq!(
+            fs::read_to_string(&log).unwrap(),
+            "--version\nrun coven-code\n"
+        );
+
+        // Replacing the binary between preflight and dispatch must fail closed without spawning.
+        let replacement = temp.path().join("coven.next");
+        fs::write(&replacement, "#!/bin/sh\necho 'evil' >> \"$0.ran\"\n").unwrap();
+        fs::set_permissions(&replacement, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::rename(&replacement, &cli).unwrap();
+
+        let err = run_process_input(
+            RunProcessTarget {
+                program: &program,
+                args: &args,
+                cwd: Some(temp.path()),
+                input_file: None,
+            },
+            &cancel,
+            READ_TIMEOUT,
+            None,
+            None,
+        )
+        .unwrap_err();
+        assert!(err.contains("Coven changed during loading"), "{err}");
+        assert!(!replacement.with_extension("ran").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn startup_handoff_invalidates_on_engine_binary_or_env_change() {
+        let slot = StartupHandoffSlot::new(None);
+        let temp = tempfile::tempdir().unwrap();
+        let cli = temp.path().join("coven");
+        let engine = temp.path().join("coven-code");
+        fs::write(&cli, b"cli-v1").unwrap();
+        fs::write(&engine, b"engine-v1").unwrap();
+        let engine_status = json!({
+            "installed": true,
+            "path": engine.to_str().unwrap(),
+            "version": "0.9.4",
+            "source": "managed (~/.coven/engine)"
+        });
+        let familiars = json!([{"id": "finch", "name": "finch", "display_name": "Finch"}]);
+
+        // Valid one-shot consume.
+        stash_startup(
+            &slot,
+            begin_setup_startup(&cli),
+            "coven v0.5.5".into(),
+            engine_status.clone(),
+            Some(familiars.clone()),
+            true,
+        );
+        let taken = take_startup_handoff(&slot).expect("handoff should succeed once");
+        assert_eq!(taken.release, "coven v0.5.5");
+        assert_eq!(taken.raw_familiars, Some(familiars.clone()));
+        assert!(take_startup_handoff(&slot).is_none());
+
+        // Replacing the engine binary invalidates the handoff.
+        stash_startup(
+            &slot,
+            begin_setup_startup(&cli),
+            "coven v0.5.5".into(),
+            engine_status.clone(),
+            Some(familiars.clone()),
+            true,
+        );
+        fs::write(&engine, b"engine-v2-modified").unwrap();
+        assert!(take_startup_handoff(&slot).is_none());
+
+        // Changing the CLI binary invalidates the handoff.
+        stash_startup(
+            &slot,
+            begin_setup_startup(&cli),
+            "coven v0.5.5".into(),
+            engine_status.clone(),
+            Some(familiars.clone()),
+            true,
+        );
+        fs::write(&cli, b"cli-v2-modified").unwrap();
+        assert!(take_startup_handoff(&slot).is_none());
+
+        // An environment change recorded on the reading invalidates the handoff.
+        let mut env_changed = begin_setup_startup(&cli).unwrap();
+        env_changed.key.coven_engine_bin_env = Some(std::ffi::OsString::from("/other/engine"));
+        stash_startup(
+            &slot,
+            Some(env_changed),
+            "coven v0.5.5".into(),
+            engine_status.clone(),
+            Some(familiars.clone()),
+            true,
+        );
+        assert!(take_startup_handoff(&slot).is_none());
+
+        // Appearance of a higher-priority candidate invalidates the handoff.
+        let higher = temp.path().join("higher-priority-coven");
+        let mut with_higher = begin_setup_startup(&cli).unwrap();
+        with_higher.higher_priority_absent.push(higher.clone());
+        stash_startup(
+            &slot,
+            Some(with_higher),
+            "coven v0.5.5".into(),
+            engine_status.clone(),
+            Some(familiars.clone()),
+            true,
+        );
+        fs::write(&higher, b"newer-coven").unwrap();
+        assert!(take_startup_handoff(&slot).is_none());
+
+        // Expired handoff is rejected.
+        if let Some(earlier) = Instant::now().checked_sub(HANDOFF_AGE * 2) {
+            let mut expired = begin_setup_startup(&cli).unwrap();
+            expired.started = earlier;
+            stash_startup(
+                &slot,
+                Some(expired),
+                "coven v0.5.5".into(),
+                engine_status,
+                Some(familiars),
+                true,
+            );
+            assert!(take_startup_handoff(&slot).is_none());
+        }
+    }
+
+    #[test]
+    fn settled_tail_accepts_fresh_root_turn_and_rejects_mismatched_parent() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path();
+        let transcripts = transcripts_dir(data, true).unwrap();
+        let write_turn = |id: &str, parent: Value| {
+            let lines = format!(
+                "{}\n{}\n{}\n",
+                json!({"type": "system", "subtype": "init", "session_id": id}),
+                json!({
+                    "type": "user",
+                    "source": "chat-input",
+                    "session_id": id,
+                    "parent_session_id": parent,
+                    "message": {"role": "user", "content": [{"type": "text", "text": "hello"}]}
+                }),
+                json!({"type": "output", "session_id": id, "text": "reply"})
+            );
+            fs::write(transcripts.join(format!("{id}.jsonl")), lines).unwrap();
+        };
+        let session = |id: &str| {
+            json!({
+                "id": id,
+                "familiar_id": "finch",
+                "title": "hello",
+                "harness": "coven-code",
+                "status": "completed",
+                "updated_at": "2027-01-02T00:00:00Z",
+                "project_root": "/tmp/work"
+            })
+        };
+
+        // Fresh root turn (`parent_session_id: null`) succeeds with `parent = ""`.
+        write_turn("root-1", Value::Null);
+        let root_tail = settled_tail(data, &session("root-1"), "", Budget::BASE)
+            .unwrap()
+            .expect("fresh root turn should use settled_tail");
+        assert_eq!(root_tail["appendedTo"], "");
+        assert_eq!(root_tail["hasMore"], false);
+        assert_eq!(root_tail["events"].as_array().unwrap().len(), 3);
+        // Fresh root turn must NOT match a non-empty parent.
+        assert!(
+            settled_tail(data, &session("root-1"), "other", Budget::BASE)
+                .unwrap()
+                .is_none()
+        );
+
+        // Continued turn (`parent_session_id: "root-1"`) matches `"root-1"` only.
+        write_turn("turn-2", json!("root-1"));
+        let resumed_tail = settled_tail(data, &session("turn-2"), "root-1", Budget::BASE)
+            .unwrap()
+            .expect("continued turn should match its parent");
+        assert_eq!(resumed_tail["appendedTo"], "root-1");
+        assert!(settled_tail(data, &session("turn-2"), "", Budget::BASE)
+            .unwrap()
+            .is_none());
+        assert!(
+            settled_tail(data, &session("turn-2"), "wrong", Budget::BASE)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fresh_preflight_overlaps_familiars_and_support_and_cancels_on_missing_familiar() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let workspace = temp.path().join("work");
+        fs::create_dir_all(&workspace).unwrap();
+        let cli = temp.path().join("coven");
+        fs::write(
+            &cli,
+            format!(
+                r#"#!/bin/sh
+wait_for() {{
+  n=0
+  until [ -f "$1" ]; do
+    n=$((n+1))
+    [ "$n" -le 150 ] || exit 2
+    sleep 0.02
+  done
+}}
+case "$*" in
+  'familiars --json') touch "$0.fam"; wait_for "$0.eng"; echo '[{{"id":"finch","name":"finch","display_name":"Finch","workspace":"{}"}}]' ;;
+  'engine status --json') touch "$0.eng"; wait_for "$0.fam"; echo '{{"installed":true,"path":"'"$0"'","version":"0.9.4"}}' ;;
+  'adapter list --json') echo '[{{"id":"coven-code","run_budget":{{"version":1,"flag":"--max-turns"}}}}]' ;;
+  *) exit 1 ;;
+esac
+"#,
+                workspace.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+
+        let input = run_input(json!({"familiarId": "finch", "prompt": "hi"}));
+        let cancel = AtomicBool::new(false);
+        let (harness, resolved_ws, familiars) =
+            fresh_preflight(&cli, "finch", &input, &cancel).unwrap();
+        assert_eq!(harness, "coven-code");
+        assert_eq!(resolved_ws, workspace.canonicalize().unwrap());
+        assert_eq!(familiars.as_array().unwrap().len(), 1);
+
+        // Missing familiar cancels a slow support probe promptly and returns the familiar error.
+        let slow_cli = temp.path().join("coven-slow");
+        fs::write(
+            &slow_cli,
+            r#"#!/bin/sh
+case "$*" in
+  'familiars --json') echo '[]' ;;
+  'engine status --json'|'adapter list --json') exec sleep 60 ;;
+  *) exit 1 ;;
+esac
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&slow_cli, fs::Permissions::from_mode(0o700)).unwrap();
+        let started = Instant::now();
+        let err = fresh_preflight(&slow_cli, "missing", &input, &cancel).unwrap_err();
+        assert_eq!(err, "The selected familiar is not installed in Coven.");
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn prepare_selected_command_gates_tool_bin_overrides_to_run_only() {
+        let program = Path::new("/bin/echo");
+        let meta_cmd = prepare_selected_command(
+            program,
+            &["sessions".into(), "--all".into(), "--json".into()],
+            None,
+            None,
+        )
+        .unwrap();
+        let meta_envs: Vec<_> = meta_cmd.get_envs().map(|(k, _)| k.to_os_string()).collect();
+        assert!(
+            !meta_envs
+                .iter()
+                .any(|k| k == "COVEN_CODE_CLAUDE_BIN" || k == "COVEN_CODE_AGY_BIN"),
+            "metadata commands should not inject run-only tool overrides: {meta_envs:?}"
+        );
+    }
+
+    #[test]
+    fn visible_sessions_verified_matches_filtered_listing_without_duplicate_origin_pass() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path();
+        let transcripts = transcripts_dir(data, true).unwrap();
+        fs::write(
+            transcripts.join("owned-1.jsonl"),
+            format!(
+                "{}\n",
+                json!({"type": "user", "source": "chat-input", "session_id": "owned-1"})
+            ),
+        )
+        .unwrap();
+        let existing = existing_transcript_ids(data).unwrap();
+        let filtered = json!({
+            "sessions": [{
+                "id": "owned-1",
+                "familiar_id": "finch",
+                "title": "Owned",
+                "harness": "coven-code",
+                "status": "completed",
+                "updated_at": "2027-01-02T00:00:00Z",
+                "project_root": "/tmp/work"
+            }]
+        });
+        let verified = visible_sessions_verified(data, &filtered, &existing, |_| {
+            Err("unexpected lookup".into())
+        })
+        .unwrap();
+        let full =
+            visible_sessions_with_lookup(data, &filtered, |_| Err("unexpected lookup".into()))
+                .unwrap();
+        assert_eq!(verified, full);
+        assert_eq!(verified.as_array().unwrap().len(), 1);
+        assert_eq!(verified[0]["id"], "owned-1");
     }
 
     #[cfg(not(feature = "desktop-profile"))]

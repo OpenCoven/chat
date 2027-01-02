@@ -117,8 +117,17 @@ fn save(data: &Path, heads: &Heads) -> Result<(), String> {
         .map_err(|_| "Chat's record of which chat belongs to each familiar could not be saved.")?;
     let result = chat_lifecycle::persist(data, FILE, &bytes);
     if result.is_ok() {
+        let path = data.join(FILE);
+        let refreshed = fs::symlink_metadata(&path)
+            .ok()
+            .filter(|metadata| metadata.is_file())
+            .map(|metadata| CachedHeads {
+                path,
+                stamp: file_stamp(&metadata),
+                heads: heads.clone(),
+            });
         if let Ok(mut guard) = CANONICAL_CACHE.lock() {
-            *guard = None;
+            *guard = refreshed;
         }
     }
     result
@@ -284,7 +293,15 @@ pub(crate) fn advance(
     parent: Option<&str>,
     id: &str,
 ) -> Result<(), String> {
-    if head(data, familiar)?.as_deref() != parent {
+    crate::coven_runtime::validate_id(familiar)?;
+    let mut heads = load(data)?;
+    let visible = match heads.get(familiar).and_then(|value| value.as_deref()) {
+        Some(current) if chat_lifecycle::state(data, current)? != Lifecycle::Deleted => {
+            Some(current)
+        }
+        _ => None,
+    };
+    if visible != parent {
         return Err(
             "This familiar's chat has changed since the run started, so the run cannot save its reply here."
                 .into(),
@@ -292,7 +309,6 @@ pub(crate) fn advance(
     }
     crate::chat_origin::require_chat_origin(data, id)?;
     chat_lifecycle::require_active(data, id)?;
-    let mut heads = load(data)?;
     // Starting over after a crash must not inherit the previous chat's
     // refinements. Normal deletion clears this entry after removing Recall.
     if parent.is_none() && heads.get(familiar).is_some_and(Option::is_some) {
@@ -303,8 +319,13 @@ pub(crate) fn advance(
 }
 
 pub(crate) fn clear(data: &Path, id: &str) -> Result<(), String> {
-    let familiar = require_current(data, id)?;
     let mut heads = load(data)?;
+    let familiar = heads
+        .iter()
+        .find_map(|(familiar, head)| (head.as_deref() == Some(id)).then(|| familiar.clone()))
+        .ok_or_else(|| {
+            "This conversation is no longer this familiar's current chat. Reopen the familiar from the sidebar to continue.".to_owned()
+        })?;
     // An explicit empty head is a durable reset, not permission to rediscover an older chat.
     heads.insert(familiar, None);
     save(data, &heads)
@@ -552,5 +573,47 @@ mod tests {
             .collect();
         assert!(save(&data, &heads).unwrap_err().contains("10,000"));
         cleanup(&data, &[]);
+    }
+
+    #[test]
+    fn advance_single_load_preserves_error_order_and_refreshes_cache() {
+        let data = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        captured(&data, "first", "2026-12-01");
+        captured(&data, "second", "2026-12-02");
+        captured(&data, "deleted-target", "2026-12-03");
+        chat_lifecycle::change(&data, "deleted-target", Lifecycle::Deleted).unwrap();
+
+        // Wrong parent fails before origin/lifecycle checks.
+        assert!(advance(&data, "f", Some("wrong"), "not-owned")
+            .unwrap_err()
+            .contains("changed since the run started"));
+
+        // Missing origin fails cleanly.
+        assert_eq!(
+            advance(&data, "f", None, "not-owned").unwrap_err(),
+            "This session was not created in Chat. Only app-owned familiar threads can be opened."
+        );
+
+        // Deleted target fails cleanly without modifying heads.
+        assert!(advance(&data, "f", None, "deleted-target").is_err());
+        assert_eq!(head(&data, "f").unwrap(), None);
+
+        // Valid advance updates on disk and refreshes CANONICAL_CACHE immediately.
+        advance(&data, "f", None, "first").unwrap();
+        assert_eq!(head(&data, "f").unwrap().as_deref(), Some("first"));
+        advance(&data, "f", Some("first"), "second").unwrap();
+        assert_eq!(head(&data, "f").unwrap().as_deref(), Some("second"));
+
+        // External on-disk replacement still invalidates CANONICAL_CACHE via FileStamp.
+        let external = json!({"f": "first"}).to_string();
+        let tmp = data.join("chat-canonical-v1.external");
+        fs::write(&tmp, &external).unwrap();
+        fs::rename(&tmp, data.join(FILE)).unwrap();
+        assert_eq!(head(&data, "f").unwrap().as_deref(), Some("first"));
+
+        // Clear uses single load and updates both disk and cache.
+        clear(&data, "first").unwrap();
+        assert_eq!(head(&data, "f").unwrap(), None);
+        cleanup(&data, &["first", "second", "deleted-target"]);
     }
 }

@@ -14,7 +14,7 @@ Published Chat v0.1.5 reopened the original attachment on macOS, Windows and Ubu
 
 **v0.1.16** is merged and tested but not published. It collects 29 reviewed fixes and the [Order emblems](https://github.com/OpenCoven/chat/issues/1142). Val publishes it by pushing the tag; the commands are on [#1229](https://github.com/OpenCoven/chat/issues/1229).
 
-**v0.1.17** collects the fixes opened after that list was made, and the [familiars sidebar](https://github.com/OpenCoven/chat/issues/1238) work. [#1376](https://github.com/OpenCoven/chat/issues/1376) lists the 45 pull requests, what was repaired in review and what was tested. Val publishes it too.
+**v0.1.17** collects the fixes opened after that list was made, and the [familiars sidebar](https://github.com/OpenCoven/chat/issues/1238) work. [#1376](https://github.com/OpenCoven/chat/issues/1376) lists the 45 pull requests, what was repaired in review and what was tested. It's merged and has passed all six installers and the Debian upgrades. Val publishes it too, after v0.1.16; the commands are on #1376.
 
 [#1375](https://github.com/OpenCoven/chat/issues/1375) tests Coven’s next release beside Chat v0.1.15, the newest published Chat. Publishing a newer Chat before that finishes may mean repeating the test.
 

@@ -9,6 +9,7 @@ struct Policy {
     recommended: String,
     qualified: Vec<String>,
     daemon: Vec<String>,
+    reviewed_daemon_builds: Vec<String>,
     incompatible: Vec<String>,
 }
 
@@ -48,6 +49,33 @@ pub(crate) enum DaemonStatus {
     Healthy,
 }
 
+// A daemon build review does not qualify its CLI to migrate the local profile.
+fn check_writer(api: &str, version: &str) -> Result<DaemonStatus, String> {
+    let release = version.strip_prefix('v').unwrap_or(version);
+    if policy().is_some_and(|p| {
+        p.format == 1
+            && p.recommended == COVEN_VERSION
+            && p.daemon.iter().any(|item| item == api)
+            && !p.incompatible.iter().any(|item| item == release)
+            && (p.qualified.iter().any(|item| item == release)
+                || p.reviewed_daemon_builds.iter().any(|item| item == version))
+    }) {
+        return Ok(DaemonStatus::Healthy);
+    }
+    let label = |s: &str| {
+        if !s.is_empty()
+            && s.len() <= 64
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b))
+        {
+            s.to_owned()
+        } else {
+            "unknown".to_owned()
+        }
+    };
+    Err(format!("The running Coven daemon is incompatible with Chat ({} / {}). Leave active sessions running. Once they finish, use a compatible daemon such as Coven {COVEN_VERSION} and refresh Chat. Keep your existing data.", label(version), label(api)))
+}
+
 // A v1 daemon can still have an older store writer. A compatible API alone
 // cannot make it safe for a newer CLI to migrate a shared profile.
 fn check_daemon(home: &Path) -> Result<DaemonStatus, String> {
@@ -72,12 +100,7 @@ fn check_daemon(home: &Path) -> Result<DaemonStatus, String> {
     let health = DaemonClient::new(endpoint)
         .health()
         .map_err(|_| unavailable.to_owned())?;
-    if !policy().is_some_and(|p| p.daemon.contains(&health.api_version))
-        || !qualified(&format!("coven {}", health.coven_version))
-    {
-        return Err(format!("The running Coven daemon is incompatible with Chat. Finish active sessions, then restart the daemon using Coven {COVEN_VERSION} and choose Check again. Keep your existing data."));
-    }
-    Ok(DaemonStatus::Healthy)
+    check_writer(&health.api_version, &health.coven_version)
 }
 
 pub(crate) fn daemon_preflight_status() -> Result<DaemonStatus, String> {
@@ -238,6 +261,23 @@ impl WorkspaceCli {
         Ok((cli, release))
     }
 
+    #[cfg(unix)]
+    pub(super) fn from_verified(
+        path: PathBuf,
+        identity: (u64, u64, i64, i64, u64),
+    ) -> Result<Self, String> {
+        let cli = Self { path, identity };
+        cli.checked_path()?;
+        Ok(cli)
+    }
+
+    #[cfg(not(unix))]
+    pub(super) fn from_verified(path: PathBuf) -> Result<Self, String> {
+        let cli = Self { path };
+        cli.checked_path()?;
+        Ok(cli)
+    }
+
     pub(super) fn initial_path(&self) -> &Path {
         &self.path
     }
@@ -392,6 +432,29 @@ echo 'coven v0.5.3'
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn daemon_review_is_exact_and_separate_from_cli_selection() {
+        let api = "coven.daemon.v1";
+        let build = "0.5.5-8-g8181bc7e";
+        for version in ["0.5.3", "v0.5.5", build] {
+            assert_eq!(check_writer(api, version), Ok(DaemonStatus::Healthy));
+        }
+        assert!(!qualified(&format!("coven {build}")));
+        for version in [
+            "0.5.2",
+            "0.5.6",
+            "0.5.5-8-g8181bc7f",
+            "0.5.5-8-g8181bc7e-dirty",
+            "0.5.5 (engine fake)",
+        ] {
+            assert!(check_writer(api, version).is_err());
+        }
+        assert!(check_writer("coven.daemon.v2", build)
+            .unwrap_err()
+            .contains(build));
+        assert!(!check_writer(api, "bad\ntext").unwrap_err().contains("bad"));
+    }
 
     #[test]
     #[ignore = "requires a disposable profile with a running released daemon"]

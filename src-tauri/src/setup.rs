@@ -129,25 +129,28 @@ fn supported_platform() -> bool {
 /// Runs a tool with the same PATH Coven gets and returns its exit code and
 /// standard output. Standard error is ignored: status commands report there
 /// in prose that the window does not show.
-fn probe(mut command: Command, args: &[&str]) -> Result<(i32, String), String> {
+fn probe(command: Command, args: &[&str]) -> Result<(i32, String), String> {
+    probe_with_cancel(command, args, &AtomicBool::new(false))
+}
+
+fn probe_with_cancel(
+    mut command: Command,
+    args: &[&str],
+    cancel: &AtomicBool,
+) -> Result<(i32, String), String> {
     command
         .args(args)
         .stdin(Stdio::null())
         .current_dir(home()?)
         .env("PATH", tool_search_path()?);
     let mut stdout = String::new();
-    let code = execute_command_lines(
-        command,
-        &AtomicBool::new(false),
-        PROBE_TIMEOUT,
-        &mut |is_stderr, line| {
-            if !is_stderr && stdout.len() + line.len() < PROBE_OUTPUT_LIMIT {
-                stdout.push_str(line);
-                stdout.push('\n');
-            }
-            Ok(())
-        },
-    )?;
+    let code = execute_command_lines(command, cancel, PROBE_TIMEOUT, &mut |is_stderr, line| {
+        if !is_stderr && stdout.len() + line.len() < PROBE_OUTPUT_LIMIT {
+            stdout.push_str(line);
+            stdout.push('\n');
+        }
+        Ok(())
+    })?;
     Ok((code, stdout))
 }
 
@@ -161,11 +164,19 @@ fn logged_in(report: &str) -> Option<bool> {
 }
 
 fn json_sign_in(program: Option<Command>, args: &[&str]) -> SignIn {
+    json_sign_in_with_cancel(program, args, &AtomicBool::new(false))
+}
+
+fn json_sign_in_with_cancel(
+    program: Option<Command>,
+    args: &[&str],
+    cancel: &AtomicBool,
+) -> SignIn {
     profile_stage!(json_sign_in);
     let Some(program) = program else {
         return SignIn::Missing;
     };
-    match probe(program, args).map(|(_, stdout)| logged_in(&stdout)) {
+    match probe_with_cancel(program, args, cancel).map(|(_, stdout)| logged_in(&stdout)) {
         Ok(Some(true)) => SignIn::SignedIn,
         Ok(Some(false)) => SignIn::SignedOut,
         Ok(None) | Err(_) => SignIn::Unknown,
@@ -173,11 +184,19 @@ fn json_sign_in(program: Option<Command>, args: &[&str]) -> SignIn {
 }
 
 fn exit_code_command_sign_in(program: Option<Command>, args: &[&str]) -> SignIn {
+    exit_code_command_sign_in_with_cancel(program, args, &AtomicBool::new(false))
+}
+
+fn exit_code_command_sign_in_with_cancel(
+    program: Option<Command>,
+    args: &[&str],
+    cancel: &AtomicBool,
+) -> SignIn {
     profile_stage!(exit_code_sign_in);
     let Some(program) = program else {
         return SignIn::Missing;
     };
-    match probe(program, args) {
+    match probe_with_cancel(program, args, cancel) {
         Ok((0, _)) => SignIn::SignedIn,
         Ok((1, _)) => SignIn::SignedOut,
         _ => SignIn::Unknown,
@@ -413,14 +432,19 @@ fn engine_status() -> Engine {
 }
 
 fn selected_engine_status(cli: &Path) -> Engine {
+    selected_engine_status_raw(cli).0
+}
+
+fn selected_engine_status_raw(cli: &Path) -> (Engine, Option<Value>) {
     profile_stage!(selected_engine_status);
-    selected_json(
+    match selected_json(
         cli,
         &["engine", "status", "--json"],
         &AtomicBool::new(false),
-    )
-    .map(|status| Engine::read(&status))
-    .unwrap_or_default()
+    ) {
+        Ok(status) => (Engine::read(&status), Some(status)),
+        Err(_) => (Engine::default(), None),
+    }
 }
 
 /// The installed engine executable, as `coven engine status` reports it.
@@ -506,16 +530,25 @@ fn check(state: &crate::coven_runtime::CovenRuntimeState) -> Result<Value, Strin
         }));
     }
     // The Claude Code and Antigravity checks start at once and overlap everything
-    // below. Neither touches Coven's store.
+    // below. Neither touches Coven's store. Once Coven, the engine, familiars,
+    // and an engine sign-in route are all ready, `cancel_others` stops and reaps
+    // slow secondary probes so Chat opens at once without showing onboarding.
+    let cancel_others = AtomicBool::new(false);
     std::thread::scope(|scope| {
-        let claude = start_sign_in(scope, || {
-            json_sign_in(
+        let cancel_ref = &cancel_others;
+        let claude = start_sign_in(scope, move || {
+            json_sign_in_with_cancel(
                 claude_path().map(child_env::command),
                 &["auth", "status", "--json"],
+                cancel_ref,
             )
         });
-        let antigravity = start_sign_in(scope, || {
-            exit_code_command_sign_in(agy_path().map(child_env::command), &["login", "--status"])
+        let antigravity = start_sign_in(scope, move || {
+            exit_code_command_sign_in_with_cancel(
+                agy_path().map(child_env::command),
+                &["login", "--status"],
+                cancel_ref,
+            )
         });
         let others = || (claude(), antigravity());
         use crate::coven_runtime::cli_selection::{discover, Discovery};
@@ -560,7 +593,9 @@ fn check(state: &crate::coven_runtime::CovenRuntimeState) -> Result<Value, Strin
         };
         // Keep the audit and all related reads on the same qualified path.
         // The next setup check starts from discovery again.
-        Ok(check_selected(state, &selected, &release, pinned, others))
+        Ok(check_selected_with_cancel(
+            state, &selected, &release, pinned, cancel_ref, others,
+        ))
     })
 }
 
@@ -577,11 +612,24 @@ fn start_sign_in<'scope, 'env>(
     }
 }
 
+#[cfg(test)]
 fn check_selected(
     state: &crate::coven_runtime::CovenRuntimeState,
     selected: &Path,
     release: &str,
     pinned: Option<crate::coven_runtime::audit_preflight::PinnedCli>,
+    others: impl FnOnce() -> (SignIn, SignIn),
+) -> Value {
+    let cancel_others = AtomicBool::new(false);
+    check_selected_with_cancel(state, selected, release, pinned, &cancel_others, others)
+}
+
+fn check_selected_with_cancel(
+    state: &crate::coven_runtime::CovenRuntimeState,
+    selected: &Path,
+    release: &str,
+    pinned: Option<crate::coven_runtime::audit_preflight::PinnedCli>,
+    cancel_others: &AtomicBool,
     others: impl FnOnce() -> (SignIn, SignIn),
 ) -> Value {
     profile_stage!(check_selected);
@@ -600,12 +648,13 @@ fn check_selected(
             "familiar": { "ok": false, "count": 0 },
         });
     }
+    let startup_reading = crate::coven_runtime::begin_setup_startup(selected);
     let version =
         Some(shown_version(release)).filter(|version| !version.is_empty() && version.len() <= 256);
-    let installed_engine = selected_engine_status(selected);
+    let (installed_engine, raw_engine_status) = selected_engine_status_raw(selected);
     // The audit and engine lookup finish before any post-engine probe starts.
-    // Run the two independent engine sign-in probes concurrently while keeping
-    // the CLI probes ordered and joining everything before reporting.
+    // Run the independent engine sign-in probes and read-only CLI capability
+    // queries concurrently, joining every thread before reporting.
     let (reading, raw_familiars, takes_budgets, engine, chatgpt) = std::thread::scope(|scope| {
         let engine_path = installed_engine.path.as_deref();
         let engine = start_sign_in(scope, move || {
@@ -617,16 +666,53 @@ fn check_selected(
         let chatgpt = start_sign_in(scope, move || {
             exit_code_sign_in(engine_path, &["codex", "status"])
         });
+        let budgets = std::thread::Builder::new()
+            .spawn_scoped(scope, || {
+                crate::coven_runtime::selected_cli_takes_run_budgets(selected)
+            })
+            .ok();
         let reading = crate::coven_runtime::begin_setup_familiars(selected);
         let raw_familiars =
             selected_json(selected, &["familiars", "--json"], &AtomicBool::new(false)).ok();
-        let takes_budgets = crate::coven_runtime::selected_cli_takes_run_budgets(selected);
+        let takes_budgets = match budgets {
+            Some(job) => job.join().unwrap_or(false),
+            None => crate::coven_runtime::selected_cli_takes_run_budgets(selected),
+        };
         (reading, raw_familiars, takes_budgets, engine(), chatgpt())
     });
-    let (claude, antigravity) = others();
     let familiars_count = raw_familiars
         .as_ref()
         .and_then(|value| value.as_array().map(Vec::len));
+    let coven_ok = takes_budgets
+        && version
+            .as_deref()
+            .is_some_and(crate::coven_runtime::cli_selection::qualified);
+    let primary_signed_in =
+        matches!(engine, SignIn::SignedIn) || matches!(chatgpt, SignIn::SignedIn);
+    // Short-circuit secondary external sign-in probes (`claude`, `agy`) once
+    // every required setup step and a primary sign-in route are already
+    // satisfied: Onboarding transitions straight into Chat without showing
+    // per-route sign-in badges. Whenever onboarding will be shown, keep
+    // waiting so every sign-in route reports its real status.
+    if coven_ok
+        && installed_engine.ready()
+        && familiars_count.is_some_and(|count| count > 0)
+        && primary_signed_in
+    {
+        cancel_others.store(true, Ordering::SeqCst);
+    }
+    let (claude, antigravity) = others();
+    if let Some(raw_engine) = raw_engine_status {
+        if coven_ok && installed_engine.ready() {
+            crate::coven_runtime::stash_setup_startup(
+                startup_reading,
+                release.to_owned(),
+                raw_engine,
+                raw_familiars.clone(),
+                takes_budgets,
+            );
+        }
+    }
     if let Some(raw_familiars) = raw_familiars {
         crate::coven_runtime::stash_setup_familiars(reading, raw_familiars);
     }
@@ -1041,8 +1127,8 @@ wait_for() {
 case "$*" in
   'config paths --json') echo '{"schema":"coven.config.paths","version":1,"surfaces":[{"id":"store.session_ledger","status":"resolved","path":"'"$0"'.sqlite3"}]}' ;;
   'engine status --json') echo '{"installed":true,"path":"'"$0"'","version":"0.9.4"}' ;;
-  'familiars --json') touch "$0.list"; wait_for "$0.auth"; echo '[{}]' ;;
-  'adapter list --json') echo '[{"id":"coven-code","run_budget":{"version":1,"flag":"--max-turns"}}]' ;;
+  'familiars --json') touch "$0.list"; wait_for "$0.auth"; wait_for "$0.adapters"; echo '[{}]' ;;
+  'adapter list --json') touch "$0.adapters"; wait_for "$0.list"; echo '[{"id":"coven-code","run_budget":{"version":1,"flag":"--max-turns"}}]' ;;
   'auth status --json') touch "$0.auth"; wait_for "$0.list"; wait_for "$0.codex"; echo '{"loggedIn":true}' ;;
   'codex status') touch "$0.codex"; wait_for "$0.auth"; exit 1 ;;
   *) exit 2 ;;
@@ -1097,10 +1183,17 @@ esac
         assert_eq!(report["coven"]["ok"], true);
         assert_eq!(report["familiar"]["count"], 1);
         assert_eq!(report["engine"]["ok"], false);
-        assert_eq!(
-            fs::read_to_string(&log).unwrap(),
-            "config paths --json\nengine status --json\nfamiliars --json\nadapter list --json\n"
-        );
+        let lines: Vec<String> = fs::read_to_string(&log)
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(lines.len(), 4, "unexpected log: {lines:?}");
+        assert_eq!(lines[0], "config paths --json");
+        assert_eq!(lines[1], "engine status --json");
+        let mut parallel = lines[2..].to_vec();
+        parallel.sort();
+        assert_eq!(parallel, vec!["adapter list --json", "familiars --json"]);
         fs::write(&log, "").unwrap();
         fs::write(cli.with_extension("invalid"), "").unwrap();
         let report = check_selected(
@@ -1112,6 +1205,121 @@ esac
         );
         assert!(report["coven"]["databaseProblem"].is_string());
         assert_eq!(fs::read_to_string(&log).unwrap(), "config paths --json\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn initial_setup_gate_cancels_slow_secondary_signin_probes_once_complete_and_reaps_children() {
+        use std::{fs, os::unix::fs::PermissionsExt, time::Instant};
+        let temp = tempfile::tempdir().unwrap();
+        let cli = temp.path().join("coven");
+        let slow_probe = temp.path().join("slow-probe");
+        let pid_file = temp.path().join("slow.pid");
+        fs::write(
+            &slow_probe,
+            format!(
+                "#!/bin/sh\necho $$ > \"{}\"\nexec sleep 60\n",
+                pid_file.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&slow_probe, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(
+            &cli,
+            r#"#!/bin/sh
+case "$*" in
+  'config paths --json') echo '{"schema":"coven.config.paths","version":1,"surfaces":[{"id":"store.session_ledger","status":"resolved","path":"'"$0"'.sqlite3"}]}' ;;
+  'engine status --json') echo '{"installed":true,"path":"'"$0"'","version":"0.9.4"}' ;;
+  'familiars --json') echo '[{"id":"finch","name":"finch","display_name":"Finch"}]' ;;
+  'adapter list --json') echo '[{"id":"coven-code","run_budget":{"version":1,"flag":"--max-turns"}}]' ;;
+  'auth status --json') echo '{"loggedIn":true}' ;;
+  'codex status') exit 1 ;;
+  *) exit 2 ;;
+esac
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+        let release = format!("coven v{}", crate::coven_install::COVEN_VERSION);
+
+        // Initial launch gate cancels and reaps slow secondary probes once all
+        // required setup checks and a primary sign-in route succeed.
+        let started = Instant::now();
+        let cancel_others = AtomicBool::new(false);
+        let report = std::thread::scope(|scope| {
+            let cancel_ref = &cancel_others;
+            let slow_ref = &slow_probe;
+            let claude = start_sign_in(scope, move || {
+                json_sign_in_with_cancel(
+                    Some(child_env::command(slow_ref)),
+                    &["auth", "status", "--json"],
+                    cancel_ref,
+                )
+            });
+            let agy = start_sign_in(scope, move || {
+                exit_code_command_sign_in_with_cancel(None, &["login", "--status"], cancel_ref)
+            });
+            check_selected_with_cancel(
+                &Default::default(),
+                &cli,
+                &release,
+                crate::coven_runtime::audit_preflight::PinnedCli::open(&cli),
+                cancel_ref,
+                || (claude(), agy()),
+            )
+        });
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "initial gate waited on slow secondary probe: {:?}",
+            started.elapsed()
+        );
+        assert!(cancel_others.load(Ordering::SeqCst));
+        assert_eq!(report["coven"]["ok"], true);
+        assert_eq!(report["engine"]["ok"], true);
+        assert_eq!(report["familiar"]["ok"], true);
+        assert_eq!(report["signIn"]["ok"], true);
+        assert_eq!(report["signIn"]["engine"], "signed-in");
+        assert_eq!(report["signIn"]["claude"], "unknown");
+        // If the slow child got far enough to write its PID, verify it was reaped.
+        if let Ok(pid_text) = fs::read_to_string(&pid_file) {
+            if let Ok(pid) = pid_text.trim().parse::<i32>() {
+                let alive = unsafe { libc::kill(pid, 0) } == 0;
+                assert!(!alive, "cancelled secondary probe pid {pid} still alive");
+            }
+        }
+
+        // When onboarding will be shown (e.g., no familiar yet), secondary
+        // sign-in probes must NOT be cancelled so per-route status stays accurate.
+        let incomplete_cli = temp.path().join("coven-no-fam");
+        fs::write(
+            &incomplete_cli,
+            r#"#!/bin/sh
+case "$*" in
+  'config paths --json') echo '{"schema":"coven.config.paths","version":1,"surfaces":[{"id":"store.session_ledger","status":"resolved","path":"'"$0"'.sqlite3"}]}' ;;
+  'engine status --json') echo '{"installed":true,"path":"'"$0"'","version":"0.9.4"}' ;;
+  'familiars --json') echo '[]' ;;
+  'adapter list --json') echo '[{"id":"coven-code","run_budget":{"version":1,"flag":"--max-turns"}}]' ;;
+  'auth status --json') echo '{"loggedIn":true}' ;;
+  'codex status') exit 1 ;;
+  *) exit 2 ;;
+esac
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&incomplete_cli, fs::Permissions::from_mode(0o700)).unwrap();
+        let incomplete_cancel = AtomicBool::new(false);
+        let incomplete = check_selected_with_cancel(
+            &Default::default(),
+            &incomplete_cli,
+            &release,
+            crate::coven_runtime::audit_preflight::PinnedCli::open(&incomplete_cli),
+            &incomplete_cancel,
+            || (SignIn::SignedIn, SignIn::SignedOut),
+        );
+        assert!(!incomplete_cancel.load(Ordering::SeqCst));
+        assert_eq!(incomplete["familiar"]["ok"], false);
+        assert_eq!(incomplete["signIn"]["claude"], "signed-in");
+        assert_eq!(incomplete["signIn"]["antigravity"], "signed-out");
     }
 
     #[test]

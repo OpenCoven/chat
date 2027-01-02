@@ -35,6 +35,8 @@ test('incompatible or malformed policies cannot authorize a runtime', () => {
     { runBudget: 0 },
     { wardAudit: { ...policy.wardAudit, downgrade: true } },
     { daemon: [] },
+    { reviewed_daemon_builds: ['0.5.5-8-g8181bc7f'] },
+    { reviewed_daemon_builds: ['0.5.5-*'] },
   ])
     assert.throws(() => validate({ ...policy, ...patch }));
 });
