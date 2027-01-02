@@ -33,7 +33,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { engineMeetsMinimum, isCoven, setupNames } from '../runtime-compatibility-versions.mjs';
 import { installBuild } from './candidate-build.mjs';
-import { installedEngine } from './candidate-evidence.mjs';
+import { installedEngine, sessionEvents, sessionIds } from './candidate-evidence.mjs';
 import {
   App,
   Native,
@@ -201,7 +201,6 @@ const json = (cli, args, settings) => JSON.parse(must(cli, [...args, '--json'], 
 const managed = () => covenCli({ exists: () => false });
 const profileOf = (env) => env.COVEN_HOME || join(homedir(), '.coven');
 const database = (env = online) => join(profileOf(env), 'coven.sqlite3');
-const list = (value) => (Array.isArray(value) ? value : (value.sessions ?? value.events ?? []));
 
 /** What the running daemon calls itself, where a Unix socket makes it easy to ask. */
 async function daemonHealth(env = online) {
@@ -231,21 +230,20 @@ async function daemonHealth(env = online) {
 
 /** Every session one CLI can read, with its events and log. */
 function readSessions(cli, env = online) {
-  const sessions = {};
-  for (const { id } of list(json(cli, ['sessions', '--all'], { env }))) {
+  const sessions = Object.create(null);
+  const ids = sessionIds(json(cli, ['sessions', '--all'], { env }));
+  if (!ids.length) throw new Error('No sessions to compare in the populated profile');
+  for (const id of ids) {
     const shown = json(cli, ['sessions', 'show', id], { env });
-    const events = list(json(cli, ['sessions', 'events', id], { env }));
+    if (shown?.id !== id) throw new Error('Coven did not show the requested session');
+    const events = sessionEvents(json(cli, ['sessions', 'events', id], { env }), id);
     const log = must(cli, ['sessions', 'log', id], { env });
     sessions[id] = {
       conversation: shown.conversation_id ?? null,
       familiar: shown.familiar_id ?? null,
       harness: shown.harness,
       title: shown.title,
-      events: events.map((event) => ({
-        id: event.id ?? event.seq,
-        kind: event.kind,
-        payload: event.payload ?? event.payload_json ?? null,
-      })),
+      events,
       log,
     };
   }
@@ -265,7 +263,7 @@ function sessionDifferences(before, after) {
  */
 async function terminalTurn(cli, familiar, prompt, { from, env = online } = {}) {
   const cwd = join(profileOf(env), 'workspaces', 'familiars', familiar);
-  const ids = () => list(json(cli, ['sessions', '--all'], { env })).map((session) => session.id);
+  const ids = () => sessionIds(json(cli, ['sessions', '--all'], { env }));
   const known = new Set(ids());
   const args = [
     'run',

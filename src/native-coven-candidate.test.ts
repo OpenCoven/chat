@@ -198,7 +198,7 @@ describe('Coven candidate artifacts', () => {
 });
 
 const evidencePath = '../scripts/native-acceptance/candidate-evidence.mjs';
-const { installedEngine } = await import(evidencePath);
+const { installedEngine, sessionIds, sessionEvents } = await import(evidencePath);
 
 describe('shared engine evidence', () => {
   const status = { installed: true, path: '/fixture/engine', version: '0.9.4' };
@@ -221,5 +221,32 @@ describe('shared engine evidence', () => {
     expect(() =>
       installedEngine(change && Object.keys(change).length ? { ...status, ...change } : change),
     ).toThrow(/engine status/);
+  });
+});
+
+describe('session comparison evidence', () => {
+  const event = { id: 'event', session_id: 's', kind: 'message', payload_json: '{}' };
+  it('preserves explicit empty lists and checks each identity', () => {
+    expect(sessionIds([])).toEqual([]);
+    expect(sessionIds({ sessions: [{ id: 's' }] })).toEqual(['s']);
+    expect(sessionEvents({ events: [], hasMore: false }, 's')).toEqual([]);
+    const page = { events: [event], nextCursor: { afterSeq: 1 }, hasMore: false };
+    expect(sessionEvents(page, 's')).toEqual([{ id: 'event', kind: 'message', payload: '{}' }]);
+    expect(sessionEvents([event], 's')).toEqual(sessionEvents(page, 's'));
+  });
+
+  it('rejects missing, duplicated or partial evidence', () => {
+    for (const bad of [{}, { events: [] }, [{ id: '' }], [{ id: 's' }, { id: 's' }]])
+      expect(() => sessionIds(bad)).toThrow(/session/);
+    for (const bad of [
+      {},
+      { sessions: [] },
+      { events: [] },
+      { events: [event], hasMore: true, nextCursor: { afterSeq: 1 } },
+      [null],
+      [{}],
+      [{ ...event, session_id: 'wrong' }],
+    ])
+      expect(() => sessionEvents(bad, 's')).toThrow(/events/);
   });
 });
