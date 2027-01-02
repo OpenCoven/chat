@@ -24,6 +24,7 @@ import {
 const landedAndIdle: WorktreeFacts = {
   primary: false,
   missing: false,
+  headReferenced: true,
   locked: false,
   inUse: false,
   dirty: 0,
@@ -97,6 +98,9 @@ describe('worktree audit', () => {
       { protected: true },
       { dependents: [12] },
       { missing: true, locked: true },
+      { missing: true, retained: null },
+      { missing: true, inUse: null },
+      { missing: true, inUse: true },
       { missing: null },
     ]) {
       expect(classifyWorktree({ ...landedAndIdle, ...change }).verdict).toBe('keep');
@@ -320,7 +324,16 @@ describe.skipIf(process.platform === 'win32')(
       mkdirSync(bin);
       shim(
         'git',
-        '[ "$1" != "$FAIL" ] || exit 128\n[ "$1" != "$WARN" ] || echo "warning: inaccessible directory" >&2\nPATH="$ORIGINAL_PATH" exec git "$@"',
+        `if [ "$1" = log ] && [ -n "$BAD_HEAD" ]; then
+  for arg in "$@"; do
+    [ "$arg" != "$BAD_HEAD" ] || exit 128
+  done
+fi
+case "$2:$FAIL" in --contains=*:contains) exit 128;; esac
+[ -z "$AUDIT_TRACE" ] || echo "$@" >> "$AUDIT_TRACE"
+[ "$1" != "$FAIL" ] || exit 128
+[ "$1" != "$WARN" ] || echo "warning: inaccessible directory" >&2
+PATH="$ORIGINAL_PATH" exec git "$@"`,
       );
       shim(
         'lsof',
@@ -371,6 +384,117 @@ fi`,
       };
       return { run, root, dir, script, git };
     }
+
+    test('keeps missing detached commits until another ref protects them', () => {
+      const { run, dir, git } = setupAudit();
+      git('-C', dir, 'switch', '--quiet', '--detach');
+      git('-C', dir, 'commit', '--no-gpg-sign', '--allow-empty', '-qm', 'unique');
+      const head = git('-C', dir, 'rev-parse', 'HEAD');
+      rmSync(dir, { recursive: true });
+      expect(run()).toMatchObject({ verdict: 'keep', facts: { headReferenced: false } });
+      git('tag', 'preserve', head);
+      expect(run({ FAIL: 'contains' })).toMatchObject({
+        verdict: 'keep',
+        facts: { headReferenced: null },
+      });
+      expect(run()).toMatchObject({ verdict: 'prunable', facts: { headReferenced: true } });
+    }, 30000);
+
+    test('holds a missing checkout when lsof reports a deleted working directory', () => {
+      const { run, dir } = setupAudit();
+      rmSync(dir, { recursive: true });
+      expect(run({ OPEN_FILE: `${dir} (deleted)` })).toMatchObject({
+        verdict: 'keep',
+        facts: { inUse: true },
+      });
+      expect(run({ OPEN_FILE: `${dir}-other (deleted)` }).verdict).toBe('prunable');
+    }, 30000);
+
+    test('holds missing registrations when consumers or retention cannot be excluded', () => {
+      const { run, dir, root, git } = setupAudit();
+      writeFileSync(join(root, 'docs/project-coordination.md'), dir);
+      git('commit', '--no-gpg-sign', '-qam', 'retain evidence');
+      git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+      rmSync(dir, { recursive: true });
+      expect(run()).toMatchObject({ verdict: 'keep', facts: { retained: true } });
+    }, 30000);
+
+    test('checks detached heads against open PR tips even when no branch is checked out', () => {
+      const { run, git, dir } = setupAudit();
+      git('-C', dir, 'switch', '--quiet', '--detach');
+      const sha = git('rev-parse', 'HEAD');
+      const open = (tip?: unknown) => ({
+        OPEN: JSON.stringify([
+          [{ number: 1, head: { ref: 'other', sha: tip }, base: { ref: 'main' } }],
+        ]),
+      });
+      expect(run(open(sha))).toMatchObject({ verdict: 'keep', facts: { prState: 'open' } });
+      expect(run(open('a'.repeat(40))).verdict).toBe('removable');
+      expect(run(open([sha])).facts.prState).toBe('unknown');
+      expect(run(open())).toMatchObject({ verdict: 'check', facts: { prState: 'unknown' } });
+      expect(run({ FAIL: 'gh' }).verdict).toBe('check');
+      expect(run({}, '--offline').verdict).toBe('check');
+    }, 30000);
+
+    test('requires valid delivery evidence across repeated PRs at the same tip', () => {
+      const { run, git } = setupAudit();
+      const row = {
+        state: 'closed',
+        head: { ref: 'topic', sha: git('rev-parse', 'HEAD') },
+        base: { ref: 'main' },
+        merged_at: null,
+      };
+      const merged = { ...row, merged_at: '2020-01-01T00:00:00Z' };
+      const history = (...pages: unknown[]) => run({ CLOSED: JSON.stringify(pages) });
+      expect(history([{ ...row, merged_at: 'not a date' }])).toMatchObject({
+        verdict: 'check',
+        facts: { prState: 'unknown' },
+      });
+      expect(history([{ ...row, merged_at: '2020-02-31T00:00:00Z' }]).facts.prState).toBe(
+        'unknown',
+      );
+      expect(history([row], [merged]).facts.prState).toBe('merged');
+      expect(history([merged], [row]).facts.prState).toBe('merged');
+      expect(history([{ ...merged, base: { ref: 'other' } }]).facts.prState).toBe('none');
+    }, 30000);
+
+    test('requires an actual GitHub origin before querying live evidence', () => {
+      const { run, git } = setupAudit();
+      git('remote', 'set-url', 'origin', 'https://notgithub.com/example/chat.git');
+      expect(run()).toMatchObject({
+        verdict: 'check',
+        facts: { prState: 'unknown', protected: null },
+      });
+      git('remote', 'set-url', 'origin', 'https://user@github.com/example/chat.git');
+      expect(run().verdict).toBe('removable');
+      git('remote', 'set-url', 'origin', 'ssh://git@github.com/example/chat.git');
+      expect(run().verdict).toBe('removable');
+      git('remote', 'set-url', 'origin', 'git@github.com:example/chat.git');
+      expect(run().verdict).toBe('removable');
+    }, 30000);
+
+    test('isolates a failed date lookup from other commits in the batch', () => {
+      const { run, root, git } = setupAudit();
+      const second = join(root, 'zz second');
+      git('worktree', 'add', '-q', '--detach', second);
+      git('-C', second, 'commit', '--no-gpg-sign', '--allow-empty', '-qm', 'another tip');
+      expect(run({ BAD_HEAD: git('-C', second, 'rev-parse', 'HEAD') }).verdict).toBe('removable');
+      expect(run({ BAD_HEAD: git('rev-parse', 'HEAD') })).toMatchObject({
+        verdict: 'check',
+        facts: { idleDays: null },
+      });
+    }, 30000);
+
+    test('batches commit dates but verifies each checkout and its index independently', () => {
+      const { run, root, git } = setupAudit();
+      git('worktree', 'add', '-q', '--detach', join(root, 'zz second'));
+      const trace = join(root, 'commands');
+      expect(run({ AUDIT_TRACE: trace }).verdict).toBe('removable');
+      const commands = readFileSync(trace, 'utf8').trim().split('\n');
+      expect(commands.filter((line) => line.startsWith('log '))).toHaveLength(1);
+      expect(commands.filter((line) => line.startsWith('status '))).toHaveLength(2);
+      expect(commands.filter((line) => line.endsWith(' --git-dir'))).toHaveLength(0);
+    }, 30000);
 
     test('does not call a dangling registration symlink a missing directory', () => {
       const { run, root, dir } = setupAudit();
@@ -443,7 +567,7 @@ fi`,
     }, 30000);
 
     test('checks protection, live PRs, retained work and exact delivery', () => {
-      const { run, root, dir, script, git } = setupAudit();
+      const { run, dir, git } = setupAudit();
       expect(run({ BRANCHES: '[[{"name":"topic","protected":true}]]' }).verdict).toBe('keep');
       const pr = (head: string, base: string) => ({
         number: 42,
@@ -481,17 +605,12 @@ fi`,
       const merged = { ...closed, merged_at: '2020-01-02T00:00:00Z' };
       expect(run({ CLOSED: JSON.stringify([[merged]]) }).facts.prState).toBe('merged');
       expect(
-        run({ CLOSED: JSON.stringify([[{ ...merged, head: { ref: 'topic', sha: 'old' } }]]) })
-          .verdict,
+        run({
+          CLOSED: JSON.stringify([[{ ...merged, head: { ref: 'topic', sha: 'a'.repeat(40) } }]]),
+        }).verdict,
       ).toBe('keep');
       rmSync(dir, { recursive: true });
-      const missing = JSON.parse(
-        execFileSync(process.execPath, [script, '--offline', '--json'], {
-          cwd: root,
-          encoding: 'utf8',
-        }),
-      );
-      expect(missing[1].verdict).toBe('prunable');
+      expect(run({}, '--offline').verdict).toBe('prunable');
     }, 30000);
   },
 );

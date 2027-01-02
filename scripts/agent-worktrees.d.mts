@@ -10,6 +10,7 @@ export type WorktreeFacts = {
   primary: boolean;
   checkoutVerified?: boolean;
   missing: boolean | null;
+  headReferenced?: boolean | null;
   locked: boolean;
   inUse: boolean | null;
   protected?: boolean | null;
