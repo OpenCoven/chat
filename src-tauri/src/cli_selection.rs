@@ -238,6 +238,23 @@ impl WorkspaceCli {
         Ok((cli, release))
     }
 
+    #[cfg(unix)]
+    pub(super) fn from_verified(
+        path: PathBuf,
+        identity: (u64, u64, i64, i64, u64),
+    ) -> Result<Self, String> {
+        let cli = Self { path, identity };
+        cli.checked_path()?;
+        Ok(cli)
+    }
+
+    #[cfg(not(unix))]
+    pub(super) fn from_verified(path: PathBuf) -> Result<Self, String> {
+        let cli = Self { path };
+        cli.checked_path()?;
+        Ok(cli)
+    }
+
     pub(super) fn initial_path(&self) -> &Path {
         &self.path
     }
