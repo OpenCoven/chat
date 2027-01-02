@@ -33,6 +33,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { engineMeetsMinimum, isCoven, setupNames } from '../runtime-compatibility-versions.mjs';
 import { installBuild } from './candidate-build.mjs';
+import { installedEngine } from './candidate-evidence.mjs';
 import {
   App,
   Native,
@@ -816,11 +817,14 @@ async function withoutNetwork(row) {
 }
 
 async function engine(row) {
-  const status = (cli) => json(cli, ['engine', 'status']);
-  const [mine, theirs] = [status(managed()), status(candidate)];
-  row.note('engine through the managed copy', mine);
-  row.note('engine through the candidate', theirs);
-  row.expect('both start the same engine', theirs.path, mine.path);
+  const status = (cli, label) => {
+    const observed = json(cli, ['engine', 'status']);
+    row.note(label, observed);
+    return installedEngine(observed);
+  };
+  const mine = status(managed(), 'engine through the managed copy');
+  const theirs = status(candidate, 'engine through the candidate');
+  row.expect('both start the same engine at the same version', theirs, mine);
   row.check(
     `the engine is ${enginePolicy.chatMinimum} or newer`,
     engineMeetsMinimum(mine.version, enginePolicy.chatMinimum),
@@ -828,8 +832,7 @@ async function engine(row) {
   );
   // A terminal user may run the plain install, which takes that Coven's own pin.
   row.note('candidate `coven engine install`', must(candidate, ['engine', 'install']).trim());
-  const after = status(managed());
-  row.note('engine afterwards', { version: after.version, path: after.path });
+  const after = status(managed(), 'engine afterwards');
   await open();
   if (engineMeetsMinimum(after.version, enginePolicy.chatMinimum)) await chatScreen();
   else {
@@ -838,7 +841,7 @@ async function engine(row) {
     row.expect('Continue to Chat', await lane.app.count('button', 'Continue to Chat'), 0);
     await lane.app.click(await lane.app.one('button', 'Update the engine'));
     await chatScreen(10 * 60_000);
-    const repaired = status(managed());
+    const repaired = status(managed(), 'engine after repair');
     row.check(
       'Chat put a supported engine back',
       engineMeetsMinimum(repaired.version, enginePolicy.chatMinimum),

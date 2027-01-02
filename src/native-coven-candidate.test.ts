@@ -196,3 +196,30 @@ describe('Coven candidate artifacts', () => {
     expect(existsSync(join(release.directory, 'ran'))).toBe(false);
   });
 });
+
+const evidencePath = '../scripts/native-acceptance/candidate-evidence.mjs';
+const { installedEngine } = await import(evidencePath);
+
+describe('shared engine evidence', () => {
+  const status = { installed: true, path: '/fixture/engine', version: '0.9.4' };
+  it('compares paths and actual versions independently of the two CLI pins', () => {
+    const engine = installedEngine({ ...status, pin: '0.9.3' });
+    expect(installedEngine({ ...status, version: 'v0.9.4', pin: '0.9.4' })).toEqual(engine);
+    expect(installedEngine({ ...status, version: '0.9.3' })).not.toEqual(engine);
+    expect(installedEngine({ ...status, path: '/other/engine' })).not.toEqual(engine);
+  });
+
+  it.each([
+    null,
+    {},
+    { installed: false },
+    { path: ' ' },
+    { path: null },
+    { version: 'unknown' },
+    { version: 1 },
+  ])('rejects incomplete status %j before deciding whether to repair', (change) => {
+    expect(() =>
+      installedEngine(change && Object.keys(change).length ? { ...status, ...change } : change),
+    ).toThrow(/engine status/);
+  });
+});
