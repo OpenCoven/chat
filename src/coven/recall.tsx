@@ -517,7 +517,13 @@ export function Recall({
   const [project, setProject] = useState('');
   const [kind, setKind] = useState('');
   const [rename, setRename] = useState('');
+  const renameErrorId = useId();
   const [merge, setMerge] = useState('');
+  const [groupUpdate, setGroupUpdate] = useState<{
+    action: 'refine' | 'split';
+    error?: { title: string; text: string };
+  }>();
+  const changingGroup = !!groupUpdate && !groupUpdate.error;
   // A new object for every request, so asking for the same batch again searches again.
   const [batch, setBatch] = useState({ offset: 0 });
   // What the shown results came from: the last batch read, and the refresh it
@@ -801,6 +807,13 @@ export function Recall({
   }
   const axis = view === 'Topics' ? 'topic' : 'project';
   const group = axis === 'topic' ? topic : project;
+  const trimmedName = rename.trim();
+  const renameError =
+    trimmedName && trimmedName === group
+      ? 'Choose a different name.'
+      : bytes(trimmedName) > 100
+        ? 'Shorten the name to 100 bytes or less. Accents and emoji can use several bytes.'
+        : '';
   const choose = axis === 'topic' ? setTopic : setProject;
   const related = [...new Set(page?.hits.flatMap((hit) => hit.topics ?? []))]
     .filter((name) => name !== topic && groups?.topics.some((g) => g.name === name))
@@ -810,19 +823,41 @@ export function Recall({
     filter(set, name);
     filterButton.current?.focus();
   }
-  function refine(body: string) {
+  // Rename, merge, hide and undo can all affect the same set of aliases.
+  async function updateGroup(
+    trigger: HTMLButtonElement,
+    kind: string,
+    original: string,
+    replacement?: string,
+  ) {
+    if (changingGroup) return;
     const ticket = navigation.current;
-    void recall(scope, 'refine', { kind: axis, query: group, body })
-      .then(() => {
-        if (ticket === navigation.current) {
-          filter(choose, body);
-          // Hiding a group closes its Edit section, with the button just pressed.
-          if (!body) filterButton.current?.focus();
-        }
-        setTick((x) => x + 1);
-      })
-      .catch((e) => setError(String(e)));
+    const action = replacement === undefined ? 'split' : 'refine';
+    setGroupUpdate({ action });
+    try {
+      await recall(scope, action, { kind, query: original, body: replacement });
+      if (ticket === navigation.current) {
+        filter(kind === 'topic' ? setTopic : setProject, replacement ?? original);
+        // The action disappears or becomes disabled. Follow the filter only
+        // if the reader hasn't already moved somewhere else.
+        if (document.activeElement === trigger) filterButton.current?.focus();
+      }
+      setTick((x) => x + 1);
+      setGroupUpdate(undefined);
+    } catch (e) {
+      setGroupUpdate({
+        action,
+        error: { title: `Couldn’t update the ${kind} “${original}”`, text: plain(String(e)) },
+      });
+    }
   }
+  const groupStatus = groupUpdate?.error ? (
+    <InspectorNotice tone="danger" alert title={groupUpdate.error.title}>
+      {groupUpdate.error.text}
+    </InspectorNotice>
+  ) : (
+    <output className="fr-field-hint">Saving group changes…</output>
+  );
   const chips: { key: string; label: string; clear: () => void }[] = [];
   if (after || before)
     chips.push({
@@ -839,6 +874,9 @@ export function Recall({
       clear: () => filter(setKind, ''),
     });
   const groupList = (axis === 'topic' ? groups?.topics : groups?.projects) ?? [];
+  // A background refresh can remove the chosen destination while Edit is open.
+  const destinations = groupList.filter((g) => g.name !== group);
+  const destination = destinations.some((g) => g.name === merge) ? merge : '';
   function clearAll() {
     setQuery('');
     setTopic('');
@@ -1187,44 +1225,68 @@ export function Recall({
             <Field label="Rename">
               <TextInput
                 autoComplete="off"
+                aria-invalid={!!renameError}
+                aria-describedby={renameError ? renameErrorId : undefined}
+                disabled={changingGroup}
                 value={rename}
                 onChange={(e) => setRename(e.target.value)}
               />
             </Field>
-            <FamButton disabled={!rename.trim()} onClick={() => refine(rename.trim())}>
+            <FamButton
+              disabled={!trimmedName || !!renameError}
+              aria-disabled={changingGroup || undefined}
+              onClick={(event) => void updateGroup(event.currentTarget, axis, group, trimmedName)}
+            >
               Save name
             </FamButton>
           </div>
-          {groupList.some((g) => g.name !== group) && (
+          {renameError && (
+            <p id={renameErrorId} className="fr-field-error" role="alert">
+              {renameError}
+            </p>
+          )}
+          {destinations.length > 0 && (
             <div className="recall-edit-row">
               <Field label="Merge into">
                 {/* Choosing only picks: a closed menu changes on one key press. */}
-                <Select value={merge} onChange={(e) => setMerge(e.target.value)}>
+                <Select
+                  disabled={changingGroup}
+                  value={destination}
+                  onChange={(e) => setMerge(e.target.value)}
+                >
                   <option value="">Choose a {axis === 'topic' ? 'topic' : 'project'}…</option>
-                  {groupList
-                    .filter((g) => g.name !== group)
-                    .map((g) => (
-                      <option key={g.name} value={g.name}>
-                        {axis === 'topic'
-                          ? g.name.charAt(0).toUpperCase() + g.name.slice(1)
-                          : g.name}
-                      </option>
-                    ))}
+                  {destinations.map((g) => (
+                    <option key={g.name} value={g.name}>
+                      {axis === 'topic' ? g.name.charAt(0).toUpperCase() + g.name.slice(1) : g.name}
+                    </option>
+                  ))}
                 </Select>
               </Field>
-              <FamButton disabled={!merge} onClick={() => refine(merge)}>
+              <FamButton
+                disabled={!destination}
+                aria-disabled={changingGroup || undefined}
+                onClick={(event) => void updateGroup(event.currentTarget, axis, group, destination)}
+              >
                 Merge
               </FamButton>
             </div>
           )}
-          <FamButton size="sm" className="recall-hide" title={group} onClick={() => refine('')}>
-            Hide<span className="coven-sr-only"> {group}</span>
+          <FamButton
+            size="sm"
+            className="recall-hide"
+            title={group}
+            aria-label={`Hide ${group}`}
+            aria-disabled={changingGroup || undefined}
+            onClick={(event) => void updateGroup(event.currentTarget, axis, group, '')}
+          >
+            Hide
           </FamButton>
           <small className="fr-field-hint">
             Local history lists what you renamed, merged or hid, and undoes it.
           </small>
         </Disclosure>
       )}
+      {groupUpdate?.action === 'refine' && groupStatus}
       {/* Another view or search can take away the result it belongs to. */}
       {saveError.text && !page?.hits.some((hit) => resultKey(hit) === saveError.key) && (
         <SaveError text={saveError.text} />
@@ -1353,16 +1415,8 @@ export function Recall({
           <FamButton
             size="sm"
             key={axis + original}
-            onClick={() => {
-              const ticket = navigation.current;
-              void recall(scope, 'split', { kind: axis, query: original })
-                .then(() => {
-                  if (ticket === navigation.current)
-                    filter(axis === 'topic' ? setTopic : setProject, original);
-                  setTick((x) => x + 1);
-                })
-                .catch((e) => setError(String(e)));
-            }}
+            aria-disabled={changingGroup || undefined}
+            onClick={(event) => void updateGroup(event.currentTarget, axis, original)}
           >
             {replacement ? `Separate ${original} from ${replacement}` : `Show ${original} again`}
           </FamButton>
@@ -1371,6 +1425,7 @@ export function Recall({
           Rebuild index
         </FamButton>
       </Disclosure>
+      {groupUpdate?.action === 'split' && groupStatus}
     </div>
   );
 }

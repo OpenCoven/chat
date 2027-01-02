@@ -1055,6 +1055,163 @@ it('points a stale page to Rebuild index in plain words', async () => {
   );
 });
 
+const recallGroups = {
+  topics: ['release', 'archive', 'fixtures'].map((name) => ({ name, count: 2, day: '2026-01-01' })),
+  projects: [{ name: 'notes', count: 1, day: '2026-02-01' }],
+  refinements: [{ axis: 'topic', original: 'former', replacement: '' }],
+};
+
+async function editGroup(handler?: (request: Request) => unknown, projects = false) {
+  await showRecall((q) => handler?.(q) ?? (q.action === 'groups' ? recallGroups : undefined));
+  fireEvent.click(button(projects ? 'Projects' : 'Topics'));
+  await settle();
+  fireEvent.click(button(projects ? /^notes/ : /^release/));
+  await settle();
+  fireEvent.click(button(projects ? 'Edit notes' : 'Edit release'));
+}
+
+it('checks trimmed group names against the host byte limit before saving', async () => {
+  await editGroup(undefined, true);
+  const rename = screen.getByLabelText('Rename');
+  change(rename, 'notes  ');
+  expect(button('Save name')).toBeDisabled();
+  change(rename, 'é'.repeat(51));
+  expect(rename).toHaveAccessibleDescription(/100 bytes/);
+  expect(rename).toHaveAttribute('aria-invalid', 'true');
+  fireEvent.click(button('Save name'));
+  expect(requests('refine')).toHaveLength(0);
+  change(rename, `  ${'é'.repeat(50)}`);
+  expect(rename).not.toHaveAttribute('aria-invalid', 'true');
+  fireEvent.click(button('Save name'));
+  await settle();
+  expect(requests('refine')).toEqual([
+    expect.objectContaining({ kind: 'project', query: 'notes', body: 'é'.repeat(50) }),
+  ]);
+});
+
+it('cannot merge into a target no longer offered after a group refresh', async () => {
+  let refreshed = false;
+  await editGroup((q) => {
+    if (q.action === 'remember') refreshed = true;
+    if (q.action === 'groups' && refreshed)
+      return { ...recallGroups, topics: recallGroups.topics.filter((g) => g.name !== 'archive') };
+  });
+  change(screen.getByLabelText('Merge into'), 'archive');
+  expect(button('Merge')).toBeEnabled();
+  fireEvent.click(button('Memory and context'));
+  fireEvent.click(button('Pin memory'));
+  await settle();
+  expect(screen.queryByRole('option', { name: 'Archive' })).toBeNull();
+  expect(button('Merge')).toBeDisabled();
+  fireEvent.click(button('Merge'));
+  expect(requests('refine')).toHaveLength(0);
+  change(screen.getByLabelText('Merge into'), 'fixtures');
+  fireEvent.click(button('Merge'));
+  await settle();
+  expect(requests('refine').at(-1)).toMatchObject({ query: 'release', body: 'fixtures' });
+});
+
+it('blocks competing group changes while allowing navigation during a rename', async () => {
+  const changeGroup = deferred();
+  await editGroup((q) => (q.action === 'refine' ? changeGroup.promise : undefined));
+  change(screen.getByLabelText('Rename'), 'Deployment');
+  change(screen.getByLabelText('Merge into'), 'archive');
+  fireEvent.click(button('Save name'));
+  expect(screen.getByLabelText('Rename')).toBeDisabled();
+  expect(screen.getByText('Saving group changes…')).toBeVisible();
+  fireEvent.click(button('Save name'));
+  fireEvent.click(button('Merge'));
+  fireEvent.click(button(/^Hide/));
+  fireEvent.click(button('Local history'));
+  fireEvent.click(button('Show former again'));
+  expect(requests('refine')).toHaveLength(1);
+  expect(requests('split')).toHaveLength(0);
+  fireEvent.click(button('Clear all'));
+  await settle();
+  changeGroup.resolve(true);
+  await settle();
+  expect(screen.queryByRole('button', { name: /Remove filter/ })).toBeNull();
+  expect(screen.queryByText('Saving group changes…')).toBeNull();
+  expect(screen.getByRole('searchbox')).toHaveFocus();
+});
+
+it('recovers a refused rename without retrying the index or leaving a load error', async () => {
+  let fail = true;
+  await editGroup((q) => {
+    if (q.action === 'refine' && fail) throw Error('Library busy');
+  });
+  change(screen.getByLabelText('Rename'), 'Deployment');
+  fireEvent.click(button('Save name'));
+  await settle();
+  expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t update the topic');
+  expect(screen.getByRole('alert')).toHaveTextContent('Library busy');
+  expect(screen.queryByRole('button', { name: 'Retry Recall' })).toBeNull();
+  expect(screen.getByLabelText('Rename')).toHaveValue('Deployment');
+  fail = false;
+  fireEvent.click(button('Save name'));
+  await settle();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(button('Remove filter: Deployment')).toBeVisible();
+  expect(requests('step')).toHaveLength(1);
+});
+
+it('identifies a failed undo after Local history is closed', async () => {
+  const undo = deferred();
+  await showRecall((q) => {
+    if (q.action === 'groups') return recallGroups;
+    if (q.action === 'split') return undo.promise;
+  });
+  fireEvent.click(button('Local history'));
+  fireEvent.click(button('Show former again'));
+  fireEvent.click(button('Local history'));
+  undo.reject(Error('Library busy'));
+  await settle();
+  const alert = screen.getByRole('alert');
+  expect(alert).toBeVisible();
+  expect(alert).toHaveTextContent('Couldn’t update the topic “former”');
+  expect(alert).toHaveTextContent('Library busy');
+});
+
+it('keeps focus on Filters after restoring a hidden group removes its button', async () => {
+  let restored = false;
+  await showRecall((q) => {
+    if (q.action === 'groups')
+      return restored ? { ...recallGroups, refinements: [] } : recallGroups;
+    if (q.action === 'split') restored = true;
+  });
+  fireEvent.click(button('Local history'));
+  const restore = button('Show former again');
+  restore.focus();
+  fireEvent.click(restore);
+  await settle();
+  expect(restore).not.toBeInTheDocument();
+  expect(button('Filters, 1 on')).toHaveFocus();
+});
+
+it('does not pull focus back from search when a delayed hide finishes', async () => {
+  const hide = deferred();
+  await editGroup((q) => (q.action === 'refine' ? hide.promise : undefined));
+  const action = button('Hide release');
+  action.focus();
+  fireEvent.click(action);
+  const search = screen.getByRole('searchbox');
+  search.focus();
+  hide.resolve(true);
+  await settle();
+  expect(action).not.toBeInTheDocument();
+  expect(search).toHaveFocus();
+});
+
+it('moves focus from the named Hide action to the remaining Filters control', async () => {
+  await editGroup();
+  const action = button('Hide release');
+  action.focus();
+  fireEvent.click(action);
+  await settle();
+  expect(action).not.toBeInTheDocument();
+  expect(button('Filters')).toHaveFocus();
+});
+
 it('merges a topic into another by choosing it, not by typing its name', async () => {
   vi.useFakeTimers();
   call.mockImplementation(async (_, { request }) => {
