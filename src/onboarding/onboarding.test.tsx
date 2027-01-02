@@ -597,7 +597,7 @@ describe('first-run setup', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Sign in with Claude' }));
     });
     expect(run).toHaveBeenCalledWith(expect.any(String), 'sign_in_claude', expect.any(Function));
-    expect(screen.getByText(/Finish signing in in your browser/)).toBeInTheDocument();
+    expect(screen.getByText(/Finish signing in with Claude in your browser/)).toBeInTheDocument();
     // Chat is waiting on the browser and can't measure it, so it draws no bar.
     expect(screen.queryByRole('progressbar')).toBeNull();
     await act(async () => {
@@ -611,6 +611,85 @@ describe('first-run setup', () => {
     });
     expect(screen.getByText('The chat')).toBeInTheDocument();
   });
+
+  it.each([
+    ['Claude', 'sign_in_claude'],
+    ['ChatGPT', 'sign_in_chatgpt'],
+  ] as const)('identifies %s while waiting for browser sign-in', async (provider, route) => {
+    const pending = deferred<void>();
+    const run = vi.fn(() => pending.promise);
+    await renderWith({
+      ...setupReturning(
+        report({ signIn: { ...report().signIn, ok: false, claude: 'signed-out' } }),
+        report(),
+      ),
+      run,
+    });
+    const signIn = within(step('Model sign-in'));
+    fireEvent.click(signIn.getByRole('button', { name: `Sign in with ${provider}` }));
+    expect(run).toHaveBeenCalledWith(expect.any(String), route, expect.any(Function));
+    expect(signIn.getByRole('status')).toHaveTextContent(
+      `Finish signing in with ${provider} in your browser`,
+    );
+    await act(async () => pending.resolve());
+    expect(screen.getByText('The chat')).toBeInTheDocument();
+  });
+
+  it('keeps a fallback browser link distinct from the terminal command', async () => {
+    const pending = deferred<void>();
+    const url = 'https://example.org/sign-in';
+    await renderWith({
+      ...setupReturning(
+        report({ signIn: { ...report().signIn, ok: false, claude: 'signed-out' } }),
+        report(),
+      ),
+      run: (_id, _step, emit) => {
+        emit({ type: 'link', url });
+        return pending.promise;
+      },
+    });
+    const signIn = within(step('Model sign-in'));
+    fireEvent.click(signIn.getByRole('button', { name: 'Sign in with ChatGPT' }));
+    fireEvent.click(signIn.getByRole('button', { name: 'Sign in in a terminal instead' }));
+    expect(
+      signIn.getByText(url).closest('p')?.parentElement?.querySelector('button'),
+    ).toHaveAccessibleName('Copy sign-in link');
+    expect(
+      signIn.getByText('claude auth login').closest('p')?.parentElement?.querySelector('button'),
+    ).toHaveAccessibleName('Copy command');
+    await act(async () => pending.resolve());
+    expect(screen.queryByText(url)).toBeNull();
+  });
+
+  it.each([
+    ['Claude', 'sign_in_claude', 'You stopped this run.'],
+    ['ChatGPT', 'sign_in_chatgpt', 'Sign-in was interrupted.'],
+  ] as const)(
+    'retries the named %s sign-in without switching routes',
+    async (provider, route, message) => {
+      const run = vi
+        .fn()
+        .mockRejectedValueOnce(new Error(message))
+        .mockResolvedValueOnce(undefined);
+      await renderWith({
+        ...setupReturning(
+          report({ signIn: { ...report().signIn, ok: false, claude: 'signed-out' } }),
+          report(),
+        ),
+        run,
+      });
+      const signIn = within(step('Model sign-in'));
+      await act(async () => {
+        fireEvent.click(signIn.getByRole('button', { name: `Sign in with ${provider}` }));
+      });
+      expect(signIn.getByRole('alert')).toBeInTheDocument();
+      await act(async () => {
+        fireEvent.click(signIn.getByRole('button', { name: `Try again with ${provider}` }));
+      });
+      expect(run.mock.calls.map(([, step]) => step)).toEqual([route, route]);
+      expect(screen.getByText('The chat')).toBeInTheDocument();
+    },
+  );
 
   it('offers ChatGPT sign-in only once the engine is installed', async () => {
     const run = vi.fn(async () => {});
