@@ -23,7 +23,7 @@ import {
   MAX_ATTACHMENTS,
   readAttachments,
 } from './attachments';
-import { ChatLayout } from './chat-layout';
+import { ChatLayout, type LastRun } from './chat-layout';
 import { createLiveFrames, type LiveFrame, projectEvents, type ResearchAction } from './events';
 import { orderEmblem } from './order-emblem';
 import {
@@ -44,7 +44,6 @@ const MAX_HISTORY_DEPTH = 4;
 /** An open request can be answered on the phone, or expire, while this window watches. */
 const APPROVAL_POLL_MS = 5000;
 type Navigation = { familiarId: string; sessionId: string; drafts: Record<string, string> };
-type LastRun = { ms: number; outcome: 'reply' | 'error' | 'stopped' | 'unfinished' };
 type Notice = string | { history: string } | { stop: string; runId: string };
 function clearHistoryError(current: Notice) {
   return typeof current !== 'string' && 'history' in current ? '' : current;
@@ -205,8 +204,22 @@ export function ChatApp({
   // A reader can leave and return while a reply streams. Replacing the history
   // retires its read failure, even if another alert happens to use the same text.
   const [notice, setError] = useState<Notice>(saved.error);
-  const error =
+  const localNotice =
     typeof notice === 'string' ? notice : 'history' in notice ? notice.history : notice.stop;
+  // Companion events identify the familiar, which may not be the one on screen.
+  const [phoneFailures, setPhoneFailures] = useState(() => new Map<string, string>());
+  const phoneError = phoneFailures.get(navigation.familiarId);
+  const showingPhoneFailure = Boolean(phoneError && !localNotice);
+  const error = localNotice || phoneError || '';
+  const reportPhoneFailure = useCallback((id: string, reason?: string) => {
+    setPhoneFailures((previous) => {
+      if (previous.get(id) === reason) return previous;
+      const next = new Map(previous);
+      if (reason) next.set(id, reason);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
   const [localBusy, setBusy] = useState(false);
   const [phoneRun, setPhoneRun] = useState<CompanionRunEvent | null>(null);
   const phoneRunRef = useRef<CompanionRunEvent | null>(null);
@@ -360,6 +373,7 @@ export function ChatApp({
     setRunStartedAt(0);
     // lastRuns survives a refresh: it describes this window, not this load.
     setFinished({});
+    setPhoneFailures(new Map());
     setCancelling(false);
     setLoading(true);
     setAvailable(false);
@@ -494,11 +508,15 @@ export function ChatApp({
         if (!ownsSync() || activeRun.current) return;
         if (result.session.cliArchived) setSessions(markCliArchive(result.session.id));
         setEvents(result.events);
-        setRunOutputs((previous) => {
-          const next = { ...previous };
-          delete next[draftKey(current)];
-          return next;
-        });
+        // Listing already retires output for a replaced head. A refresh
+        // triggered elsewhere does not settle this chat's failed send.
+        if (value.familiarId === current.familiarId) {
+          setRunOutputs((previous) => {
+            const next = { ...previous };
+            delete next[draftKey(current)];
+            return next;
+          });
+        }
         setPartial(Boolean(result.hasMore));
         setError(clearHistoryError);
       } catch (failure) {
@@ -544,21 +562,28 @@ export function ChatApp({
           setCancelling(false);
           clearStopFailure(value.runId);
         }
-        const unfinished = value.outcome === 'turn_budget_exhausted';
-        if (value.status === 'failed' && !unfinished)
-          setError(value.error || 'The iPhone run failed.');
-        if (navigationRef.current.familiarId !== value.familiarId && value.status !== 'stopped')
-          setFinished((old) => ({
-            ...old,
-            [value.familiarId]: unfinished
-              ? 'unfinished'
-              : value.status === 'failed'
-                ? 'error'
-                : 'reply',
-          }));
+        const outcome =
+          value.outcome === 'turn_budget_exhausted'
+            ? 'unfinished'
+            : value.status === 'failed'
+              ? 'error'
+              : value.status === 'stopped'
+                ? 'stopped'
+                : 'reply';
+        setLastRuns((previous) => ({
+          ...previous,
+          [value.familiarId]: { ms: null, outcome },
+        }));
+        reportPhoneFailure(
+          value.familiarId,
+          outcome === 'error' ? runtimeReason(value.error, 'The iPhone run failed.') : undefined,
+        );
+        if (navigationRef.current.familiarId !== value.familiarId && outcome !== 'stopped')
+          setFinished((old) => ({ ...old, [value.familiarId]: outcome }));
       }
       if (value.status === 'running') {
         if (phoneRunRef.current?.runId !== value.runId) {
+          reportPhoneFailure(value.familiarId);
           setRunStartedAt(Date.now());
           setCancelling(false);
         }
@@ -595,7 +620,7 @@ export function ChatApp({
       if (timer !== undefined) clearTimeout(timer);
       dispose?.();
     };
-  }, [observePhoneRuns, runtime, refresh]);
+  }, [observePhoneRuns, runtime, refresh, reportPhoneFailure]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `reads` explicitly asks for the history again.
   useEffect(() => {
@@ -1059,6 +1084,7 @@ export function ChatApp({
     setRunFamiliarId(current.familiarId);
     const startedAt = Date.now();
     setRunStartedAt(startedAt);
+    reportPhoneFailure(current.familiarId);
     setError('');
     const previousOutput = runOutputs[key]?.events ?? [];
     let streamed: CovenRunEvent[] = [];
@@ -1516,6 +1542,12 @@ export function ChatApp({
       const drafts = { ...latest.drafts };
       const suffix = `,${JSON.stringify(current.sessionId)}]`;
       if (next === 'deleted') {
+        reportPhoneFailure(current.familiarId);
+        setLastRuns((previous) => {
+          if (previous[current.familiarId]?.ms !== null) return previous;
+          const { [current.familiarId]: _deleted, ...remaining } = previous;
+          return remaining;
+        });
         delete drafts[draftKey(current)];
         delete attachmentRef.current[draftKey(current)];
         // Canonical draft keys are [familiarId, sessionId] JSON tuples.
@@ -1791,7 +1823,7 @@ export function ChatApp({
           }
         : {})}
       runStartedAt={runStartedAt}
-      {...(lastRuns[navigation.familiarId] ? { lastRun: lastRuns[navigation.familiarId] } : {})}
+      lastRuns={lastRuns}
       finished={finished}
       loading={loading}
       reconciling={phoneRun ? phoneRun.status !== 'running' : reconciling}
@@ -1809,6 +1841,7 @@ export function ChatApp({
       !unavailableError &&
       live?.error &&
       !busy &&
+      !phoneError &&
       !chatUnavailable &&
       !cliArchived &&
       !visibleFiles.some((file) => file.needsReview) &&
@@ -1816,7 +1849,10 @@ export function ChatApp({
       live?.retryable
         ? { onRetry: (options: RunOptions) => void send(options) }
         : {})}
-      {...(error || !unavailableError
+      {...(showingPhoneFailure
+        ? { onDismissError: () => reportPhoneFailure(navigation.familiarId) }
+        : {})}
+      {...(!showingPhoneFailure && (error || !unavailableError)
         ? {
             onDismissError: () => {
               if (error) {

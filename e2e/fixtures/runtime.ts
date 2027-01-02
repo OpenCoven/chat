@@ -14,6 +14,7 @@ declare global {
       appendDelta?: (text: string) => void;
       /** Mission, screen and lifecycle requests in order, for journeys to read back. */
       requests?: FixtureRequest[];
+      pushPhone?: (event: import('../../src/lib/companion-runs').CompanionRunEvent) => void;
       /**
        * Sends an answer down the open `mission_watch` channel for the mission it
        * names, as Coven would; an answer that names no mission goes to every one.
@@ -515,6 +516,14 @@ export async function installRuntimeFixture(
             switch (command) {
               case 'plugin:event|listen':
                 if (observerFailure) throw new Error('Fixture observer unavailable');
+                if (args.event === 'companion-run' && typeof args.handler === 'number') {
+                  const id = args.handler;
+                  window.__covenFixture.pushPhone = (payload) => {
+                    const listener = callbacks.get(id);
+                    if (!listener) throw new Error('Missing companion listener');
+                    listener({ event: 'companion-run', id, payload });
+                  };
+                }
                 return 1;
               case 'plugin:event|unlisten':
               case 'companion_active_run':

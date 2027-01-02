@@ -30,6 +30,7 @@ vi.mock('./chat-layout', () => ({
 }));
 
 function MockLayout(props: ChatLayoutProps) {
+  const lastRun = props.lastRuns?.[props.familiarId];
   useLayoutEffect(() => {
     counters.observe(props.sessionId, Boolean(props.loading));
   });
@@ -76,7 +77,7 @@ function MockLayout(props: ChatLayoutProps) {
       <output data-testid="checking">{String(props.reconciling)}</output>
       <output data-testid="drafts">{JSON.stringify(props.drafts ?? {})}</output>
       <output data-testid="finished">{JSON.stringify(props.finished ?? {})}</output>
-      <output data-testid="last-run">{props.lastRun ? props.lastRun.outcome : 'none'}</output>
+      <output data-testid="last-run">{lastRun ? lastRun.outcome : 'none'}</output>
       {props.onContinue ? (
         <button type="button" onClick={() => props.onContinue?.(choice.value)}>
           Continue saved work
@@ -89,7 +90,7 @@ function MockLayout(props: ChatLayoutProps) {
         </button>
       )}
       <output data-testid="last-run-ms">
-        {props.lastRun && props.lastRun.ms > 2_000 ? 'slow' : 'quick'}
+        {lastRun?.ms === null ? 'unknown' : lastRun && lastRun.ms > 2_000 ? 'slow' : 'quick'}
       </output>
       <output data-testid="connected">{String(props.connected)}</output>
       <output data-testid="ready">{String(props.ready)}</output>
@@ -2817,7 +2818,99 @@ describe('handing off to another familiar', () => {
 });
 
 describe('phone run synchronization', () => {
+  it('keeps a background phone failure with its own familiar until dismissed', async () => {
+    localStorage.clear();
+    const api = runtime();
+    let receive!: (event: import('../lib/companion-runs').CompanionRunEvent) => void;
+    const observe = vi.fn(async (callback: typeof receive) => {
+      receive = callback;
+      return () => {};
+    });
+    await act(async () => {
+      render(<ChatApp runtime={api} observePhoneRuns={observe} />);
+    });
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    draft('Keep working here');
+    const run = { runId: 'remote', familiarId: 'g' };
+    await act(async () => receive({ ...run, status: 'running' }));
+    await act(async () => receive({ ...run, status: 'failed', error: 'Background report failed' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('textbox')).toHaveValue('Keep working here');
+    click('Other familiar');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Background report failed');
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    click('Dismiss');
+    expect(screen.queryByRole('alert')).toBeNull();
+    click('First familiar');
+    click('Other familiar');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(api.send).not.toHaveBeenCalled();
+  });
+
+  it('retires a phone failure only after deletion of its conversation succeeds', async () => {
+    localStorage.clear();
+    const api = runtime();
+    let receive!: (event: import('../lib/companion-runs').CompanionRunEvent) => void;
+    const observe = vi.fn(async (callback: typeof receive) => {
+      receive = callback;
+      return () => {};
+    });
+    await act(async () => {
+      render(<ChatApp runtime={api} observePhoneRuns={observe} />);
+    });
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    const run = { runId: 'failed-phone', familiarId: 'f' };
+    await act(async () => receive({ ...run, status: 'running' }));
+    await act(async () => receive({ ...run, status: 'failed', error: 'Interrupted on phone' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+    expect(screen.getByRole('alert')).toHaveTextContent('Interrupted on phone');
+    vi.mocked(api.changeChatLifecycle).mockRejectedValueOnce(new Error('Busy storage'));
+    click('Confirmed delete');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Busy storage'));
+    click('Dismiss');
+    expect(screen.getByRole('alert')).toHaveTextContent('Interrupted on phone');
+    click('Confirmed delete');
+    await waitFor(() => expect(screen.getByTestId('head')).toBeEmptyDOMElement());
+    expect(screen.getByTestId('familiar')).toHaveTextContent('f');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByTestId('last-run')).toHaveTextContent('none');
+  });
+
+  it('preserves a desktop retry when a different phone conversation refreshes the same head', async () => {
+    localStorage.clear();
+    const api = runtime();
+    let receive!: (event: import('../lib/companion-runs').CompanionRunEvent) => void;
+    const observe = vi.fn(async (callback: typeof receive) => {
+      receive = callback;
+      return () => {};
+    });
+    await act(async () => {
+      render(<ChatApp runtime={api} observePhoneRuns={observe} />);
+    });
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    vi.mocked(api.send).mockRejectedValueOnce(new Error('Desktop rejected'));
+    draft('Try when connected');
+    click('Send');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Desktop rejected');
+    const run = { runId: 'other', familiarId: 'g' };
+    await act(async () => receive({ ...run, status: 'running' }));
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    await act(async () => receive({ ...run, status: 'completed' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+    expect(screen.getByRole('alert')).toHaveTextContent('Desktop rejected');
+    expect(screen.getByRole('textbox')).toHaveValue('Try when connected');
+    expect(api.send).toHaveBeenCalledTimes(1);
+    click('Try again');
+    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.send).mock.calls[1]?.[0]).toMatchObject({
+      prompt: 'Try when connected',
+      familiarId: 'f',
+    });
+  });
+
   it('marks exhausted phone work unfinished without announcing a reply or provider failure', async () => {
+    localStorage.clear();
     const api = runtime();
     let receive: (value: import('../lib/companion-runs').CompanionRunEvent) => void = () => {};
     await act(async () => {
@@ -3099,6 +3192,41 @@ describe('phone run synchronization', () => {
     expect(screen.getByTestId('checking')).toHaveTextContent('false');
     expect(api.cancel).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['completed', undefined, 'reply'],
+    ['failed', undefined, 'error'],
+    ['failed', 'turn_budget_exhausted', 'unfinished'],
+    ['stopped', undefined, 'stopped'],
+  ] as const)(
+    'replaces desktop timing with the phone result %s / %s',
+    async (status, outcome, expected) => {
+      localStorage.clear();
+      const api = runtime();
+      let receive!: (event: import('../lib/companion-runs').CompanionRunEvent) => void;
+      const observe = vi.fn(async (callback: typeof receive) => {
+        receive = callback;
+        return () => {};
+      });
+      await act(async () => {
+        render(<ChatApp runtime={api} observePhoneRuns={observe} />);
+      });
+      await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+      draft('first');
+      click('Send');
+      await waitFor(() => expect(screen.getByTestId('last-run')).toHaveTextContent('reply'));
+      const run = { runId: 'phone', familiarId: 'f' };
+      await act(async () => receive({ ...run, status: 'running' }));
+      await act(async () => receive({ ...run, status, ...(outcome ? { outcome } : {}) }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+      expect(screen.getByTestId('last-run')).toHaveTextContent(expected);
+      expect(screen.getByTestId('last-run-ms')).toHaveTextContent('unknown');
+      draft('next');
+      click('Send');
+      await waitFor(() => expect(screen.getByTestId('last-run')).toHaveTextContent('reply'));
+      expect(screen.getByTestId('last-run-ms')).toHaveTextContent(/quick|slow/);
+    },
+  );
 
   it('shows phone output, stops the shared run, and reloads saved history on completion', async () => {
     localStorage.clear();
