@@ -82,6 +82,16 @@ export function classifyWorktree(facts, { idleDays = 3 } = {}) {
         reasons: [facts.inUse ? 'missing but still in use' : 'process inspection unavailable'],
       };
     }
+    if (facts.headReferenced !== true) {
+      return {
+        verdict: 'keep',
+        reasons: [
+          facts.headReferenced === false
+            ? 'no branch, tag or remote protects HEAD'
+            : 'HEAD reachability unavailable',
+        ],
+      };
+    }
     return { verdict: 'prunable', reasons: ['directory is gone; verify ownership before pruning'] };
   }
   if (facts.checkoutVerified === false) reasons.push('checkout identity unverified');
@@ -261,7 +271,8 @@ function inspectProcesses() {
   return (checkout) => {
     // Incomplete output can prove use but cannot establish the absence of consumers.
     for (const path of paths) {
-      if (path === checkout || path.startsWith(`${checkout}/`)) return true;
+      if (path === checkout || path === `${checkout} (deleted)` || path.startsWith(`${checkout}/`))
+        return true;
     }
     return complete ? false : null;
   };
@@ -302,22 +313,34 @@ function commitTimes(root, entries) {
     ),
   ];
   const times = new Map();
-  const batchSize = 128;
-  for (let i = 0; i < heads.length; i += batchSize) {
+  function readBatch(batch) {
     const output = tryGit(root, [
       'log',
       '--no-walk=unsorted',
       '--no-show-signature',
       '--ignore-missing',
       '--format=%H %cI',
-      ...heads.slice(i, i + batchSize),
+      ...batch,
       '--',
     ]);
-    // A failed batch or a missing object leaves the corresponding time unknown.
-    for (const line of output?.split('\n') ?? []) {
+    // Isolate unreadable objects. Never infer an activity date for a missing
+    // object or a failed single-commit query.
+    if (output === null) {
+      if (batch.length > 1) {
+        const middle = Math.floor(batch.length / 2);
+        readBatch(batch.slice(0, middle));
+        readBatch(batch.slice(middle));
+      }
+      return;
+    }
+    for (const line of output.split('\n')) {
       const [head, date] = line.split(' ');
       times.set(head, Date.parse(date));
     }
+  }
+  const batchSize = 128;
+  for (let i = 0; i < heads.length; i += batchSize) {
+    readBatch(heads.slice(i, i + batchSize));
   }
   return times;
 }
@@ -390,6 +413,22 @@ function missingRegistration(path) {
   }
 }
 
+// Pruning removes the registration's HEAD and reflog. Check from the
+// surviving repository, including when the missing checkout was detached.
+function headReferenced(root, head) {
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)) return null;
+  const ref = tryGit(root, [
+    'for-each-ref',
+    `--contains=${head}`,
+    '--count=1',
+    '--format=%(refname)',
+    'refs/heads/',
+    'refs/tags/',
+    'refs/remotes/',
+  ]);
+  return ref === null ? null : ref.length > 0;
+}
+
 function primaryCheckout(root, common, listed) {
   // The first record is always the primary. With --separate-git-dir Git may
   // list its metadata directory instead of its working directory.
@@ -409,7 +448,7 @@ function audit({ root = process.cwd(), offline = false, idleDays = 3 } = {}) {
   if (primaryPath && entries[0]) entries[0].path = primaryPath;
   const remote = tryGit(root, ['remote', 'get-url', 'origin']) ?? '';
   const repo =
-    /^(?:https?:\/\/github\.com\/|(?:git@)?github\.com:|ssh:\/\/(?:git@)?github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(
+    /^(?:https?:\/\/(?:[^\s/@?#\\]+@)?github\.com\/|(?:git@)?github\.com:|ssh:\/\/(?:git@)?github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(
       remote,
     )?.[1] ?? '';
   const coordinationText = tryGit(root, [
@@ -440,6 +479,7 @@ function audit({ root = process.cwd(), offline = false, idleDays = 3 } = {}) {
               coordinationText.includes(name),
             ),
     };
+    if (missing) facts.headReferenced = headReferenced(root, worktree.head);
     if (!primary && !missing && !worktree.prunable) {
       const branch = worktree.branch;
       const info = live(branch, worktree.head);
