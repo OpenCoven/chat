@@ -1020,6 +1020,73 @@ describe('canonical familiar controller', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
+  it.each(['draft', 'quote', 'file', 'failed send'])(
+    'keeps a retry after another familiar’s %s',
+    async (action) => {
+      const api = runtime();
+      vi.mocked(api.send).mockRejectedValueOnce(new Error('first engine exited'));
+      await ready(api);
+      draft('first request');
+      click('Send');
+      await screen.findByRole('button', { name: 'Try again' });
+      click('Other familiar');
+      await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+      if (action === 'file') await attachNote();
+      else if (action === 'quote') click('Quote');
+      else {
+        draft('second request');
+        if (action === 'failed send') {
+          vi.mocked(api.send).mockRejectedValueOnce(new Error('second engine exited'));
+          click('Send');
+          await screen.findByRole('button', { name: 'Try again' });
+        }
+      }
+      click('First familiar');
+      await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+      expect(screen.getByRole('alert')).toHaveTextContent('first engine exited');
+      click('Try again');
+      await waitFor(() => expect(api.send).toHaveBeenCalledTimes(action === 'failed send' ? 3 : 2));
+      expect(vi.mocked(api.send).mock.calls.at(-1)?.[0]).toMatchObject({
+        familiarId: 'f',
+        prompt: 'first request',
+      });
+    },
+  );
+
+  it('does not lend a failed send’s retry to a navigation error', async () => {
+    const api = runtime();
+    vi.mocked(api.send).mockRejectedValueOnce(new Error('engine exited'));
+    await ready(api);
+    draft('work');
+    click('Send');
+    await screen.findByRole('button', { name: 'Try again' });
+    click('Open a removed familiar');
+    expect(screen.getByRole('alert')).toHaveTextContent('no longer in Coven');
+    expect(screen.queryByText('Try again')).toBeNull();
+    click('Dismiss');
+    expect(screen.getByRole('alert')).toHaveTextContent('engine exited');
+    click('Try again');
+    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+  });
+
+  it('keeps the original retry after a rejected file pick but withdraws it after a successful pick', async () => {
+    const api = runtime();
+    vi.mocked(api.send).mockRejectedValueOnce(new Error('engine exited'));
+    await ready(api);
+    draft('work');
+    click('Send');
+    await screen.findByRole('button', { name: 'Try again' });
+    const read = startFileRead('lost.txt');
+    expect(screen.queryByText('Try again')).toBeNull();
+    await act(async () => read.reject(new Error('moved')));
+    expect(screen.getByRole('alert')).toHaveTextContent('lost.txt');
+    click('Dismiss');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    await attachNote();
+    expect(screen.queryByText('Try again')).toBeNull();
+    expect(api.send).toHaveBeenCalledOnce();
+  });
+
   it('does not offer Try again once the reader has typed or edited since the failed send', async () => {
     const api = runtime();
     const run = deferred<CovenRunResult>();
