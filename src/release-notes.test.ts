@@ -169,3 +169,160 @@ describe('release notes', () => {
     ]);
   });
 });
+
+test('selects the previous prerelease by identifier precedence, independent of locale', () => {
+  const tags = ['22', '1a', 'A', 'a', 'a.2', 'a.10', 'a.10.b', 'a.11', 'a10', 'a2'].map(
+    (suffix) => `v1.2.3-${suffix}`,
+  );
+  expect([...tags].reverse().sort(compareTags)).toEqual(tags);
+  expect(previousTag('v1.2.3-a', tags)).toBe('v1.2.3-A');
+  expect(compareTags('v1.2.3-9007199254740992', 'v1.2.3-9007199254740993')).toBeLessThan(0);
+});
+
+describe('release index consistency', () => {
+  const first = '[v0.0.2](v0.0.2.md)';
+  const second = '[v0.0.3](v0.0.3.md)';
+  function indexed(...rows: string[]) {
+    return repo({
+      [INDEX]: rows.join('\n'),
+      'docs/release-notes/v0.0.2.md': ready('v0.0.2', null),
+      'docs/release-notes/v0.0.3.md': ready('v0.0.3', 'v0.0.2'),
+    });
+  }
+
+  test('catches duplicate and mislabelled rows even when every file is linked', () => {
+    expect(checkReleaseNotes(indexed(second, second, first), 'v0.0.3')).toEqual([
+      { file: INDEX, problem: 'keep only one row for v0.0.3' },
+    ]);
+    const swapped = indexed('[v0.0.3](v0.0.2.md)', '[v0.0.2](v0.0.3.md)');
+    expect(checkReleaseNotes(swapped, 'v0.0.3')).toContainEqual({
+      file: INDEX,
+      problem: 'v0.0.3 links to v0.0.2.md, expected v0.0.3.md',
+    });
+  });
+
+  test('reports a broken link whose destination alone looked like an index row', () => {
+    expect(checkReleaseNotes(indexed('](v0.0.3.md)', first))).toEqual([
+      { file: INDEX, problem: 'label the link to v0.0.3.md with v0.0.3' },
+    ]);
+  });
+
+  test('keeps the newest release first in the full index', () => {
+    expect(checkReleaseNotes(indexed(second, first))).toEqual([]);
+    expect(checkReleaseNotes(indexed(first, second))).toEqual([
+      { file: INDEX, problem: 'list v0.0.3 before v0.0.2 (newest first)' },
+    ]);
+  });
+});
+
+test('requires a single, standalone comparison to the actual predecessor', () => {
+  const tag = 'v0.0.3';
+  const previous = 'v0.0.2';
+  const context = { previous, index: '[v0.0.3](v0.0.3.md)' };
+  const expected = changelogLine(previous, tag);
+  const stale = changelogLine('v0.0.1-demo.1', tag);
+  const notes = ready(tag, previous);
+  expect(checkNotes(tag, notes.replace(expected, `${stale}\n\n${expected}`), context)).toEqual([
+    'keep only the final Full changelog comparison',
+  ]);
+  expect(checkNotes(tag, notes.replace(expected, `Removed: ${expected}`), context)).toEqual([
+    `end the file with the line: ${expected}`,
+  ]);
+  expect(
+    checkNotes(previous, ready(previous, 'v0.0.1-demo.1'), {
+      previous: null,
+      index: '[v0.0.2](v0.0.2.md)',
+    }),
+  ).toEqual(['remove the Full changelog comparison from the first public release']);
+});
+
+describe('download destinations', () => {
+  const tag = 'v0.1.5';
+  const prefix = `https://github.com/OpenCoven/chat/releases/download/${tag}/`;
+  const arm = 'Coven.Chat_0.1.5_aarch64.dmg';
+  const intel = 'Coven.Chat_0.1.5_x64.dmg';
+
+  test('reports crossed links even when every staged asset is linked exactly once', () => {
+    const crossed = `[${arm}](${prefix}${intel}) [\`${intel}\`](${prefix}${arm})`;
+    expect(checkAssetLinks(tag, crossed, [arm, intel])).toEqual([
+      `link ${arm} to ${prefix}${arm}`,
+      `link ${intel} to ${prefix}${intel}`,
+    ]);
+    expect(
+      checkNotes(tag, ready(tag, null) + crossed, { previous: null, index: `[${tag}](${tag}.md)` }),
+    ).toContain(`link ${arm} to ${prefix}${arm}`);
+  });
+
+  test('flags a stale checksum link before staging', () => {
+    const stale = `[Download SHA256SUMS](${prefix.replace(tag, 'v0.1.4')}SHA256SUMS)`;
+    expect(
+      checkNotes(tag, ready(tag, null) + stale, { previous: null, index: `[${tag}](${tag}.md)` }),
+    ).toEqual([`link SHA256SUMS to ${prefix}SHA256SUMS`]);
+  });
+});
+
+describe('download table', () => {
+  const tag = 'v0.1.15';
+  const notes = readFileSync(`docs/release-notes/${tag}.md`, 'utf8');
+  const context = { previous: 'v0.1.14', index: `[${tag}](${tag}.md)` };
+
+  test.each([
+    ['Mac with Apple silicon', 'Mac with Intel processor', '_x64.dmg'],
+    ['Windows x64, all users', 'Windows x64, current user', '_x64-setup.exe'],
+    ['Linux x64, portable app', 'Debian or Ubuntu, x64', '_amd64.deb'],
+    ['Debian or Ubuntu, x64', 'Mac with Apple silicon', '_aarch64.dmg'],
+  ])(
+    'checks the package for %s even with correct filenames and destinations',
+    (from, to, suffix) => {
+      const wrong = notes.replace(`| ${from} |`, `| ${to} |`);
+      expect(checkNotes(tag, wrong, context)).toEqual([
+        `use a download ending in ${suffix} for ${to}`,
+      ]);
+    },
+  );
+});
+
+test('checks every installation command against the package on its own row', () => {
+  const tag = 'v0.1.15';
+  const notes = readFileSync(`docs/release-notes/${tag}.md`, 'utf8');
+  const deb = 'Coven.Chat_0.1.15_amd64.deb';
+  const image = 'Coven.Chat_0.1.15_amd64.AppImage';
+  const wrong = notes
+    .replace(`apt install ./${deb}`, `apt install ./${image}`)
+    .replace(`then \`./${image}`, `then \`./${deb}`);
+  expect(
+    checkNotes(tag, wrong, {
+      previous: 'v0.1.14',
+      index: `[${tag}](${tag}.md)`,
+    }),
+  ).toEqual([
+    `the Debian or Ubuntu, x64 command names ${image}, use ${deb}`,
+    `the Linux x64, portable app command names ${deb}, use ${image}`,
+  ]);
+});
+
+describe('malformed release tags', () => {
+  test.each(['v01.2.3', 'v1.2.03', 'v1.2.3-rc..1', 'v1.2.3-rc.01', 'v1.2.3-'])(
+    'reports %s instead of counting it as a predecessor or silently skipping it',
+    (tag) => {
+      const file = `docs/release-notes/${tag}.md`;
+      const root = repo({
+        [INDEX]: '[v0.0.2](v0.0.2.md)',
+        'docs/release-notes/v0.0.2.md': ready('v0.0.2', null),
+        [file]: ready(tag, null),
+      });
+      expect(checkReleaseNotes(root)).toEqual([
+        { file, problem: 'not a release tag such as v0.1.2' },
+      ]);
+      expect(checkReleaseNotes(root, tag)).toEqual([
+        { file: tag, problem: 'not a release tag such as v0.1.2' },
+      ]);
+      expect(listNotes(root)).toEqual(['v0.0.2']);
+    },
+  );
+  test('retains prerelease hyphens and nonnumeric identifiers with leading zeros', () => {
+    expect(listNotes(repo({ 'docs/release-notes/v1.2.3-alpha-beta.01foo.md': '' }))).toEqual([
+      'v1.2.3-alpha-beta.01foo',
+    ]);
+  });
+});
