@@ -62,6 +62,16 @@ function draft(value: string, caret = value.length, end = caret) {
 }
 
 describe('useMentionCompletion', () => {
+  it('describes each project’s current access when suggestions change', () => {
+    const view = render(<Harness />);
+    draft('#chat');
+    const option = (path: string) => screen.getByRole('option', { name: `chat ${path}` });
+    expect(option('/work/chat')).toHaveAccessibleDescription('Write access');
+    expect(option('/other/chat')).toHaveAccessibleDescription('Read-only access');
+    view.rerender(<Harness projects={[{ name: 'chat', path: '/work/chat', access: 'read' }]} />);
+    expect(option('/work/chat')).toHaveAccessibleDescription('Read-only access');
+  });
+
   it('does not commit a second selection update for ordinary typing', () => {
     const commits = vi.fn();
     render(

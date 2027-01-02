@@ -126,6 +126,13 @@ export function ContextPicker({
           className="fr-popover chat-context-panel"
           popover={supportsPopover ? 'auto' : undefined}
           aria-label="Add chat context"
+          onBlur={(event) => {
+            // Let Tab reach the next control without hiding it behind the picker.
+            // A pointer press inside the panel can blur search without a focus target.
+            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+              setOpenedDraft(null);
+            }
+          }}
           onToggle={(event) => {
             if (event.newState === 'closed') setOpenedDraft(null);
           }}
@@ -200,6 +207,7 @@ export function ContextPicker({
           <div
             id={`${id}-options`}
             role="listbox"
+            tabIndex={-1}
             aria-label="Known context"
             className="chat-context-options"
           >
@@ -224,13 +232,17 @@ export function ContextPicker({
                     return (
                       <RowButton
                         role="option"
+                        tabIndex={-1}
                         id={optionId}
                         key={reference.key}
                         ref={index === activeIndex ? activeOption : undefined}
                         aria-selected={index === activeIndex}
                         aria-label={`${reference.label} ${reference.detail}`}
                         aria-describedby={
-                          details.map(({ field }) => `${optionId}-${field}`).join(' ') || undefined
+                          reference.kind === 'workspace'
+                            ? `${optionId}-access`
+                            : details.map(({ field }) => `${optionId}-${field}`).join(' ') ||
+                              undefined
                         }
                         className="chat-context-option"
                         onClick={() => select(reference)}
@@ -250,7 +262,9 @@ export function ContextPicker({
                         <span className="chat-context-copy">
                           <span className="chat-context-name">
                             <strong>{reference.label}</strong>
-                            <small>{familiar ? reference.detail : reference.source}</small>
+                            <small id={familiar ? undefined : `${optionId}-access`}>
+                              {familiar ? reference.detail : reference.source}
+                            </small>
                           </span>
                           {familiar ? (
                             details.map(({ field, text }) => (
