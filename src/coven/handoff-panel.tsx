@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Disclosure, FamButton } from '../design/familiars-ui';
 import { InspectorEmpty, InspectorNotice } from '../design/inspector';
 import { Skeleton } from '../design/surfaces';
@@ -36,10 +36,11 @@ export function HandoffPanel({
   onOpenChat,
   onAddResult,
 }: HandoffPanelProps) {
+  const listId = useId();
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
-  const [notice, setNotice] = useState<{ run: string; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ run: string; text: string; failed: boolean } | null>(null);
   useEffect(() => {
-    if (!notice) return;
+    if (!notice || notice.failed) return;
     const timer = window.setTimeout(() => setNotice(null), 5000);
     return () => window.clearTimeout(timer);
   }, [notice]);
@@ -172,7 +173,8 @@ export function HandoffPanel({
         </InspectorNotice>
       ) : null}
       <ul className="coven-handoff-list" aria-label="Handoffs">
-        {load.handoffs.map((handoff) => {
+        {load.handoffs.map((handoff, index) => {
+          const replyId = `${listId}-reply-${index}`;
           const sent = handoff.fromFamiliarId === familiarId;
           const other = sent ? handoff.toFamiliarId : handoff.fromFamiliarId;
           const receiver = name(handoff.toFamiliarId);
@@ -193,7 +195,7 @@ export function HandoffPanel({
               </p>
               {brief ? (
                 <Disclosure className="coven-handoff-item-text" label="Brief">
-                  <p>{brief}</p>
+                  <TurnText label={`Brief from ${name(handoff.fromFamiliarId)}`} text={brief} />
                 </Disclosure>
               ) : null}
               {result ? (
@@ -206,7 +208,10 @@ export function HandoffPanel({
                   }
                   defaultOpen={sent}
                 >
-                  <p>{result}</p>
+                  <TurnText
+                    label={`${handoff.status === 'finished' ? 'Reply' : 'Partial reply'} from ${receiver}`}
+                    text={result}
+                  />
                 </Disclosure>
               ) : null}
               {handoff.missing ? (
@@ -232,14 +237,20 @@ export function HandoffPanel({
                 {sent && result && handoff.status === 'finished' ? (
                   <FamButton
                     size="sm"
-                    onClick={() =>
+                    aria-describedby={replyId}
+                    onClick={() => {
+                      const failure = onAddResult(result);
                       setNotice({
                         run: handoff.runId,
-                        text: onAddResult(result) ?? 'Added to your message.',
-                      })
-                    }
+                        text: failure ?? 'Added to your message.',
+                        failed: failure !== undefined,
+                      });
+                    }}
                   >
                     Add result to message
+                    <span hidden id={replyId}>
+                      Reply from {receiver} · {formatAbsoluteTime(started)}
+                    </span>
                   </FamButton>
                 ) : null}
                 {labels.has(other) ? (
@@ -266,5 +277,33 @@ export function HandoffPanel({
         })}
       </ul>
     </div>
+  );
+}
+
+// WebKit skips scrolling text in the tab order. Only add a stop when the
+// disclosure is open and there is more to read than the panel can show.
+function TurnText({ label, text }: { label: string; text: string }) {
+  const box = useRef<HTMLElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  useLayoutEffect(() => {
+    const node = box.current;
+    if (!node || !text) return;
+    const measure = () =>
+      setScrolls(node.clientHeight > 0 && node.scrollHeight > node.clientHeight);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [text]);
+  return (
+    <section
+      ref={box}
+      className="coven-handoff-text"
+      aria-label={scrolls ? label : undefined}
+      tabIndex={scrolls ? 0 : undefined}
+    >
+      {text}
+    </section>
   );
 }
