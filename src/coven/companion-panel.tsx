@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { TextInput } from '../design/controls';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '../design/dialog';
 import { Disclosure, FamButton } from '../design/familiars-ui';
@@ -35,12 +35,13 @@ export function CompanionPanel({ client = defaultCompanion }: { client?: Compani
 
 function CompanionDialog({ client, close }: { client: Companion; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const alive = useRef(true);
+  const reading = useRef(false);
   const operation = useRef(0);
   const mutating = useRef(false);
   const [status, setStatus] = useState<CompanionStatus>();
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
+  const [readError, setReadError] = useState('');
   const [qr, setQr] = useState('');
   const [confirmForget, setConfirmForget] = useState(false);
   const forget = useRef<HTMLButtonElement>(null);
@@ -53,39 +54,50 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
     asked.current = confirmForget;
     (confirmForget ? keep : forget).current?.focus();
   }, [busy, confirmForget]);
+  // Poll only when the previous read has settled. A mutation or effect cleanup
+  // invalidates the read, including the initial check during Strict Mode replay.
+  const refresh = useCallback(
+    async (foreground: boolean) => {
+      if (mutating.current || (!foreground && reading.current)) return;
+      const expected = ++operation.current;
+      reading.current = true;
+      if (foreground) setBusy(true);
+      try {
+        const value = await client.status();
+        if (expected === operation.current) {
+          setStatus(value);
+          setReadError('');
+        }
+      } catch (reason) {
+        if (expected === operation.current)
+          setReadError(message(reason) || 'The status check failed.');
+      } finally {
+        if (expected === operation.current) {
+          reading.current = false;
+          if (foreground) setBusy(false);
+        }
+      }
+    },
+    [client],
+  );
   useEffect(() => {
-    alive.current = true;
     dialog.current?.showModal?.();
-    void client
-      .status()
-      .then((value) => {
-        if (alive.current) setStatus(value);
-      })
-      .catch((reason: unknown) => {
-        if (alive.current) setError(message(reason));
-      })
-      .finally(() => {
-        if (alive.current) setBusy(false);
-      });
-    const timer = setInterval(() => {
-      if (mutating.current) return;
-      const expected = operation.current;
-      void client
-        .status()
-        .then((value) => {
-          if (alive.current && expected === operation.current) setStatus(value);
-        })
-        .catch((reason: unknown) => {
-          if (alive.current && expected === operation.current) setError(message(reason));
-        });
-    }, 5000);
+    void refresh(true);
+    const timer = setInterval(() => void refresh(false), 5000);
     return () => {
-      alive.current = false;
+      operation.current += 1;
+      reading.current = false;
+      mutating.current = false;
       clearInterval(timer);
     };
-  }, [client]);
-  const link = status?.enabled ? status.pairingLink : undefined;
-  const tailscale = status?.network === 'tailscale';
+  }, [refresh]);
+  // Keep Turn off available for a previously enabled companion. Never present
+  // a stale pairing code or offer to turn the listener on from a failed read.
+  const currentStatus = readError ? undefined : status;
+  // During automatic startup, enabled can mean a request still waiting for a listener.
+  const link = currentStatus?.enabled ? currentStatus.pairingLink : undefined;
+  const warning = [...new Set([error, currentStatus?.error])].filter(Boolean).join(' ');
+  const tailscale = currentStatus?.network === 'tailscale';
   useEffect(() => {
     let current = true;
     setQr('');
@@ -112,7 +124,8 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
       | { network: CompanionNetwork }
       | { restoreOnLaunch: boolean },
   ) {
-    operation.current += 1;
+    const expected = ++operation.current;
+    reading.current = false;
     mutating.current = true;
     setBusy(true);
     setError('');
@@ -123,16 +136,29 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
           : 'network' in action
             ? await client.setNetwork(action.network)
             : await client.enable(action.restoreOnLaunch);
-      if (alive.current) {
+      if (expected === operation.current) {
         setStatus(value);
+        setReadError('');
+        // Native actions can return an error alongside a fresh listener status.
+        // Once a network is saved, the monitor can recover its listener on its own.
+        const networkSaved =
+          typeof action === 'object' && 'network' in action && action.network === value.network;
+        if (value.error && !networkSaved) setError(value.error);
         setConfirmForget(false);
       }
     } catch (reason) {
-      if (alive.current) setError(message(reason));
+      if (expected === operation.current) setError(message(reason));
     } finally {
-      mutating.current = false;
-      if (alive.current) setBusy(false);
+      if (expected === operation.current) {
+        mutating.current = false;
+        setBusy(false);
+      }
     }
+  }
+  function dismiss() {
+    // Settings is inert until the nested dialog leaves the top layer.
+    dialog.current?.close?.();
+    close();
   }
   return (
     <Dialog
@@ -141,7 +167,7 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
       aria-labelledby="companion-title"
       onCancel={(event) => {
         event.preventDefault();
-        close();
+        dismiss();
       }}
     >
       <DialogHeader
@@ -149,10 +175,10 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
         titleId="companion-title"
         description="Chat with your familiars from your iPhone. Keep this Mac awake with Chat running, on the same local network or tailnet."
         closeLabel="Close companion"
-        onClose={close}
+        onClose={dismiss}
       />
       <DialogBody>
-        {status && (status.tailscaleAvailable || status.network === 'tailscale') && (
+        {(currentStatus?.tailscaleAvailable || tailscale) && (
           <fieldset className="coven-companion-network" disabled={busy}>
             <legend>Connect over</legend>
             <label>
@@ -175,36 +201,55 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
             </label>
             <p className="coven-companion-note">
               {tailscale
-                ? 'Works anywhere your iPhone is signed in to the same tailnet. Phones paired on the local network need this new code.'
+                ? 'Works anywhere your iPhone is signed in to the same tailnet. Phones paired on the local network need a new code.'
                 : 'Choose Tailscale to reach this Mac away from home. Your iPhone needs the Tailscale app on the same tailnet.'}
             </p>
           </fieldset>
         )}
-        {status?.enabled && (
+        {currentStatus?.enabled && (
           <label>
             <input
               type="checkbox"
               disabled={busy || !link}
-              checked={status.restoreOnLaunch ?? false}
+              checked={currentStatus.restoreOnLaunch ?? false}
               onChange={(event) => void change({ restoreOnLaunch: event.target.checked })}
             />
             Start the companion when Chat opens
           </label>
         )}
         <output>
-          <StatusPill tone={!busy && status?.enabled ? 'active' : 'neutral'}>
+          <StatusPill tone={!busy && link ? 'active' : 'neutral'}>
             {busy
               ? 'Checking companion…'
-              : status?.enabled
-                ? 'Companion is on'
-                : status
-                  ? 'Companion is off'
-                  : 'Companion unavailable'}
+              : !currentStatus
+                ? 'Companion unavailable'
+                : link
+                  ? 'Companion is on'
+                  : currentStatus.enabled
+                    ? 'Waiting for companion'
+                    : 'Companion is off'}
           </StatusPill>
+          {!busy && currentStatus?.restoreOnLaunch && !currentStatus.enabled && (
+            <span className="coven-companion-note"> Automatic startup is still enabled.</span>
+          )}
         </output>
-        {(error || status?.error) && (
+        {readError && (
+          <Notice
+            tone="danger"
+            title="Chat couldn't check the companion"
+            alert
+            action={
+              <FamButton disabled={busy} onClick={() => void refresh(true)}>
+                Check again
+              </FamButton>
+            }
+          >
+            {readError}
+          </Notice>
+        )}
+        {warning && (
           <Notice tone="danger" title="The companion needs attention" alert>
-            {error || status?.error}
+            {warning}
           </Notice>
         )}
         {link && (
@@ -281,7 +326,7 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
           </FamButton>
           <FamButton
             variant={status.enabled ? 'secondary' : 'primary'}
-            disabled={busy}
+            disabled={busy || (!status.enabled && !!readError)}
             onClick={() => void change(status.enabled ? 'disable' : 'enable')}
           >
             {status.enabled ? 'Turn off' : 'Turn on companion'}

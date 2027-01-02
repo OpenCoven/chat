@@ -966,7 +966,7 @@ function DevicesSection({ companion }: SettingsDialogProps) {
     <Group>
       <Row
         label="Chat from your iPhone"
-        hint="Keep this Mac awake with Chat running, on the same local network."
+        hint="Keep this Mac awake with Chat running. Use the same local network or choose Tailscale on the same tailnet."
         control={companion}
       />
       <Row
