@@ -24,6 +24,7 @@ import {
 const landedAndIdle: WorktreeFacts = {
   primary: false,
   missing: false,
+  headReferenced: true,
   locked: false,
   inUse: false,
   dirty: 0,
@@ -323,7 +324,16 @@ describe.skipIf(process.platform === 'win32')(
       mkdirSync(bin);
       shim(
         'git',
-        '[ -z "$AUDIT_TRACE" ] || echo "$@" >> "$AUDIT_TRACE"\n[ "$1" != "$FAIL" ] || exit 128\n[ "$1" != "$WARN" ] || echo "warning: inaccessible directory" >&2\nPATH="$ORIGINAL_PATH" exec git "$@"',
+        `if [ "$1" = log ] && [ -n "$BAD_HEAD" ]; then
+  for arg in "$@"; do
+    [ "$arg" != "$BAD_HEAD" ] || exit 128
+  done
+fi
+case "$2:$FAIL" in --contains=*:contains) exit 128;; esac
+[ -z "$AUDIT_TRACE" ] || echo "$@" >> "$AUDIT_TRACE"
+[ "$1" != "$FAIL" ] || exit 128
+[ "$1" != "$WARN" ] || echo "warning: inaccessible directory" >&2
+PATH="$ORIGINAL_PATH" exec git "$@"`,
       );
       shim(
         'lsof',
@@ -374,6 +384,31 @@ fi`,
       };
       return { run, root, dir, script, git };
     }
+
+    test('keeps missing detached commits until another ref protects them', () => {
+      const { run, dir, git } = setupAudit();
+      git('-C', dir, 'switch', '--quiet', '--detach');
+      git('-C', dir, 'commit', '--no-gpg-sign', '--allow-empty', '-qm', 'unique');
+      const head = git('-C', dir, 'rev-parse', 'HEAD');
+      rmSync(dir, { recursive: true });
+      expect(run()).toMatchObject({ verdict: 'keep', facts: { headReferenced: false } });
+      git('tag', 'preserve', head);
+      expect(run({ FAIL: 'contains' })).toMatchObject({
+        verdict: 'keep',
+        facts: { headReferenced: null },
+      });
+      expect(run()).toMatchObject({ verdict: 'prunable', facts: { headReferenced: true } });
+    }, 30000);
+
+    test('holds a missing checkout when lsof reports a deleted working directory', () => {
+      const { run, dir } = setupAudit();
+      rmSync(dir, { recursive: true });
+      expect(run({ OPEN_FILE: `${dir} (deleted)` })).toMatchObject({
+        verdict: 'keep',
+        facts: { inUse: true },
+      });
+      expect(run({ OPEN_FILE: `${dir}-other (deleted)` }).verdict).toBe('prunable');
+    }, 30000);
 
     test('holds missing registrations when consumers or retention cannot be excluded', () => {
       const { run, dir, root, git } = setupAudit();
@@ -430,8 +465,24 @@ fi`,
         verdict: 'check',
         facts: { prState: 'unknown', protected: null },
       });
+      git('remote', 'set-url', 'origin', 'https://user@github.com/example/chat.git');
+      expect(run().verdict).toBe('removable');
+      git('remote', 'set-url', 'origin', 'ssh://git@github.com/example/chat.git');
+      expect(run().verdict).toBe('removable');
       git('remote', 'set-url', 'origin', 'git@github.com:example/chat.git');
       expect(run().verdict).toBe('removable');
+    }, 30000);
+
+    test('isolates a failed date lookup from other commits in the batch', () => {
+      const { run, root, git } = setupAudit();
+      const second = join(root, 'zz second');
+      git('worktree', 'add', '-q', '--detach', second);
+      git('-C', second, 'commit', '--no-gpg-sign', '--allow-empty', '-qm', 'another tip');
+      expect(run({ BAD_HEAD: git('-C', second, 'rev-parse', 'HEAD') }).verdict).toBe('removable');
+      expect(run({ BAD_HEAD: git('rev-parse', 'HEAD') })).toMatchObject({
+        verdict: 'check',
+        facts: { idleDays: null },
+      });
     }, 30000);
 
     test('batches commit dates but verifies each checkout and its index independently', () => {
