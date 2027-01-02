@@ -164,6 +164,41 @@ test('high contrast still shows who is chosen, and a filter left on', async ({
   await expect(glyph).toHaveCSS('outline-style', 'solid');
 });
 
+test('high contrast keeps a dot for a run that failed out of sight', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Only Chromium draws forced colours.');
+  await page.emulateMedia({ forcedColors: 'active' });
+  await open(page);
+  await page.getByRole('textbox', { name: /^Message / }).fill('Look into this');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: /\(responding\)$/ })).toBeVisible();
+  // Stepping from the keyboard leaves the run behind without touching the folded list.
+  await page.keyboard.press('ControlOrMeta+BracketRight');
+  await page.evaluate(() => window.__covenFixture.fail?.('The harness exited with code 1.'));
+  const mark = page.locator('.coven-agent-mark');
+  await expect(mark).toHaveCount(1);
+  // System colours: the dot takes the highlight, ringed by the window's own ground.
+  const colours = await mark.evaluate((dot) => {
+    const probe = document.createElement('i');
+    probe.style.cssText = 'forced-color-adjust:none;background:Highlight;border-color:Canvas';
+    document.body.append(probe);
+    const wanted = getComputedStyle(probe);
+    const drawn = getComputedStyle(dot);
+    const seen = [
+      drawn.backgroundColor,
+      wanted.backgroundColor,
+      drawn.borderTopColor,
+      wanted.borderTopColor,
+    ];
+    probe.remove();
+    return seen;
+  });
+  expect(colours[0]).toBe(colours[1]);
+  expect(colours[2]).toBe(colours[3]);
+});
+
 test('narrowing the window hands focus from the list to its tab', async ({ page }) => {
   await open(page);
   await page.locator('button.coven-agent-row').nth(2).focus();

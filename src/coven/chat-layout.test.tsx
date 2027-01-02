@@ -11,11 +11,8 @@ import {
   LONG_WAIT_MS,
   lastRunText,
   liveRowText,
-  matchesFamiliar,
   missionsEmptyText,
   overviewEmptyText,
-  PEEK_DELAY_MS,
-  PEEK_MOVE_PX,
   PROMPT_LIMIT_BYTES,
   pathEnd,
   RUNNING_PLACEHOLDER,
@@ -27,6 +24,7 @@ import {
 import type { ChatMessage } from './events';
 import * as recency from './relative-time';
 import type { RfbClass } from './screen-viewer';
+import { PEEK_DELAY_MS, PEEK_MOVE_PX } from './sidebar/use-reveal';
 
 /** Opens Settings from the thread header and moves to a section. */
 function openSettingsAt(section: string) {
@@ -2659,17 +2657,6 @@ describe('familiar rows for screen readers (#808)', () => {
 });
 
 describe('sidebar filter', () => {
-  it('matches name, identity, or purpose without regard to case', () => {
-    const item = { id: 'fam-astra-01', name: 'Astra', description: 'Reviews pull requests.' };
-    expect(matchesFamiliar(item, '')).toBe(true);
-    expect(matchesFamiliar(item, '  ')).toBe(true);
-    expect(matchesFamiliar(item, 'AST')).toBe(true);
-    expect(matchesFamiliar(item, 'astra-01')).toBe(true);
-    expect(matchesFamiliar(item, 'pull req')).toBe(true);
-    expect(matchesFamiliar(item, 'release')).toBe(false);
-    expect(matchesFamiliar({ id: 'x', name: 'Bram' }, 'pull')).toBe(false);
-  });
-
   it('finds a familiar by purpose from the search box', () => {
     render(
       <ChatLayout
@@ -4093,14 +4080,13 @@ describe('find in the conversation', () => {
     expect(view.container.querySelector('.coven-find-count')).toHaveTextContent('3 of 4');
   });
 
-  it('matches equivalent Unicode forms in the transcript, tool output and familiar filter', () => {
+  it('matches equivalent Unicode forms in the transcript and tool output', () => {
     const blocks = [
       { kind: 'message' as const, message: { id: 'x', role: 'user' as const, text: 'café' } },
       { kind: 'tools' as const, id: 'y', rows: [{ name: 'List', args: '', result: 'CAFÉ' }] },
     ];
     expect(findMatches(blocks, 'café').map((hit) => hit.id)).toEqual(['x', 'y#0']);
     expect(findMatches(blocks, 'café').map((hit) => hit.id)).toEqual(['x', 'y#0']);
-    expect(matchesFamiliar({ id: 'a', name: 'José' }, 'José')).toBe(true);
   });
 
   it('keeps the find bar when Escape only cancels a composition in the composer', async () => {

@@ -196,7 +196,7 @@ The layered left rail (the section `layered left rail`, at the end of the
 file) adds its own on `.coven-chat`:
 
 - `--coven-reveal-w`, the 272px the list reveals to, and the track it takes
-  when pinned; `REVEAL_WIDTH` in `chat-layout.tsx` must match it;
+  when pinned; `REVEAL_WIDTH` in `sidebar/use-reveal.ts` must match it;
 - `--coven-layer-bg` and `--coven-layer-shadow`, the revealed list's and the
   details panel's surface: `--bg-sunken` in dark, `--bg-panel` in light;
 - `--coven-ease-out`, `--coven-ease-in` and `--coven-ease-spring`, and the
@@ -204,10 +204,17 @@ file) adds its own on `.coven-chat`:
   `--coven-dur-layout` (380ms). Openings ease out on the longer duration and
   closings ease in on the shorter one.
 
+The familiar sidebar is its own component in `src/coven/sidebar/`, in the parts
+shadcn/ui's Sidebar has: `sidebar-header`, `sidebar-search`, `sidebar-content`,
+`sidebar-menu-item`, `sidebar-badge` and `sidebar-empty`, put together by
+`familiar-sidebar.tsx`. Its rules are all in `sidebar.css`, one section per part,
+drawn with the tokens above. `chat-layout.tsx` imports that file after the shell's
+and the window's own styles, because it refines them at equal weight.
+
 Motion in the rail animates `clip-path`, `opacity` and `transform` only; the
-grid tracks reflow once per open or close. `src/coven/chat-app.css.test.ts`
-holds that, the avatar alignment on the 60px column, and the reduced-motion
-block. `src/design/design-system.test.ts` keeps icons on the Phosphor light
+grid tracks reflow once per open or close. `src/coven/chat-app.css.test.ts` and
+`src/coven/sidebar/sidebar.css.test.ts` hold that, the avatar alignment on the
+60px column, and the reduced-motion blocks. `src/design/design-system.test.ts` keeps icons on the Phosphor light
 kit through `minimal-icons.tsx` and type on Inter's optical-size build.
 
 These size and place the chat. The frame and card colours alias the shell's
