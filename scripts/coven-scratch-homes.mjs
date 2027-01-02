@@ -37,7 +37,7 @@ import {
   rmSync,
 } from 'node:fs';
 import { constants, homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 const engineChangedExitCode = 3;
 
@@ -167,7 +167,7 @@ if (args.length === 0) usage('no command given');
 const realHome = process.env.HOME || homedir();
 const before = snapshotEngine(realHome);
 
-const root = mkdtempSync(join(tmpdir(), 'coven-scratch-'));
+const root = mkdtempSync(resolve(tmpdir(), 'coven-scratch-'));
 const scratch = {
   HOME: join(root, 'home'),
   COVEN_HOME: join(root, 'coven'),
@@ -185,15 +185,19 @@ const xdg = {
 console.error(`coven-scratch-homes: real home ${realHome}: ${describe(before)}`);
 for (const [name, dir] of Object.entries(scratch))
   console.error(`coven-scratch-homes: ${name}=${dir}`);
-if (scratch.COVEN_HOME.length > socketPathBudget) {
+const homeBytes = Buffer.byteLength(scratch.COVEN_HOME);
+if (homeBytes > socketPathBudget) {
   console.error(
-    `coven-scratch-homes: warning: COVEN_HOME is ${scratch.COVEN_HOME.length} bytes long, so a daemon ` +
+    `coven-scratch-homes: warning: COVEN_HOME is ${homeBytes} bytes long, so a daemon ` +
       'socket inside it may not fit. Set TMPDIR to a short folder (on macOS, under /var/folders).',
   );
 }
 
 const [command, ...commandArgs] = args;
-const result = await runCommand(command, commandArgs, { ...process.env, ...scratch, ...xdg });
+const env = { ...process.env, ...scratch, ...xdg };
+// WebKit uses the Core Foundation home on macOS even when HOME is set.
+if (process.platform === 'darwin') env.CFFIXED_USER_HOME = scratch.HOME;
+const result = await runCommand(command, commandArgs, env);
 
 const after = snapshotEngine(realHome);
 const changed =

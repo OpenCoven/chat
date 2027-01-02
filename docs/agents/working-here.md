@@ -170,10 +170,7 @@ Compare against an unchanged worktree before diagnosing a local failure. The run
   didn't start. `app:dev` says so before Tauri starts, and
   `OPENCOVEN_CHAT_DEV_PORT=<port> corepack pnpm app:dev` moves the dev server and Tauri's devUrl
   for that run.
-- **A scratch `HOME` does not isolate the `app:dev` WebView on macOS.** WebKit uses the account's
-  home directory, not `$HOME`, so a dev run writes `~/Library/WebKit/opencoven-chat` and
-  `~/Library/Caches/opencoven-chat` even when `HOME` and `COVEN_HOME` point at scratch. Coven state
-  does follow `COVEN_HOME`. Say so when your task requires a scratch home.
+- **A scratch `HOME` alone does not isolate the `app:dev` WebView on macOS.** A direct dev run can still write to the account’s `~/Library/WebKit/opencoven-chat` and `~/Library/Caches/opencoven-chat`. The scratch helper below sets `CFFIXED_USER_HOME` to the temporary home for the child process. When a task requires a scratch home, report how you isolated both WebKit and Coven state.
 - **The e2e preview port.** `playwright.config.ts` serves the build on 4174, or on
   `COVEN_E2E_PORT` when another worktree's run holds it. WebKit refuses some ports outright:
   with 4190 every WebKit test times out in `page.goto` ("Not allowed to use restricted network
@@ -239,10 +236,9 @@ and `timeout` signal the whole process group and so already reach the command. A
 command doesn't stop, press Ctrl-C again: the helper stops its direct child (not anything that
 child started) with SIGKILL and still checks and cleans up. A repeated SIGTERM never does that.
 
-It doesn't change `PATH`, so a `coven-code` installed globally (with npm, for example) is still
-found: `coven engine status --json` then reports `"source": "PATH"`. To test the managed engine,
-run with a `PATH` that doesn't contain one. A scratch `HOME` also has no Keychain, so a keyless
-`claude` can't sign in under it.
+The helper gives the child absolute paths so they remain valid after a directory change. On macOS it also sets `CFFIXED_USER_HOME` to the scratch `HOME`. It warns when the UTF-8 path to `COVEN_HOME` exceeds the 90-byte budget for a daemon socket. Use a short temporary directory such as `TMPDIR=/tmp` if this happens.
+
+The helper leaves `PATH` and provider environment variables in place. A globally installed `coven-code` can still appear as `"source": "PATH"` in `coven engine status --json`. To test the managed engine, use a `PATH` that excludes global copies. Treat the scratch paths as filesystem isolation only. They do not establish a separate login or guarantee Keychain isolation. A keyless `claude` sign-in may be unavailable in the scratch home.
 
 ### Run the native setup checks in a disposable home
 
