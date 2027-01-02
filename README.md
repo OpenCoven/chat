@@ -82,11 +82,14 @@ to that familiar. The selected familiar's avatar has a ring, the familiar answer
 softly pulsing ring, and an avatar carries a dot for a finished run you haven't opened yet (red
 for a failed run). Rest the pointer on the column,
 or move keyboard focus into it, and the rest of the list (names, previews, search and Settings)
-slides out over the panels beside it, with the avatars staying where they are. Move away and it
-folds back. A tap on a touch screen chooses a familiar without leaving the names open.
+slides out over the panels beside it, with the avatars staying where they are. Move away, or press
+**Escape**, and it folds back. A tap on a touch screen chooses a familiar without leaving the names open. When there
+are more familiars than fit, the list fades at the end that has more to scroll to.
 
 The **Familiars** button at the top of the list pins it open. Pinned, the list takes its own
-272px column and moves the panels over instead of covering them; press it again to unpin. Its
+272px column and moves the panels over instead of covering them; press it again to unpin. Chat
+remembers the pin on this device, so the list is as you left it when you reopen Chat or bring a
+narrow window back to full width. Its
 accessible name says whether it pins or unpins, and gives the count of finished runs you haven't
 opened.
 
@@ -114,7 +117,7 @@ its width in pixels. It ranges from 280px to
 600px, and the conversation column always keeps at least 440px, so a narrower window or a pinned
 familiar list can hold the inspector under your choice for a while; the width you chose comes back
 when there is room. The default is 360px, and Settings → General shows the current width with a
-**Reset**. Only that number is remembered on this device. In the drawer layouts there is no
+**Reset**. Of the panel, only that number is remembered on this device. In the drawer layouts there is no
 handle; drawers keep their own width.
 
 ## Keyboard shortcuts
@@ -289,7 +292,8 @@ With a connected CLI but no familiars configured, the empty thread and the compo
 of asking you to select from an empty list. The empty thread and the empty familiar list each
 offer **Check for familiars**, which refreshes Coven.
 
-Without a connected CLI, the empty familiar list says to connect rather than to configure a
+While Chat is still connecting, the empty familiar list says it is looking for your familiars.
+Without a connected CLI, it says to connect rather than to configure a
 familiar, and the empty thread and list offer **Check again** instead. When the Coven CLI or its
 engine isn't installed, the empty thread also shows the one command that installs it
 (`npm install -g @opencoven/cli` or `coven engine install`) with a **Copy** control. Chat never
@@ -443,7 +447,7 @@ ago that was. Hover over a caption for the full timestamp; the captions age on t
 window stays open. Familiars whose chats carry no readable timestamp come after the rest, in the
 CLI's order. Hovering a row shows the familiar's purpose.
 
-The search box matches a familiar's name, identity, or purpose. From the search box, **Enter** opens the first match, **Escape** clears the filter, and the arrow keys move into and along the list. A search that matches nothing offers **Clear search**. Choosing a familiar, by click or by **Enter**, puts the cursor in the composer as soon as their thread is ready. A row whose familiar has unsent text leads its preview with **Draft:** and that text. Each row's accessible name says what the row shows beside the familiar's name: responding, stopping, checking saved chat, asks for permission, new reply, work unfinished, run failed, or unsent draft, for example "Astra (responding, unsent draft)". Its description is the draft, or else the last message.
+The search box matches a familiar's name, identity, or purpose. From the search box, **Enter** opens the first match, **Escape** clears the filter, and the arrow keys move into and along the list. While a filter is on, the folded column lights its search icon, because it shows only the matches. A search that matches nothing offers **Clear search**. Choosing a familiar, by click or by **Enter**, ends the search and puts the cursor in the composer as soon as their thread is ready. A row whose familiar has unsent text leads its preview with **Draft:** and that text. Each row's accessible name says what the row shows beside the familiar's name: responding, stopping, checking saved chat, asks for permission, new reply, work unfinished, run failed, or unsent draft, for example "Astra (responding, unsent draft)". Its description is the draft, or else the last message.
 
 The thread header captions the familiar's name with when their chat last moved (hover for the full
 timestamp). An empty thread shows the familiar's purpose under its heading.

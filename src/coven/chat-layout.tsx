@@ -118,6 +118,7 @@ import {
 import { type LoadRfb, ScreenViewer } from './screen-viewer';
 import { isApplePlatform, SettingsDialog, type SettingsSection } from './settings-dialog';
 import { SetupStep } from './setup-step';
+import { useCurrentInView, useScrollEdges } from './sidebar/scroll-edges';
 import { UpdatesPanel, useUpdateOffered } from './updates-panel';
 import { useNow } from './use-now';
 import { useViewportTier } from './viewport';
@@ -1185,75 +1186,82 @@ const FamiliarRow = memo(function FamiliarRow({
   const states = [state, draft ? 'unsent draft' : ''].filter(Boolean);
   const previewId = `${rowIdPrefix}-${index}-preview`;
   return (
-    <RowButton
-      className="fr-conv coven-agent-row"
-      style={{ '--coven-row': Math.min(index, 12) } as CSSProperties}
-      aria-label={states.length ? `${item.name} (${states.join(', ')})` : item.name}
-      // The draft itself, or else the last message, as the row shows it.
-      aria-describedby={previewId}
-      title={item.description}
-      aria-current={selected || undefined}
-      disabled={disabled}
-      onKeyDown={(event) => actions.current.moveRowFocus(event, index)}
-      onClick={() => actions.current.chooseFamiliar(item.id)}
-    >
-      <span
-        className="coven-agent-face"
-        data-live={live || undefined}
-        data-mark={asks ? 'asks' : done ? done : undefined}
+    <li>
+      <RowButton
+        className="fr-conv coven-agent-row"
+        style={{ '--coven-row': Math.min(index, 12) } as CSSProperties}
+        aria-label={states.length ? `${item.name} (${states.join(', ')})` : item.name}
+        // The draft itself, or else the last message, as the row shows it.
+        aria-describedby={previewId}
+        // Folded, the name is out of sight, so the tooltip leads with it.
+        title={item.description ? `${item.name}\n${item.description}` : item.name}
+        aria-current={selected || undefined}
+        disabled={disabled}
+        onKeyDown={(event) => actions.current.moveRowFocus(event, index)}
+        onClick={() => actions.current.chooseFamiliar(item.id)}
       >
-        <FamiliarAvatar
-          name={item.name}
-          emblemUrl={item.emblemUrl}
-          avatarUrl={item.avatarUrl}
-          size={36}
-        />
-        {asks || done ? <span className="coven-agent-mark" aria-hidden="true" /> : null}
-      </span>
-      <span className="coven-agent-copy">
-        <span className="fr-conv-top">
-          <span className="fr-conv-title">{item.name}</span>
-          {live ? (
-            <span className="fr-conv-time coven-agent-live">
-              {checking ? 'Checking…' : cancelling ? 'Stopping…' : 'Responding…'}
-            </span>
-          ) : asks ? (
-            <span className="fr-conv-time coven-agent-asks">Asks permission</span>
-          ) : done ? (
-            <span
-              className={`fr-conv-time coven-agent-done${done === 'error' ? ' coven-agent-done--error' : ''}`}
-            >
-              {doneLabel}
+        <span
+          className="coven-agent-face"
+          data-live={live || undefined}
+          data-mark={asks ? 'asks' : done ? done : undefined}
+        >
+          <FamiliarAvatar
+            name={item.name}
+            emblemUrl={item.emblemUrl}
+            avatarUrl={item.avatarUrl}
+            size={36}
+          />
+          {asks || done ? <span className="coven-agent-mark" aria-hidden="true" /> : null}
+        </span>
+        <span className="coven-agent-copy">
+          <span className="fr-conv-top">
+            <span className="fr-conv-title">{item.name}</span>
+            {live ? (
+              <span className="fr-conv-time coven-agent-live">
+                {checking ? 'Checking…' : cancelling ? 'Stopping…' : 'Responding…'}
+              </span>
+            ) : asks ? (
+              <span className="fr-conv-time coven-agent-asks">Asks permission</span>
+            ) : done ? (
+              <span
+                className={`fr-conv-time coven-agent-done${done === 'error' ? ' coven-agent-done--error' : ''}`}
+              >
+                {doneLabel}
+              </span>
+            ) : (
+              <FamiliarTime updatedAt={thread?.updatedAt} now={now} />
+            )}
+          </span>
+          {draft ? (
+            <span className="fr-conv-preview">
+              <span className="coven-agent-draft">Draft:</span>
+              <span id={previewId} className="fr-conv-preview-text">
+                {draft}
+              </span>
             </span>
           ) : (
-            <FamiliarTime updatedAt={thread?.updatedAt} now={now} />
+            <span id={previewId} className="fr-conv-preview">
+              {thread?.preview ||
+                (thread
+                  ? 'Continue your conversation'
+                  : live
+                    ? 'Starting your conversation'
+                    : 'Start a conversation')}
+            </span>
           )}
         </span>
-        {draft ? (
-          <span className="fr-conv-preview">
-            <span className="coven-agent-draft">Draft:</span>
-            <span id={previewId} className="fr-conv-preview-text">
-              {draft}
-            </span>
-          </span>
-        ) : (
-          <span id={previewId} className="fr-conv-preview">
-            {thread?.preview ||
-              (thread
-                ? 'Continue your conversation'
-                : live
-                  ? 'Starting your conversation'
-                  : 'Start a conversation')}
-          </span>
-        )}
-      </span>
-    </RowButton>
+      </RowButton>
+    </li>
   );
 });
 
 export function ChatLayout(props: ChatLayoutProps) {
   const tier = useViewportTier();
-  const [sidebar, setSidebar] = useState(false);
+  const [preferences, setPreferences] = useStoredPreferences();
+  // Two different things show the list: in a compact window a drawer, open for
+  // one errand; everywhere else the pin, which the reader keeps.
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const sidebar = tier === 'compact' ? drawerOpen : preferences.sidebarPinned;
   // Off the compact tier a mouse resting on the folded list reveals its names
   // after a short pause. Touch has no hover, and a tap must never leave the
   // list open over the chat, so only a mouse pointer peeks.
@@ -1264,6 +1272,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   // hasn't moved, and browsers send a pointermove at the same spot whenever
   // the layout under it changes: only a real move away re-arms the reveal.
   const pressPoint = useRef<{ x: number; y: number } | null>(null);
+  // Escape folded it under a resting pointer: it stays so until the pointer leaves.
+  const dismissed = useRef(false);
   function armPeek() {
     clearTimeout(peekTimer.current);
     peekTimer.current = setTimeout(() => {
@@ -1284,7 +1294,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   if (foldedFor !== tier) {
     setFoldedFor(tier);
     if (tier !== 'wide') setInspector(false);
-    if (tier === 'compact') setSidebar(false);
+    setDrawerOpen(false);
   }
   const [query, setQuery] = useState('');
   const [visits, setVisits] = useState<Location[]>([]);
@@ -1311,7 +1321,6 @@ export function ChatLayout(props: ChatLayoutProps) {
     tab === 'screen' ? props.familiarId : screenFor === props.familiarId ? screenFor : null;
   if (keptScreen !== screenFor) setScreenFor(keptScreen);
   const screenOpen = keptScreen !== null;
-  const [preferences, setPreferences] = useStoredPreferences();
   // The open Settings section, or null while Settings is closed.
   const [settings, setSettings] = useState<SettingsSection | null>(null);
   const settingsOpener = useRef<HTMLElement | null>(null);
@@ -1357,8 +1366,16 @@ export function ChatLayout(props: ChatLayoutProps) {
   const threadRef = useRef<HTMLElement>(null);
   const sidebarOpener = useRef<HTMLElement | null>(null);
   const inspectorOpener = useRef<HTMLElement | null>(null);
-  useFocusReturn('sidebar', sidebar, sidebarOpener, shellRef, sidebarRef);
+  // Off the compact tier the list is always in reach, so pinning and unpinning
+  // leave focus alone; only a drawer that closes sends it back.
+  useFocusReturn('sidebar', drawers && drawerOpen, sidebarOpener, shellRef, sidebarRef);
   useFocusReturn('inspector', inspector, inspectorOpener, shellRef, inspectorRef);
+  // Narrowing folds the list into a closed drawer. Focus inside it moves to the
+  // tab that took its place, before the browser drops it from a hidden control.
+  useLayoutEffect(() => {
+    if (!drawers || !sidebarRef.current?.contains(document.activeElement)) return;
+    shellRef.current?.querySelector<HTMLElement>('[data-opens="sidebar"]')?.focus();
+  }, [drawers]);
   const scrim = (drawers && (sidebar || inspector)) || (inspectorOverlay && inspector);
   // The inspector's width while it sits in the grid: the reader's preference,
   // clamped to what the measured shell leaves after the left track and the
@@ -1391,7 +1408,7 @@ export function ChatLayout(props: ChatLayoutProps) {
     const onKey = (event: KeyboardEvent) => {
       // A dialog takes its own Escape; the rails behind it stay put.
       if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
-      if (drawers) setSidebar(false);
+      if (drawers) setDrawerOpen(false);
       setInspector(false);
     };
     window.addEventListener('keydown', onKey);
@@ -1417,18 +1434,22 @@ export function ChatLayout(props: ChatLayoutProps) {
   useEffect(() => {
     if (resultFocus) openedResult(inspectorRef.current, readingResult.current)?.focus();
   }, [resultFocus]);
+  function setSidebar(open: boolean) {
+    if (drawers) setDrawerOpen(open);
+    else setPreferences({ sidebarPinned: open });
+  }
   function openSidebar() {
-    sidebarOpener.current = activeControl();
+    if (drawers) sidebarOpener.current = activeControl();
     setSidebar(true);
     if (drawers) setInspector(false);
   }
   function openInspector() {
     inspectorOpener.current = activeControl();
     setInspector(true);
-    if (drawers) setSidebar(false);
+    if (drawers) setDrawerOpen(false);
   }
   function closeDrawers() {
-    if (drawers) setSidebar(false);
+    if (drawers) setDrawerOpen(false);
     setInspector(false);
   }
   // A stable handle for transcript entries, so the memoised history is not
@@ -1470,14 +1491,19 @@ export function ChatLayout(props: ChatLayoutProps) {
     setSettings((open) => open ?? 'general');
   }, []);
   useSettingsShortcut(onSettingsShortcut);
+  /** Picking a familiar from the list answers the search that found it. */
   function chooseFamiliar(id: string) {
+    setQuery('');
+    showFamiliar(id);
+  }
+  function showFamiliar(id: string) {
     props.onFamiliar(id);
     setComposerFocus((previous) => ({
       id,
       from: props.familiarId,
       n: (previous?.n ?? 0) + 1,
     }));
-    if (drawers) setSidebar(false);
+    if (drawers) setDrawerOpen(false);
     // A choice is made: the revealed list folds, as an overlay drawer closes,
     // so it no longer covers the conversation the pointer heads for next.
     endPeek();
@@ -1513,6 +1539,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   const runHere = props.busy && runFamiliarId === props.familiarId;
   // Coven is set up and took too long to answer, so nothing needs installing.
   const slow = props.setup === 'check-again';
+  // Chat hasn't heard from Coven yet, which is not the same as hearing nothing.
+  const connecting = !props.connected && props.loading;
   const emptyThread =
     !reviewing && !props.messages.length && !props.loading && !runHere && !session?.unavailable;
   const runName =
@@ -2007,7 +2035,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   const hasLifecycle = Boolean(session && props.onLifecycle && props.selectedArchived);
   const openFind = useCallback(() => {
     // The find bar is part of the chat, so a drawer covering it closes first.
-    if (drawers) setSidebar(false);
+    if (drawers) setDrawerOpen(false);
     if (inspectorOverlay) setInspector(false);
     setFindOpen(true);
     requestAnimationFrame(() => {
@@ -2023,7 +2051,8 @@ export function ChatLayout(props: ChatLayoutProps) {
   // Escape closes what's open before it touches the run: a drawer takes it first,
   // then the find bar, wherever focus is. Only then does it stop a run, and only
   // this chat's: a run in another chat stays with its own Stop control.
-  useWindowEscape(findOpen && !scrim, closeFind);
+  const revealed = !drawers && !sidebar && peek;
+  useWindowEscape(findOpen && !scrim && !revealed, closeFind);
   function stopRun() {
     // The Stop control goes away with the run, so its focus goes to the field at once.
     // WebKit never focuses a clicked button: there, focus is on nothing.
@@ -2037,7 +2066,15 @@ export function ChatLayout(props: ChatLayoutProps) {
       field?.focus();
     props.onCancel();
   }
-  useWindowEscape(runHere && !checking && !props.cancelling && !scrim && !findOpen, stopRun);
+  useWindowEscape(
+    runHere && !checking && !props.cancelling && !scrim && !findOpen && !revealed,
+    stopRun,
+  );
+  // A list that hover laid over the chat can be put away without moving the mouse.
+  useWindowEscape(revealed && !scrim, () => {
+    dismissed.current = true;
+    endPeek();
+  });
   function stepFind(direction: 1 | -1) {
     if (!matches.length) return;
     setFindStep((step) => step + 1);
@@ -2119,7 +2156,11 @@ export function ChatLayout(props: ChatLayoutProps) {
     () => listed.filter((item) => matchesFamiliar(item, query)),
     [listed, query],
   );
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useScrollEdges(scrollRef, agents.length);
+  // While a search is typed the list belongs to its first match, at the top.
+  useCurrentInView(scrollRef, agents.length && !query ? props.familiarId : '');
   const rowIdPrefix = useId();
   // Cmd/Ctrl+[ and ] walk the list as it is shown: same filter, same order.
   useStepShortcut((direction) => {
@@ -2127,7 +2168,7 @@ export function ChatLayout(props: ChatLayoutProps) {
     const at = agents.findIndex((item) => item.id === props.familiarId);
     const next = at < 0 ? (direction > 0 ? 0 : agents.length - 1) : at + direction;
     const target = agents[next];
-    if (target) chooseFamiliar(target.id);
+    if (target) showFamiliar(target.id);
   });
   function rowButtons() {
     return Array.from(
@@ -2280,13 +2321,17 @@ export function ChatLayout(props: ChatLayoutProps) {
           aria-hidden={(drawers && !sidebar) || undefined}
           inert={drawers && !sidebar}
           data-peek={(!drawers && peek) || undefined}
+          data-filtered={Boolean(query.trim()) || undefined}
           onPointerEnter={(event) => {
-            if (drawers || event.pointerType !== 'mouse') return;
+            // A held button is a drag that began elsewhere, such as selecting
+            // text in the chat: the list stays out of its way.
+            if (drawers || event.pointerType !== 'mouse' || event.buttons) return;
             armPeek();
           }}
           onPointerMove={(event) => {
             // After a choice folds it, resting on the avatars again reveals it.
             if (drawers || event.pointerType !== 'mouse' || peek || peekTimer.current) return;
+            if (event.buttons || dismissed.current) return;
             const press = pressPoint.current;
             if (
               press &&
@@ -2305,10 +2350,12 @@ export function ChatLayout(props: ChatLayoutProps) {
             clearTimeout(peekTimer.current);
             peekTimer.current = undefined;
             pressPoint.current = { x: event.clientX, y: event.clientY };
+            dismissed.current = false;
             setPeek(true);
           }}
           onPointerLeave={() => {
             pressPoint.current = null;
+            dismissed.current = false;
             endPeek();
           }}
         >
@@ -2341,7 +2388,7 @@ export function ChatLayout(props: ChatLayoutProps) {
                   aria-keyshortcuts={LEFT_RAIL_SHORTCUT}
                   title={LEFT_RAIL_HINT}
                   data-opens="sidebar"
-                  onClick={() => setSidebar((pinned) => !pinned)}
+                  onClick={() => setSidebar(!sidebar)}
                 >
                   <span className="coven-rail-pin-icon">
                     <Icon name="sidebar-simple" size={17} />
@@ -2418,48 +2465,55 @@ export function ChatLayout(props: ChatLayoutProps) {
             >
               {query ? `${agents.length} ${agents.length === 1 ? 'familiar' : 'familiars'}` : ''}
             </output>
-            <div className="fr-conv-scroll">
-              <div className="fr-conv-list" ref={listRef}>
-                {agents.map((item, index) => {
-                  const live = props.busy && item.id === runFamiliarId;
-                  const thread = heads.get(item.id);
-                  const done = live ? undefined : props.finished?.[item.id];
-                  const asks =
-                    !live && Boolean(props.approvals?.some((a) => a.familiarId === item.id));
-                  return (
-                    <FamiliarRow
-                      key={item.id}
-                      item={item}
-                      index={index}
-                      thread={thread}
-                      live={live}
-                      checking={live && checking}
-                      cancelling={live && props.cancelling}
-                      draft={props.drafts?.[item.id]?.trim() ?? ''}
-                      done={done}
-                      asks={asks}
-                      rowIdPrefix={rowIdPrefix}
-                      selected={item.id === props.familiarId}
-                      disabled={props.lifecycleBusy}
-                      now={!live && !asks && !done && thread?.updatedAt ? now : 0}
-                      actions={rowActions}
-                    />
-                  );
-                })}
-              </div>
+            <div className="fr-conv-scroll" ref={scrollRef}>
+              {agents.length ? (
+                // WebKit drops the list role from a list drawn without bullets.
+                // biome-ignore lint/a11y/useSemanticElements: it is a ul already; the role is for WebKit.
+                // biome-ignore lint/a11y/noRedundantRoles: only redundant outside WebKit.
+                <ul role="list" className="fr-conv-list" aria-label="Familiars" ref={listRef}>
+                  {agents.map((item, index) => {
+                    const live = props.busy && item.id === runFamiliarId;
+                    const thread = heads.get(item.id);
+                    const done = live ? undefined : props.finished?.[item.id];
+                    const asks =
+                      !live && Boolean(props.approvals?.some((a) => a.familiarId === item.id));
+                    return (
+                      <FamiliarRow
+                        key={item.id}
+                        item={item}
+                        index={index}
+                        thread={thread}
+                        live={live}
+                        checking={live && checking}
+                        cancelling={live && props.cancelling}
+                        draft={props.drafts?.[item.id]?.trim() ?? ''}
+                        done={done}
+                        asks={asks}
+                        rowIdPrefix={rowIdPrefix}
+                        selected={item.id === props.familiarId}
+                        disabled={props.lifecycleBusy}
+                        now={!live && !asks && !done && thread?.updatedAt ? now : 0}
+                        actions={rowActions}
+                      />
+                    );
+                  })}
+                </ul>
+              ) : null}
               {!agents.length ? (
                 <div className="fr-sidebar-empty">
                   <span className="fr-empty-glyph">
                     <Icon name="chats-circle" size={16} />
                   </span>
                   <span className="fr-empty-text">
-                    {!props.connected
-                      ? 'Connect to your local Coven CLI to see your familiars.'
-                      : query
-                        ? 'No matching familiars.'
-                        : props.archivedFilter
-                          ? 'No archived familiars.'
-                          : 'No active familiars. Create one in Coven, then choose Check for familiars.'}
+                    {connecting
+                      ? 'Looking for your familiars…'
+                      : !props.connected
+                        ? 'Connect to your local Coven CLI to see your familiars.'
+                        : query
+                          ? 'No matching familiars.'
+                          : props.archivedFilter
+                            ? 'No archived familiars.'
+                            : 'No active familiars. Create one in Coven, then choose Check for familiars.'}
                   </span>
                   {query ? (
                     <FamButton size="sm" onClick={() => setQuery('')}>

@@ -1,0 +1,230 @@
+import { expect, type Page, test } from '@playwright/test';
+import { installRuntimeFixture, restPointerClear } from './fixtures/runtime';
+
+/**
+ * The familiar sidebar (#1238), where only a real engine can answer: what the
+ * folded column shows of a long list, and which side everything is on when the
+ * window reads right to left. The folding itself is in layered-rail.spec.ts.
+ */
+
+const COLUMN = 60;
+const REVEAL = 272;
+const DRAWER = 340;
+
+async function open(page: Page, { width = 1440, height = 900, familiars = 5, rtl = false } = {}) {
+  await page.setViewportSize({ width, height });
+  await installRuntimeFixture(page, { population: familiars });
+  // Set once the page is parsed, as an element marked sooner is thrown away, but
+  // before Chat draws: turned round later, the list would fold across the window.
+  if (rtl) {
+    await page.addInitScript(() => {
+      document.addEventListener('readystatechange', () => {
+        if (document.readyState === 'interactive') document.documentElement.dir = 'rtl';
+      });
+    });
+  }
+  await page.goto('/');
+  await expect(page.locator('button.coven-agent-row')).toHaveCount(familiars);
+  await page.evaluate(() => document.fonts.ready);
+  if (rtl) await restPointerClear(page);
+}
+
+const sidebar = (page: Page) => page.locator('.fr-sidebar');
+const scroller = (page: Page) => page.locator('.fr-conv-scroll');
+
+/** Where each avatar in view is, and whether a click there would reach its row. */
+const faces = (page: Page) =>
+  page.evaluate(() => {
+    const view = document.querySelector('.fr-conv-scroll')?.getBoundingClientRect();
+    return [...document.querySelectorAll('.coven-agent-face')]
+      .map((face) => {
+        const rect = face.getBoundingClientRect();
+        const x = rect.x + rect.width / 2;
+        const y = rect.y + rect.height / 2;
+        const hit = document.elementFromPoint(x, y);
+        return {
+          x,
+          y,
+          inView: Boolean(view && rect.top >= view.top && rect.bottom <= view.bottom),
+          reachable: Boolean(hit && face.closest('button')?.contains(hit)),
+        };
+      })
+      .filter((face) => face.inView);
+  });
+
+const listAt = (page: Page, x: number, y: number) =>
+  page.evaluate(([px, py]) => Boolean(document.elementFromPoint(px, py)?.closest('.fr-sidebar')), [
+    x,
+    y,
+  ] as const);
+
+test.describe('a list longer than the window', () => {
+  test('fades at each end that has more to scroll to, folded or not', async ({ page }) => {
+    await open(page, { familiars: 40 });
+    const list = scroller(page);
+    await expect(list).toHaveAttribute('data-more', 'below');
+    await expect(list).not.toHaveCSS('mask-image', 'none');
+    await list.evaluate((node) => node.scrollTo(0, 300));
+    await expect(list).toHaveAttribute('data-more', 'both');
+    await list.evaluate((node) => node.scrollTo(0, node.scrollHeight));
+    await expect(list).toHaveAttribute('data-more', 'above');
+    // A window tall enough for everyone has nothing to hint at.
+    await page.setViewportSize({ width: 1440, height: 2600 });
+    await expect(list).not.toHaveAttribute('data-more');
+    await expect(list).toHaveCSS('mask-image', 'none');
+  });
+
+  test('says nothing when everyone fits, and keeps up with a search', async ({ page }) => {
+    await open(page, { familiars: 40 });
+    const list = scroller(page);
+    await page.getByRole('searchbox').fill('Familiar 12');
+    await expect(page.locator('button.coven-agent-row')).toHaveCount(1);
+    await expect(list).not.toHaveAttribute('data-more');
+    await page.getByRole('searchbox').fill('');
+    await expect(list).toHaveAttribute('data-more', 'below');
+  });
+});
+
+test.describe('the chosen familiar in a long list', () => {
+  /** How far the chosen row is outside the list's view; 0 when all of it shows. */
+  const hiddenBy = (page: Page) =>
+    page.evaluate(() => {
+      const view = document.querySelector('.fr-conv-scroll')?.getBoundingClientRect();
+      const row = document
+        .querySelector('.coven-agent-row[aria-current="true"]')
+        ?.getBoundingClientRect();
+      if (!view || !row) throw new Error('No list or no chosen row.');
+      return Math.max(0, view.top - row.top, row.bottom - view.bottom);
+    });
+
+  test('stays in view while the keyboard steps through, and after a relaunch', async ({ page }) => {
+    await open(page, { familiars: 40 });
+    for (let step = 1; step <= 20; step++) {
+      await page.keyboard.press('ControlOrMeta+BracketRight');
+      await expect(page.locator('.coven-agent-row[aria-current="true"]')).toHaveAttribute(
+        'aria-label',
+        `Familiar ${step}`,
+      );
+      expect(await hiddenBy(page)).toBe(0);
+    }
+    await page.reload();
+    await expect(page.locator('.coven-agent-row[aria-current="true"]')).toHaveAttribute(
+      'aria-label',
+      'Familiar 20',
+    );
+    await expect.poll(() => hiddenBy(page)).toBe(0);
+  });
+
+  test('is found again once a search ends', async ({ page }) => {
+    await open(page, { familiars: 40 });
+    await page.getByRole('searchbox').fill('Familiar 33');
+    await page.getByRole('searchbox').press('Enter');
+    await expect(page.locator('button.coven-agent-row')).toHaveCount(40);
+    await expect.poll(() => hiddenBy(page)).toBe(0);
+  });
+
+  test('never pulls back a list the reader is scrolling', async ({ page }) => {
+    await open(page, { familiars: 40 });
+    await scroller(page).evaluate((node) => node.scrollTo(0, 700));
+    // A draft re-renders the rows without changing the choice.
+    await page.getByRole('textbox', { name: /^Message/ }).fill('Still here');
+    await expect(page.locator('.coven-agent-draft')).toHaveCount(1);
+    expect(await scroller(page).evaluate((node) => node.scrollTop)).toBe(700);
+  });
+});
+
+for (const rtl of [false, true]) {
+  test(`lines the pin and search glyphs up with the avatars, ${rtl ? 'right to left' : 'left to right'}`, async ({
+    page,
+  }) => {
+    await open(page, { rtl });
+    const centre = (await faces(page))[0]?.x ?? 0;
+    for (const glyph of ['.coven-rail-pin-icon svg', '.coven-agent-search > svg']) {
+      const box = await page.locator(glyph).first().boundingBox();
+      if (!box) throw new Error(`No ${glyph}`);
+      expect(Math.abs(box.x + box.width / 2 - centre), glyph).toBeLessThanOrEqual(1);
+    }
+  });
+}
+
+test('high contrast still shows who is chosen, and a filter left on', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Only Chromium draws forced colours.');
+  await page.emulateMedia({ forcedColors: 'active' });
+  await open(page);
+  const face = (current: string) =>
+    page.locator(`.coven-agent-row${current} .coven-agent-face`).first();
+  await expect(face('[aria-current="true"]')).toHaveCSS('outline-style', 'solid');
+  await expect(face(':not([aria-current])')).toHaveCSS('outline-style', 'none');
+  const glyph = page.locator('.coven-agent-search > svg');
+  await expect(glyph).toHaveCSS('outline-style', 'none');
+  await page.getByRole('searchbox').fill('1');
+  await expect(glyph).toHaveCSS('outline-style', 'solid');
+});
+
+test('narrowing the window hands focus from the list to its tab', async ({ page }) => {
+  await open(page);
+  await page.locator('button.coven-agent-row').nth(2).focus();
+  await page.setViewportSize({ width: 480, height: 520 });
+  await expect(page.getByRole('button', { name: 'Show familiars', exact: true })).toBeFocused();
+});
+
+test.describe('right to left', () => {
+  test('keeps the folded column on the right, every avatar centred and reachable', async ({
+    page,
+  }) => {
+    await open(page, { rtl: true });
+    const seen = await faces(page);
+    expect(seen).toHaveLength(5);
+    for (const face of seen) {
+      expect(Math.abs(face.x - (1440 - COLUMN / 2))).toBeLessThanOrEqual(1);
+      expect(face.reachable).toBe(true);
+    }
+    expect(await listAt(page, 1440 - COLUMN - 40, seen[1]?.y ?? 0)).toBe(false);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBeLessThanOrEqual(0);
+  });
+
+  test('reveals towards the chat, and pins on its own side', async ({ page }) => {
+    await open(page, { rtl: true });
+    const y = (await faces(page))[1]?.y ?? 0;
+    await page.mouse.move(1440 - COLUMN / 2, y);
+    await expect(sidebar(page)).toHaveAttribute('data-peek', 'true');
+    await expect(page.locator('.coven-agent-copy').nth(1)).toHaveCSS('opacity', '1');
+    await expect.poll(() => listAt(page, 1440 - COLUMN - 40, y)).toBe(true);
+    await page.getByRole('button', { name: 'Pin familiars', exact: true }).click();
+    await restPointerClear(page);
+    await expect.poll(async () => (await sidebar(page).boundingBox())?.width).toBe(REVEAL);
+    await expect.poll(async () => (await sidebar(page).boundingBox())?.x).toBe(1440 - REVEAL);
+    for (const face of await faces(page)) expect(face.reachable).toBe(true);
+  });
+
+  test('slides the compact drawer in from the right', async ({ page }) => {
+    await open(page, { width: 480, height: 520, rtl: true });
+    await page.getByRole('button', { name: 'Show familiars', exact: true }).click();
+    await expect
+      .poll(async () => Math.round((await sidebar(page).boundingBox())?.x ?? -1))
+      .toBe(480 - DRAWER);
+  });
+
+  test('opens the details on the other side from the familiars', async ({ page }) => {
+    const details = page.locator('.fr-inspector');
+    const show = page.getByRole('button', { name: 'Show inspector', exact: true }).first();
+    await open(page, { width: 480, height: 520, rtl: true });
+    await show.click();
+    await expect.poll(async () => Math.round((await details.boundingBox())?.x ?? -1)).toBe(0);
+    await page.keyboard.press('Escape');
+    // Beside the avatars, as in a left-to-right window, and never over them.
+    await page.setViewportSize({ width: 960, height: 700 });
+    await show.click();
+    await expect
+      .poll(async () => {
+        const box = await details.boundingBox();
+        return box ? Math.round(box.x + box.width) : -1;
+      })
+      .toBe(960 - COLUMN - 8);
+  });
+});

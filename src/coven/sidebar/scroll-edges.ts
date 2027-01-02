@@ -1,0 +1,60 @@
+import { type RefObject, useLayoutEffect } from 'react';
+
+/**
+ * Names the ends of a scroller that have more past them, as `data-more`
+ * (`above`, `below` or `both`), so its stylesheet can fade those ends. The
+ * attribute is written straight to the element: scrolling renders nothing.
+ *
+ * `count` is how many items it holds. A change re-measures at once, since
+ * neither box has to change size when the list inside one does.
+ */
+export function useScrollEdges(ref: RefObject<HTMLElement | null>, count: number) {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: count re-measures, see above.
+  useLayoutEffect(() => {
+    const scroller = ref.current;
+    if (!scroller) return;
+    const measure = () => {
+      // A pixel of slack: zoomed windows report fractional scroll positions.
+      const above = scroller.scrollTop > 1;
+      const below = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop > 1;
+      const more = above && below ? 'both' : above ? 'above' : below ? 'below' : '';
+      if (more) scroller.dataset.more = more;
+      else delete scroller.dataset.more;
+    };
+    measure();
+    scroller.addEventListener('scroll', measure, { passive: true });
+    const observer =
+      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+    observer?.observe(scroller);
+    if (scroller.firstElementChild) observer?.observe(scroller.firstElementChild);
+    return () => {
+      scroller.removeEventListener('scroll', measure);
+      observer?.disconnect();
+    };
+  }, [ref, count]);
+}
+
+/** Clear of the fade `useScrollEdges` puts on an end, as `scroll-padding-block` is in CSS. */
+const CLEAR_OF_FADE = 32;
+
+/**
+ * Brings the current row into view when the choice changes, however it was
+ * made: a step from the keyboard, or the chat Chat reopened with. It scrolls
+ * only its own list, and only that far; a list the reader is scrolling, or one
+ * that merely reorders, stays where it is.
+ *
+ * `current` names the choice and is empty while nothing should move.
+ */
+export function useCurrentInView(ref: RefObject<HTMLElement | null>, current: string) {
+  useLayoutEffect(() => {
+    const scroller = ref.current;
+    const row = current ? scroller?.querySelector('[aria-current="true"]') : undefined;
+    if (!scroller || !row) return;
+    const view = scroller.getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    const above = view.top + CLEAR_OF_FADE - box.top;
+    const below = box.bottom - (view.bottom - CLEAR_OF_FADE);
+    if (box.top < view.top) scroller.scrollTop -= above;
+    else if (box.bottom > view.bottom) scroller.scrollTop += below;
+  }, [ref, current]);
+}

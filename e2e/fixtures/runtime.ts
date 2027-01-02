@@ -133,7 +133,8 @@ export function restPointerAfterLoad(page: Page) {
 export async function restPointerClear(page: Page) {
   const viewport = page.viewportSize();
   if (!viewport) return;
-  await page.mouse.move(viewport.width - 40, Math.round(viewport.height / 2));
+  const mirrored = await page.evaluate(() => document.documentElement.dir === 'rtl');
+  await page.mouse.move(mirrored ? 40 : viewport.width - 40, Math.round(viewport.height / 2));
   await page.waitForFunction(
     () =>
       !document.querySelector('.fr-sidebar[data-peek]') &&

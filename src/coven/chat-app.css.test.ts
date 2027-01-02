@@ -76,7 +76,8 @@ describe('the inset frame', () => {
   it('insets the shell on the top, right and bottom over the frame colour', () => {
     const shell = declarations(dark, '.coven-chat');
     expect(shell.get('box-sizing')).toBe('border-box');
-    expect(shell.get('padding')).toBe('var(--coven-inset) var(--coven-inset) var(--coven-inset) 0');
+    expect(shell.get('padding-block')).toBe('var(--coven-inset)');
+    expect(shell.get('padding-inline')).toBe('0 var(--coven-inset)');
     expect(shell.get('background')).toBe('var(--coven-frame-bg)');
   });
 
@@ -132,7 +133,7 @@ describe('the inset frame', () => {
   it('sets the familiars list on the frame, with no fill or divider', () => {
     const sidebar = declarations(dark, '.coven-chat:not([data-tier="compact"]) .fr-sidebar');
     expect(sidebar.get('background')).toBe('transparent');
-    expect(sidebar.get('border-right')).toBe('0');
+    expect(sidebar.get('border-inline-end')).toBe('0');
     expect(sidebar.get('box-shadow')).toBe('none');
   });
 });
@@ -198,11 +199,15 @@ describe('the layered left rail', () => {
   it('folds to exactly the avatar column, by clipping rather than resizing', () => {
     const list = declarations(rail, `${OFF} .fr-sidebar`);
     expect(list.get('width')).toBe('var(--coven-reveal-w)');
-    expect(list.get('clip-path')).toBe(
-      'inset(0 calc(var(--coven-reveal-w) - var(--coven-avatar-rail-w)) 0 0)',
+    expect(list.get('--coven-folded')).toBe(
+      'calc(var(--coven-reveal-w) - var(--coven-avatar-rail-w))',
     );
+    expect(list.get('clip-path')).toBe('inset(0 var(--coven-folded) 0 0)');
+    // Right to left, the same amount is clipped from the other side.
+    const mirrored = declarations(rail, `[dir="rtl"] ${OFF} .fr-sidebar`);
+    expect(mirrored.get('clip-path')).toBe('inset(0 0 0 var(--coven-folded))');
     // Pinned, nothing is clipped and the list fills its own grid track.
-    const pinned = declarations(rail, `${OFF}[data-sidebar="open"] .fr-sidebar`);
+    const pinned = declarations(rail, `${OFF}[data-sidebar="open"] .fr-sidebar.fr-sidebar`);
     expect(pinned.get('clip-path')).toBe('inset(0)');
     expect(pinned.get('width')).toBe('100%');
   });
@@ -212,12 +217,19 @@ describe('the layered left rail', () => {
     const scroll = declarations(rail, `${OFF} .fr-conv-scroll`);
     const row = declarations(rail, `${OFF} .coven-agent-row`);
     const face = declarations(rail, '.coven-agent-face');
-    const rowLeft = Number(row.get('padding')?.split(' ')[3]?.replace('px', ''));
+    const rowLeft = px(row.get('padding-inline'));
     expect(px(scroll.get('padding-inline')) + rowLeft + px(face.get('width')) / 2).toBe(centre);
     const heading = declarations(rail, `${OFF} .coven-sidebar-heading`);
     const pin = declarations(rail, `${OFF} .coven-rail-pin`);
     const pinColumn = px(pin.get('grid-template-columns'));
     expect(px(heading.get('padding-inline')) + pinColumn / 2).toBe(centre);
+    // A 1px border and half the 14px glyph.
+    const search = declarations(rail, `${OFF} .coven-agent-search`);
+    expect(px(search.get('margin-inline')) + 1 + px(search.get('padding-inline-start')) + 7).toBe(
+      centre,
+    );
+    // The box shares the rows' edges once revealed.
+    expect(search.get('margin-inline')).toBe(scroll.get('padding-inline'));
   });
 
   it('animates only what the compositor can, with no layout property in a transition', () => {
@@ -289,8 +301,7 @@ describe('the layered left rail', () => {
 
   it('opens the medium details drawer beside the avatars instead of over them', () => {
     const drawer = declarations(rail, '.coven-chat[data-tier="medium"] .fr-inspector');
-    expect(drawer.get('left')).toBe('calc(var(--fr-sidebar-w) + var(--coven-inset))');
-    expect(drawer.get('right')).toBe('auto');
+    expect(drawer.get('inset-inline')).toBe('calc(var(--fr-sidebar-w) + var(--coven-inset)) auto');
     expect(drawer.get('width')).toBe(
       'min(360px, calc(100% - var(--fr-sidebar-w) - 2 * var(--coven-inset)))',
     );

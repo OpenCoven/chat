@@ -246,7 +246,7 @@ describe('structured tool activity', () => {
     fireEvent.click(screen.getByRole('button', { name: /Ran 1 command and read 1 file/ }));
     const lists = screen.getAllByRole('list', { name: 'Tool activity' });
     expect(lists).toHaveLength(2);
-    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    expect(lists.flatMap((list) => within(list).getAllByRole('listitem'))).toHaveLength(3);
     expect(screen.getAllByText('Tool activity')).toHaveLength(2);
     expect(screen.getByLabelText('Read result')).toHaveTextContent('file body');
     expect(screen.queryByLabelText('Bash result')).toBeNull();
@@ -888,9 +888,9 @@ describe('production Familiars layout', () => {
     );
     expect(screen.getByText('Real output')).toBeInTheDocument();
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Other' } });
+    expect(screen.queryByRole('button', { name: 'Actual agent' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Other agent' }));
     expect(props.onFamiliar).toHaveBeenCalledWith('g');
-    expect(screen.queryByRole('button', { name: 'Actual agent' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Switch familiar' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New chat' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Import from Cave' })).not.toBeInTheDocument();
@@ -1553,7 +1553,10 @@ describe('live run row', () => {
     const view = render(<ChatLayout {...props()} messages={[tool('1', 'Bash')]} />);
     expect(screen.getByText('Running Bash…')).toBeVisible();
     expect(screen.getByText('running')).toBeInTheDocument();
-    expect(screen.getByRole('listitem')).toHaveAttribute('data-running', 'true');
+    expect(within(screen.getByRole('main')).getByRole('listitem')).toHaveAttribute(
+      'data-running',
+      'true',
+    );
     view.rerender(<ChatLayout {...props()} messages={[tool('1', 'Bash', { result: 'ok' })]} />);
     expect(screen.queryByText('running')).not.toBeInTheDocument();
     expect(screen.getByText('Waiting for Astra…')).toBeVisible();
@@ -2709,7 +2712,10 @@ describe('inspector copy controls and row tooltips', () => {
     );
     expect(screen.getByRole('button', { name: 'Copy identity' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy workspace path' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Astra' })).toHaveAttribute('title', 'Reviews PRs.');
+    expect(screen.getByRole('button', { name: 'Astra' })).toHaveAttribute(
+      'title',
+      'Astra\nReviews PRs.',
+    );
     rerender(
       <ChatLayout
         {...layoutProps()}
@@ -2720,7 +2726,7 @@ describe('inspector copy controls and row tooltips', () => {
       />,
     );
     expect(screen.queryByRole('button', { name: 'Copy workspace path' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Astra' })).not.toHaveAttribute('title');
+    expect(screen.getByRole('button', { name: 'Astra' })).toHaveAttribute('title', 'Astra');
   });
 });
 
@@ -4021,7 +4027,10 @@ describe('transcript memoisation', () => {
       />,
     );
     expect(screen.getByText('Hello there')).toBeInTheDocument();
-    expect(screen.getByRole('listitem')).toHaveAttribute('data-error', 'true');
+    expect(within(screen.getByRole('main')).getByRole('listitem')).toHaveAttribute(
+      'data-error',
+      'true',
+    );
   });
 });
 
@@ -4757,6 +4766,7 @@ describe('inspector resizing', () => {
       textSize: 'default',
       groupTools: true,
       inspectorWidth: 280,
+      sidebarPinned: false,
       harness: 'coven-code',
       model: '',
       think: false,
