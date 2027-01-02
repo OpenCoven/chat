@@ -488,3 +488,38 @@ for (const scenario of ['truncated', 'transport', 'offline', 'timeout']) {
     assert.equal(actual, stale);
   });
 }
+
+for (const [label, change] of [
+  ['missing version', (s) => s.replace('const COVEN_VERSION:', 'const OTHER:')],
+  ['second declaration', (s) => s + '\nconst  COVEN_VERSION : &str = "0.0.0";\n'],
+  [
+    'shadowing compact arm',
+    (s) =>
+      s.replace('match (os, arch) {', 'match (os, arch) {\n        ("macos","aarch64") => None,'),
+  ],
+  [
+    'shadowing wildcard',
+    (s) => s.replace('match (os, arch) {', 'match (os, arch) {\n        ("macos", _) => None,'),
+  ],
+  ['missing target', (s) => s.replace('("macos", "aarch64") =>', '("other", "aarch64") =>')],
+]) {
+  test(`malformed first installer blocks verification and refresh: ${label}`, (t) => {
+    const root = checkout(t);
+    const cli = join(root, 'src-tauri/src/coven_install.rs');
+    const engine = join(root, 'src-tauri/src/setup.rs');
+    const source = readFileSync(cli, 'utf8');
+    const text = change(source);
+    assert.notEqual(text, source);
+    writeFileSync(cli, text);
+    const check = spawnSync(process.execPath, ['scripts/runtime-compatibility.mjs'], {
+      cwd: root,
+      timeout: 10000,
+    });
+    assert.equal(check.status, 1);
+    const stale = readFileSync(engine, 'utf8').replaceAll(policy.engine.chatMinimum, '0.0.0');
+    writeFileSync(engine, stale);
+    assert.equal(refresh(root).status, 1);
+    assert.equal(readFileSync(cli, 'utf8'), text);
+    assert.equal(readFileSync(engine, 'utf8'), stale);
+  });
+}

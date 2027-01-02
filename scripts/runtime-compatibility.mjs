@@ -71,6 +71,24 @@ function planPins(m, write) {
     ['engine', 'src-tauri/src/setup.rs', 'ENGINE_VERSION', m.engine.chatMinimum],
   ]) {
     const source = readInstaller(basename(path));
+    // A differently spaced declaration or an earlier wildcard arm can
+    // shadow a canonical pin without matching the literal rewrite pattern.
+    const definitions = new RegExp(
+      `^[ \\t]*(?:pub(?:\\([^)]*\\))?\\s+)?const\\s+${constant}\\b`,
+      'gm',
+    );
+    assert.equal(
+      [...source.matchAll(definitions)].length,
+      1,
+      `Expected one ${constant} in ${path}`,
+    );
+    const tables = [...source.matchAll(/^ {4}match \(os, arch\) \{[\s\S]*?^ {4}\}/gm)];
+    assert.equal(tables.length, 1, `Expected one installer pin table in ${path}`);
+    const table = tables[0][0];
+    assert.ok(
+      table.split('=>').length === targets.length + 2 && /_ => None,\s*\}$/.test(table),
+      `Unexpected installer match arms in ${path}`,
+    );
     const declaration = new RegExp(
       `^(pub\\(crate\\) )?const ${constant}: &str = "[^"\\r\\n]+";`,
       'gm',
@@ -86,14 +104,17 @@ function planPins(m, write) {
       const row = m.targets[target][kind];
       const start = `("${os}", "${arch}") => `;
       const arms = [...next.matchAll(new RegExp(`^[ \\t]*${RegExp.escape(start)}`, 'gm'))];
-      assert.equal(arms.length, 1, `Expected one ${target} pin in ${path}`);
+      assert.ok(
+        arms.length === 1 && table.includes(start),
+        `Expected one ${target} pin in ${path}`,
+      );
       const offset = arms[0].index + arms[0][0].length;
       const rest = next.slice(offset);
       const pattern =
         kind === 'cli'
           ? /^Some\(release\(\s*"[^"]+",\s*"[a-f0-9]{64}",\s*[\d_]+,/
           : /^\{\s*Some\("[a-f0-9]{64}"\)/;
-      assert.match(rest, pattern);
+      assert.match(rest, pattern, `Malformed ${target} pin in ${path}`);
       const pin =
         kind === 'cli'
           ? `Some(release(\n            "${row.asset}",\n            "${row.sha256}",\n            ${row.size.toLocaleString('en-US').replaceAll(',', '_')},`
