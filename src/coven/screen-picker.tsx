@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { SearchField } from '../design/controls';
 import { Disclosure, FamButton, FamIconButton, RowButton } from '../design/familiars-ui';
 import { Icon } from '../design/minimal-icons';
@@ -16,7 +16,12 @@ export function describe(failure: unknown) {
 // Refreshes are independent. A slow cloud lookup must never block the local
 // list. A tab switch refreshes on return, and an open screen keeps checking
 // its identity even behind another tab.
-function useInventory<T>(read: () => Promise<T>, visible: boolean, monitor: boolean) {
+function useInventory<T>(
+  read: () => Promise<T>,
+  visible: boolean,
+  monitor: boolean,
+  fallback?: string,
+) {
   const [value, setValue] = useState<T>();
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -32,13 +37,15 @@ function useInventory<T>(read: () => Promise<T>, visible: boolean, monitor: bool
         setError('');
       } catch (failure) {
         if (request !== sequence.current) return;
-        setError(describe(failure));
+        // An empty error otherwise looks like a read that never finished.
+        const message = describe(failure);
+        setError(fallback && (failure == null || !message.trim()) ? fallback : message);
         setValue(undefined);
       } finally {
         if (request === sequence.current) setRefreshing(false);
       }
     },
-    [read],
+    [read, fallback],
   );
   useEffect(() => {
     if (visible || monitor) void refresh();
@@ -99,8 +106,18 @@ export function useScreenPicker(directory: ScreenDirectory, visible: boolean) {
       setChanging(false);
     }
   }
-  const devices = useInventory(readDevices, browsing, selected?.kind === 'device');
-  const cloud = useInventory(readAccount, browsing && !action, selected?.kind === 'cloud');
+  const devices = useInventory(
+    readDevices,
+    browsing,
+    selected?.kind === 'device',
+    'Couldn’t list devices. Choose Refresh devices to try again.',
+  );
+  const cloud = useInventory(
+    readAccount,
+    browsing && !action,
+    selected?.kind === 'cloud',
+    'Couldn’t check your account. Choose Refresh cloud machines to try again.',
+  );
 
   useEffect(
     () => () => {
@@ -222,8 +239,21 @@ function osName(os: string) {
   );
 }
 
+// Both lookups can fail with the same service message. Name the list
+// in the announcement, and link its message to the matching refresh button.
+function DirectoryAlert({ id, list, message }: { id: string; list: string; message: string }) {
+  return (
+    <p role="alert">
+      <span className="coven-sr-only">{list}. </span>
+      <span id={id}>{message}</span>
+    </p>
+  );
+}
+
 function Devices({ devices, choose, saved, updateLogin, changing }: Picker) {
   const [query, setQuery] = useState('');
+  const errorId = useId();
+  const search = useRef<HTMLInputElement>(null);
   const savedIds = new Set(saved.value?.map((record) => record.id));
   const rows = devices.value
     ?.filter((d) => `${d.name} ${osName(d.os)}`.toLowerCase().includes(query.trim().toLowerCase()))
@@ -233,6 +263,7 @@ function Devices({ devices, choose, saved, updateLogin, changing }: Picker) {
         Number(b.online) - Number(a.online) ||
         a.name.localeCompare(b.name),
     );
+  const count = rows?.length ?? 0;
   return (
     <section className="coven-screen-group" aria-label="My devices">
       <div className="coven-screen-bar">
@@ -242,16 +273,19 @@ function Devices({ devices, choose, saved, updateLogin, changing }: Picker) {
         <FamIconButton
           size="sm"
           icon="arrow-clockwise"
+          aria-describedby={devices.error ? errorId : undefined}
           label="Refresh devices"
-          disabled={devices.refreshing}
+          aria-disabled={devices.refreshing || undefined}
+          aria-busy={devices.refreshing || undefined}
           onClick={() => {
+            if (devices.refreshing) return;
             void devices.refresh();
             void saved.refresh();
           }}
         />
       </div>
       {devices.error ? (
-        <p role="alert">{devices.error}</p>
+        <DirectoryAlert id={errorId} list="My devices" message={devices.error} />
       ) : !devices.value ? (
         <p>Looking for devices on Tailscale…</p>
       ) : !devices.value.length ? (
@@ -259,12 +293,30 @@ function Devices({ devices, choose, saved, updateLogin, changing }: Picker) {
       ) : (
         <>
           <SearchField
+            ref={search}
             aria-label="Search my devices"
             spellCheck={false}
             placeholder="Search by name or system"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            trailing={
+              query && (
+                <FamIconButton
+                  icon="x"
+                  size="xs"
+                  label="Clear device search"
+                  onClick={() => {
+                    setQuery('');
+                    search.current?.focus();
+                  }}
+                />
+              )
+            }
           />
+          <output className="coven-sr-only" aria-label="Device search results">
+            {count} {query.trim() ? 'matching ' : ''}
+            {count === 1 ? 'device' : 'devices'}
+          </output>
           <p>Online shows Tailscale status. Connect to check Screen Sharing.</p>
           {rows?.length ? (
             <ul className="fr-card coven-screen-list">
@@ -328,6 +380,7 @@ function CloudMachines({
   signingIn,
   refreshCloud,
 }: Picker) {
+  const errorId = useId();
   const configured = cloud.value !== 'unconfigured';
   const machines = account?.machines
     .slice()
@@ -346,9 +399,14 @@ function CloudMachines({
           <FamIconButton
             size="sm"
             icon="arrow-clockwise"
+            aria-describedby={cloud.error && !problem && !signingIn ? errorId : undefined}
             label="Refresh cloud machines"
-            disabled={busy || cloud.refreshing}
-            onClick={refreshCloud}
+            disabled={busy}
+            aria-disabled={cloud.refreshing || undefined}
+            aria-busy={cloud.refreshing || undefined}
+            onClick={() => {
+              if (!cloud.refreshing) refreshCloud();
+            }}
           />
         ) : null}
       </div>
@@ -368,7 +426,11 @@ function CloudMachines({
         </>
       ) : (
         <>
-          {problem || cloud.error ? <p role="alert">{problem || cloud.error}</p> : null}
+          {problem ? (
+            <p role="alert">{problem}</p>
+          ) : cloud.error ? (
+            <DirectoryAlert id={errorId} list="Cloud machines" message={cloud.error} />
+          ) : null}
           {account ? (
             <>
               <div className="coven-screen-account" aria-live="polite" aria-atomic="true">
