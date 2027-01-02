@@ -478,3 +478,13 @@ for (const scenario of ['independent', 'draft', 'missing', 'moved', 'asset', 'np
     if (success) assert.match(result.stdout, /Live check/);
   });
 }
+
+for (const scenario of ['truncated', 'transport', 'offline', 'timeout']) {
+  test(`live dependency failures stay bounded and private: ${scenario}`, (t) => {
+    const { result, stale, actual } = liveFixture(t, scenario);
+    assert.equal(result.status, 1);
+    assert.doesNotMatch(result.stderr, /fixture-private-body|file:\/\/|chat-pins-/);
+    assert.match(result.stderr, scenario === 'offline' ? /npm/ : /GitHub/);
+    assert.equal(actual, stale);
+  });
+}

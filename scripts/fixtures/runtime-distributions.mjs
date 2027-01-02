@@ -8,7 +8,8 @@ const scenario = process.env.DISTRIBUTION_FIXTURE;
 const sources = Object.values(policy.reviewedSources);
 let checkedSource = false;
 child.execFileSync = (program, args, options) => {
-  if (scenario === 'timeout' && !options.timeout) throw new Error('missing timeout');
+  if (scenario === 'timeout' && options.timeout === 60000)
+    throw Object.assign(new Error('fixture-private-body'), { code: 'ETIMEDOUT' });
   const url = args.find((value) => value.startsWith('repos/'));
   if (program !== 'gh' || !url) throw new Error('Unexpected invocation');
   if (url.includes('/commits/v')) {

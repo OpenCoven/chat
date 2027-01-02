@@ -169,7 +169,7 @@ export function verifySource(m, version, { commit, cargo, models, engine, engine
   for (const line of lines.slice(3)) {
     const match = /^"([^"]+)" = "([0-9a-f]{64})"$/.exec(line);
     assert.ok(match, 'Unexpected entry in engine.lock checksum table');
-    assert.ok(!digests.has(match[1]), `Duplicate engine digest for ${match[1]}`);
+    assert.ok(!digests.has(match[1]), 'Duplicate engine digest in engine.lock');
     digests.set(match[1], match[2]);
   }
   assert.equal(engineRelease.tag_name, `v${source.engineDefault}`);
@@ -188,17 +188,61 @@ export function verifySource(m, version, { commit, cargo, models, engine, engine
 // npm and GitHub publish independently. Selection must cover both channels,
 // while setup must still verify the exact archive it will download.
 export function verifyDistribution(m, channel, version) {
-  assert.ok(
-    m.qualified.includes(version) && !m.incompatible.includes(version),
-    `${channel} distributes unqualified Coven ${version}. Check setup and active conversations with its daemon before releasing Chat.`,
-  );
+  if (!m.qualified.includes(version) || m.incompatible.includes(version)) {
+    const display =
+      typeof version === 'string' && stable.test(version) ? version : '(invalid version)';
+    throw new LiveFailure(
+      `${channel} distributes unqualified Coven ${display}. Check setup and active conversations with its daemon before releasing Chat.`,
+    );
+  }
 }
+
+// Neither gh stderr nor a JSON parser's response excerpt belongs in CI logs.
+class LiveFailure extends Error {}
 
 function api(...args) {
-  return execFileSync('gh', ['api', ...args], { encoding: 'utf8', timeout: 60000 });
+  try {
+    return execFileSync('gh', ['api', ...args], {
+      encoding: 'utf8',
+      timeout: 60000,
+      killSignal: 'SIGKILL',
+      stdio: 'pipe',
+    });
+  } catch (error) {
+    const reason = ['ENOENT', 'ETIMEDOUT', 'ENOBUFS'].includes(error.code)
+      ? error.code
+      : 'request failed';
+    throw new LiveFailure(
+      `GitHub REST via gh ${reason}. Check gh, authentication and connectivity.`,
+    );
+  }
 }
 
-const release = (repo, ref) => JSON.parse(api(`repos/OpenCoven/${repo}/releases/${ref}`));
+function release(repo, ref) {
+  const body = api(`repos/OpenCoven/${repo}/releases/${ref}`);
+  try {
+    return JSON.parse(body);
+  } catch {
+    throw new LiveFailure(`Malformed GitHub release metadata for ${repo} ${ref}.`);
+  }
+}
+
+async function npmVersion() {
+  try {
+    const npm = await fetch('https://registry.npmjs.org/@opencoven%2fcli/latest', {
+      signal: AbortSignal.timeout(30_000),
+    });
+    assert.ok(npm.ok);
+    const published = await npm.json();
+    assert.equal(published.name, '@opencoven/cli');
+    return published.version;
+  } catch {
+    throw new LiveFailure(
+      'Cannot verify npm CLI metadata. Check registry access and the published package.',
+    );
+  }
+}
+
 const commit = (version) => api(`repos/OpenCoven/coven/commits/v${version}`, '--jq', '.sha').trim();
 
 async function verifyChannels(m) {
@@ -207,13 +251,7 @@ async function verifyChannels(m) {
   assert.equal(latest.prerelease, false, 'GitHub latest must be stable');
   assert.match(latest.tag_name, /^v/);
   verifyDistribution(m, 'GitHub', latest.tag_name.slice(1));
-  const npm = await fetch('https://registry.npmjs.org/@opencoven%2fcli/latest', {
-    signal: AbortSignal.timeout(30_000),
-  });
-  assert.ok(npm.ok, `npm registry returned ${npm.status}`);
-  const published = await npm.json();
-  assert.equal(published.name, '@opencoven/cli');
-  verifyDistribution(m, 'npm', published.version);
+  verifyDistribution(m, 'npm', await npmVersion());
   const pinned =
     latest.tag_name === `v${m.recommended}` ? latest : release('coven', `tags/v${m.recommended}`);
   verifyRelease(m, 'cli', pinned);
@@ -252,7 +290,15 @@ async function verifyLive(m) {
   await verifyChannels(m);
 }
 
-if (import.meta.main) {
+function diagnostic(error) {
+  if (error instanceof SyntaxError)
+    return 'Malformed JSON. Check the local policy and recovery manifest.';
+  if (error.syscall)
+    return `Filesystem operation ${error.syscall} failed (${error.code}). Check access to the policy and installer files.`;
+  return error.message.split('\n')[0];
+}
+
+async function main() {
   const flags = process.argv.slice(2);
   if (flags.length === 1 && flags[0] === '--recover') {
     try {
@@ -260,7 +306,7 @@ if (import.meta.main) {
     } catch (error) {
       console.error(
         'Recovery stopped.',
-        error.message,
+        diagnostic(error),
         'Preserve src-tauri/src/.pin-refresh for manual review.',
       );
       process.exitCode = 1;
@@ -277,7 +323,16 @@ if (import.meta.main) {
     const write = flags.includes('--write');
     const changes = planPins(m, write);
     if (flags.includes('--live')) {
-      await verifyLive(m);
+      try {
+        await verifyLive(m);
+      } catch (error) {
+        if (error instanceof LiveFailure) throw error;
+        const detail =
+          error.code === 'ERR_ASSERTION' && !error.generatedMessage
+            ? diagnostic(error)
+            : 'Incomplete or inconsistent release or source metadata';
+        throw new LiveFailure(`Check GitHub releases and reviewed sources. ${detail}`);
+      }
       assert.ok(
         read('runtime-compatibility.json') === policy,
         'Runtime policy changed during live verification. Retry.',
@@ -290,5 +345,17 @@ if (import.meta.main) {
     console.log(
       `${flags.includes('--live') ? 'Live' : 'Offline'} check: Chat ${m.chat} / Coven ${m.recommended} / engine ${m.engine.chatMinimum} pins agree.`,
     );
+  }
+}
+
+if (import.meta.main) {
+  try {
+    await main();
+  } catch (error) {
+    console.error(
+      process.argv.includes('--live') ? 'Live check failed.' : 'Offline check failed.',
+      diagnostic(error),
+    );
+    process.exitCode = 1;
   }
 }
