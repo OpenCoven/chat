@@ -307,6 +307,50 @@ describe('Missions tab', () => {
     ).toBeVisible();
   });
 
+  it('requires a new choice to remove a mission that ended during cancellation', async () => {
+    let push!: (answer: MissionAnswer) => void;
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'committed' }]),
+      get: vi.fn().mockResolvedValue({ kind: 'view', mission: queued() }),
+      watch: (_id, update) => {
+        push = update;
+        return new Promise<void>(() => {});
+      },
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel mission' }));
+    expect(screen.getByRole('button', { name: 'Keep it' })).toHaveFocus();
+    act(() => push({ kind: 'view', mission: view() }));
+    expect(screen.queryByRole('group', { name: 'Remove this mission?' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove' }).closest('li')).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(screen.getByRole('button', { name: 'Keep' })).toHaveFocus();
+    expect(api.cancel).not.toHaveBeenCalled();
+    expect(api.remove).not.toHaveBeenCalled();
+  });
+
+  it('drops a cancellation question when the watch loses contact and recovers', async () => {
+    let push!: (answer: MissionAnswer) => void;
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'committed' }]),
+      get: vi.fn().mockResolvedValue({ kind: 'view', mission: queued() }),
+      watch: (_id, update) => {
+        push = update;
+        return new Promise<void>(() => {});
+      },
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel mission' }));
+    const elsewhere = screen.getByRole('button', { name: 'New mission' });
+    elsewhere.focus();
+    act(() => push({ kind: 'unreachable', missionId: ID, message: 'Offline' }));
+    expect(elsewhere).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeVisible();
+    act(() => push({ kind: 'view', mission: queued() }));
+    expect(screen.queryByRole('group', { name: 'Cancel this mission?' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancel mission' })).toBeVisible();
+  });
+
   it('follows open missions, drops answers for another familiar, and cancels', async () => {
     let push: (answer: MissionAnswer) => void = () => {};
     const api = client({
@@ -1059,6 +1103,115 @@ describe('Missions tab errors', () => {
     await act(async () => answer({ kind: 'view', mission: view() }));
     fireEvent.change(title, { target: { value: '' } });
     expect(screen.getByLabelText('Title')).toBe(title);
+  });
+
+  it('does not remove twice or offer to keep a mission while removal is pending', async () => {
+    let fail!: (reason: Error) => void;
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+      remove: vi
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((_, reject) => {
+              fail = reject;
+            }),
+        )
+        .mockResolvedValue(undefined),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    const remove = screen.getByRole('button', { name: 'Remove mission' });
+    remove.focus();
+    fireEvent.click(remove);
+    fireEvent.click(remove);
+    expect(api.remove).toHaveBeenCalledTimes(1);
+    expect(remove).toHaveFocus();
+    expect(remove).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    expect(remove).toBeVisible();
+    await act(async () => fail(new Error('Could not remove')));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not remove');
+    expect(remove).not.toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(remove);
+    await waitFor(() => expect(remove).not.toBeInTheDocument());
+    expect(api.remove).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits for the current cancellation before asking to cancel again', async () => {
+    let finish!: (answer: MissionAnswer) => void;
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'committed' }]),
+      get: vi.fn().mockResolvedValue({ kind: 'view', mission: queued() }),
+      cancel: vi.fn(
+        () =>
+          new Promise<MissionAnswer>((resolve) => {
+            finish = resolve;
+          }),
+      ),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    const cancel = () => screen.getByRole('button', { name: 'Cancel mission' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel mission' }));
+    fireEvent.click(cancel());
+    fireEvent.click(cancel());
+    fireEvent.click(cancel());
+    expect(api.cancel).toHaveBeenCalledTimes(1);
+    expect(cancel()).toHaveAttribute('aria-disabled', 'true');
+    await act(async () => finish({ kind: 'not-sent', message: 'Disconnected' }));
+    fireEvent.click(cancel());
+    expect(screen.getByRole('button', { name: 'Keep it' })).toHaveFocus();
+  });
+
+  it('does not start or imply removal when a watch finishes ahead of a pending cancel', async () => {
+    let finish!: (answer: MissionAnswer) => void;
+    let push!: (answer: MissionAnswer) => void;
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'committed' }]),
+      get: vi.fn().mockResolvedValue({ kind: 'view', mission: queued() }),
+      watch: (_id, update) => {
+        push = update;
+        return new Promise<void>(() => {});
+      },
+      cancel: () =>
+        new Promise<MissionAnswer>((resolve) => {
+          finish = resolve;
+        }),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel mission' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel mission' }));
+    act(() => push({ kind: 'view', mission: view() }));
+    const remove = screen.getByRole('button', { name: 'Remove' });
+    expect(remove).not.toHaveAttribute('data-busy');
+    fireEvent.click(remove);
+    expect(screen.queryByRole('button', { name: 'Remove mission' })).toBeNull();
+    await act(async () => finish({ kind: 'settled', mission: view() }));
+    fireEvent.click(remove);
+    expect(screen.getByRole('button', { name: 'Keep' })).toHaveFocus();
+    expect(api.remove).not.toHaveBeenCalled();
+  });
+
+  it('waits for Check again on this card and lets another card retry independently', async () => {
+    const other = `mission-${'c'.repeat(32)}`;
+    const api = client({
+      list: vi
+        .fn()
+        .mockResolvedValue([ID, other].map((missionId) => ({ missionId, phase: 'sending' }))),
+      get: vi
+        .fn()
+        .mockResolvedValueOnce({ kind: 'checking', missionId: ID })
+        .mockResolvedValueOnce({ kind: 'checking', missionId: other })
+        .mockImplementation(() => new Promise<MissionAnswer>(() => {})),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    const [first, second] = await screen.findAllByRole('button', { name: 'Check again' });
+    if (!first || !second) throw new Error('Expected both mission cards');
+    fireEvent.click(first);
+    fireEvent.click(first);
+    fireEvent.click(second);
+    expect(api.get).toHaveBeenCalledTimes(4);
+    expect(api.get).toHaveBeenLastCalledWith(other);
   });
 
   it('keeps keyboard focus through Remove, Keep and Remove mission', async () => {

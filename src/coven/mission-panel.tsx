@@ -975,10 +975,10 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
               unchecked={unchecked}
               name={name}
               ready={ready}
-              onCancel={() => void act(missionId, 'cancel')}
-              onCheck={() => void act(missionId, 'get')}
+              onCancel={() => act(missionId, 'cancel')}
+              onCheck={() => act(missionId, 'get')}
               onDismiss={() => dismiss(missionId)}
-              onRemove={() => void remove(missionId)}
+              onRemove={() => remove(missionId)}
             />
           ))}
         </ul>
@@ -1139,6 +1139,90 @@ function TechnicalDetails({ detail }: { detail: string[] }) {
   );
 }
 
+type MissionAction = 'cancel' | 'remove' | 'check';
+
+// Mount this control for one available action only. A live update can replace
+// Cancel with Remove while the user is still considering the question.
+function MissionConfirmation({
+  action,
+  name,
+  pending,
+  onConfirm,
+}: {
+  action: 'cancel' | 'remove';
+  name: string;
+  pending: MissionAction | undefined;
+  onConfirm: () => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const confirmId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const keep = useRef<HTMLButtonElement>(null);
+  const asked = useRef(false);
+  // A watch can retire the control under the keyboard. Focus the card before
+  // React detaches the control, so the next key cannot activate its replacement.
+  useLayoutEffect(() => {
+    return () => {
+      const actions = (keep.current ?? trigger.current)?.parentElement;
+      if (actions?.contains(document.activeElement)) actions.closest('li')?.focus();
+    };
+  }, []);
+  const busy = pending !== undefined;
+  const cancel = action === 'cancel';
+  useLayoutEffect(() => {
+    if (confirming) keep.current?.focus();
+    else if (asked.current) trigger.current?.focus();
+    asked.current = confirming;
+  }, [confirming]);
+
+  if (!confirming) {
+    return (
+      <div className="coven-missions-actions">
+        <FamButton
+          ref={trigger}
+          size="sm"
+          busy={pending === action}
+          aria-disabled={busy || undefined}
+          onClick={() => {
+            if (!busy) setConfirming(true);
+          }}
+        >
+          {cancel ? 'Cancel mission' : 'Remove'}
+        </FamButton>
+      </div>
+    );
+  }
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset draws its legend into the rule above it.
+    <div className="coven-mission-confirm" role="group" aria-labelledby={confirmId}>
+      <strong id={confirmId}>{cancel ? 'Cancel this mission?' : 'Remove this mission?'}</strong>
+      <p>
+        {cancel
+          ? `If it has started, Coven may not be able to confirm that it stopped. ${name} then can’t take another mission in this project until Coven settles this one.`
+          : 'Chat forgets it and can’t show it again.'}
+      </p>
+      <div className="coven-missions-actions">
+        <FamButton ref={keep} size="sm" disabled={busy} onClick={() => setConfirming(false)}>
+          {cancel ? 'Keep it' : 'Keep'}
+        </FamButton>
+        <FamButton
+          size="sm"
+          variant="danger"
+          busy={pending === action}
+          aria-disabled={busy || undefined}
+          onClick={() => {
+            if (busy) return;
+            if (cancel) setConfirming(false);
+            onConfirm();
+          }}
+        >
+          {cancel ? 'Cancel mission' : 'Remove mission'}
+        </FamButton>
+      </div>
+    </div>
+  );
+}
+
 function MissionCard({
   answer,
   watchStopped,
@@ -1156,43 +1240,45 @@ function MissionCard({
   name: string;
   /** What Coven needs to start a mission, to explain one it couldn't. */
   ready: Ready | undefined;
-  onCancel: () => void;
-  onCheck: () => void;
+  onCancel: () => Promise<void>;
+  onCheck: () => Promise<void>;
   onDismiss: () => void;
-  onRemove: () => void;
+  onRemove: () => Promise<void>;
 }) {
   const view = viewOf(answer);
-  // Remove asks once, in place: Chat forgets the mission and can't show it again.
-  const [confirming, setConfirming] = useState(false);
-  const confirmId = useId();
-  const asked = useRef(false);
-  // Each button goes away when pressed, so focus moves to the one that
-  // replaces it: Keep, the safe answer, then back to Remove.
-  useEffect(() => {
-    if (confirming) document.getElementById(`${confirmId}-keep`)?.focus();
-    else if (asked.current) document.getElementById(`${confirmId}-remove`)?.focus();
-    asked.current = confirming;
-  }, [confirming, confirmId]);
-  const removeAction = confirming ? (
-    // biome-ignore lint/a11y/useSemanticElements: a fieldset draws its legend into the rule above it.
-    <div className="coven-mission-confirm" role="group" aria-labelledby={confirmId}>
-      <strong id={confirmId}>Remove this mission?</strong>
-      <p>Chat forgets it and can’t show it again.</p>
-      <div className="coven-missions-actions">
-        <FamButton id={`${confirmId}-keep`} size="sm" onClick={() => setConfirming(false)}>
-          Keep
-        </FamButton>
-        <FamButton size="sm" variant="danger" onClick={onRemove}>
-          Remove mission
-        </FamButton>
-      </div>
-    </div>
-  ) : (
-    <div className="coven-missions-actions">
-      <FamButton id={`${confirmId}-remove`} size="sm" onClick={() => setConfirming(true)}>
-        Remove
-      </FamButton>
-    </div>
+  // Keep this guard on the card. A watch can replace the action while a
+  // request is still outstanding, and other missions must remain usable.
+  const inFlight = useRef(false);
+  const [pending, setPending] = useState<MissionAction>();
+  async function run(action: MissionAction, operation: () => Promise<void>) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setPending(action);
+    try {
+      await operation();
+    } finally {
+      inFlight.current = false;
+      setPending(undefined);
+    }
+  }
+  const checkAction = (
+    <FamButton
+      size="sm"
+      busy={pending === 'check'}
+      aria-disabled={pending ? true : undefined}
+      onClick={() => void run('check', onCheck)}
+    >
+      Check again
+    </FamButton>
+  );
+  const removeAction = (
+    <MissionConfirmation
+      key="remove"
+      action="remove"
+      name={name}
+      pending={pending}
+      onConfirm={() => void run('remove', onRemove)}
+    />
   );
   if (!view) {
     const [pill, tone] = watchStopped
@@ -1216,7 +1302,7 @@ function MissionCard({
                 ? 'Chat kept this mission, but its original owner could not be verified after restart.'
                 : 'Restore the original Coven setup to view this mission.';
     return (
-      <li className="coven-mission fr-card" data-kind={answer.kind}>
+      <li tabIndex={-1} className="coven-mission fr-card" data-kind={answer.kind}>
         <div className="coven-mission-head">
           <StatusPill tone={tone}>{pill}</StatusPill>
         </div>
@@ -1234,11 +1320,9 @@ function MissionCard({
         ) : (
           <div className="coven-missions-actions">
             {watching(answer) || answer.kind === 'mismatch' ? (
-              <FamButton size="sm" onClick={onCheck}>
-                Check again
-              </FamButton>
+              checkAction
             ) : (
-              <FamButton size="sm" onClick={onDismiss}>
+              <FamButton size="sm" disabled={!!pending} onClick={onDismiss}>
                 Dismiss
               </FamButton>
             )}
@@ -1259,37 +1343,6 @@ function MissionCard({
     !stopUnconfirmed && ['queued', 'running', 'needs_approval'].includes(view.state);
   const usage = usageText(view);
   const held = !view.terminal && view.state === 'reconciling';
-  const cancelAction = confirming ? (
-    // biome-ignore lint/a11y/useSemanticElements: a fieldset draws its legend into the rule above it.
-    <div className="coven-mission-confirm" role="group" aria-labelledby={confirmId}>
-      <strong id={confirmId}>Cancel this mission?</strong>
-      <p>
-        If it has started, Coven may not be able to confirm that it stopped. {name} then can’t take
-        another mission in this project until Coven settles this one.
-      </p>
-      <div className="coven-missions-actions">
-        <FamButton id={`${confirmId}-keep`} size="sm" onClick={() => setConfirming(false)}>
-          Keep it
-        </FamButton>
-        <FamButton
-          size="sm"
-          variant="danger"
-          onClick={() => {
-            setConfirming(false);
-            onCancel();
-          }}
-        >
-          Cancel mission
-        </FamButton>
-      </div>
-    </div>
-  ) : (
-    <div className="coven-missions-actions">
-      <FamButton id={`${confirmId}-remove`} size="sm" onClick={() => setConfirming(true)}>
-        Cancel mission
-      </FamButton>
-    </div>
-  );
   const technical = (
     <TechnicalDetails
       detail={[
@@ -1354,7 +1407,7 @@ function MissionCard({
     </div>
   );
   return (
-    <li className="coven-mission fr-card" data-state={view.state}>
+    <li tabIndex={-1} className="coven-mission fr-card" data-state={view.state}>
       <div className="coven-mission-head">
         <span className="coven-mission-title" title={view.statement}>
           {view.statement}
@@ -1413,13 +1466,15 @@ function MissionCard({
         </>
       )}
       {stale || stopUnconfirmed || held ? (
-        <div className="coven-missions-actions">
-          <FamButton size="sm" onClick={onCheck}>
-            Check again
-          </FamButton>
-        </div>
+        <div className="coven-missions-actions">{checkAction}</div>
       ) : cancellable ? (
-        cancelAction
+        <MissionConfirmation
+          key="cancel"
+          action="cancel"
+          name={name}
+          pending={pending}
+          onConfirm={() => void run('cancel', onCancel)}
+        />
       ) : view.terminal ? (
         removeAction
       ) : null}
