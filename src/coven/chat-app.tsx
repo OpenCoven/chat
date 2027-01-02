@@ -259,6 +259,8 @@ export function ChatApp({
   const [changingLifecycle, setChangingLifecycle] = useState(false);
   const lifecyclePending = useRef<symbol | null>(null);
   const lifecycleRevision = useRef(0);
+  const desktopRevision = useRef(0);
+  const lastDesktopTurn = useRef(new Map<string, number>());
   const [attachments, setAttachments] = useState<Record<string, ChatAttachment[]>>({});
   const attachmentRef = useRef(attachments);
   // File reads can outlive navigation. The synchronous guard and the
@@ -467,17 +469,19 @@ export function ChatApp({
     let dispose: (() => void) | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let syncing = false;
-    let pending: CompanionRunEvent | undefined;
+    let pending: { value: CompanionRunEvent; desktop: number } | undefined;
     async function syncHistory() {
       if (!alive || syncing || !pending) return;
       syncing = true;
-      const value = pending;
+      const sync = pending;
+      const { value, desktop } = sync;
       pending = undefined;
       const life = lifetime.current;
       const revision = lifecycleRevision.current;
       let request = 0;
       let selected = '';
       let requestedHead = '';
+      const newerTurn = (id = '') => (lastDesktopTurn.current.get(id) ?? 0) > desktop;
       function ownsSync() {
         return (
           alive &&
@@ -485,15 +489,27 @@ export function ChatApp({
           lifecycleRevision.current === revision &&
           (!request ||
             (readId.current === request &&
+              !newerTurn(selected) &&
               navigationRef.current.familiarId === selected &&
               navigationRef.current.sessionId === requestedHead))
         );
       }
       try {
-        const next = await runtime.listSessions();
+        const listed = await runtime.listSessions();
         if (!ownsSync()) return;
+        // A terminal event can arrive without a running event to lock Send.
+        // Keep each later desktop turn's head, including a newly started chat,
+        // without losing a phone reply for another familiar.
+        const next =
+          desktop === desktopRevision.current
+            ? listed
+            : [
+                ...listed.filter((head) => !newerTurn(head.familiarId)),
+                ...sessionsRef.current.filter((head) => newerTurn(head.familiarId)),
+              ];
         publishListing(next);
         const current = navigationRef.current;
+        if (newerTurn(current.familiarId)) return;
         const head = next.find((item) => item.familiarId === current.familiarId);
         if ((head?.id ?? '') !== current.sessionId) {
           setRetryable(draftKey(current), false);
@@ -520,7 +536,9 @@ export function ChatApp({
         setPartial(Boolean(result.hasMore));
         setError(clearHistoryError);
       } catch (failure) {
-        if (!ownsSync()) return;
+        // A list failure has no read ID. It cannot replace the desktop
+        // turn's newer notice even when that turn kept the same session.
+        if (!ownsSync() || (!request && newerTurn(navigationRef.current.familiarId))) return;
         // Only a read that took ownership of this chat can be retried by Reload chat.
         if (!request) setError(errorText(failure));
         else {
@@ -542,7 +560,7 @@ export function ChatApp({
         }
         // A successful lifecycle change made the pending list obsolete. Ask again
         // for any other familiar's new reply, coalescing it with newer phone activity.
-        if (!request && lifecycleRevision.current !== revision) pending ??= value;
+        if (!request && lifecycleRevision.current !== revision) pending ??= sync;
         syncing = false;
         if (alive && pending)
           timer = setTimeout(() => {
@@ -592,7 +610,7 @@ export function ChatApp({
       }
       // Phone events are already captured in shared history. Re-read that source
       // instead of appending deltas, which duplicates turns on mount/completion.
-      pending = value;
+      pending = { value, desktop: desktopRevision.current };
       if (!syncing && timer === undefined) {
         timer = setTimeout(
           () => {
@@ -1071,6 +1089,7 @@ export function ChatApp({
       cancelRequested: false,
       settled: false,
     };
+    lastDesktopTurn.current.set(current.familiarId, ++desktopRevision.current);
     activeRun.current = run;
     setRetryable(key, false);
     const draftVersion = draftVersions.current[key] ?? 0;
@@ -1291,6 +1310,10 @@ export function ChatApp({
       if (lifetime.current === life) {
         clearStopFailure(run.id);
         setReconciling(true);
+        // A terminal-only notification may also arrive between Send and its
+        // result. Protect this result while letting an observed phone run finish.
+        if (!phoneRunRef.current)
+          lastDesktopTurn.current.set(current.familiarId, ++desktopRevision.current);
         if (!completed && outcome !== 'unfinished' && !turn.keepsDraft && !providerInterrupted) {
           const latest = navigationRef.current;
           const untouched = (draftVersions.current[key] ?? 0) === draftVersion;
