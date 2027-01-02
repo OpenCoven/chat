@@ -36,21 +36,52 @@ export function tauriDevArgs(port, extra = []) {
 
 // Resolves to true when 127.0.0.1:<port> can be bound right now.
 export function portIsFree(port, host = '127.0.0.1') {
-  return new Promise((resolvePromise) => {
+  return new Promise((resolvePromise, reject) => {
     const server = createServer();
-    server.once('error', () => resolvePromise(false));
+    server.once('error', (error) => {
+      if (error.code === 'EADDRINUSE') resolvePromise(false);
+      else reject(error);
+    });
     server.listen({ port, host, exclusive: true }, () => {
       server.close(() => resolvePromise(true));
     });
   });
 }
 
-export function portInUseMessage(port) {
-  const next = port === DEFAULT_DEV_PORT ? DEFAULT_DEV_PORT + 7 : port + 1;
+function nextPort(port) {
+  // Skip the separate preview port, WebKit's restricted 4190 and the end of the TCP range.
+  return port === DEFAULT_DEV_PORT || port === 65535 || port + 1 === 4190 ? 4180 : port + 1;
+}
+
+// Probe only for advice. Never move the actual server without an explicit override.
+export async function suggestDevPort(port) {
+  let candidate = nextPort(port);
+  for (let attempt = 0; attempt < 8 && candidate !== port; attempt++) {
+    try {
+      if (await portIsFree(candidate)) return candidate;
+    } catch {
+      // Keep the original collision diagnostic if a further probe fails.
+      return null;
+    }
+    candidate = nextPort(candidate);
+  }
+  return null;
+}
+
+export function portInUseMessage(port, platform = process.platform, next = nextPort(port)) {
+  const windows = platform === 'win32';
+  const inspect = windows
+    ? `Get-NetTCPConnection -LocalPort ${port} -State Listen | Select-Object OwningProcess`
+    : `lsof -nP -iTCP:${port} -sTCP:LISTEN`;
+  const retry = windows
+    ? `cmd.exe /d /c "set ${DEV_PORT_ENV}=${next}&& corepack pnpm app:dev"`
+    : `${DEV_PORT_ENV}=${next} corepack pnpm app:dev`;
   return [
     `Port ${port} on 127.0.0.1 is already in use, so the dev server cannot start.`,
-    'Another `pnpm dev` or `pnpm app:dev` (perhaps in another worktree) or an unrelated local server holds it;',
-    `\`lsof -nP -iTCP:${port} -sTCP:LISTEN\` shows which. To use another port for this run:`,
-    `  ${DEV_PORT_ENV}=${next} corepack pnpm app:dev`,
+    `Check which process holds it in ${windows ? 'PowerShell' : 'a terminal'}:`,
+    `  ${inspect}`,
+    ...(next === null
+      ? [`Choose a free port with ${DEV_PORT_ENV} and try again.`]
+      : ['To use another port for this run:', `  ${retry}`]),
   ].join('\n');
 }
