@@ -64,6 +64,8 @@ The desktop window opens at `/` with the familiar list, the transcript, the comp
 familiar inspector. Old `?demo=` links no longer select different applications, and
 `VITE_DEFAULT_DEMO` and `app:build:demo` have been removed.
 
+If Recall, Missions or Handoffs can’t load, choose **Try again** in the inspector. You can keep writing while it loads. Your draft and attachments stay in place, and a reply in progress keeps running. If Chat runs out of attempts, copy any unsent drafts you want to keep and let replies finish before reopening Chat. You’ll need to select attachments again after reopening.
+
 The app frame stays inside the window and doesn't scroll as a whole. Conversation history, the
 rails, and long drafts scroll inside their own regions, so a long reply or a short window doesn't
 push the composer off the page. The conversation region can take keyboard focus, so you can scroll

@@ -1,56 +1,108 @@
-import { type ComponentType, useEffect, useState } from 'react';
+import { type ComponentType, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { FamButton } from '../design/familiars-ui';
 import { InspectorNotice } from '../design/inspector';
 
-/**
- * A panel whose code loads after the chat has started. React holds a `lazy`
- * panel's empty fallback on screen for 300 ms even when the code is already
- * there; this draws the panel at once when it is, and as soon as it arrives when not.
- */
-export function latePanel<Props extends object>(load: () => Promise<ComponentType<Props>>) {
+// One initial import (possibly in the background) and at most three new
+// module identities per panel for the lifetime of this window.
+const ATTEMPTS = 4;
+
+export function latePanel<Props extends object>(
+  load: (attempt: number) => Promise<ComponentType<Props>>,
+) {
   let loaded: ComponentType<Props> | undefined;
   let pending: Promise<ComponentType<Props>> | undefined;
-  const preload = async () => {
+  let failures = 0;
+  const request = async () => {
     if (loaded) return loaded;
     if (pending) return pending;
-    pending = load();
+    if (failures >= ATTEMPTS) throw new Error('Panel attempts exhausted');
     try {
+      // A truncated or stale asset can still be valid JavaScript. Validate
+      // the named function before any subscriber hands it to React.
+      pending = load(failures).then((panel) => {
+        if (typeof panel !== 'function') throw new Error('Missing panel export');
+        return panel;
+      });
       loaded = await pending;
       return loaded;
+    } catch (error) {
+      failures++;
+      throw error;
     } finally {
       pending = undefined;
     }
   };
-  function LatePanel(props: Props) {
-    const [Panel, setPanel] = useState(() => loaded);
+
+  function LatePanel(props: Props & { panelOpen?: boolean }) {
+    const [Panel, setPanel] = useState(() => (props.panelOpen === false ? undefined : loaded));
+    // Closing the inspector leaves its subtree inert. Preserve an established
+    // panel's state, but withdraw a pending mount and its announcements.
+    if (Panel) return <Panel {...props} />;
+    if (props.panelOpen === false) return null;
+    return <Loading onReady={setPanel} />;
+  }
+
+  function Loading({ onReady }: { onReady: (update: () => ComponentType<Props>) => void }) {
+    const [failed, setFailed] = useState(failures >= ATTEMPTS);
     const [slow, setSlow] = useState(false);
-    const [failed, setFailed] = useState(false);
+    const retry = useRef<HTMLButtonElement>(null);
+    const region = useRef<HTMLElement | null>(null);
     useEffect(() => {
-      if (Panel || failed) return;
+      if (failed) return;
       let open = true;
       const timer = window.setTimeout(() => setSlow(true), 300);
-      preload().then(
-        (panel) => open && setPanel(() => panel),
+      request().then(
+        (panel) => open && onReady(() => panel),
         () => open && setFailed(true),
       );
       return () => {
         open = false;
         window.clearTimeout(timer);
       };
-    }, [Panel, failed]);
-    if (failed) {
-      return (
-        // The browser remembers a failed import and won't fetch it again in this
-        // window, so there is no "Try again" here.
-        <div className="fr-stack">
-          <InspectorNotice alert tone="danger" title="This panel couldn’t load">
-            You can keep writing in this chat. To open this panel, copy your draft, then quit Chat
-            and open it again.
-          </InspectorNotice>
-        </div>
-      );
-    }
-    if (Panel) return <Panel {...props} />;
-    return slow ? <output className="coven-panel-note">Loading panel…</output> : null;
+    }, [failed, onReady]);
+
+    useLayoutEffect(() => {
+      if (failed && region.current === document.activeElement) retry.current?.focus();
+    }, [failed]);
+
+    if (!failed) return slow ? <output className="coven-panel-note">Loading panel…</output> : null;
+    const exhausted = failures >= ATTEMPTS;
+    return (
+      <div className="fr-stack">
+        <InspectorNotice
+          alert
+          tone="danger"
+          title="This panel couldn’t load"
+          action={
+            exhausted ? undefined : (
+              <FamButton
+                size="sm"
+                ref={retry}
+                onClick={(event) => {
+                  // Keep keyboard focus in the named panel while the button is gone.
+                  if (document.activeElement === event.currentTarget) {
+                    region.current =
+                      event.currentTarget.closest<HTMLElement>('.fr-inspector-panel');
+                    region.current?.focus();
+                  }
+                  setSlow(false);
+                  setFailed(false);
+                }}
+              >
+                Try again
+              </FamButton>
+            )
+          }
+        >
+          {exhausted
+            ? 'You can keep chatting. Copy unsent drafts and let replies finish before reopening Chat. Select your files again after reopening. If this continues, check for an update.'
+            : 'You can keep writing here. Trying again won’t send your draft or interrupt a reply.'}
+        </InspectorNotice>
+      </div>
+    );
   }
-  return Object.assign(LatePanel, { preload });
+  // A late background timer must never spend a retry behind an error notice.
+  return Object.assign(LatePanel, {
+    preload: () => (failures && !pending ? Promise.resolve(loaded) : request()),
+  });
 }
