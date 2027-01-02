@@ -25,6 +25,7 @@ import './mission-panel.css';
  * state shown is Coven's; nothing is inferred or simulated here.
  */
 
+const DEFAULT_TIME_LIMIT = 10;
 const TIME_LIMITS = [5, 10, 15, 30, 60] as const;
 const STATEMENT_LIMIT = 200;
 const PROMPT_LIMIT = 32 * 1024;
@@ -325,7 +326,7 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
   const projects = familiar.projectAccess ?? [];
   const [project, setProject] = useState(projects[0]?.path ?? '');
   const [scopes, setScopes] = useState<MissionScope[]>([]);
-  const [timeLimit, setTimeLimit] = useState<number>(10);
+  const [timeLimit, setTimeLimit] = useState<number>(DEFAULT_TIME_LIMIT);
   const [reviewing, setReviewing] = useState(false);
   const reviewPanel = useRef<HTMLElement>(null);
   const titleInput = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
@@ -352,7 +353,9 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
     }
   }, [composing]);
   const [sending, setSending] = useState(false);
-  const [notice, setNotice] = useState('');
+  // Only a definitive refusal or failed send belongs to the discarded draft.
+  // Keep warnings about other cards and uncertain outcomes visible.
+  const [notice, setNotice] = useState<string | { draft: string }>('');
   const [attempt, setAttempt] = useState(0);
   // The attempt each load last finished for; behind `attempt` means in flight.
   const [preparedFor, setPreparedFor] = useState(-1);
@@ -610,12 +613,14 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
           break;
         }
         case 'refused':
-          setNotice(refusalText(answer, name));
+          setNotice({ draft: refusalText(answer, name) });
           setReviewing(false);
           if (REVIEW_AGAIN.includes(answer.code)) setAttempt((value) => value + 1);
           break;
         case 'not-sent':
-          setNotice(`The mission wasn’t sent, so nothing changed. ${answer.message}`.trim());
+          setNotice({
+            draft: `The mission wasn’t sent, so nothing changed. ${answer.message}`.trim(),
+          });
           break;
         default:
           setNotice('Coven answered about a different mission, so Chat ignored the answer.');
@@ -949,8 +954,15 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
                   setStatement('');
                   setPrompt('');
                   setScopes([]);
+                  setProject(projects[0]?.path ?? '');
+                  setTimeLimit(DEFAULT_TIME_LIMIT);
+                  setNotice((current) => (typeof current === 'string' ? current : ''));
                   setComposing(false);
-                  requestAnimationFrame(() => document.getElementById(`${id}-new`)?.focus());
+                  requestAnimationFrame(() => {
+                    if (document.activeElement === document.body) {
+                      document.getElementById(`${id}-new`)?.focus();
+                    }
+                  });
                 }}
               >
                 Cancel
@@ -963,7 +975,12 @@ export function MissionPanel({ familiar, name, missions = defaultMissions }: Pro
         </form>
       ) : null}
       {notice ? (
-        <InspectorNotice className="coven-missions-notice" tone="warning" alert title={notice} />
+        <InspectorNotice
+          className="coven-missions-notice"
+          tone="warning"
+          alert
+          title={typeof notice === 'string' ? notice : notice.draft}
+        />
       ) : null}
       {tracked.length ? (
         <ul className="coven-missions-list" aria-label="Missions">

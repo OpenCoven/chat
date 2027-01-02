@@ -232,6 +232,25 @@ test('missions: update Coven, save a key, choose files, review, re-review after 
     });
   });
 
+  await test.step('Cancel discards project and time limit without sending', async () => {
+    const add = inspector.getByRole('button', { name: 'New mission' });
+    const folder = inspector.getByLabel('Project folder');
+    const limit = inspector.getByRole('combobox', { name: 'Time limit' });
+    const cancel = inspector.getByRole('button', { name: 'Cancel', exact: true });
+    await add.click();
+    await folder.fill('/fixture/discarded');
+    await limit.selectOption('60');
+    await cancel.click();
+    await expect(add).toBeFocused();
+    await add.click();
+    await expect(folder).toHaveValue('/fixture/familiars/0/workspace');
+    await expect(limit).toHaveValue('10');
+    await cancel.click();
+    expect(
+      (await requests()).filter((request) => request.command === 'mission_submit'),
+    ).toHaveLength(2);
+  });
+
   await test.step('Remove forgets the finished mission', async () => {
     await inspector.getByRole('button', { name: 'Remove' }).click();
     await inspector.getByRole('button', { name: 'Remove mission' }).click();

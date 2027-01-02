@@ -1007,6 +1007,73 @@ describe('Missions tab errors', () => {
     expect(await screen.findByLabelText('Title')).toHaveValue('');
   });
 
+  it('keeps project and timeout through Edit but discards them on Cancel', async () => {
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+    });
+    const { rerender } = render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New mission' }));
+    const project = () => screen.getByLabelText('Project folder');
+    const limit = () => screen.getByRole('combobox', { name: 'Time limit' });
+    fireEvent.change(project(), { target: { value: '/work/temporary' } });
+    fireEvent.change(limit(), { target: { value: '60' } });
+    await compose();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(project()).toHaveValue('/work/temporary');
+    expect(limit()).toHaveValue('60');
+    expect(screen.getByRole('button', { name: 'Remove README.md' })).toBeVisible();
+
+    const updated = {
+      ...familiar,
+      projectAccess: [{ name: 'Docs', path: '/work/docs', access: 'read' as const }],
+    };
+    rerender(<MissionPanel familiar={updated} name="Sage" missions={api} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New mission' }));
+    expect(project()).toHaveValue('/work/docs');
+    expect(limit()).toHaveValue('10');
+    expect(screen.getByLabelText('What should Sage look into?')).toHaveValue('');
+    expect(screen.queryByRole('button', { name: 'Remove README.md' })).toBeNull();
+    expect(api.submit).not.toHaveBeenCalled();
+  });
+
+  it('does not pull focus back from another control after the draft closes', async () => {
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New mission' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const details = screen.getByRole('button', { name: 'Mission details' });
+    details.focus();
+    await act(async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    expect(details).toHaveFocus();
+  });
+
+  it('clears the refusal for a discarded draft without hiding an unrelated mission warning', async () => {
+    const api = client({
+      list: vi.fn().mockResolvedValue([{ missionId: ID, phase: 'terminal' }]),
+      submit: vi
+        .fn()
+        .mockResolvedValue({ kind: 'refused', code: 'VALIDATION_FAILED', message: 'Invalid path' }),
+      remove: vi.fn().mockRejectedValue(new Error('Unable to remove the earlier mission')),
+    });
+    render(<MissionPanel familiar={familiar} name="Sage" missions={api} />);
+    await screen.findByRole('button', { name: 'New mission' });
+    await compose();
+    fireEvent.click(screen.getByRole('button', { name: 'Send mission' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid path');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'New mission' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove mission' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to remove');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Unable to remove');
+  });
+
   it('says what is still missing before Review, and counts the title near its limit', async () => {
     render(<MissionPanel familiar={familiar} name="Sage" missions={client()} />);
     const title = await screen.findByLabelText('Title');
