@@ -72,8 +72,31 @@ export function RuntimeDetails({ label, hint }: Readonly<{ label?: string; hint?
   const [busy, setBusy] = useState(false);
   const { row, warning } = useWarningReveal(busy);
   const [failed, setFailed] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const result = useRef<HTMLDivElement>(null);
+  const start = useRef<{ focus: Element | null; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const panel = button.current?.closest('.coven-settings-scroll');
+    if (!panel) return;
+    if (busy) {
+      start.current = { focus: document.activeElement, top: panel.scrollTop };
+      return;
+    }
+    // Reveal daemon advice below the selected version only if the reader stayed here.
+    const origin = start.current;
+    start.current = null;
+    if (
+      details?.support.daemonCheck === 'blocked' &&
+      origin?.focus === document.activeElement &&
+      origin.top === panel.scrollTop
+    ) {
+      result.current?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [busy, details]);
   if (!canUseTauriCommands()) return null;
   async function check() {
+    // Leave the button focusable for retry while rejecting repeated activations.
+    if (busy) return;
     setBusy(true);
     setFailed(false);
     setDetails(null);
@@ -97,7 +120,13 @@ export function RuntimeDetails({ label, hint }: Readonly<{ label?: string; hint?
           {hint ? <p className="coven-settings-row-hint">{hint}</p> : null}
         </div>
       ) : null}
-      <FamButton busy={busy} disabled={busy} onClick={() => void check()}>
+      <FamButton
+        ref={button}
+        busy={busy}
+        aria-disabled={busy || undefined}
+        aria-busy={busy || undefined}
+        onClick={() => void check()}
+      >
         {busy ? 'Checking Coven…' : 'Check Coven version'}
       </FamButton>
       {failed ? (
@@ -108,7 +137,7 @@ export function RuntimeDetails({ label, hint }: Readonly<{ label?: string; hint?
         </div>
       ) : null}
       {info ? (
-        <div className="coven-runtime-found">
+        <div className="coven-runtime-found" ref={result}>
           <p>
             {info.state === 'qualified'
               ? `Chat selected ${info.cli} (${info.source}).`
