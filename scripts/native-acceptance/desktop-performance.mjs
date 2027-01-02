@@ -2,16 +2,16 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { loadavg } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { App, Native, until, walk } from './driver.mjs';
 import { startModelFixture } from './fixture.mjs';
-import { instrument } from './launch-trace.mjs';
 import { diagnosticBuildConfig, nativeStages } from './native-stages.mjs';
 import { fixtureStages } from './observer-stages.mjs';
 import { pairedProfiles } from './paired-profiles.mjs';
+import { checkAccessibility, prepareRuntime } from './performance-preflight.mjs';
 import { watchProfile } from './profile-interrupt.mjs';
 import { Lane, runPending } from './rows.mjs';
 import { verifySuccessor } from './successor.mjs';
@@ -39,25 +39,14 @@ const run = (command, args, options) =>
   execFileSync(command, args, { stdio: 'inherit', ...options });
 
 async function measure(home, port, binary, results, save, stages) {
-  const coven = join(home, '.local/bin/coven');
-  const selected = join(home, '.coven/engine/0.9.4/coven-code');
-  instrument(cli, coven, 'cli');
-  instrument(engine, selected, 'engine');
-  writeFileSync(join(home, '.coven/engine/current'), '0.9.4\n');
+  const { coven, environment } = prepareRuntime(home, cli, engine);
   const env = {
-    HOME: home,
-    COVEN_HOME: join(home, '.coven'),
-    COVEN_CODE_HOME: join(home, '.coven-code'),
-    CFFIXED_USER_HOME: home,
-    PATH: `${dirname(coven)}:/usr/bin:/bin`,
-    COVEN_CODE_DISABLE_MODELS_FETCH: '1',
+    ...environment,
     ANTHROPIC_API_KEY: 'sk-ant-test-fixture',
     ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`,
   };
   const call = (...args) =>
     execFileSync(coven, args, { cwd: home, env, timeout: 30000, encoding: 'utf8' }).trim();
-  assert.match(call('--version'), /coven v0\.5\.3\b.*coven-code 0\.9\.4\b/);
-  assert.equal(call('engine', 'which'), selected);
   call('familiars', 'create', '--json', '--', 'Finch');
   const familiar = idOf(JSON.parse(call('familiars', '--json')), 'Finch');
   assert(familiar, 'Missing fixture familiar');
@@ -256,6 +245,8 @@ async function measure(home, port, binary, results, save, stages) {
 
 try {
   run('swiftc', ['-O', '-o', driver, 'scripts/native-acceptance/mac/NativeDriver.swift']);
+  checkAccessibility(driver);
+  prepareRuntime(mkdtempSync(join(out, 'probe-')), cli, engine, { probeEngine: true });
   async function sample(executable, rows, save) {
     const stages = fixtureStages();
     const fixture = await startModelFixture({ onMessage: stages.request });
