@@ -526,14 +526,19 @@ export function ChatApp({
         if (result.session.cliArchived) setSessions(markCliArchive(result.session.id));
         setEvents(result.events);
         // Listing already retires output for a replaced head. A refresh
-        // triggered elsewhere does not settle this chat's failed send.
-        if (value.familiarId === current.familiarId) {
-          setRunOutputs((previous) => {
-            const next = { ...previous };
-            delete next[draftKey(current)];
-            return next;
-          });
-        }
+        // triggered elsewhere does not settle this chat's failed send, but the
+        // saved history replaces its live reply. Keep only what went wrong.
+        setRunOutputs((previous) => {
+          const { [draftKey(current)]: output, ...next } = previous;
+          if (output?.error && value.familiarId !== current.familiarId)
+            next[draftKey(current)] = {
+              sessionId: output.sessionId,
+              error: output.error,
+              retryable: Boolean(output.retryable),
+              events: [],
+            };
+          return next;
+        });
         setPartial(Boolean(result.hasMore));
         setError(clearHistoryError);
       } catch (failure) {

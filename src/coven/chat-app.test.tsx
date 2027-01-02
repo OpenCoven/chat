@@ -2964,6 +2964,41 @@ describe('phone run synchronization', () => {
     });
   });
 
+  it('shows a stopped background reply once when another phone run reads its saved chat', async () => {
+    const api = runtime();
+    const finish = await readyForSync(api, 'f');
+    const send = deferred<CovenRunResult>();
+    const saved = { ...second, id: 'two-next' };
+    const partial: CovenRunEvent[] = [
+      { type: 'system', subtype: 'init', session_id: saved.id },
+      { type: 'text_delta', session_id: saved.id, text: 'Partial background reply' },
+    ];
+    vi.mocked(api.send).mockImplementationOnce((_input, onEvent) => {
+      for (const event of partial) onEvent?.(event);
+      return send.promise;
+    });
+    await act(async () => click('Other familiar'));
+    draft('background request');
+    click('Send');
+    await screen.findByText('Partial background reply');
+    await act(async () => click('First familiar'));
+    vi.mocked(api.listSessions).mockResolvedValue([first, saved]);
+    await act(async () => send.reject(new Error('Background run interrupted')));
+    await waitFor(() => expect(screen.getByTestId('run-familiar')).toHaveTextContent('idle'));
+
+    // The phone's refresh takes over the selection's own read of the same chat.
+    vi.mocked(api.readSession).mockClear().mockResolvedValue({ session: saved, events: partial });
+    vi.mocked(api.readSession).mockReturnValueOnce(deferred<CovenSessionRead>().promise);
+    click('Other familiar');
+    await finish();
+    await waitFor(() => expect(api.readSession).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    expect(screen.getAllByText('Partial background reply')).toHaveLength(1);
+    expect(screen.getByRole('alert')).toHaveTextContent('Background run interrupted');
+    expect(screen.getByRole('textbox')).toHaveValue('background request');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+  });
+
   it('marks exhausted phone work unfinished without announcing a reply or provider failure', async () => {
     localStorage.clear();
     const api = runtime();
