@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -110,5 +111,88 @@ describe('the candidate driver', () => {
     expect(lane('lane-windows.ps1')).toContain(
       "$driver = if ($env:LANE_DRIVER) { $env:LANE_DRIVER } else { 'run.mjs' }",
     );
+  });
+});
+
+const buildPath = '../scripts/native-acceptance/candidate-build.mjs';
+const { installBuild } = await import(buildPath);
+describe('Coven candidate artifacts', () => {
+  const commit = 'a'.repeat(40);
+  const version = '0.5.6';
+  const digest = createHash('sha256').update('candidate').digest('hex');
+
+  function artifact(exe = 'coven') {
+    const directory = mkdtempSync(join(tmpdir(), 'candidate-build-'));
+    roots.push(directory);
+    const bin = join(directory, 'bin');
+    mkdirSync(bin);
+    const put = (name: string, body: string) => writeFileSync(join(directory, name), body);
+    put('build.txt', `commit ${commit}\r\nrustc\r\n`);
+    put('version.txt', `coven v${version} (engine not installed, pinned 0.9.4)\r\n`);
+    put('SHA256SUMS', `${digest}  ${exe}\r\n`);
+    put(exe, 'candidate');
+    return {
+      directory,
+      bin,
+      put,
+      install: () => installBuild(directory, bin, exe, commit, version),
+    };
+  }
+
+  it.each(['coven', 'coven.exe'])('checks the digest and installs exactly %s', (exe) => {
+    const { bin, install } = artifact(exe);
+    expect(install()).toBe(digest);
+    expect(readFileSync(join(bin, exe), 'utf8')).toBe('candidate');
+    expect(install).toThrow(/EEXIST/);
+  });
+
+  it.each([
+    ['build.txt', `commit ${commit}\ncommit other`],
+    ['build.txt', 'commit other'],
+    ['version.txt', 'coven v0.5.5'],
+    ['version.txt', `coven v${version}\nextra`],
+    ['SHA256SUMS', `${digest}  coven\n${digest} *coven`],
+    ['SHA256SUMS', `${digest}  coven\n${digest}  coven-afs-serve`],
+    ['SHA256SUMS', `${digest}  ../coven`],
+    ['coven', 'changed bytes'],
+  ])('refuses invalid %s before installing anything', (name, body) => {
+    const { bin, put, install } = artifact();
+    put(name, body);
+    expect(install).toThrow();
+    expect(existsSync(join(bin, 'coven'))).toBe(false);
+  });
+
+  it.skipIf(process.platform === 'win32')('rejects a stale fallback before executing it', () => {
+    const release = artifact();
+    const fallback = artifact();
+    const fail = '#!/bin/sh\nexit 1\n';
+    release.put('coven', fail);
+    release.put('SHA256SUMS', `${createHash('sha256').update(fail).digest('hex')}  coven`);
+    fallback.put('coven', '#!/bin/sh\n: > "$HOME/ran"\nexit 1\n');
+    const child = spawnSync(
+      process.execPath,
+      [
+        join(process.cwd(), 'scripts/native-acceptance/coven-candidate.mjs'),
+        '--app',
+        'x',
+        '--out',
+        'out',
+      ],
+      {
+        cwd: release.directory,
+        env: {
+          HOME: release.directory,
+          CANDIDATE_COVEN: release.directory,
+          CANDIDATE_COMPATIBLE: fallback.directory,
+          CANDIDATE_VERSION: version,
+          CANDIDATE_COMMIT: commit,
+        },
+        encoding: 'utf8',
+        timeout: 5000,
+      },
+    );
+    expect(child.status).toBe(1);
+    expect(child.stderr).toContain('does not match SHA256SUMS');
+    expect(existsSync(join(release.directory, 'ran'))).toBe(false);
   });
 });

@@ -6,7 +6,7 @@
 // own qualified copy, keep sending through a daemon upgrade, and open
 // a database the newer Coven has already changed.
 //
-//   CANDIDATE_COVEN=<folder with the coven executable> \
+//   CANDIDATE_COVEN=<workflow artifact with build.txt, version.txt and SHA256SUMS> \
 //   CANDIDATE_VERSION=<such as 0.5.4> CANDIDATE_COMMIT=<commit it was built from> \
 //   node scripts/native-acceptance/coven-candidate.mjs --app <installed binary> --out <dir>
 //     --lane <name> [--helper <macOS helper>] [--facts <json>]
@@ -16,16 +16,14 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import {
-  chmodSync,
   closeSync,
-  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   openSync,
-  readdirSync,
   readFileSync,
   renameSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer, request } from 'node:http';
@@ -34,6 +32,7 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { engineMeetsMinimum, isCoven, setupNames } from '../runtime-compatibility-versions.mjs';
+import { installBuild } from './candidate-build.mjs';
 import {
   App,
   Native,
@@ -100,15 +99,14 @@ const candidate = join(terminalBin, EXE);
 mkdirSync(terminalBin, { recursive: true });
 if (existsSync(candidate)) throw new Error(`${candidate} already exists; use a disposable runner`);
 function installCandidate(directory) {
-  for (const name of readdirSync(resolve(directory))) {
-    if (!/^coven(?:-afs-serve)?(?:\.exe)?$/.test(name)) continue;
-    copyFileSync(join(resolve(directory), name), join(terminalBin, name));
-    chmodSync(join(terminalBin, name), 0o755);
-  }
+  const digest = installBuild(directory, terminalBin, EXE, CANDIDATE_COMMIT, CANDIDATE_VERSION);
   const { status, error, stdout, stderr } = spawnSync(candidate, ['--version'], {
     encoding: 'utf8',
     timeout: 60_000,
   });
+  if (sha256(candidate) !== digest) throw new Error('Candidate changed while checking its version');
+  if (status === 0 && !isCoven(stdout, CANDIDATE_VERSION))
+    throw new Error('Installed candidate does not report the requested CLI version');
   return status === 0
     ? { ok: true, said: stdout.trim() }
     : { ok: false, said: (stderr || error?.message || `ended with ${status}`).trim() };
@@ -117,6 +115,7 @@ const started = installCandidate(CANDIDATE_COVEN);
 // The build Coven would release may not start on this system. That is a result in
 // itself; the other rows then use the same commit built for older systems.
 if (!started.ok && CANDIDATE_COMPATIBLE) {
+  unlinkSync(candidate);
   const compatible = installCandidate(CANDIDATE_COMPATIBLE);
   if (!compatible.ok) throw new Error(`Neither candidate build starts: ${compatible.said}`);
 }
