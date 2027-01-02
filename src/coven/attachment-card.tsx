@@ -375,6 +375,8 @@ function AttachmentPeek({
   );
 }
 
+const RIGHT_TO_LEFT = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
+
 const segments =
   typeof Intl.Segmenter === 'function'
     ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
@@ -383,8 +385,11 @@ const segments =
 function AttachmentName({ name }: { name: string }) {
   // Similar revisions often differ only just before the extension. Allow
   // the start to shrink first, keeping the original name in the DOM.
+  // Two boxes would draw a right-to-left name's halves in the wrong order.
   const characters =
-    name.length > 12 && segments ? Array.from(segments.segment(name), (part) => part.segment) : [];
+    name.length > 12 && segments && !RIGHT_TO_LEFT.test(name)
+      ? Array.from(segments.segment(name), (part) => part.segment)
+      : [];
   if (characters.length <= 12) return name;
   return (
     <>

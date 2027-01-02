@@ -72,3 +72,40 @@ test('shows the differing revision on both cards and preserves each full name', 
     }
   }
 });
+
+test('draws spaces and right-to-left names as they are written', async ({ page }) => {
+  await installRuntimeFixture(page);
+  await page.goto('/');
+  await expect(page.getByRole('textbox', { name: 'Message Local familiar' })).toBeEnabled();
+  const spaced = 'budget plan 2026.md';
+  const hebrew = 'אבגדהוזחטיכלמנ.md';
+  await page
+    .getByLabel('Select text attachments')
+    .setInputFiles(
+      [spaced, hebrew].map((name) => ({ name, mimeType: 'text/plain', buffer: Buffer.from('x') })),
+    );
+  // Where one character of the full name is drawn.
+  const drawn = (name: string, index: number) =>
+    page
+      .getByRole('button', { name: `Preview ${name}` })
+      .locator('.coven-attachment-name')
+      .evaluate((node, at) => {
+        const texts = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        let start = at;
+        for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+          const length = text.textContent?.length ?? 0;
+          if (start < length) {
+            const range = document.createRange();
+            range.setStart(text, start);
+            range.setEnd(text, start + 1);
+            const { left, width } = range.getBoundingClientRect();
+            return { left, width };
+          }
+          start -= length;
+        }
+        throw new Error('No such character.');
+      }, index);
+  expect((await drawn(spaced, spaced.lastIndexOf(' '))).width).toBeGreaterThan(1);
+  // The first Hebrew letter is drawn to the right of the last one.
+  expect((await drawn(hebrew, 0)).left).toBeGreaterThan((await drawn(hebrew, 13)).left);
+});

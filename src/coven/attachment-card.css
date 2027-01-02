@@ -51,6 +51,11 @@
   display: flex;
 }
 
+/* Keep a space that falls where the name is split. */
+.coven-attachment-name > span {
+  white-space: pre;
+}
+
 .coven-attachment-prefix {
   min-width: 0;
   overflow: hidden;
