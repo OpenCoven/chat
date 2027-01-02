@@ -1634,8 +1634,7 @@ export function ChatApp({
       }
       navigateForRead(selected);
     } catch (failure) {
-      if (lifetime.current !== life || navigationRef.current.sessionId !== current.sessionId)
-        return;
+      if (lifetime.current !== life) return;
       const action = next === 'active' ? 'restore' : next === 'archived' ? 'archive' : 'delete';
       const text = failure instanceof Error ? failure.message : failure;
       const reason =

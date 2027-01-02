@@ -3298,6 +3298,19 @@ describe('phone run synchronization', () => {
     expect(screen.getByText('Refreshed history')).toBeVisible();
   });
 
+  it('reports an archive refusal after a phone reply moved the chat on', async () => {
+    const api = runtime();
+    const finish = await readyForSync(api, 'f');
+    const archive = deferred<void>();
+    vi.mocked(api.changeChatLifecycle).mockReturnValueOnce(archive.promise);
+    vi.mocked(api.listSessions).mockResolvedValueOnce([{ ...first, id: 'phone-next' }, second]);
+    click('Archive');
+    await finish();
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent('phone-next'));
+    await act(async () => archive.reject(new Error('Archive refused')));
+    expect(screen.getByRole('alert')).toHaveTextContent('Archive refused');
+  });
+
   it('keeps Reload chat off a phone listing failure', async () => {
     const api = runtime();
     const finish = await readyForSync(api);
