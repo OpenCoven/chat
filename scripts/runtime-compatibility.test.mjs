@@ -491,7 +491,7 @@ for (const scenario of ['truncated', 'transport', 'offline', 'timeout']) {
 
 for (const [label, change] of [
   ['missing version', (s) => s.replace('const COVEN_VERSION:', 'const OTHER:')],
-  ['second declaration', (s) => s + '\nconst  COVEN_VERSION : &str = "0.0.0";\n'],
+  ['second declaration', (s) => `${s}\nconst  COVEN_VERSION : &str = "0.0.0";\n`],
   [
     'shadowing compact arm',
     (s) =>
