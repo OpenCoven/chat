@@ -21,7 +21,7 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { lstatSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -66,6 +66,22 @@ export function classifyWorktree(facts, { idleDays = 3 } = {}) {
     return { verdict: 'keep', reasons: ['checkout path inspection unavailable'] };
   if (facts.missing) {
     if (facts.locked) return { verdict: 'keep', reasons: ['missing but locked'] };
+    if (facts.retained !== false) {
+      return {
+        verdict: 'keep',
+        reasons: [
+          facts.retained
+            ? 'missing but retained by coordination'
+            : 'coordination record unavailable',
+        ],
+      };
+    }
+    if (facts.inUse !== false) {
+      return {
+        verdict: 'keep',
+        reasons: [facts.inUse ? 'missing but still in use' : 'process inspection unavailable'],
+      };
+    }
     return { verdict: 'prunable', reasons: ['directory is gone; verify ownership before pruning'] };
   }
   if (facts.checkoutVerified === false) reasons.push('checkout identity unverified');
@@ -166,42 +182,72 @@ function pages(repo, path, valid) {
   }
 }
 
+function validTip(sha) {
+  return typeof sha === 'string' && /^[a-f0-9]{40}$/.test(sha);
+}
+
+function validName(name) {
+  return typeof name === 'string' && name.length > 0;
+}
+
+function validMergeTime(value) {
+  if (value === null) return true;
+  if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) return false;
+  // Date.parse also accepts dates like February 31 by carrying into March.
+  return new Date(value).toISOString().replace('.000Z', 'Z') === value;
+}
+
 function liveBranches(repo) {
   const pulls = pages(
     repo,
     'pulls?state=open&per_page=100',
-    (p) => p.head.ref && p.base.ref && Number.isInteger(p.number),
+    (p) => validName(p.head.ref) && validName(p.base.ref) && Number.isInteger(p.number),
   );
   const branches = pages(
     repo,
     'branches?per_page=100',
-    (b) => b.name && typeof b.protected === 'boolean',
+    (b) => validName(b.name) && typeof b.protected === 'boolean',
   );
-  return (branch) => ({
-    protected: branches ? branches.some((b) => b.name === branch && b.protected) : null,
-    dependents: pulls?.filter((p) => p.base.ref === branch).map((p) => p.number) ?? null,
-    open: pulls?.some((p) => p.head.ref === branch) ?? null,
-  });
+  return (branch, detachedHead) => {
+    if (!branch) {
+      // Detached checkouts have no branch protections or dependent bases.
+      // Only a complete tip list can exclude an open PR at this commit.
+      const active = pulls?.some((p) => p.head.sha === detachedHead);
+      const complete = pulls?.every((p) => validTip(p.head.sha));
+      return { protected: false, dependents: [], open: active || (complete ? false : null) };
+    }
+    return {
+      protected: branches ? branches.some((b) => b.name === branch && b.protected) : null,
+      dependents: pulls?.filter((p) => p.base.ref === branch).map((p) => p.number) ?? null,
+      open: pulls?.some((p) => p.head.ref === branch) ?? null,
+    };
+  };
 }
 
 function prStateFor(repo, branch, head, open) {
   if (!repo) return 'unknown';
-  if (!branch) return 'none';
   if (open === null) return 'unknown';
   if (open) return 'open';
+  if (!branch) return 'none';
 
   const filter = encodeURIComponent(`${repo.split('/')[0]}:${branch}`);
   const closed = pages(
     repo,
     `pulls?head=${filter}&state=closed&per_page=100`,
-    (p) => p.state === 'closed' && p.head.sha && p.base.ref,
+    (p) =>
+      p.state === 'closed' &&
+      validName(p.head.ref) &&
+      validTip(p.head.sha) &&
+      validName(p.base.ref) &&
+      validMergeTime(p.merged_at),
   );
   if (!closed) return 'unknown';
-  const exact = closed.find(
+  // The same tip can have both a closed attempt and a later merge.
+  const exact = closed.filter(
     (p) => p.head.ref === branch && p.head.sha === head && p.base.ref === 'main',
   );
-  if (!exact) return 'none';
-  return exact.merged_at ? 'merged' : 'closed';
+  if (!exact.length) return 'none';
+  return exact.some((p) => p.merged_at !== null) ? 'merged' : 'closed';
 }
 
 function inspectProcesses() {
@@ -244,9 +290,41 @@ function dirtyPaths(path) {
   return count === 0 && result.stderr ? null : count;
 }
 
-function inspectCheckout({ path, head, branch }, common, root, now) {
+function commitTimes(root, entries) {
+  // Git's object store is shared. Use the roster IDs verified by each
+  // checkout below, with bounded argument lists even on Windows.
+  const heads = [
+    ...new Set(
+      entries
+        .slice(1)
+        .map((entry) => entry.head)
+        .filter((head) => /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)),
+    ),
+  ];
+  const times = new Map();
+  const batchSize = 128;
+  for (let i = 0; i < heads.length; i += batchSize) {
+    const output = tryGit(root, [
+      'log',
+      '--no-walk=unsorted',
+      '--no-show-signature',
+      '--ignore-missing',
+      '--format=%H %cI',
+      ...heads.slice(i, i + batchSize),
+      '--',
+    ]);
+    // A failed batch or a missing object leaves the corresponding time unknown.
+    for (const line of output?.split('\n') ?? []) {
+      const [head, date] = line.split(' ');
+      times.set(head, Date.parse(date));
+    }
+  }
+  return times;
+}
+
+function inspectCheckout({ path, head, branch }, common, root, now, committed) {
   // A moved worktree can leave a stale registration pointing at another clone.
-  // Compare the complete response because checkout paths can contain newlines.
+  // Keep the variable admin path last; checkout paths can contain newlines.
   const identity = tryGit(path, [
     'rev-parse',
     '--path-format=absolute',
@@ -255,12 +333,13 @@ function inspectCheckout({ path, head, branch }, common, root, now) {
     'HEAD',
     '--symbolic-full-name',
     'HEAD',
+    '--absolute-git-dir',
   ]);
-  const expected = [common, path, head, branch ? `refs/heads/${branch}` : 'HEAD'].join('\n');
-  if (identity !== expected) return { checkoutVerified: false };
+  const expected = [common, path, head, branch ? `refs/heads/${branch}` : 'HEAD', ''].join('\n');
+  if (!identity?.startsWith(expected)) return { checkoutVerified: false };
+  const admin = identity.slice(expected.length);
+  if (join(dirname(admin)) !== join(common, 'worktrees')) return { checkoutVerified: false };
 
-  const admin = tryGit(path, ['rev-parse', '--path-format=absolute', '--git-dir']);
-  const committed = Date.parse(tryGit(path, ['log', '-1', '--format=%cI']) ?? '');
   let idleDays = null;
   try {
     if (admin && Number.isFinite(committed)) {
@@ -329,13 +408,17 @@ function audit({ root = process.cwd(), offline = false, idleDays = 3 } = {}) {
   const primaryPath = primaryCheckout(root, common, entries[0]?.path);
   if (primaryPath && entries[0]) entries[0].path = primaryPath;
   const remote = tryGit(root, ['remote', 'get-url', 'origin']) ?? '';
-  const repo = /github\.com[:/](.+?)(?:\.git)?$/.exec(remote)?.[1] ?? '';
+  const repo =
+    /^(?:https?:\/\/github\.com\/|(?:git@)?github\.com:|ssh:\/\/(?:git@)?github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(
+      remote,
+    )?.[1] ?? '';
   const coordinationText = tryGit(root, [
     'show',
     'refs/remotes/origin/main:docs/project-coordination.md',
   ]);
   const inUse = inspectProcesses();
   const live = liveBranches(offline ? '' : repo);
+  const times = commitTimes(root, entries);
   const now = Date.now();
   const rows = entries.map((worktree, index) => {
     const primary = index === 0;
@@ -359,8 +442,12 @@ function audit({ root = process.cwd(), offline = false, idleDays = 3 } = {}) {
     };
     if (!primary && !missing && !worktree.prunable) {
       const branch = worktree.branch;
-      const info = branch ? live(branch) : { protected: false, dependents: [], open: false };
-      Object.assign(facts, inspectCheckout(worktree, common, root, now), info);
+      const info = live(branch, worktree.head);
+      Object.assign(
+        facts,
+        inspectCheckout(worktree, common, root, now, times.get(worktree.head)),
+        info,
+      );
       facts.prState = prStateFor(offline ? '' : repo, branch, worktree.head, info.open);
     }
     return { ...worktree, facts, ...classifyWorktree(facts, { idleDays }) };
