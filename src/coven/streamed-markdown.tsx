@@ -90,7 +90,11 @@ export function createStreamedMarkdown(options: Omit<Options, 'children'>) {
     finished = [];
   };
 
-  return (text: string): ReactNode => {
+  return (reply: string): ReactNode => {
+    // Markdown ignores exactly one leading byte-order mark when counting
+    // positions. Keep every slice in that coordinate system, but give the
+    // parser the original reply so a second mark remains part of the text.
+    const text = reply.startsWith('\uFEFF') ? reply.slice(1) : reply;
     if (!text.startsWith(proof)) restart();
     const read = (base: number) => {
       const rest = base ? text.slice(base) : text;
@@ -98,7 +102,7 @@ export function createStreamedMarkdown(options: Omit<Options, 'children'>) {
       let definitions = false;
       const root = Markdown({
         ...options,
-        children: rest,
+        children: base ? rest : reply,
         remarkPlugins: [
           ...(options.remarkPlugins ?? []),
           () => (tree: Node) => {

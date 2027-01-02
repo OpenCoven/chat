@@ -213,6 +213,32 @@ describe('tableSource', () => {
 });
 
 describe('table controls in a message', () => {
+  it.each(['', 'Intro\n\n'])(
+    'copies the whole table after a byte-order mark and %j',
+    async (intro) => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      stubClipboard(writeText);
+      const table = 'Name|Value\n---|---\nA|1\uFEFF2';
+      const text = `\uFEFF${intro}${table}`;
+      const view = render(<FormattedMessage text={text} />);
+      expect(screen.getByRole('cell', { name: 'A' })).toBeInTheDocument();
+      const [copy] = copyButtons();
+      expect(copy).toBeEnabled();
+      await act(async () => {
+        fireEvent.click(copy as HTMLElement);
+      });
+      expect(writeText).toHaveBeenLastCalledWith(table);
+      view.rerender(<FormattedMessage text={`${text}\n\nAfter\n`} />);
+      view.rerender(<FormattedMessage text={`${text}\n\nAfter\nmore`} />);
+      fireEvent.click(expandButtons()[0] as HTMLElement);
+      await act(async () => {
+        fireEvent.click(within(expanded()).getByRole('button', { name: 'Copy table Markdown' }));
+      });
+      expect(writeText).toHaveBeenCalledTimes(2);
+      expect(writeText).toHaveBeenLastCalledWith(table);
+    },
+  );
+
   it('adds Copy table Markdown and Expand table to each table and keeps the table itself', () => {
     const { container } = render(
       <FormattedMessage text={`Intro\n\n${TABLE}\n\nMiddle\n\n| x |\n|---|\n| 1 |\n\nEnd`} />,
