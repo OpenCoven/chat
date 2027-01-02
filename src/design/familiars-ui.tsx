@@ -222,6 +222,10 @@ export function Disclosure({
   if (label.trim() === '') {
     throw new Error('Disclosure needs a non-empty visible label.');
   }
+  // A contextual name replaces the button's contents for assistive
+  // technology. Keep visible hints available without repeating the name.
+  const summaryId = ariaLabel && summary ? `${panelId}-summary` : undefined;
+  const statusId = ariaLabel && trailing ? `${panelId}-status` : undefined;
   const isOpen = open ?? inner;
   const toggle = () => {
     const next = !isOpen;
@@ -236,6 +240,7 @@ export function Disclosure({
         className={cx('fr-disclosure-trigger', triggerClassName)}
         aria-expanded={isOpen}
         aria-controls={panelId}
+        aria-describedby={[summaryId, statusId].filter(Boolean).join(' ') || undefined}
         aria-label={ariaLabel ? `${ariaLabel}: ${label}` : undefined}
         onClick={toggle}
       >
@@ -243,10 +248,16 @@ export function Disclosure({
         {summary ? (
           <>
             {' '}
-            <span className="fr-disclosure-summary">{summary}</span>
+            <span className="fr-disclosure-summary" id={summaryId}>
+              {summary}
+            </span>
           </>
         ) : null}
-        {trailing ? <span className="fr-disclosure-trailing">{trailing}</span> : null}
+        {trailing ? (
+          <span className="fr-disclosure-trailing" id={statusId}>
+            {trailing}
+          </span>
+        ) : null}
         <span className="fr-disclosure-chevron" aria-hidden="true">
           <Icon name="caret-right" size={14} />
         </span>
