@@ -439,3 +439,42 @@ test('recovery is explicit, repeatable and distinct from qualification', (t) => 
     rmSync(path, { recursive: true });
   }
 });
+
+function liveFixture(t, scenario) {
+  const root = checkout(t);
+  const path = join(root, 'src-tauri/src/setup.rs');
+  const source = readFileSync(path, 'utf8');
+  const stale = source.replace(
+    `ENGINE_VERSION: &str = "${policy.engine.chatMinimum}"`,
+    'ENGINE_VERSION: &str = "0.0.0"',
+  );
+  assert.notEqual(stale, source);
+  writeFileSync(path, stale);
+  const result = spawnSync(
+    process.execPath,
+    [
+      '--import',
+      new URL('./fixtures/runtime-distributions.mjs', import.meta.url).href,
+      'scripts/runtime-compatibility.mjs',
+      '--live',
+      '--write',
+    ],
+    {
+      cwd: root,
+      env: { ...process.env, DISTRIBUTION_FIXTURE: scenario },
+      encoding: 'utf8',
+      timeout: 10000,
+    },
+  );
+  return { result, source, stale, actual: readFileSync(path, 'utf8') };
+}
+
+for (const scenario of ['independent', 'draft', 'missing', 'moved', 'asset', 'npm', 'policy']) {
+  test(`live pin refresh checks distribution evidence: ${scenario}`, (t) => {
+    const { result, source, stale, actual } = liveFixture(t, scenario);
+    const success = scenario === 'independent';
+    assert.equal(result.status, success ? 0 : 1, result.stderr);
+    assert.equal(actual, success ? source : stale);
+    if (success) assert.match(result.stdout, /Live check/);
+  });
+}

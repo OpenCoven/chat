@@ -194,6 +194,64 @@ export function verifyDistribution(m, channel, version) {
   );
 }
 
+function api(...args) {
+  return execFileSync('gh', ['api', ...args], { encoding: 'utf8', timeout: 60000 });
+}
+
+const release = (repo, ref) => JSON.parse(api(`repos/OpenCoven/${repo}/releases/${ref}`));
+const commit = (version) => api(`repos/OpenCoven/coven/commits/v${version}`, '--jq', '.sha').trim();
+
+async function verifyChannels(m) {
+  const latest = release('coven', 'latest');
+  assert.equal(latest.draft, false, 'GitHub latest must be published');
+  assert.equal(latest.prerelease, false, 'GitHub latest must be stable');
+  assert.match(latest.tag_name, /^v/);
+  verifyDistribution(m, 'GitHub', latest.tag_name.slice(1));
+  const npm = await fetch('https://registry.npmjs.org/@opencoven%2fcli/latest', {
+    signal: AbortSignal.timeout(30_000),
+  });
+  assert.ok(npm.ok, `npm registry returned ${npm.status}`);
+  const published = await npm.json();
+  assert.equal(published.name, '@opencoven/cli');
+  verifyDistribution(m, 'npm', published.version);
+  const pinned =
+    latest.tag_name === `v${m.recommended}` ? latest : release('coven', `tags/v${m.recommended}`);
+  verifyRelease(m, 'cli', pinned);
+  verifyRelease(m, 'engine', release('coven-code', `tags/v${m.engine.chatMinimum}`));
+}
+
+async function verifyLive(m) {
+  await verifyChannels(m);
+  // Fetch immutable content once. Resolve mutable tags and distribution
+  // metadata again after the source checks, before allowing any pin writes.
+  const recheck = [];
+
+  for (const version of m.qualified) {
+    const source = m.reviewedSources[version];
+    const readSource = (path) =>
+      api(
+        '-H',
+        'Accept: application/vnd.github.raw+json',
+        `repos/OpenCoven/coven/contents/${path}?ref=${source.commit}`,
+      );
+    const files = {
+      cargo: readSource('Cargo.lock'),
+      models: readSource('crates/coven-client/src/models.rs'),
+      engine: readSource('crates/coven-cli/engine.lock'),
+    };
+    const verify = () =>
+      verifySource(m, version, {
+        ...files,
+        commit: commit(version),
+        engineRelease: release('coven-code', `tags/v${source.engineDefault}`),
+      });
+    verify();
+    recheck.push(verify);
+  }
+  for (const verify of recheck) verify();
+  await verifyChannels(m);
+}
+
 if (import.meta.main) {
   const flags = process.argv.slice(2);
   if (flags.length === 1 && flags[0] === '--recover') {
@@ -214,49 +272,19 @@ if (import.meta.main) {
     console.error('Usage: node scripts/runtime-compatibility.mjs [--write] [--live] | --recover');
     process.exit(2);
   } else {
-    const m = JSON.parse(read('runtime-compatibility.json'));
-    const changes = planPins(m, flags.includes('--write'));
+    const policy = read('runtime-compatibility.json');
+    const m = JSON.parse(policy);
+    const write = flags.includes('--write');
+    const changes = planPins(m, write);
     if (flags.includes('--live')) {
-      const release = (repo, ref) =>
-        JSON.parse(
-          execFileSync('gh', ['api', `repos/OpenCoven/${repo}/releases/${ref}`], {
-            encoding: 'utf8',
-          }),
-        );
-      const latest = release('coven', 'latest');
-      assert.match(latest.tag_name, /^v/);
-      verifyDistribution(m, 'GitHub', latest.tag_name.slice(1));
-      const npm = await fetch('https://registry.npmjs.org/@opencoven%2fcli/latest', {
-        signal: AbortSignal.timeout(30_000),
-      });
-      assert.ok(npm.ok, `npm registry returned ${npm.status}`);
-      const published = await npm.json();
-      assert.equal(published.name, '@opencoven/cli');
-      verifyDistribution(m, 'npm', published.version);
-      const pinned =
-        latest.tag_name === `v${m.recommended}`
-          ? latest
-          : release('coven', `tags/v${m.recommended}`);
-      verifyRelease(m, 'cli', pinned);
-      verifyRelease(m, 'engine', release('coven-code', `tags/v${m.engine.chatMinimum}`));
-      for (const version of m.qualified) {
-        const source = m.reviewedSources[version];
-        const api = (...args) =>
-          execFileSync('gh', ['api', ...args], { encoding: 'utf8', timeout: 60000 });
-        const readSource = (path) =>
-          api(
-            '-H',
-            'Accept: application/vnd.github.raw+json',
-            `repos/OpenCoven/coven/contents/${path}?ref=${source.commit}`,
-          );
-        verifySource(m, version, {
-          commit: api(`repos/OpenCoven/coven/commits/v${version}`, '--jq', '.sha').trim(),
-          cargo: readSource('Cargo.lock'),
-          models: readSource('crates/coven-client/src/models.rs'),
-          engine: readSource('crates/coven-cli/engine.lock'),
-          engineRelease: release('coven-code', `tags/v${source.engineDefault}`),
-        });
-      }
+      await verifyLive(m);
+      assert.ok(
+        read('runtime-compatibility.json') === policy,
+        'Runtime policy changed during live verification. Retry.',
+      );
+      // Recheck package and Threads inputs, and both installers for read-only runs.
+      if (write) validate(m);
+      else planPins(m, false);
     }
     replacePins(changes);
     console.log(
