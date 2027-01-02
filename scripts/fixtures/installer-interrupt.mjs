@@ -22,6 +22,7 @@ fs.writeFileSync = (path, data, options) => {
   if (file === 'manifest.json') interrupt('before staging');
   if (
     (file === 'coven_install.rs' && fault === 'partial backup') ||
+    (file === 'coven_install.rs.restore' && fault === 'partial restore') ||
     (file === 'coven_install.rs.next' && fault === 'partial candidate')
   ) {
     writeFileSync(path, data.slice(0, 10), options);

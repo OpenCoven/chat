@@ -90,12 +90,13 @@ for (const [point, interrupted] of [
   ['before second replacement', 'mixed'],
   ['during rollback', 'mixed'],
   ['after both replacements', 'intended'],
+  ['partial restore', 'mixed'],
   ['during recovery', 'original'],
 ]) {
   test(`recover after abrupt exit ${point}`, (t) => {
     const fixture = checkout(t);
     const { killAt, run, pair, snapshot, original, intended } = fixture;
-    if (point === 'during recovery') {
+    if (point === 'during recovery' || point === 'partial restore') {
       killAt('after first replacement');
       killAt(point, '--recover');
     } else killAt(point);
@@ -211,3 +212,17 @@ for (const file of ['manifest.json', 'coven_install.rs', 'setup.rs']) {
     assert.deepEqual(evidence(), damaged);
   });
 }
+
+test('unexpected restore data is preserved instead of resuming over an edit', (t) => {
+  const { dir, killAt, run, pair, mixed, original } = checkout(t);
+  killAt('after first replacement');
+  killAt('partial restore', '--recover');
+  const restore = () => join(transaction(dir), 'coven_install.rs.restore');
+  writeFileSync(restore(), 'unexpected edit');
+  const result = run('--recover');
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /restore/i);
+  assert.deepEqual(pair(), mixed);
+  assert.deepEqual(backups(dir), original);
+  assert.equal(readFileSync(restore(), 'utf8'), 'unexpected edit');
+});
