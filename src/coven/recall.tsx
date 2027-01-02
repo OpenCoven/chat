@@ -116,6 +116,16 @@ const RESULT_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End']);
 function moveBetweenResults(event: ReactKeyboardEvent<HTMLElement>) {
   const target = event.target as HTMLElement;
   if (!RESULT_KEYS.has(event.key) || !target.classList.contains('recall-hit')) return;
+  if (
+    event.defaultPrevented ||
+    event.nativeEvent.isComposing ||
+    event.keyCode === 229 ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey
+  )
+    return;
   const hits = [...event.currentTarget.querySelectorAll<HTMLElement>('.recall-hit')];
   const at = hits.indexOf(target);
   if (at === 0 && event.key === 'ArrowUp') {
@@ -285,6 +295,7 @@ type EntryActions = Readonly<{
 
 const Entry = memo(function Entry({
   hit: result,
+  replacing,
   query,
   grouped,
   today,
@@ -295,6 +306,7 @@ const Entry = memo(function Entry({
   archived,
 }: {
   hit: Hit;
+  replacing: boolean;
   /** The search's words, marked in the excerpt. */
   query: string;
   /** Under a one-day heading (Today, Yesterday) the card shows only the time. */
@@ -344,6 +356,7 @@ const Entry = memo(function Entry({
     <article>
       <RowButton
         className="recall-hit"
+        disabled={replacing}
         data-result={resultKey(result)}
         onClick={() => actions.current.open(result)}
       >
@@ -549,7 +562,10 @@ export function Recall({
   const header = useRef<HTMLDivElement>(null);
   // While Load more runs: how many results were shown before it.
   const paging = useRef<number | undefined>(undefined);
-  const [searchError, setSearchError] = useState('');
+  const [searchError, setSearchError] = useState<{
+    message: string;
+    shownBefore?: number | undefined;
+  }>();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [allGroups, setAllGroups] = useState(false);
   const filterButton = useRef<HTMLButtonElement>(null);
@@ -574,6 +590,10 @@ export function Recall({
     function onEscape(event: KeyboardEvent) {
       if (event.key !== 'Escape') return;
       event.stopPropagation();
+      // Keep the drawer open too while Escape dismisses an input method.
+      if (event.isComposing || event.keyCode === 229) return;
+      // A native search field also clears its value on Escape.
+      if (event.target === search.current) event.preventDefault();
       const active = document.activeElement;
       const inside = !active || active === document.body || filterPanel.current?.contains(active);
       setFiltersOpen(false);
@@ -674,7 +694,7 @@ export function Recall({
       void read()
         .then((result) => {
           if (!cancelled && version === writes.current) {
-            setSearchError('');
+            setSearchError(undefined);
             setPending(false);
             replacing.current = false;
             loaded.current = { tick, offset };
@@ -690,7 +710,7 @@ export function Recall({
         })
         .catch((e) => {
           if (cancelled || version !== writes.current) return;
-          setSearchError(String(e));
+          setSearchError({ message: String(e), shownBefore: paging.current });
           setPending(false);
           paging.current = undefined;
           if (replacing.current) setPage(undefined);
@@ -711,7 +731,9 @@ export function Recall({
       if (active === document.body || active?.classList.contains('recall-more')) {
         const hits = panel.current?.querySelectorAll<HTMLElement>('.recall-hit');
         // The first result Load more added, so reading continues where it stopped.
-        (hits?.[added] ?? hits?.[hits.length - 1] ?? search.current)?.focus();
+        // If every row in this batch changed, keep Load more within reach.
+        const more = page.more ? panel.current?.querySelector<HTMLElement>('.recall-more') : null;
+        (hits?.[added] ?? more ?? hits?.[hits.length - 1] ?? search.current)?.focus();
       }
     }
   }, [page, pending]);
@@ -730,7 +752,7 @@ export function Recall({
 
   async function open(hit: Hit) {
     const ticket = ++navigation.current;
-    setSearchError('');
+    setSearchError(undefined);
     try {
       const result = await recall<{ events: CovenRunEvent[]; first: number }>(
         scope,
@@ -746,13 +768,13 @@ export function Recall({
       if (!target) throw Error('This exchange cannot be displayed. Refresh local data.');
       onOpen({ familiar, day: hit.day, first: target.id, messages, result: resultKey(hit) });
     } catch (e) {
-      if (ticket === navigation.current) setSearchError(String(e));
+      if (ticket === navigation.current) setSearchError({ message: String(e) });
     }
   }
   function resetPage(next = 0, shownBefore?: number) {
     navigation.current++;
     paging.current = shownBefore;
-    setSearchError('');
+    setSearchError(undefined);
     setPending(true);
     replacing.current = !next;
     setBatch({ offset: next });
@@ -871,6 +893,7 @@ export function Recall({
       <Entry
         key={editorKey(hit)}
         hit={hit}
+        replacing={pending && batch.offset === 0}
         query={query}
         grouped={grouped}
         today={today}
@@ -906,6 +929,7 @@ export function Recall({
               if (
                 event.key !== 'Enter' ||
                 event.nativeEvent.isComposing ||
+                event.keyCode === 229 ||
                 pending ||
                 invalid ||
                 searchError
@@ -1211,7 +1235,9 @@ export function Recall({
       {/* With no results the card below says so on screen; this says it aloud. */}
       <output
         className={
-          page && !page.hits.length && !pending && !progress ? 'coven-sr-only' : 'fr-field-hint'
+          page && !page.hits.length && !page.more && !pending && !progress
+            ? 'coven-sr-only'
+            : 'fr-field-hint'
         }
       >
         {progress ||
@@ -1221,7 +1247,9 @@ export function Recall({
               ? 'Searching…'
               : page.hits.length
                 ? summary(page.hits.length, query, page.more)
-                : `No results${query.trim() ? ` for “${query.trim()}”` : ''}`)}
+                : page.more
+                  ? 'Some messages were skipped. Choose Load more to keep looking.'
+                  : `No results${query.trim() ? ` for “${query.trim()}”` : ''}`)}
       </output>
       {longQuery ? (
         <p className="fr-field-error" role="alert">
@@ -1247,14 +1275,19 @@ export function Recall({
               size="sm"
               onClick={() => {
                 if (!error && page?.hits.some((row) => row.awaitingMemory)) setTick((x) => x + 1);
-                else retryIndex(false);
+                else if (!error && searchError?.shownBefore !== undefined)
+                  resetPage(batch.offset, searchError.shownBefore);
+                else {
+                  retryIndex(false);
+                  search.current?.focus();
+                }
               }}
             >
               Retry Recall
             </FamButton>
           }
         >
-          {plain(error || searchError)}
+          {plain(error || searchError?.message || '')}
         </InspectorNotice>
       )}
       {page?.stale && (

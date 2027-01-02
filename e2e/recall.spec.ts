@@ -107,6 +107,13 @@ for (const width of [1440, 900, 480]) {
       await expect(search).toBeFocused();
       // A filter shows as a removable chip; Clear all removes it and the words.
       await page.getByRole('button', { name: 'Filters', exact: true }).click();
+      await search.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
+      await expect(page.getByRole('group', { name: 'Filters', exact: true })).toBeVisible();
+      await search.focus();
+      await search.press('Escape');
+      await expect(page.getByRole('group', { name: 'Filters', exact: true })).toHaveCount(0);
+      await expect(search).toHaveValue('archive');
+      await page.getByRole('button', { name: 'Filters', exact: true }).click();
       await page.getByRole('button', { name: 'Today', exact: true }).click();
       await expect(page.getByLabel('From', { exact: true })).toHaveValue(/^[0-9]{4}-/);
       await page.screenshot({ path: info.outputPath('today.png') });
@@ -326,6 +333,8 @@ for (const [width, reducedMotion] of [
       const hit = (name: string) => page.locator('.recall-hit', { hasText: `Archive ${name}` });
       const log = page.getByRole('log', { name: 'Messages' });
       const results = log.getByRole('button', { name: 'Results', exact: true });
+      // A replacement search may still be showing the previous rows.
+      await expect(hit('two')).toBeEnabled();
       await hit('two').focus();
       await page.keyboard.press('Enter');
 

@@ -341,6 +341,31 @@ it('tries a failed Load more again', async () => {
   expect(requests('search').map((q) => q.offset)).toEqual([0, 20, 20]);
 });
 
+it('retries a failed page from the alert without losing earlier results or focus', async () => {
+  let fail = true;
+  await showRecall((q) => {
+    if (q.action !== 'search') return undefined;
+    if (q.offset === 40 && fail) throw Error('Later results unavailable');
+    const first = q.offset ?? 0;
+    return { hits: [{ ...hit, first, excerpt: `Row ${first}.` }], more: first < 40 };
+  });
+  fireEvent.click(loadMore());
+  await settle();
+  fireEvent.click(loadMore());
+  await settle();
+  expect(shownRows()).toEqual(['Row 0.', 'Row 20.']);
+  fail = false;
+  const retry = button('Retry Recall');
+  retry.focus();
+  fireEvent.click(retry);
+  await settle();
+  await settle();
+  expect(requests('search').map((q) => q.offset)).toEqual([0, 20, 40, 40]);
+  expect(shownRows()).toEqual(['Row 0.', 'Row 20.', 'Row 40.']);
+  expect(button(/Row 40\./)).toHaveFocus();
+  expect(requests('step')).toHaveLength(1);
+});
+
 it('settles a note pinned on an earlier batch after Load more', async () => {
   const rows: (typeof hit & { memory?: unknown })[] = rowsOf(30);
   await showRecall((q) => {
@@ -381,6 +406,45 @@ it('shows each result once when the host skips changed messages', async () => {
   expect(new Set(shownRows()).size).toBe(28);
 });
 
+it('returns focus to the current query when retrying a failed replacement', async () => {
+  let fail = true;
+  await showRecall((q) => {
+    if (q.action === 'search' && q.query && fail) throw Error('History unavailable');
+    return undefined;
+  });
+  const search = screen.getByRole('searchbox');
+  change(search, 'decision');
+  await settle();
+  const retry = button('Retry Recall');
+  retry.focus();
+  fail = false;
+  fireEvent.click(retry);
+  await settle();
+  await settle();
+  expect(search).toHaveFocus();
+  expect(search).toHaveValue('decision');
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(button(/Original decision/)).toHaveFocus();
+});
+
+it('keeps focus on Load more when a skipped page adds no results', async () => {
+  await showRecall((q) => {
+    if (q.action !== 'search') return undefined;
+    if (q.offset === 20) return { hits: [], more: true, stale: true };
+    const first = q.offset ?? 0;
+    return { hits: [{ ...hit, first, excerpt: `Row ${first}.` }], more: first < 40 };
+  });
+  const more = loadMore();
+  more.focus();
+  fireEvent.click(more);
+  await settle();
+  expect(more).toHaveFocus();
+  fireEvent.click(more);
+  await settle();
+  expect(button(/Row 40\./)).toHaveFocus();
+});
+
 it('loads past a first batch the host skipped entirely', async () => {
   const rows = rowsOf(30);
   await showRecall((q) =>
@@ -389,6 +453,8 @@ it('loads past a first batch the host skipped entirely', async () => {
       : undefined,
   );
   expect(screen.queryByText('No matches')).toBeNull();
+  expect(screen.getByRole('status')).toHaveTextContent('Choose Load more');
+  expect(screen.getByRole('status')).not.toHaveTextContent('No results');
   fireEvent.click(loadMore());
   await settle();
   expect(shownRows()).toHaveLength(10);
@@ -422,6 +488,31 @@ it('keeps the last results, dimmed, until the next search lands', async () => {
   expect(screen.getByText('No matches')).toBeInTheDocument();
   // The card isn't live, so the status says it for a screen reader.
   expect(screen.getByRole('status')).toHaveTextContent('No results for “later”');
+});
+
+it('keeps an obsolete result visible but cannot open it during a replacement search', async () => {
+  const response = deferred();
+  await showRecall((q) => (q.action === 'search' && q.query ? response.promise : undefined));
+  const original = button(/Original decision/);
+  change(screen.getByRole('searchbox'), 'new');
+  fireEvent.click(original);
+  expect(requests('window')).toHaveLength(0);
+  await settle();
+  expect(original).toBeVisible();
+  expect(original).toBeDisabled();
+  await act(async () => response.resolve({ hits: [hit], more: false }));
+  expect(button(/Original decision/)).toBeEnabled();
+});
+
+it('keeps current results navigable during Load more', async () => {
+  const next = deferred();
+  await showRecall((q) =>
+    q.action !== 'search' ? undefined : q.offset ? next.promise : { hits: [hit], more: true },
+  );
+  fireEvent.click(loadMore());
+  await settle();
+  expect(button(/Original decision/)).toBeEnabled();
+  await act(async () => next.resolve({ hits: [], more: false }));
 });
 
 it('prevents double submissions and keeps edits on a failed memory save', async () => {
@@ -846,6 +937,39 @@ it('opens the first prose for blank searches regardless of later punctuation', (
   expect(sourceRow(rows, 1, '')?.id).toBe('1');
   expect(sourceRow(rows, 1, '  ')?.id).toBe('1');
   expect(sourceRow(rows, 1, 'second')?.id).toBe('1-2');
+});
+
+it('leaves composition keys to the input method in Recall search and Filters', async () => {
+  await showRecall();
+  const search = screen.getByRole('searchbox');
+  const filters = button('Filters');
+  fireEvent.click(filters);
+  search.focus();
+  expect(fireEvent.keyDown(search, { key: 'Enter', keyCode: 229 })).toBe(true);
+  expect(search).toHaveFocus();
+  for (const key of [{ isComposing: true }, { keyCode: 229 }]) {
+    expect(fireEvent.keyDown(search, { key: 'Escape', ...key })).toBe(true);
+    expect(filters).toHaveAttribute('aria-expanded', 'true');
+  }
+  fireEvent.keyDown(search, { key: 'Escape' });
+  expect(filters).toHaveAttribute('aria-expanded', 'false');
+});
+
+it('reserves modified result keys for browser and assistive navigation', async () => {
+  await showRecall(() => ({ hits: rowsOf(3), more: false }));
+  const first = button(/Row 0\./);
+  first.focus();
+  for (const modifier of [
+    { altKey: true },
+    { metaKey: true },
+    { ctrlKey: true },
+    { shiftKey: true },
+  ]) {
+    expect(fireEvent.keyDown(first, { key: 'ArrowDown', ...modifier })).toBe(true);
+    expect(first).toHaveFocus();
+  }
+  fireEvent.keyDown(first, { key: 'ArrowDown' });
+  expect(button(/Row 1\./)).toHaveFocus();
 });
 
 it('keeps filters behind one button, shows each as a removable chip, and closes on Escape', async () => {
