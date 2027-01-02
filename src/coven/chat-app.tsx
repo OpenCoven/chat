@@ -1145,6 +1145,7 @@ export function ChatApp({
     let streamedSession = '';
     let successor = '';
     let targetLost = false;
+    let sendFailure = '';
     let ownHead = current.sessionId;
     let flush: ReturnType<typeof setTimeout> | null = null;
     let completed = false;
@@ -1334,7 +1335,8 @@ export function ChatApp({
       const fallback = run.cancelRequested
         ? 'You stopped this run.'
         : 'The run failed. Coven gave no reason.';
-      publish(streamed, providerInterrupted ? '' : runtimeReason(failure, fallback));
+      sendFailure = providerInterrupted ? '' : runtimeReason(failure, fallback);
+      publish(streamed, sendFailure);
       if (!run.cancelRequested) outcome = 'error';
     } finally {
       acceptingEvents = false;
@@ -1433,9 +1435,12 @@ export function ChatApp({
           if (lifetime.current === life) {
             targetLost = true;
             setRetryable(key, false);
-            setError(
-              `Could not reload chats. Refresh local data in the details panel before sending again. ${errorText(failure)}`,
-            );
+            const reason = runtimeReason(failure, 'Coven gave no reason.');
+            const primary = sendFailure && sendFailure !== reason ? `${sendFailure} ` : '';
+            const recovery = reason.startsWith('The running Coven daemon is incompatible with Chat')
+              ? reason
+              : `Refresh local data in the details panel before sending again. ${reason}`;
+            setError(`${primary}Could not reload chats. ${recovery}`);
             setAvailable(false);
             // Going offline drops any chat still being read, and Refresh waits for loading.
             setLoading(false);
