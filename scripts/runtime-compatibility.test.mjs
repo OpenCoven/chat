@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -248,3 +257,131 @@ test('engine qualification matches setup stable u64 triples, even when a prerele
   changed.reviewedSources[policy.recommended].engineDefault = overflow;
   assert.throws(() => validate(changed));
 });
+
+function refresh(root, ...flags) {
+  return spawnSync(process.execPath, ['scripts/runtime-compatibility.mjs', '--write', ...flags], {
+    cwd: root,
+    encoding: 'utf8',
+    timeout: 10000,
+  });
+}
+
+test('a malformed second installer leaves the stale first installer intact', (t) => {
+  const root = checkout(t);
+  const cli = join(root, 'src-tauri/src/coven_install.rs');
+  const engine = join(root, 'src-tauri/src/setup.rs');
+  const stale = readFileSync(cli, 'utf8').replace(policy.recommended, '0.0.0');
+  writeFileSync(cli, stale);
+  writeFileSync(engine, readFileSync(engine, 'utf8').replaceAll('ENGINE_VERSION', 'UNKNOWN'));
+  const result = refresh(root);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /ENGINE_VERSION/);
+  assert.equal(readFileSync(cli, 'utf8'), stale);
+});
+
+test('comments cannot mask stale constants and duplicate target arms block writes', (t) => {
+  const root = checkout(t);
+  const path = join(root, 'src-tauri/src/setup.rs');
+  const source = readFileSync(path, 'utf8');
+  const declaration = `const ENGINE_VERSION: &str = "${policy.engine.chatMinimum}";`;
+  const comment = `// ${declaration}\n`;
+  const stale = source.replace(declaration, 'const ENGINE_VERSION: &str = "0.0.0";');
+  writeFileSync(path, comment + stale);
+  const result = refresh(root);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(path, 'utf8'), comment + source);
+  for (const extra of [declaration, '        ("macos", "aarch64") => None,']) {
+    const ambiguous = `${stale}\n${extra}\n`;
+    writeFileSync(path, ambiguous);
+    assert.equal(refresh(root).status, 1);
+    assert.equal(readFileSync(path, 'utf8'), ambiguous);
+  }
+});
+
+test('a failed engine replacement restores the CLI and leaves both originals available', (t) => {
+  const root = checkout(t);
+  const files = ['coven_install.rs', 'setup.rs'].map((name) => join(root, 'src-tauri/src', name));
+  const originals = files.map((file, index) => {
+    const version = index ? policy.engine.chatMinimum : policy.recommended;
+    const stale = readFileSync(file, 'utf8').replace(`&str = "${version}"`, '&str = "0.0.0"');
+    writeFileSync(file, stale);
+    return stale;
+  });
+  const preload = join(root, 'deny.cjs');
+  writeFileSync(
+    preload,
+    `
+    const fs = require('node:fs');
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      if (String(to).endsWith('setup.rs')) throw new Error('fixture replacement denied');
+      rename(from, to);
+    };
+    require('node:module').syncBuiltinESMExports();
+  `,
+  );
+  const result = spawnSync(
+    process.execPath,
+    ['--require', preload, 'scripts/runtime-compatibility.mjs', '--write'],
+    { cwd: root, encoding: 'utf8', timeout: 10000 },
+  );
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /fixture replacement denied/);
+  assert.deepEqual(
+    files.map((file) => readFileSync(file, 'utf8')),
+    originals,
+  );
+  assert.deepEqual(readdirSync(dirname(files[0])).sort(), ['coven_install.rs', 'setup.rs']);
+  assert.equal(refresh(root).status, 0);
+});
+
+test('a failed live check cannot promote unverified pins', (t) => {
+  const root = checkout(t);
+  const path = join(root, 'src-tauri/src/coven_install.rs');
+  const stale = readFileSync(path, 'utf8').replace(policy.recommended, '0.0.0');
+  writeFileSync(path, stale);
+  const result = spawnSync(
+    process.execPath,
+    ['scripts/runtime-compatibility.mjs', '--live', '--write'],
+    {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 10000,
+      env: { ...process.env, PATH: root },
+    },
+  );
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /gh ENOENT/);
+  assert.equal(readFileSync(path, 'utf8'), stale);
+});
+
+test('Windows checkouts compare cleanly and preserve CRLF when regenerating pins', (t) => {
+  const root = checkout(t);
+  for (const name of ['setup.rs', 'coven_install.rs']) {
+    const path = join(root, 'src-tauri/src', name);
+    const expected = readFileSync(path, 'utf8').replace(/\r?\n/g, '\r\n');
+    writeFileSync(path, expected.replace(/"[0-9a-f]{64}"/, `"${'0'.repeat(64)}"`));
+    const result = refresh(root);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(path, 'utf8'), expected);
+  }
+});
+
+test(
+  'a linked installer cannot redirect a refresh into another checkout',
+  { skip: process.platform === 'win32' },
+  (t) => {
+    const root = checkout(t);
+    const path = join(root, 'src-tauri/src/coven_install.rs');
+    const other = join(checkout(t), 'src-tauri/src/coven_install.rs');
+    const stale = readFileSync(other, 'utf8').replace(policy.recommended, '0.0.0');
+    writeFileSync(other, stale);
+    rmSync(path);
+    symlinkSync(other, path);
+    const result = refresh(root);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /regular file/);
+    assert.equal(readFileSync(other, 'utf8'), stale);
+    assert.equal(readFileSync(path, 'utf8'), stale);
+  },
+);

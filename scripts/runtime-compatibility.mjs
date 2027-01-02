@@ -1,7 +1,8 @@
 // Offline by default. Only --live consults GitHub. Never promote an untested release.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { stableTriple } from './runtime-compatibility-versions.mjs';
 
 // Use the policy and both installers beside this script, even from a sibling worktree.
@@ -60,23 +61,33 @@ export function validate(m) {
 }
 
 // Generate only the pin literals. Preserve the installer's executable allowlists.
-export function syncPins(m, write = false) {
+function planPins(m, write) {
   validate(m);
+  const changes = [];
   for (const [kind, path, constant, version] of [
     ['cli', 'src-tauri/src/coven_install.rs', 'COVEN_VERSION', m.recommended],
     ['engine', 'src-tauri/src/setup.rs', 'ENGINE_VERSION', m.engine.chatMinimum],
   ]) {
+    if (write) assert.ok(lstatSync(local(path)).isFile(), `Expected a regular file: ${path}`);
     const source = read(path);
-    const declaration = new RegExp(`const ${constant}: &str = "[^"]+";`);
-    assert.match(source, declaration);
-    let next = source.replace(declaration, `const ${constant}: &str = "${version}";`);
+    const declaration = new RegExp(
+      `^(pub\\(crate\\) )?const ${constant}: &str = "[^"\\r\\n]+";`,
+      'gm',
+    );
+    assert.equal(
+      [...source.matchAll(declaration)].length,
+      1,
+      `Expected one ${constant} in ${path}`,
+    );
+    let next = source.replace(declaration, `$1const ${constant}: &str = "${version}";`);
     for (const target of targets) {
       const [os, arch] = target.split('-');
       const row = m.targets[target][kind];
       const start = `("${os}", "${arch}") => `;
-      const offset = next.indexOf(start);
-      assert.ok(offset >= 0, target);
-      const rest = next.slice(offset + start.length);
+      const arms = [...next.matchAll(new RegExp(`^[ \\t]*${RegExp.escape(start)}`, 'gm'))];
+      assert.equal(arms.length, 1, `Expected one ${target} pin in ${path}`);
+      const offset = arms[0].index + arms[0][0].length;
+      const rest = next.slice(offset);
       const pattern =
         kind === 'cli'
           ? /^Some\(release\(\s*"[^"]+",\s*"[a-f0-9]{64}",\s*[\d_]+,/
@@ -86,14 +97,74 @@ export function syncPins(m, write = false) {
         kind === 'cli'
           ? `Some(release(\n            "${row.asset}",\n            "${row.sha256}",\n            ${row.size.toLocaleString('en-US').replaceAll(',', '_')},`
           : `{\n            Some("${row.sha256}")`;
-      next = next.slice(0, offset + start.length) + rest.replace(pattern, pin);
+      next =
+        next.slice(0, offset) +
+        rest.replace(pattern, pin.replaceAll('\n', source.includes('\r\n') ? '\r\n' : '\n'));
     }
-    if (write) writeFileSync(local(path), next);
-    else
+    if (write) {
+      changes.push({ path, next, source });
+    } else
       assert.ok(
         source === next,
         `Stale pins in ${path}. Run node scripts/runtime-compatibility.mjs --write`,
       );
+  }
+  return changes;
+}
+
+export function syncPins(m, write = false) {
+  replacePins(planPins(m, write));
+}
+
+// Both installers share a directory, so each rename stays on one filesystem.
+// This recovers ordinary I/O errors. A process kill between renames can still
+// leave a mixed pair, with the originals in the staging directory.
+function replacePins(plan) {
+  const changes = plan.filter(({ source, next }) => source !== next);
+  for (const { path, source } of plan) {
+    assert.ok(read(path) === source, `Changed during refresh: ${path}`);
+  }
+  if (!changes.length) return;
+  const directory = mkdtempSync(local('src-tauri/src/.pin-refresh-'));
+  const installed = [];
+  let retain = false;
+  try {
+    const staged = changes.map(({ path, source, next }) => {
+      const destination = local(path);
+      const stat = lstatSync(destination);
+      assert.ok(stat.isFile(), `Expected a regular file: ${path}`);
+      const mode = stat.mode & 0o777;
+      const backup = join(directory, basename(path));
+      const candidate = `${backup}.next`;
+      writeFileSync(backup, source, { mode });
+      writeFileSync(candidate, next, { mode });
+      return { destination, candidate, backup, source, next };
+    });
+    for (const row of staged) {
+      assert.equal(
+        readFileSync(row.destination, 'utf8'),
+        row.source,
+        `Changed during refresh: ${row.destination}`,
+      );
+      renameSync(row.candidate, row.destination);
+      installed.push(row);
+    }
+  } catch (error) {
+    try {
+      for (const row of installed.reverse()) {
+        assert.ok(
+          readFileSync(row.destination, 'utf8') === row.next,
+          `Edited during rollback: ${row.destination}`,
+        );
+        renameSync(row.backup, row.destination);
+      }
+    } catch (rollback) {
+      retain = true;
+      throw new AggregateError([error, rollback], `Restore installer backups from ${directory}`);
+    }
+    throw error;
+  } finally {
+    if (!retain) rmSync(directory, { recursive: true, force: true });
   }
 }
 
@@ -181,7 +252,7 @@ if (import.meta.main) {
     process.exit(2);
   }
   const m = JSON.parse(read('runtime-compatibility.json'));
-  syncPins(m, flags.includes('--write'));
+  const changes = planPins(m, flags.includes('--write'));
   if (flags.includes('--live')) {
     const release = (repo, ref) =>
       JSON.parse(
@@ -222,6 +293,7 @@ if (import.meta.main) {
       });
     }
   }
+  replacePins(changes);
   console.log(
     `${flags.includes('--live') ? 'Live' : 'Offline'} check: Chat ${m.chat} / Coven ${m.recommended} / engine ${m.engine.chatMinimum} pins agree.`,
   );
