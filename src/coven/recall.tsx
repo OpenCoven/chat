@@ -562,7 +562,9 @@ export function Recall({
   const [partialHistory, setPartialHistory] = useState(false);
   // A search can unmount and restore the same editor before its write finishes.
   const [attempts, setAttempts] = useState<ReadonlyMap<string, Attempt>>(new Map());
-  const [error, setError] = useState('');
+  const [loadError, setError] = useState('');
+  const [groupsError, setGroupsError] = useState('');
+  const error = loadError || groupsError;
   const [page, setPage] = useState<Page>();
   // A new search is on its way: the last results stay, dimmed, until it lands.
   const [pending, setPending] = useState(false);
@@ -659,15 +661,18 @@ export function Recall({
       let n = 0;
       setPartialHistory(false);
       setError('');
+      setGroupsError('');
       setProgress(retry ? 'Checking saved chats…' : 'Preparing history…');
       do {
         const action = rebuild.current ? 'rebuild' : 'step';
-        rebuild.current = false;
         const { more, partial } = await recall<{ more: boolean; partial: boolean }>(
           { familiar, head },
           action,
         );
         if (cancelled) return;
+        // A refused rebuild did not commit the first batch. Retry it in full,
+        // then resume later failures from the host's saved cursor.
+        rebuild.current = false;
         setProgress(more ? 'Indexing earlier chats…' : '');
         setPartialHistory(!more && partial);
         if (!more || n++ % 10 === 0) setTick((x) => x + 1);
@@ -690,10 +695,12 @@ export function Recall({
     let cancelled = false;
     void recall<Groups>({ familiar, head }, 'groups')
       .then((result) => {
-        if (!cancelled) setGroups(result);
+        if (cancelled) return;
+        setGroups(result);
+        setGroupsError('');
       })
       .catch((e) => {
-        if (!cancelled) setError(String(e));
+        if (!cancelled) setGroupsError(String(e));
       });
     return () => {
       cancelled = true;
@@ -843,7 +850,7 @@ export function Recall({
   }
   function retryIndex(full: boolean) {
     resetPage();
-    rebuild.current = full;
+    if (full) rebuild.current = true;
     setTick(0);
     setRetry((x) => x + 1);
   }
@@ -1400,7 +1407,10 @@ export function Recall({
           action={
             <FamButton
               size="sm"
+              aria-disabled={(!error && pending) || undefined}
               onClick={() => {
+                if (!error && pending) return;
+                setPending(true);
                 if (!error && page?.hits.some((row) => row.awaitingMemory)) setTick((x) => x + 1);
                 else if (!error && searchError?.shownBefore !== undefined)
                   resetPage(batch.offset, searchError.shownBefore);
@@ -1486,7 +1496,7 @@ export function Recall({
             {replacement ? `Separate ${original} from ${replacement}` : `Show ${original} again`}
           </FamButton>
         ))}
-        <FamButton size="sm" onClick={() => retryIndex(true)}>
+        <FamButton size="sm" disabled={!!progress} onClick={() => retryIndex(true)}>
           Rebuild index
         </FamButton>
       </Disclosure>
