@@ -47,6 +47,16 @@
   white-space: nowrap;
 }
 
+.coven-attachment-name:has(.coven-attachment-prefix) {
+  display: flex;
+}
+
+.coven-attachment-prefix {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .coven-attachment-meta {
   color: var(--text-muted);
   font-size: var(--type-caption);
