@@ -518,6 +518,9 @@ export function ChatApp({
           return;
         }
         if (!head || head.unavailable) return;
+        // This chat's own run refreshes it at the end. Taking over its read now
+        // would discard the history and leave the composer locked.
+        if (activeRun.current?.key === draftKey(current)) return;
         selected = current.familiarId;
         requestedHead = head.id;
         request = ++readId.current;

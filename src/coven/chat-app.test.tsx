@@ -3239,6 +3239,31 @@ describe('phone run synchronization', () => {
     expect(screen.getByRole('textbox')).toHaveValue('pending desktop request');
   });
 
+  it('unlocks a chat reopened during its run when a phone notification arrives meanwhile', async () => {
+    const api = runtime();
+    const finish = await readyForSync(api);
+    const send = deferred<CovenRunResult>();
+    const reopened = deferred<CovenSessionRead>();
+    vi.mocked(api.send).mockReturnValueOnce(send.promise);
+    draft('pending desktop request');
+    click('Send');
+    await act(async () => click('Other familiar'));
+    vi.mocked(api.readSession).mockReturnValueOnce(reopened.promise);
+    click('First familiar');
+    await finish();
+    await waitFor(() => expect(api.listSessions).toHaveBeenCalledTimes(2));
+    await act(async () => send.reject(new Error('Desktop refused')));
+    await act(async () =>
+      reopened.resolve({
+        session: first,
+        events: [{ type: 'text_delta', session_id: first.id, text: 'Earlier history' }],
+      }),
+    );
+    expect(await screen.findByText('Earlier history')).toBeVisible();
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    expect(screen.getByRole('textbox')).toHaveValue('pending desktop request');
+  });
+
   it('keeps a newer history failure when an older phone listing fails', async () => {
     const api = runtime();
     const finish = await readyForSync(api);
