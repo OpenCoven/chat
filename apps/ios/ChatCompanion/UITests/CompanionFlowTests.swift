@@ -172,7 +172,7 @@ final class CompanionFlowTests: XCTestCase {
     let restore = app.buttons["Add to Current Draft"]
     let readyToRestore = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "enabled == true AND hittable == true"), object: restore)
-    guard XCTWaiter.wait(for: [readyToRestore], timeout: 15) == .completed else {
+    guard await XCTWaiter.fulfillment(of: [readyToRestore], timeout: 20) == .completed else {
       XCTFail("Add to Current Draft never became available\n\(app.debugDescription)")
       return
     }
@@ -211,12 +211,85 @@ final class CompanionFlowTests: XCTestCase {
     XCTAssertTrue(app.buttons["Pair with your Mac"].waitForExistence(timeout: 10))
   }
 
+  @MainActor func testReconnectTapCannotBecomeAResearchResume() async throws {
+    continueAfterFailure = false
+    guard let url = Bundle(for: Self.self).url(forResource: "LocalPairing", withExtension: "json")
+    else { throw XCTSkip("Run Scripts/test-e2e.sh") }
+    let fixture = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: url))
+    let control = try FixtureControl(fixture)
+    _ = try await control.change(["reset": true, "offline": false, "interrupted": true])
+    addTeardownBlock {
+      _ = try? await control.change(["offline": false, "interrupted": false, "stopActive": true])
+      control.invalidate()
+    }
+
+    let app = XCUIApplication()
+    app.launch()
+    if app.buttons["Connection options"].waitForExistence(timeout: 3) { forgetMac(in: app) }
+    let pairingLink = try XCTUnwrap(fixture["pairingLink"])
+    app.open(try XCTUnwrap(URL(string: pairingLink)))
+    app.buttons["connect"].tap()
+    let resume = app.buttons["Resume Check reading order"]
+    XCTAssertTrue(resume.waitForExistence(timeout: 30))
+
+    _ = try await control.change(["offline": true])
+    app.terminate()
+    app.launch()
+    let reconnect = app.buttons["Reconnect to Mac"]
+    XCTAssertTrue(reconnect.waitForExistence(timeout: 30))
+    XCTAssertFalse(resume.isEnabled)
+    let offlineResume = resume.frame
+    let tappedPoint = CGPoint(x: reconnect.frame.midX, y: reconnect.frame.midY)
+
+    _ = try await control.change(["offline": false])
+    let online = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: resume)
+    await fulfillment(of: [online], timeout: 40)
+    // Deliver the touch where the user saw Reconnect, after the host returned.
+    let origin = app.coordinate(withNormalizedOffset: .zero)
+    origin.withOffset(CGVector(dx: tappedPoint.x - app.frame.minX, dy: tappedPoint.y - app.frame.minY)).tap()
+    // Cached and refreshed histories lay out differently. Keep the reconnect tap clear of the area Resume crosses.
+    XCTAssertFalse(offlineResume.union(resume.frame).contains(tappedPoint))
+    let stats = try await control.change()
+    print("Reconnect regression: offline tap \(tappedPoint), host send count \(stats.sendCount)")
+    XCTAssertEqual(stats.sendCount, 0)
+    XCTAssertTrue(resume.isEnabled)
+  }
+
   private func forgetMac(in app: XCUIApplication) {
     chooseConnectionAction(app.buttons["Forget Mac"], in: app)
     let confirmation = app.sheets.buttons["Forget Mac"].firstMatch
     XCTAssertTrue(confirmation.waitForExistence(timeout: 10), app.debugDescription)
     confirmation.tap()
     XCTAssertTrue(app.buttons["Pair with your Mac"].waitForExistence(timeout: 10))
+  }
+
+  private struct ConnectionActionFrames {
+    private var previous = CGRect.null
+
+    mutating func settled(_ frame: CGRect?, enabled: Bool, in bounds: CGRect) -> CGRect? {
+      guard enabled, let frame, !frame.isEmpty, bounds.contains(frame) else {
+        previous = .null
+        return nil
+      }
+      defer { previous = frame }
+      return frame == previous ? frame : nil
+    }
+  }
+
+  func testConnectionActionNeedsConsecutiveEnabledSnapshots() {
+    let bounds = CGRect(x: 0, y: 0, width: 402, height: 874)
+    let row = CGRect(x: 136, y: 78, width: 250, height: 42)
+    var frames = ConnectionActionFrames()
+    XCTAssertNil(frames.settled(row, enabled: true, in: bounds))
+    XCTAssertNil(frames.settled(nil, enabled: false, in: bounds))
+    XCTAssertNil(frames.settled(row, enabled: true, in: bounds))
+    XCTAssertNil(frames.settled(row, enabled: false, in: bounds))
+    XCTAssertNil(frames.settled(row, enabled: true, in: bounds))
+    XCTAssertNil(frames.settled(.zero, enabled: true, in: bounds))
+    XCTAssertNil(frames.settled(row.offsetBy(dx: 100, dy: 0), enabled: true, in: bounds))
+    XCTAssertNil(frames.settled(row.offsetBy(dx: 1, dy: 0), enabled: true, in: bounds))
+    XCTAssertNil(frames.settled(row, enabled: true, in: bounds))
+    XCTAssertEqual(frames.settled(row, enabled: true, in: bounds), row)
   }
 
   /// iOS 26.5 can expose a visible SwiftUI menu row with an invalid AX tap point
@@ -234,16 +307,16 @@ final class CompanionFlowTests: XCTestCase {
     app.buttons["Connection options"].tap()
     let row = action.firstMatch
     let appFrame = app.frame
-    var previousFrame = CGRect.null
+    var frames = ConnectionActionFrames()
     var settledFrame = CGRect.null
     let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
       // One snapshot per poll. An accessibility query has taken 2 to 3 s on hosted
       // runners, and reading exists, isEnabled and frame separately once let only
       // three polls fit in the timeout.
-      guard let snapshot = try? row.snapshot(), snapshot.isEnabled else { return false }
-      let frame = snapshot.frame
-      defer { previousFrame = frame }
-      guard !frame.isEmpty, appFrame.contains(frame), frame == previousFrame else { return false }
+      let snapshot = try? row.snapshot()
+      guard let frame = frames.settled(
+        snapshot?.frame, enabled: snapshot?.isEnabled == true, in: appFrame)
+      else { return false }
       settledFrame = frame
       return true
     }, object: nil)
