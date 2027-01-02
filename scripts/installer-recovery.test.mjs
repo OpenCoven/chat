@@ -264,3 +264,22 @@ test('missing rollback evidence does not authorize overwriting either installer'
   assert.deepEqual(pair(), mixed);
   assert.ok(readFileSync(join(transaction(dir), targets[0])).length);
 });
+
+test('verification describes a mixed pair and available backups without writing', (t) => {
+  const { killAt, run, snapshot } = checkout(t);
+  killAt('after first replacement');
+  const initial = snapshot();
+  const result = run();
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /coven_install.rs intended .*backup verified/);
+  assert.match(result.stderr, /setup.rs original .*backup verified/);
+  assert.deepEqual(snapshot(), initial);
+});
+
+test('a double filesystem failure gives a recovery command without private paths', (t) => {
+  const { run } = checkout(t);
+  const result = run('--write', 'private failure');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /--recover/);
+  assert.doesNotMatch(result.stderr, /PRIVATE-SENTINEL/);
+});

@@ -57,7 +57,31 @@ function pending() {
 }
 
 export function checkPending() {
-  assert.ok(!pending(), `Unfinished installer refresh. ${recovery}`);
+  const stat = pending();
+  if (!stat) return;
+  let detail;
+  try {
+    const { previous, files } = inspect(stat);
+    detail = names
+      .map((name, i) => {
+        const file = files[i];
+        const current = digest(readInstaller(name));
+        const state =
+          current === file.before ? 'original' : current === file.after ? 'intended' : 'edited';
+        let backup = 'unverified';
+        try {
+          verified(join(previous, name), file.before);
+          backup = 'verified';
+        } catch {
+          // An interrupted staging step may have no usable backup yet.
+        }
+        return `${name} ${state} (backup ${backup})`;
+      })
+      .join(', ');
+  } catch {
+    detail = 'Cannot verify transaction details';
+  }
+  throw new Error(`Unfinished installer refresh. ${detail}. ${recovery}`);
 }
 
 function checkPair(files, expected) {
@@ -238,17 +262,15 @@ export function replacePins(plan) {
   } catch (error) {
     try {
       finish(dir, files, current);
-    } catch (rollback) {
-      throw new Error(`${error.message} Rollback failed: ${rollback.message} ${recovery}`);
+    } catch {
+      throw new Error(`Could not verify rollback. ${recovery}`);
     }
     throw error;
   }
   finish(dir, files, current);
 }
 
-export function recoverPins() {
-  const stat = pending();
-  if (!stat) return 'No pending installer refresh.';
+function inspect(stat) {
   assert.ok(stat.isDirectory(), 'Unexpected .pin-refresh destination');
   const [id] = readdirSync(active);
   const match = /^([1-9]\d*)-[a-f0-9-]{36}-[a-f0-9]{64}$/.exec(id);
@@ -279,6 +301,13 @@ export function recoverPins() {
       ),
     'Invalid installer recovery identities',
   );
+  return { pid, previous, bytes, files };
+}
+
+export function recoverPins() {
+  const stat = pending();
+  if (!stat) return 'No pending installer refresh.';
+  const { pid, previous, bytes, files } = inspect(stat);
   try {
     process.kill(Number(pid), 0);
     throw new Error('Installer writer is still running. Wait for it to exit.');

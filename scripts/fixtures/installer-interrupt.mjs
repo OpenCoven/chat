@@ -41,6 +41,12 @@ fs.writeFileSync = (path, data, options) => {
 
 fs.renameSync = (from, to) => {
   const file = name(from);
+  if (fault === 'private failure' && ['setup.rs.next', 'coven_install.rs.restore'].includes(file)) {
+    throw Object.assign(new Error('rename /private/PRIVATE-SENTINEL'), {
+      syscall: 'rename',
+      code: 'EACCES',
+    });
+  }
   if (file === 'setup.rs.next') {
     interrupt('before second replacement');
     if (fault === 'during rollback' || fault === 'fail rollback')
