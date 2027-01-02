@@ -1,4 +1,13 @@
-import { type CSSProperties, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { TextInput } from '../design/controls';
 import { Dialog, DialogFooter, DialogHeader } from '../design/dialog';
 import { cx, FamButton, FamIconButton, RowButton } from '../design/familiars-ui';
 import { formatAttachmentSize } from './attachments';
@@ -102,6 +111,57 @@ export function AttachmentCard({ name, size, text, onRead, onRemove }: Attachmen
   );
 }
 
+function LineJump({ total, onJump }: Readonly<{ total: number; onJump: (line: number) => void }>) {
+  const input = useRef<HTMLInputElement>(null);
+  const errorId = useId();
+  const error = useRef<HTMLSpanElement>(null);
+  const [invalid, setInvalid] = useState(false);
+  useLayoutEffect(() => {
+    if (invalid) error.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [invalid]);
+  return (
+    <form
+      className="coven-line-jump"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const field = input.current;
+        if (!field) return;
+        const value = field.value.trim();
+        const line = Number(value);
+        if (!/^\d+$/.test(value) || line < 1 || line > total) {
+          setInvalid(true);
+          field.focus();
+          field.select();
+          return;
+        }
+        setInvalid(false);
+        onJump(line);
+      }}
+    >
+      <label htmlFor={`line-${errorId}`}>
+        Go to line
+        <TextInput
+          id={`line-${errorId}`}
+          ref={input}
+          inputMode="numeric"
+          autoComplete="off"
+          aria-invalid={invalid || undefined}
+          aria-describedby={invalid ? errorId : undefined}
+          onChange={() => setInvalid(false)}
+        />
+      </label>
+      <FamButton size="sm" type="submit">
+        Go
+      </FamButton>
+      {invalid && (
+        <span ref={error} className="fr-field-error" role="alert" id={errorId}>
+          Enter a line from 1 to {total}.
+        </span>
+      )}
+    </form>
+  );
+}
+
 function AttachmentPeek({
   name,
   meta,
@@ -119,6 +179,7 @@ function AttachmentPeek({
 }>) {
   const titleId = useId();
   const descriptionId = useId();
+  const locationId = useId();
   const [text, setText] = useState(initialText);
   const [request, setRequest] = useState(() => ({ read }));
   const [failed, setFailed] = useState(initialText === undefined && !read);
@@ -154,7 +215,15 @@ function AttachmentPeek({
   const [offset, setOffset] = useState(0);
   const total = lines?.length ?? 0;
   const end = Math.min(total, offset + PAGE_SIZE);
+  const [target, setTarget] = useState<{ line: number } | null>(null);
+  const destination = useRef<HTMLLIElement>(null);
+  useLayoutEffect(() => {
+    if (!target) return;
+    destination.current?.focus({ preventScroll: true });
+    destination.current?.scrollIntoView?.({ block: 'start' });
+  }, [target]);
   function changePage(start: number) {
+    setTarget(null);
     setOffset(start);
     if (body.current) {
       body.current.scrollTop = 0;
@@ -166,6 +235,7 @@ function AttachmentPeek({
     <Dialog
       ref={dialog}
       size="lg"
+      className="coven-file-preview"
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
       onClose={onClose}
@@ -220,9 +290,20 @@ function AttachmentPeek({
             }
           >
             {lines.slice(offset, end).map((line, index) => (
-              // Lines are positional; the file does not change while shown.
-              // biome-ignore lint/suspicious/noArrayIndexKey: positional lines
-              <li key={index}>{line || ' '}</li>
+              <li
+                // biome-ignore lint/suspicious/noArrayIndexKey: immutable file lines are identified by position
+                key={index}
+                {...(target?.line === offset + index + 1
+                  ? {
+                      ref: destination,
+                      tabIndex: -1,
+                      'aria-current': 'location' as const,
+                      'aria-describedby': locationId,
+                    }
+                  : {})}
+              >
+                {line || ' '}
+              </li>
             ))}
           </ol>
         ) : (
@@ -248,6 +329,11 @@ function AttachmentPeek({
           </>
         )}
       </section>
+      {target && (
+        <span hidden id={locationId}>
+          Line {target.line} of {total}
+        </span>
+      )}
       {total > PAGE_SIZE && (
         <DialogFooter
           divided
@@ -257,6 +343,14 @@ function AttachmentPeek({
             </output>
           }
         >
+          <LineJump
+            key={offset}
+            total={total}
+            onJump={(line) => {
+              setOffset(Math.floor((line - 1) / PAGE_SIZE) * PAGE_SIZE);
+              setTarget({ line });
+            }}
+          />
           <FamButton
             variant="ghost"
             size="sm"

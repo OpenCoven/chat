@@ -93,3 +93,60 @@ it('bounds a long preview, numbers the final page and copies the original file',
     vi.unstubAllGlobals();
   }
 });
+
+describe('line navigation', () => {
+  it('focuses the numbered line on either side of a page boundary and resets on paging', () => {
+    const text = `first\r\n${'x\r'.repeat(498)}last on page\n\r\nfinal`;
+    render(<AttachmentCard name="notes.txt" size={text.length} text={text} />);
+    const preview = openPreview();
+    const go = (value: string) => {
+      fireEvent.change(preview.getByRole('textbox', { name: 'Go to line' }), { target: { value } });
+      fireEvent.click(preview.getByRole('button', { name: 'Go' }));
+    };
+    go('500');
+    expect(preview.getByText('last on page')).toHaveFocus();
+    go('501');
+    const page = preview.getByRole('list');
+    expect(page).toHaveAttribute('start', '501');
+    expect(page.children).toHaveLength(2);
+    expect(page.children[0]).toHaveFocus();
+    expect(page.children[0]).toHaveAttribute('aria-current', 'location');
+    expect(page.children[0]).toHaveAccessibleDescription('Line 501 of 502');
+    go('502');
+    expect(preview.getByText('final')).toHaveFocus();
+    expect(preview.getByText('final')).toHaveAccessibleDescription('Line 502 of 502');
+    go('502');
+    expect(preview.getByText('final')).toHaveFocus();
+    fireEvent.click(preview.getByRole('button', { name: 'Previous' }));
+    expect(preview.getByRole('region', { name: 'File contents' })).toHaveFocus();
+    expect(page.children).toHaveLength(500);
+    expect(page.querySelector('[aria-current]')).toBeNull();
+  });
+
+  it('keeps the current page for invalid input and accepts a correction', async () => {
+    const text = `${'x\n'.repeat(1000)}end`;
+    render(<AttachmentCard name="notes.txt" size={text.length} onRead={async () => text} />);
+    const preview = openPreview();
+    fireEvent.click(await preview.findByRole('button', { name: 'Next' }));
+    const input = preview.getByRole('textbox', { name: 'Go to line' });
+    for (const value of ['', '0', '-1', '1.2', '1e3', '1002', '5abc', '99999999999999999999999']) {
+      fireEvent.change(input, { target: { value } });
+      fireEvent.click(preview.getByRole('button', { name: 'Go' }));
+      expect(input).toHaveFocus();
+      expect(input).toHaveAttribute('aria-invalid', 'true');
+      expect(input).toHaveAccessibleDescription(/1.*1001/);
+      expect(preview.getByRole('list')).toHaveAttribute('start', '501');
+    }
+    fireEvent.change(input, { target: { value: ' 1001 ' } });
+    expect(input).not.toHaveAttribute('aria-invalid', 'true');
+    fireEvent.click(preview.getByRole('button', { name: 'Go' }));
+    expect(preview.getByText('end')).toHaveFocus();
+    expect(preview.queryByRole('alert')).toBeNull();
+  });
+
+  it('omits navigation when every line already fits on one page', () => {
+    const text = 'x\n'.repeat(500);
+    render(<AttachmentCard name="notes.txt" size={text.length} text={text} />);
+    expect(openPreview().queryByRole('textbox')).toBeNull();
+  });
+});
