@@ -496,6 +496,16 @@
 }
 
 /*
+ * Isolate per-message layout and style recalculation during streaming and long
+ * transcripts without enabling size containment (`content-visibility: auto`),
+ * which defers off-screen heights and shifts synchronous `scrollIntoView`,
+ * `EndFollower`, and `ReadingPosition` anchoring by hundreds of pixels.
+ */
+.coven-chat .fr-transcript .fr-msg {
+  contain: layout style;
+}
+
+/*
  * Responsive tiers. The layout hook (viewport.ts) names the tier on the shell
  * root; these rules only decide where each rail lives. `wide` keeps three
  * columns. `medium` folds the inspector into a drawer. `compact` folds both

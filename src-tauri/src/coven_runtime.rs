@@ -1,7 +1,7 @@
 use std::{
     collections::{HashMap, HashSet},
     fs::{self, File, OpenOptions},
-    io::{Read, Write},
+    io::{BufWriter, Read, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
@@ -787,7 +787,7 @@ fn run_process_input(
     target: RunProcessTarget<'_>,
     cancel: &AtomicBool,
     timeout: Duration,
-    on_event: Option<&mut dyn FnMut(Value) -> Result<(), String>>,
+    on_events: Option<&mut dyn FnMut(Vec<Value>) -> Result<(), String>>,
     diagnostics: Option<&mut ProcessReport>,
 ) -> Result<(), String> {
     profile_stage!(run_process_input);
@@ -797,7 +797,7 @@ fn run_process_input(
         prepare_selected_command(checked, target.args, target.cwd, target.input_file)?,
         cancel,
         timeout,
-        on_event,
+        on_events,
         diagnostics,
         |bytes| {
             output_bytes = output_bytes.saturating_add(bytes.len());
@@ -893,12 +893,23 @@ fn execute_command_bounded(
     command: Command,
     cancel: &dyn Cancellation,
     timeout: impl Into<CommandBudget>,
-    on_event: Option<&mut dyn FnMut(Value) -> Result<(), String>>,
+    mut on_event: Option<&mut dyn FnMut(Value) -> Result<(), String>>,
     output_limit: usize,
     diagnostics: Option<&mut ProcessReport>,
 ) -> Result<Vec<u8>, String> {
     let mut output = Vec::new();
-    execute_command_output(command, cancel, timeout, on_event, diagnostics, |bytes| {
+    let has_event = on_event.is_some();
+    let mut adapter = |batch: Vec<Value>| -> Result<(), String> {
+        if let Some(callback) = on_event.as_mut() {
+            for event in batch {
+                callback(event)?;
+            }
+        }
+        Ok(())
+    };
+    let on_events: Option<&mut dyn FnMut(Vec<Value>) -> Result<(), String>> =
+        has_event.then_some(&mut adapter as _);
+    execute_command_output(command, cancel, timeout, on_events, diagnostics, |bytes| {
         if output.len() + bytes.len() > output_limit {
             return Err("Coven output exceeded the local safety limit.".into());
         }
@@ -912,7 +923,7 @@ fn execute_command_output(
     mut command: Command,
     cancel: &dyn Cancellation,
     timeout: impl Into<CommandBudget>,
-    mut on_event: Option<&mut dyn FnMut(Value) -> Result<(), String>>,
+    mut on_events: Option<&mut dyn FnMut(Vec<Value>) -> Result<(), String>>,
     mut diagnostics: Option<&mut ProcessReport>,
     mut on_output: impl FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<(), String> {
@@ -1003,9 +1014,10 @@ fn execute_command_output(
                     continue;
                 }
                 on_output(&bytes)?;
-                if let Some(callback) = on_event.as_mut() {
+                if let Some(callback) = on_events.as_mut() {
                     pending.extend_from_slice(&bytes);
                     let mut consumed = 0usize;
+                    let mut text_batch = Vec::new();
                     while let Some(offset) = pending[scan..].iter().position(|b| *b == b'\n') {
                         let end = scan + offset;
                         let line = &pending[consumed..=end];
@@ -1014,12 +1026,35 @@ fn execute_command_output(
                         if line.iter().all(u8::is_ascii_whitespace) {
                             continue;
                         }
-                        let event: Value = serde_json::from_slice(line)
-                            .map_err(|_| "Coven returned invalid stream JSON.")?;
-                        if event.get("type").and_then(Value::as_str).is_none() {
-                            return Err("Coven returned an invalid stream event.".into());
+                        let parsed = serde_json::from_slice::<Value>(line)
+                            .map_err(|_| "Coven returned invalid stream JSON.".to_string())
+                            .and_then(|event| {
+                                if event.get("type").and_then(Value::as_str).is_none() {
+                                    Err("Coven returned an invalid stream event.".into())
+                                } else {
+                                    Ok(event)
+                                }
+                            });
+                        let event = match parsed {
+                            Ok(event) => event,
+                            Err(error) => {
+                                if !text_batch.is_empty() {
+                                    callback(std::mem::take(&mut text_batch))?;
+                                }
+                                return Err(error);
+                            }
+                        };
+                        if event.get("type").and_then(Value::as_str) == Some("text_delta") {
+                            text_batch.push(event);
+                        } else {
+                            if !text_batch.is_empty() {
+                                callback(std::mem::take(&mut text_batch))?;
+                            }
+                            callback(vec![event])?;
                         }
-                        callback(event)?;
+                    }
+                    if !text_batch.is_empty() {
+                        callback(text_batch)?;
                     }
                     if consumed == pending.len() {
                         pending.clear();
@@ -3570,6 +3605,21 @@ fn write_transcript_line(file: &mut impl Write, event: &Value) -> std::io::Resul
     file.flush()
 }
 
+/// Write a batch of complete JSONL transcript lines in a single write + flush
+/// before any event in the batch is published to the UI.
+fn write_transcript_lines(file: &mut impl Write, events: &[Value]) -> std::io::Result<()> {
+    if events.is_empty() {
+        return Ok(());
+    }
+    let mut bytes = Vec::with_capacity(events.len().saturating_mul(256));
+    for event in events {
+        serde_json::to_writer(&mut bytes, event)?;
+        bytes.push(b'\n');
+    }
+    file.write_all(&bytes)?;
+    file.flush()
+}
+
 fn run_response(run_id: String, events: Vec<Value>) -> Value {
     let mut result = json!({"runId": run_id});
     result["events"] = Value::Array(events);
@@ -3784,7 +3834,7 @@ fn send_turn_with_history(
         .as_ref()
         .map_or(input.prompt.as_str(), |(_, _, echo)| echo.as_str());
     let transcripts = transcripts_dir(data, true)?;
-    let mut transcript: Option<File> = None;
+    let mut transcript: Option<BufWriter<File>> = None;
     let mut events = Vec::new();
     let mut input_session: Option<String> = None;
     let mut action_reader = crate::chat_approvals::ActionReader::default();
@@ -3808,135 +3858,163 @@ fn send_turn_with_history(
         }
         Ok(())
     };
-    let mut observe = |mut event: Value| -> Result<(), String> {
-        #[cfg(feature = "desktop-profile")]
-        if !streamed.get() {
-            profile_stage!(first_event);
-        }
-        streamed.set(true);
-        // A protocol-1 recovery must first see Coven refuse the budgeted
-        // command before execution. No checkpoint has been spent or supplied.
-        if recovery.is_some() && budgeted.get() {
-            return Err(crate::chat_recovery::BUDGET_UNSUPPORTED.into());
-        }
-        crate::chat_recovery::capture_clock(
-            &mut event,
-            (crate::chat_approvals::now_ms() / 1000) as i64,
-        );
-        // Text holding Chat's note can only be the echo, whatever session it names.
-        if is_cli_input_echo(&event, &sent_prompt)
-            || (staged.is_some() && is_cli_input_echo(&event, echo_prompt))
-            || (input_session
-                .as_deref()
-                .is_some_and(|id| event.get("session_id").and_then(Value::as_str) == Some(id))
-                && (is_cli_input_echo(&event, echo_prompt)
-                    || is_cli_input_echo(&event, &input.prompt)))
+    let mut observe_batch = |mut batch: Vec<Value>| -> Result<(), String> {
+        if batch.len() > 1
+            && transcript.is_some()
+            && !(recovery.is_some() && budgeted.get())
+            && input.grant.is_none()
+            && batch
+                .iter()
+                .all(|event| event.get("type").and_then(Value::as_str) == Some("text_delta"))
         {
+            let now = (crate::chat_approvals::now_ms() / 1000) as i64;
+            for event in &mut batch {
+                crate::chat_recovery::capture_clock(event, now);
+            }
+            let file = transcript
+                .as_mut()
+                .ok_or("Coven stream did not begin with session identity.")?;
+            write_transcript_lines(file, &batch).map_err(|_| "Cannot save Coven transcript.")?;
+            for event in batch {
+                events.push(event.clone());
+                on_event(event)?;
+            }
             return Ok(());
         }
-        if input.grant.is_some() {
-            record_actions(action_reader.read(&event))?;
-        }
-        let mut captured_input = None;
-        let mut grant_notice_event = None;
-        if transcript.is_none()
-            && event.get("type").and_then(Value::as_str) == Some("system")
-            && event.get("subtype").and_then(Value::as_str) == Some("init")
-        {
-            let id = string(&event, "session_id")?;
-            validate_id(id)?;
-            let mut options = OpenOptions::new();
-            options.write(true).create_new(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
+        for mut event in batch {
+            #[cfg(feature = "desktop-profile")]
+            if !streamed.get() {
+                profile_stage!(first_event);
             }
-            transcript = Some(
-                options
-                    .open(transcripts.join(format!("{id}.jsonl")))
-                    .map_err(|_| "Cannot create the local Coven transcript.")?,
+            streamed.set(true);
+            // A protocol-1 recovery must first see Coven refuse the budgeted
+            // command before execution. No checkpoint has been spent or supplied.
+            if recovery.is_some() && budgeted.get() {
+                return Err(crate::chat_recovery::BUDGET_UNSUPPORTED.into());
+            }
+            crate::chat_recovery::capture_clock(
+                &mut event,
+                (crate::chat_approvals::now_ms() / 1000) as i64,
             );
-            // Preserve the exact submitted input even when the engine does not
-            // echo it. Matching CLI user echoes are suppressed above.
-            let mut record = input_record(id, &input);
-            if let Some(migration) = &migration {
-                record["legacy_parent_group"] = json!(migration.previous_group);
-            }
-            if let Some(sender) = &handoff {
-                record["handoff"] = json!({
-                    "from_familiar_id": sender.id,
-                    "from_name": sender.name,
-                    "from_session_id": sender.session_id,
-                });
-                // The turn has started; a record that can't name its session
-                // still has its outcome, so the run is not stopped for it.
-                if let Err(error) = handoffs::record_session(data, &input.run_id, id) {
-                    eprintln!("Handoff record [{}]: {error}", input.run_id);
-                }
-            }
-            captured_input = Some(record);
-            grant_notice_event = input.grant.as_ref().map(|_| {
-                json!({
-                    "type": "system", "subtype": "notice",
-                    "source": crate::chat_approvals::NOTICE_SOURCE, "session_id": id,
-                    "message": {"role": "system", "content": [{"type": "text", "text": crate::chat_approvals::GRANT_NOTICE}]},
-                })
-            });
-            input_session = Some(id.to_owned());
-        }
-        let unbudgeted_event =
-            (captured_input.is_some() && harness == "coven-code" && !budgeted.get())
-                .then(|| run_budget::unbudgeted(input_session.as_deref().unwrap_or_default()));
-        let file = transcript
-            .as_mut()
-            .ok_or("Coven stream did not begin with session identity.")?;
-        let initialized = captured_input.is_some();
-        let migration_notice = captured_input
-            .as_ref()
-            .and_then(|record| migration.as_ref().map(|m| m.notice(&record["session_id"])));
-        let mut published = Vec::new();
-        for event in std::iter::once(event)
-            .chain(captured_input)
-            .chain(migration_notice)
-            .chain(grant_notice_event)
-            .chain(unbudgeted_event)
-        {
-            write_transcript_line(file, &event).map_err(|_| "Cannot save Coven transcript.")?;
-            published.push(event);
-        }
-        if initialized {
-            file.sync_all()
-                .map_err(|_| "Cannot persist the new Chat thread.")?;
-            #[cfg(unix)]
-            File::open(&transcripts)
-                .and_then(|directory| directory.sync_all())
-                .map_err(|_| "Cannot persist the new Chat transcript directory.")?;
-            let _storage = crate::chat_lifecycle::STORAGE_LOCK
-                .lock()
-                .map_err(|_| "Chat's archive and delete records are unavailable.")?;
-            crate::chat_canonical::advance(
-                data,
-                &selected_familiar,
-                input.session_id.as_deref(),
-                input_session
+            // Text holding Chat's note can only be the echo, whatever session it names.
+            if is_cli_input_echo(&event, &sent_prompt)
+                || (staged.is_some() && is_cli_input_echo(&event, echo_prompt))
+                || (input_session
                     .as_deref()
-                    .ok_or("Coven omitted the new session identity.")?,
-            )?;
-            drop(_storage);
-            // Whatever this familiar was waiting on belonged to the turn before.
-            // When `input.grant` is absent, `supersede_before_send` already ran
-            // under the exclusive run slot; re-check only if the log changed or
-            // asking is active.
-            let _ = crate::chat_approvals::supersede_after_init(
-                data,
-                &selected_familiar,
-                crate::chat_approvals::now_ms(),
-            );
-        }
-        for event in published {
-            events.push(event.clone());
-            on_event(event)?;
+                    .is_some_and(|id| event.get("session_id").and_then(Value::as_str) == Some(id))
+                    && (is_cli_input_echo(&event, echo_prompt)
+                        || is_cli_input_echo(&event, &input.prompt)))
+            {
+                continue;
+            }
+            if input.grant.is_some() {
+                record_actions(action_reader.read(&event))?;
+            }
+            let mut captured_input = None;
+            let mut grant_notice_event = None;
+            if transcript.is_none()
+                && event.get("type").and_then(Value::as_str) == Some("system")
+                && event.get("subtype").and_then(Value::as_str) == Some("init")
+            {
+                let id = string(&event, "session_id")?;
+                validate_id(id)?;
+                let mut options = OpenOptions::new();
+                options.write(true).create_new(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    options.mode(0o600);
+                }
+                transcript = Some(BufWriter::with_capacity(
+                    16 * 1024,
+                    options
+                        .open(transcripts.join(format!("{id}.jsonl")))
+                        .map_err(|_| "Cannot create the local Coven transcript.")?,
+                ));
+                // Preserve the exact submitted input even when the engine does not
+                // echo it. Matching CLI user echoes are suppressed above.
+                let mut record = input_record(id, &input);
+                if let Some(migration) = &migration {
+                    record["legacy_parent_group"] = json!(migration.previous_group);
+                }
+                if let Some(sender) = &handoff {
+                    record["handoff"] = json!({
+                        "from_familiar_id": sender.id,
+                        "from_name": sender.name,
+                        "from_session_id": sender.session_id,
+                    });
+                    // The turn has started; a record that can't name its session
+                    // still has its outcome, so the run is not stopped for it.
+                    if let Err(error) = handoffs::record_session(data, &input.run_id, id) {
+                        eprintln!("Handoff record [{}]: {error}", input.run_id);
+                    }
+                }
+                captured_input = Some(record);
+                grant_notice_event = input.grant.as_ref().map(|_| {
+                    json!({
+                        "type": "system", "subtype": "notice",
+                        "source": crate::chat_approvals::NOTICE_SOURCE, "session_id": id,
+                        "message": {"role": "system", "content": [{"type": "text", "text": crate::chat_approvals::GRANT_NOTICE}]},
+                    })
+                });
+                input_session = Some(id.to_owned());
+            }
+            let unbudgeted_event =
+                (captured_input.is_some() && harness == "coven-code" && !budgeted.get())
+                    .then(|| run_budget::unbudgeted(input_session.as_deref().unwrap_or_default()));
+            let file = transcript
+                .as_mut()
+                .ok_or("Coven stream did not begin with session identity.")?;
+            let initialized = captured_input.is_some();
+            let migration_notice = captured_input
+                .as_ref()
+                .and_then(|record| migration.as_ref().map(|m| m.notice(&record["session_id"])));
+            let published: Vec<Value> = std::iter::once(event)
+                .chain(captured_input)
+                .chain(migration_notice)
+                .chain(grant_notice_event)
+                .chain(unbudgeted_event)
+                .collect();
+            write_transcript_lines(file, &published)
+                .map_err(|_| "Cannot save Coven transcript.")?;
+            if initialized {
+                file.get_ref()
+                    .sync_all()
+                    .map_err(|_| "Cannot persist the new Chat thread.")?;
+                #[cfg(unix)]
+                File::open(&transcripts)
+                    .and_then(|directory| directory.sync_all())
+                    .map_err(|_| "Cannot persist the new Chat transcript directory.")?;
+                let new_session = input_session
+                    .as_deref()
+                    .ok_or("Coven omitted the new session identity.")?;
+                if let Some(record) = published.get(1) {
+                    crate::chat_origin::prime_captured_input(data, new_session, record);
+                }
+                let _storage = crate::chat_lifecycle::STORAGE_LOCK
+                    .lock()
+                    .map_err(|_| "Chat's archive and delete records are unavailable.")?;
+                crate::chat_canonical::advance(
+                    data,
+                    &selected_familiar,
+                    input.session_id.as_deref(),
+                    new_session,
+                )?;
+                drop(_storage);
+                // Whatever this familiar was waiting on belonged to the turn before.
+                // When `input.grant` is absent, `supersede_before_send` already ran
+                // under the exclusive run slot; re-check only if the log changed or
+                // asking is active.
+                let _ = crate::chat_approvals::supersede_after_init(
+                    data,
+                    &selected_familiar,
+                    crate::chat_approvals::now_ms(),
+                );
+            }
+            for event in published {
+                events.push(event.clone());
+                on_event(event)?;
+            }
         }
         Ok(())
     };
@@ -3951,7 +4029,7 @@ fn send_turn_with_history(
         },
         cancel,
         RUN_TIMEOUT,
-        Some(&mut observe),
+        Some(&mut observe_batch),
         Some(&mut process_report),
     );
     // Coven resumes an engine history it never saw under run-budget v1, one
@@ -3993,7 +4071,7 @@ fn send_turn_with_history(
             },
             cancel,
             RUN_TIMEOUT,
-            Some(&mut observe),
+            Some(&mut observe_batch),
             Some(&mut process_report),
         );
     }
@@ -4081,7 +4159,8 @@ fn send_turn_with_history(
                 .ok_or("Coven omitted its session identity.")?;
             write_transcript_line(file, &event)
                 .map_err(|_| "Cannot save run-budget settlement.")?;
-            file.sync_all()
+            file.get_ref()
+                .sync_all()
                 .map_err(|_| "Cannot persist run-budget settlement.")?;
             events.push(event.clone());
             on_event(event.clone())?;
@@ -4406,7 +4485,7 @@ fn run_failure_message(report: Option<&str>) -> String {
 /// Keeps a failed run's report on the chat itself, as a notice line at the end
 /// of its transcript, and returns that event with the text for the error notice.
 fn record_run_failure(
-    file: &mut File,
+    file: &mut impl Write,
     session_id: &str,
     failure: &RunFailure,
     stderr: &str,
@@ -6729,6 +6808,36 @@ esac
         for (bytes, event) in sink.writes.iter().zip(events) {
             assert_eq!(*bytes, format!("{event}\n").as_bytes());
         }
+    }
+
+    #[test]
+    fn write_transcript_lines_batches_multiple_events_in_single_write_and_flush() {
+        #[derive(Default)]
+        struct Sink {
+            writes: Vec<Vec<u8>>,
+            flushes: usize,
+        }
+        impl Write for Sink {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.writes.push(bytes.to_vec());
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                self.flushes += 1;
+                Ok(())
+            }
+        }
+        let mut sink = Sink::default();
+        let events = [
+            json!({"type":"system","subtype":"init","session_id":"s1"}),
+            json!({"type":"user","source":"chat-input","session_id":"s1"}),
+            json!({"type":"text_delta","text":"hello"}),
+        ];
+        write_transcript_lines(&mut sink, &events).unwrap();
+        assert_eq!(sink.flushes, 1);
+        assert_eq!(sink.writes.len(), 1);
+        let expected: String = events.iter().map(|e| format!("{e}\n")).collect();
+        assert_eq!(sink.writes[0], expected.as_bytes());
     }
 
     #[test]
