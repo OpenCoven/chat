@@ -1,7 +1,8 @@
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { type Components, defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Disclosure, FamButton } from '../design/familiars-ui';
+import { Disclosure } from '../design/familiars-ui';
+import { CodeBlock } from './code-block';
 import { CopyButton } from './copy-button';
 import { LinkReviewScope, ReviewLink, useLinkReviewHost } from './external-link-review';
 import './formatted-message.css';
@@ -34,38 +35,6 @@ function codeLanguage(code: TreeNode | undefined): string | undefined {
   const list = Array.isArray(classes) ? classes.map(String) : [];
   return list.find((name) => name.startsWith('language-'))?.slice('language-'.length);
 }
-
-const CodeBlock = memo(function CodeBlock({
-  language,
-  text,
-  children,
-}: {
-  language: string | undefined;
-  text: string;
-  children: ReactNode;
-}) {
-  const [wrap, setWrap] = useState(false);
-  return (
-    <div className="coven-code" data-language={language} data-wrap={wrap}>
-      <div className="coven-code-bar">
-        <span className="coven-code-lang" title={language}>
-          {language ?? 'code'}
-        </span>
-        <FamButton
-          variant="ghost"
-          size="sm"
-          className="coven-code-wrap"
-          aria-pressed={wrap}
-          onClick={() => setWrap((value) => !value)}
-        >
-          Wrap lines
-        </FamButton>
-        <CopyButton text={text} label={language ? `Copy ${language} code` : 'Copy code'} />
-      </div>
-      <pre>{children}</pre>
-    </div>
-  );
-});
 
 const components: Components = {
   a({ href, children, title }) {

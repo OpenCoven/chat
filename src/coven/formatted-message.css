@@ -319,6 +319,22 @@
   background: transparent;
 }
 
+.coven-code-viewport {
+  overflow-x: auto;
+}
+
+.coven-formatted .coven-code[data-wrap="false"] pre {
+  max-width: none;
+  width: max-content;
+  min-width: 100%;
+  overflow: visible;
+}
+
+.coven-code-viewport:focus-visible {
+  outline: var(--ring-width) solid var(--ring-focus);
+  outline-offset: calc(-1 * var(--ring-width));
+}
+
 .coven-code-wrap[aria-pressed="true"] {
   background: var(--bg-hover);
   color: var(--text-primary);

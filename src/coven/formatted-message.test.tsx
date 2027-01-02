@@ -234,6 +234,66 @@ test('structured rows show the full input and the result once reported, and mark
   expect(failed[0]?.querySelector('.coven-tool-result')).toHaveTextContent('exit 1');
 });
 
+test('makes overflow reachable when focus enters the toolbar before the first resize callback', () => {
+  const view = render(<FormattedMessage text={'~~~js\none\n~~~'} />);
+  const pane = view.container.querySelector('.coven-code-viewport');
+  if (!pane) throw new Error('Missing code viewport');
+  Object.defineProperties(pane, { clientWidth: { value: 220 }, scrollWidth: { value: 420 } });
+  expect(pane).not.toHaveAttribute('tabindex');
+  act(() => screen.getByRole('button', { name: 'Copy js code' }).focus());
+  expect(pane).toHaveAttribute('tabindex', '0');
+  expect(pane).toHaveAccessibleName('js code');
+});
+
+test('pans only the focused overflow pane and preserves modified and composition keys', () => {
+  const view = render(<FormattedMessage text={'~~~js\none\n~~~'} />);
+  const pane = view.container.querySelector<HTMLElement>('.coven-code-viewport');
+  if (!pane) throw new Error('Missing code viewport');
+  Object.defineProperties(pane, { clientWidth: { value: 220 }, scrollWidth: { value: 420 } });
+  act(() => screen.getByRole('button', { name: 'Copy js code' }).focus());
+  pane.focus();
+  for (const modifier of ['metaKey', 'altKey', 'shiftKey', 'ctrlKey', 'isComposing']) {
+    expect(fireEvent.keyDown(pane, { key: 'ArrowRight', [modifier]: true })).toBe(true);
+  }
+  const selection = document.getSelection();
+  if (!selection) throw new Error('Expected selection support');
+  selection.selectAllChildren(pane);
+  try {
+    expect(fireEvent.keyDown(pane, { key: 'ArrowRight' })).toBe(true);
+    expect(selection.toString()).toContain('one');
+  } finally {
+    selection.removeAllRanges();
+  }
+  expect(fireEvent.keyDown(pane, { key: 'ArrowDown' })).toBe(true);
+  expect(fireEvent.keyDown(pane, { key: 'ArrowRight', keyCode: 229 })).toBe(true);
+  expect(pane.scrollLeft).toBe(0);
+  expect(fireEvent.keyDown(pane, { key: 'ArrowRight' })).toBe(false);
+  expect(pane.scrollLeft).toBeGreaterThan(0);
+  expect(fireEvent.keyDown(pane, { key: 'ArrowLeft' })).toBe(false);
+  expect(pane.scrollLeft).toBe(0);
+});
+
+test('associates each wrap toggle with its own language and code, even across streaming updates', () => {
+  const start = '~~~sh\none\n~~~\n\n~~~js\ntwo';
+  const view = render(<FormattedMessage text={start} />);
+  const [shell, js] = screen.getAllByRole('button', { name: 'Wrap lines' });
+  if (!shell || !js) throw new Error('Expected two wrap controls');
+  expect(shell).toHaveAccessibleDescription('sh');
+  expect(js).toHaveAccessibleDescription('js');
+  const code = view.container.querySelectorAll('pre');
+  expect(code[0]?.id).toBeTruthy();
+  expect(code[1]?.id).not.toBe(code[0]?.id);
+  expect(shell).toHaveAttribute('aria-controls', code[0]?.id);
+  expect(js).toHaveAttribute('aria-controls', code[1]?.id);
+  fireEvent.click(js);
+  view.rerender(<FormattedMessage text={`${start} more\n~~~`} />);
+  expect(shell).toHaveAttribute('aria-pressed', 'false');
+  expect(js).toHaveAttribute('aria-pressed', 'true');
+  expect(document.getElementById(js.getAttribute('aria-controls') ?? '')).toHaveTextContent(
+    'two more',
+  );
+});
+
 test('fenced code names its language and copies the block without the trailing newline', async () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
   const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
