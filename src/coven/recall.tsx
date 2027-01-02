@@ -1496,7 +1496,14 @@ export function Recall({
             {replacement ? `Separate ${original} from ${replacement}` : `Show ${original} again`}
           </FamButton>
         ))}
-        <FamButton size="sm" disabled={!!progress} onClick={() => retryIndex(true)}>
+        <FamButton
+          size="sm"
+          // Not `disabled`, which would drop the keyboard focus this press came from.
+          aria-disabled={!!progress || undefined}
+          onClick={() => {
+            if (!progress) retryIndex(true);
+          }}
+        >
           Rebuild index
         </FamButton>
       </Disclosure>

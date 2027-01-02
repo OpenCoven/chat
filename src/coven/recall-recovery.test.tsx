@@ -84,15 +84,20 @@ it('keeps a rebuild single-flight through the last index step', async () => {
   });
   fireEvent.click(button('Local history'));
   const rebuild = button('Rebuild index');
+  rebuild.focus();
   fireEvent.click(rebuild);
   fireEvent.click(rebuild);
   expect(actions.filter((action) => action === 'rebuild')).toHaveLength(1);
   first.resolve({ more: true, partial: false });
   await settle();
-  expect(rebuild).toBeDisabled();
+  expect(rebuild).toHaveAttribute('aria-disabled', 'true');
+  expect(rebuild).toHaveFocus();
+  fireEvent.click(rebuild);
+  expect(actions.filter((action) => action === 'rebuild')).toHaveLength(1);
   last.resolve(indexed);
   await settle();
-  expect(rebuild).toBeEnabled();
+  expect(rebuild).not.toHaveAttribute('aria-disabled');
+  expect(rebuild).toHaveFocus();
 });
 
 it.each(['rebuild', 'step'])(
