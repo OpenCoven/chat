@@ -62,9 +62,9 @@ import { FamiliarPortrait } from './familiar-portrait';
 import { EndFollower } from './follow-end';
 import { FormattedMessage, REVEAL_EVENT, ToolActivity, type ToolRow } from './formatted-message';
 import { HandoffDialog } from './handoff-dialog';
+import { LateHandoffPanel, LateMissionPanel, LateRecall } from './inspector-panels';
 import { InspectorResizer } from './inspector-resizer';
 import { inspectorRoom, settleInspectorWidth } from './inspector-width';
-import { latePanel } from './late-panel';
 import { liveTools } from './live-tools';
 import { useMentionCompletion } from './mention-completion';
 import {
@@ -125,9 +125,6 @@ import './sidebar/sidebar.css';
 import './attachments.css';
 
 // Loaded just after the chat starts, so the chat itself starts sooner.
-const LateRecall = latePanel(() => import('./recall').then((m) => m.Recall));
-const LateMissionPanel = latePanel(() => import('./mission-panel').then((m) => m.MissionPanel));
-const LateHandoffPanel = latePanel(() => import('./handoff-panel').then((m) => m.HandoffPanel));
 const LATE_PANELS = [LateRecall, LateMissionPanel, LateHandoffPanel];
 const LATE_PANELS_DELAY_MS = 1_000;
 
@@ -2893,10 +2890,11 @@ export function ChatLayout(props: ChatLayoutProps) {
                 variant="tabs"
               />
             </div>
-            <section className="fr-inspector-panel" aria-label={titleCase(tab)}>
+            <section tabIndex={-1} className="fr-inspector-panel" aria-label={titleCase(tab)}>
               {tab === 'recall' &&
                 (session && familiar && !session.unavailable ? (
                   <LateRecall
+                    panelOpen={inspector}
                     key={`${familiar.id}:${session.id}`}
                     familiar={familiar.id}
                     head={session.id}
@@ -3155,6 +3153,7 @@ export function ChatLayout(props: ChatLayoutProps) {
               {tab === 'handoffs' ? (
                 familiar && props.listHandoffs ? (
                   <LateHandoffPanel
+                    panelOpen={inspector}
                     key={familiar.id}
                     familiarId={familiar.id}
                     familiars={props.familiars}
@@ -3182,7 +3181,12 @@ export function ChatLayout(props: ChatLayoutProps) {
               ) : null}
               {tab === 'missions' ? (
                 familiar ? (
-                  <LateMissionPanel key={familiar.id} familiar={familiar} name={name} />
+                  <LateMissionPanel
+                    panelOpen={inspector}
+                    key={familiar.id}
+                    familiar={familiar}
+                    name={name}
+                  />
                 ) : (
                   <InspectorEmpty
                     icon="chats-circle"
