@@ -64,7 +64,7 @@ function checkout(t) {
     if (flag) args.push(flag);
     const result = spawnSync(process.execPath, args, {
       cwd: root,
-      env: { HOME: root, PIN_TEST_FAULT: fault },
+      env: { HOME: root, PIN_TEST_FAULT: fault, PIN_TEST_EDIT: join(dir, targets[0]) },
       encoding: 'utf8',
       timeout: 15000,
       killSignal: 'SIGKILL',
@@ -122,5 +122,92 @@ for (const [point, interrupted] of [
     assert.equal(retried.status, 0, retried.stderr);
     assert.deepEqual(pair(), intended);
     assert.equal(run().status, 0);
+  });
+}
+
+test('a failed candidate write leaves both originals untouched', (t) => {
+  const { dir, run, pair, original } = checkout(t);
+  const result = run('--write', 'fail staging');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /simulated disk full/);
+  assert.deepEqual(pair(), original);
+  assert.deepEqual(readdirSync(dir).sort(), targets);
+});
+
+test('a failed rollback retains both backups and can be retried', (t) => {
+  const { dir, run, pair, original, mixed } = checkout(t);
+  const result = run('--write', 'fail rollback');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /--recover/);
+  assert.deepEqual(pair(), mixed);
+  assert.deepEqual(backups(dir), original);
+  const recovery = run('--recover');
+  assert.equal(recovery.status, 0, recovery.stderr);
+  assert.deepEqual(pair(), original);
+  assert.deepEqual(readdirSync(dir).sort(), targets);
+});
+
+for (const flag of ['--write', '--recover']) {
+  test(`concurrent refresh and recovery cannot take over a live ${flag}`, (t) => {
+    const { dir, run, killAt, pair, original, intended } = checkout(t);
+    if (flag === '--recover') killAt('after first replacement');
+    const result = run(flag, 'contend');
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stderr, /Contender --write exited 1:/);
+    assert.match(result.stderr, /Contender --recover exited 1:/);
+    assert.deepEqual(pair(), flag === '--write' ? intended : original);
+    assert.deepEqual(readdirSync(dir).sort(), targets);
+  });
+}
+
+for (const [flag, fault] of [
+  ['--write', 'edit before install'],
+  ['--recover', 'edit before restore'],
+]) {
+  test(`${flag} preserves an intervening edit after staging`, (t) => {
+    const { dir, killAt, run, pair, original } = checkout(t);
+    if (flag === '--recover') killAt('after first replacement');
+    const file = join(dir, targets[0]);
+    const before = readFileSync(file, 'utf8');
+    const result = run(flag, fault);
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(readFileSync(file, 'utf8'), `${before}// intervening edit\n`);
+    assert.equal(pair()[1], original[1]);
+    const edited = pair();
+    assert.equal(run('--recover').status, 1);
+    assert.deepEqual(pair(), edited);
+    assert.deepEqual(backups(dir), original);
+  });
+}
+
+function transaction(dir) {
+  const active = join(dir, '.pin-refresh');
+  const owners = readdirSync(active);
+  assert.equal(owners.length, 1);
+  return join(active, owners[0]);
+}
+
+function backups(dir) {
+  const owner = transaction(dir);
+  return targets.map((target) => digest(join(owner, target)));
+}
+
+for (const file of ['manifest.json', 'coven_install.rs', 'setup.rs']) {
+  test(`damaged ${file} evidence blocks recovery without discarding the other files`, (t) => {
+    const { dir, killAt, run, pair, mixed } = checkout(t);
+    killAt('after first replacement');
+    const evidence = () => {
+      const owner = transaction(dir);
+      return Object.fromEntries(
+        readdirSync(owner).map((name) => [name, digest(join(owner, name))]),
+      );
+    };
+    writeFileSync(join(transaction(dir), file), 'truncated');
+    const damaged = evidence();
+    const result = run('--recover');
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /manifest|backup|recovery file/i);
+    assert.deepEqual(pair(), mixed);
+    assert.deepEqual(evidence(), damaged);
   });
 }

@@ -1,5 +1,6 @@
 // Loaded with --import in a disposable CLI child only. Intercept the real filesystem
 // calls synchronously, so tests don't race a polling loop or need production hooks.
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { basename } from 'node:path';
@@ -26,18 +27,43 @@ fs.writeFileSync = (path, data, options) => {
     writeFileSync(path, data.slice(0, 10), options);
     interrupt(fault);
   }
+  if (file === 'setup.rs.next' && fault === 'fail staging') throw new Error('simulated disk full');
   writeFileSync(path, data, options);
   if (file === 'setup.rs.next') interrupt('after staging');
+  if (
+    (file === 'setup.rs.next' && fault === 'edit before install') ||
+    (file === 'coven_install.rs.restore' && fault === 'edit before restore')
+  ) {
+    fs.appendFileSync(process.env.PIN_TEST_EDIT, '// intervening edit\n');
+  }
 };
 
 fs.renameSync = (from, to) => {
   const file = name(from);
   if (file === 'setup.rs.next') {
     interrupt('before second replacement');
-    if (fault === 'during rollback') throw new Error('simulated replacement failure');
+    if (fault === 'during rollback' || fault === 'fail rollback')
+      throw new Error('simulated replacement failure');
   }
   if (file === 'coven_install.rs.restore') interrupt('during rollback');
+  if (file === 'coven_install.rs.restore' && fault === 'fail rollback') {
+    throw new Error('simulated restore denial');
+  }
   renameSync(from, to);
+  if (
+    fault === 'contend' &&
+    (file === 'coven_install.rs.next' || file === 'coven_install.rs.restore')
+  ) {
+    // The owner is still alive and cannot finish until both contenders have returned.
+    for (const flag of ['--write', '--recover']) {
+      const result = spawnSync(process.execPath, [process.argv[1], flag], {
+        encoding: 'utf8',
+        timeout: 4000,
+        killSignal: 'SIGKILL',
+      });
+      fs.writeSync(2, `Contender ${flag} exited ${result.status}: ${result.stderr}\n`);
+    }
+  }
   if (file === 'coven_install.rs.next') interrupt('after first replacement');
   if (file === 'setup.rs.next') interrupt('after both replacements');
   if (file === 'coven_install.rs.restore') interrupt('during recovery');
