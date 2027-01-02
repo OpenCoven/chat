@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '../design/dialog';
 import { FamButton } from '../design/familiars-ui';
 import { Notice } from '../design/inspector';
@@ -16,22 +16,79 @@ type LifecycleProps = {
   onChange: (next: ChatLifecycle) => void;
 };
 
+function ArchiveButton({
+  restore,
+  descriptionId,
+  error,
+  disabled,
+  pending,
+  onChange,
+}: Pick<LifecycleProps, 'disabled' | 'pending' | 'onChange'> & {
+  restore: boolean;
+  descriptionId?: string;
+  error?: string;
+}) {
+  // Pending is shared with Delete. Only the initiating button stays focusable.
+  const [requested, setRequested] = useState(false);
+  const [failure, setFailure] = useState<string>();
+  const started = useRef(false);
+  useEffect(() => {
+    if (requested && !pending) {
+      if (started.current) setFailure(error);
+      setRequested(false);
+    }
+    if (!error || pending) setFailure(undefined);
+    started.current = requested && pending;
+  }, [error, pending, requested]);
+  const running = requested && pending;
+  return (
+    <>
+      <FamButton
+        size="sm"
+        busy={running}
+        aria-describedby={descriptionId}
+        aria-busy={running || undefined}
+        aria-disabled={running || undefined}
+        disabled={!running && (disabled || pending)}
+        onClick={() => {
+          if (disabled || pending) return;
+          setRequested(true);
+          onChange(restore ? 'active' : 'archived');
+        }}
+      >
+        {restore ? 'Restore chat' : 'Archive chat'}
+      </FamButton>
+      {failure && failure === error && (
+        <p className="fr-field-error coven-archive-failure" role="alert">
+          {failure}
+        </p>
+      )}
+    </>
+  );
+}
+
 /** The header's share of the lifecycle: restore a locally archived chat to the sidebar. */
 export function ChatLifecycleControls({
   archived,
   cliArchived,
+  pending,
   disabled,
   onChange,
 }: LifecycleProps) {
+  const descriptionId = useId();
   if (!archived) return null;
   return (
     <div className="coven-lifecycle">
-      <span className="coven-archived-label">
+      <span id={descriptionId} className="coven-archived-label">
         {cliArchived ? 'Restore to sidebar · stays read-only' : 'Archived'}
       </span>
-      <FamButton size="sm" disabled={disabled} onClick={() => onChange('active')}>
-        Restore chat
-      </FamButton>
+      <ArchiveButton
+        restore
+        descriptionId={descriptionId}
+        disabled={disabled}
+        pending={pending}
+        onChange={onChange}
+      />
     </div>
   );
 }
@@ -92,9 +149,13 @@ export function ChatLifecycleActions({
     <div className="coven-lifecycle-actions">
       <div className="coven-lifecycle-buttons">
         {!archived && (
-          <FamButton size="sm" disabled={disabled} onClick={() => onChange('archived')}>
-            Archive chat
-          </FamButton>
+          <ArchiveButton
+            restore={false}
+            error={error}
+            disabled={disabled}
+            pending={pending}
+            onChange={onChange}
+          />
         )}
         <FamButton
           ref={trigger}

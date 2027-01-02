@@ -22,3 +22,16 @@
   font-size: var(--type-small);
   color: var(--text-secondary);
 }
+
+/* A drawer makes the thread's alert inert. Announce the failure in one place. */
+.coven-archive-failure {
+  display: none;
+}
+
+.fr-thread[inert] ~ .fr-inspector .coven-archive-failure {
+  display: block;
+  flex-basis: 100%;
+  order: 1;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
