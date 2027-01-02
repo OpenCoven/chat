@@ -273,6 +273,7 @@ it.each(['resolved', 'rejected'])(
     const open = await showRecall((q) => (q.action === 'window' ? pending.promise : undefined));
     fireEvent.click(button(/Original decision/));
     change(screen.getByRole('searchbox'), 'other');
+    expect(screen.queryByText('Opening exchange…')).toBeNull();
     if (state === 'resolved')
       pending.resolve({
         events: [
@@ -286,6 +287,46 @@ it.each(['resolved', 'rejected'])(
     expect(screen.queryByRole('alert')).toBeNull();
   },
 );
+
+it('opens a pending result once and lets another result take priority', async () => {
+  const first = deferred();
+  const next = deferred();
+  const open = await showRecall((q) =>
+    q.action === 'window'
+      ? requests('window').length === 1
+        ? first.promise
+        : next.promise
+      : { hits: [hit, { ...hit, first: 2, last: 2, excerpt: 'Next choice' }] },
+  );
+  const original = button(/Original decision/);
+  original.focus();
+  fireEvent.click(original);
+  fireEvent.click(original);
+  expect(requests('window')).toHaveLength(1);
+  expect(original).toHaveFocus();
+  expect(original).toHaveAttribute('aria-busy', 'true');
+  expect(original).toHaveAttribute('aria-disabled', 'true');
+  expect(screen.getByText('Opening exchange…')).toBeVisible();
+  const later = button(/Next choice/);
+  fireEvent.click(later);
+  expect(requests('window')).toHaveLength(2);
+  expect(original).not.toHaveAttribute('aria-busy', 'true');
+  first.reject(Error('Superseded'));
+  await settle();
+  expect(later).toHaveAttribute('aria-busy', 'true');
+  expect(screen.queryByRole('alert')).toBeNull();
+  next.resolve({
+    first: 2,
+    events: [
+      { type: 'system', subtype: 'init', session_id: 'old' },
+      { type: 'text_delta', text: 'First' },
+      { type: 'text_delta', text: 'Next choice' },
+    ],
+  });
+  await settle();
+  expect(open).toHaveBeenCalledOnce();
+  expect(later).not.toHaveAttribute('aria-busy', 'true');
+});
 
 it('loads more below the results and moves focus to the first one it added', async () => {
   await showRecall((q) => ({
@@ -320,6 +361,51 @@ const shownRows = () =>
   );
 
 const loadMore = () => document.querySelector('.recall-more') as HTMLElement;
+
+it('retries just the failed exchange without losing an independent page retry', async () => {
+  const response = deferred();
+  let refused = true;
+  const open = await showRecall((q) => {
+    if (q.action === 'window') {
+      if (refused) throw Error('Read refused');
+      return response.promise;
+    }
+    if (q.action !== 'search') return undefined;
+    if (q.offset && refused) throw Error('Page refused');
+    return q.offset ? { hits: [], more: false } : { hits: [hit], more: true };
+  });
+  fireEvent.click(loadMore());
+  await settle();
+  const original = button(/Original decision/);
+  fireEvent.click(original);
+  await settle();
+  expect(screen.getByText(/Page refused/)).toBeVisible();
+  expect(within(screen.getByRole('article')).getByRole('alert')).toHaveTextContent('Read refused');
+  refused = false;
+  const retry = button('Retry exchange');
+  retry.focus();
+  fireEvent.click(retry);
+  expect(original).toHaveFocus();
+  expect(screen.queryByText(/Read refused/)).toBeNull();
+  const reads = requests('window');
+  expect(reads).toHaveLength(2);
+  expect(reads[1]).toEqual(reads[0]);
+  expect(requests('search')).toHaveLength(2);
+  expect(requests('step')).toHaveLength(1);
+  response.resolve({
+    first: 1,
+    events: [
+      { type: 'system', subtype: 'init', session_id: 'old' },
+      { type: 'text_delta', text: 'Original decision' },
+    ],
+  });
+  await settle();
+  expect(open).toHaveBeenCalledOnce();
+  fireEvent.click(button('Retry Recall'));
+  await settle();
+  expect(requests('search').map((q) => q.offset)).toEqual([0, 20, 20]);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
 
 it('tries a failed Load more again', async () => {
   const rows = rowsOf(30);
@@ -502,6 +588,26 @@ it('keeps an obsolete result visible but cannot open it during a replacement sea
   expect(original).toBeDisabled();
   await act(async () => response.resolve({ hits: [hit], more: false }));
   expect(button(/Original decision/)).toBeEnabled();
+});
+
+it('moves from search to a current exchange while a later page loads or fails', async () => {
+  const next = deferred();
+  await showRecall((q) =>
+    q.action !== 'search' ? undefined : q.offset ? next.promise : { hits: [hit], more: true },
+  );
+  fireEvent.click(loadMore());
+  await settle();
+  const search = screen.getByRole('searchbox');
+  search.focus();
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(button(/Original decision/)).toHaveFocus();
+  next.reject(Error('Page refused'));
+  await settle();
+  search.focus();
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(button(/Original decision/)).toHaveFocus();
+  expect(button('Retry Recall')).toBeEnabled();
+  expect(requests('window')).toHaveLength(0);
 });
 
 it('keeps current results navigable during Load more', async () => {
@@ -925,6 +1031,7 @@ it('does not substitute adjacent prose for a tool or a hidden delta', async () =
     await settle();
     expect(open).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toHaveTextContent('cannot be displayed');
+    expect(screen.queryByRole('button', { name: 'Retry exchange' })).toBeNull();
     cleanup();
   }
 });

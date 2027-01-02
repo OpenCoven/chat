@@ -293,9 +293,13 @@ type EntryActions = Readonly<{
   onDraft: (draft: string) => void;
 }>;
 
+type ExchangeError = { key: string; message: string; retry: boolean };
+
 const Entry = memo(function Entry({
   hit: result,
   replacing,
+  opening,
+  exchangeError,
   query,
   grouped,
   today,
@@ -307,6 +311,8 @@ const Entry = memo(function Entry({
 }: {
   hit: Hit;
   replacing: boolean;
+  opening: boolean;
+  exchangeError: ExchangeError | undefined;
   /** The search's words, marked in the excerpt. */
   query: string;
   /** Under a one-day heading (Today, Yesterday) the card shows only the time. */
@@ -340,6 +346,7 @@ const Entry = memo(function Entry({
   }
   const [saving, setSaving] = useState(false);
   const fields = useId();
+  const row = useRef<HTMLButtonElement>(null);
   const longNote = bytes(body) > 4096;
   const longSubject = bytes(subject) > 128;
   async function submit(remove: boolean) {
@@ -356,9 +363,14 @@ const Entry = memo(function Entry({
     <article>
       <RowButton
         className="recall-hit"
+        ref={row}
         disabled={replacing}
         data-result={resultKey(result)}
-        onClick={() => actions.current.open(result)}
+        aria-disabled={opening || undefined}
+        aria-busy={opening || undefined}
+        onClick={() => {
+          if (!opening) actions.current.open(result);
+        }}
       >
         <small>
           {hit.role === 'user' ? 'You' : 'Reply'} ·{' '}
@@ -377,6 +389,29 @@ const Entry = memo(function Entry({
           )}
         </span>
       </RowButton>
+      {opening && <output>Opening exchange…</output>}
+      {exchangeError && (
+        <InspectorNotice
+          tone="danger"
+          alert
+          title="Couldn’t open this exchange"
+          action={
+            exchangeError.retry && (
+              <FamButton
+                size="sm"
+                onClick={() => {
+                  row.current?.focus();
+                  actions.current.open(result);
+                }}
+              >
+                Retry exchange
+              </FamButton>
+            )
+          }
+        >
+          {plain(exchangeError.message)}
+        </InspectorNotice>
+      )}
       {hit.suggestion && !hit.memory && (
         <small className="fr-field-hint">
           Looks like a {hit.suggestion.toLowerCase()}. Review it before you pin it.
@@ -618,6 +653,8 @@ export function Recall({
   const invalid = invalidDates || longQuery;
   const scope = { familiar, head };
   const navigation = useRef(0);
+  const [opening, setOpening] = useState<string>();
+  const [exchangeError, setExchangeError] = useState<ExchangeError>();
   useEffect(
     () => () => {
       navigation.current++;
@@ -758,7 +795,9 @@ export function Recall({
 
   async function open(hit: Hit) {
     const ticket = ++navigation.current;
-    setSearchError(undefined);
+    const key = resultKey(hit);
+    setOpening(key);
+    setExchangeError(undefined);
     try {
       const result = await recall<{ events: CovenRunEvent[]; first: number }>(
         scope,
@@ -771,14 +810,25 @@ export function Recall({
         if (index === hit.first) targetIndex = Number(rowId);
       });
       const target = sourceRow(messages, targetIndex, query);
-      if (!target) throw Error('This exchange cannot be displayed. Refresh local data.');
-      onOpen({ familiar, day: hit.day, first: target.id, messages, result: resultKey(hit) });
+      if (!target) {
+        setExchangeError({
+          key,
+          message: 'This exchange cannot be displayed. Refresh local data.',
+          retry: false,
+        });
+        return;
+      }
+      onOpen({ familiar, day: hit.day, first: target.id, messages, result: key });
     } catch (e) {
-      if (ticket === navigation.current) setSearchError({ message: String(e) });
+      if (ticket === navigation.current) setExchangeError({ key, message: String(e), retry: true });
+    } finally {
+      if (ticket === navigation.current) setOpening(undefined);
     }
   }
   function resetPage(next = 0, shownBefore?: number) {
     navigation.current++;
+    setOpening(undefined);
+    setExchangeError(undefined);
     paging.current = shownBefore;
     setSearchError(undefined);
     setPending(true);
@@ -932,6 +982,8 @@ export function Recall({
         key={editorKey(hit)}
         hit={hit}
         replacing={pending && batch.offset === 0}
+        opening={opening === resultKey(hit)}
+        exchangeError={exchangeError?.key === resultKey(hit) ? exchangeError : undefined}
         query={query}
         grouped={grouped}
         today={today}
@@ -968,12 +1020,11 @@ export function Recall({
                 event.key !== 'Enter' ||
                 event.nativeEvent.isComposing ||
                 event.keyCode === 229 ||
-                pending ||
-                invalid ||
-                searchError
+                invalid
               )
                 return;
-              const first = panel.current?.querySelector<HTMLButtonElement>('.recall-hit');
+              // Loading another page leaves the current exchanges readable.
+              const first = panel.current?.querySelector<HTMLButtonElement>('.recall-hit:enabled');
               if (first) {
                 event.preventDefault();
                 setFiltersOpen(false);
