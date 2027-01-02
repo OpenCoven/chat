@@ -33,6 +33,7 @@ import { homedir, release, tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { engineMeetsMinimum, isCoven, setupNames } from '../runtime-compatibility-versions.mjs';
 import {
   App,
   Native,
@@ -88,7 +89,6 @@ const TERMINAL = 'Finch';
 const NEW_STORE = 'Lark';
 const FRAME = { x: 40, y: 80, w: 1400, h: 820 };
 let acceptsCandidate = false;
-const candidateVersion = new RegExp(CANDIDATE_VERSION.replaceAll('.', '\\.'));
 const EXE = PLATFORM === 'windows' ? 'coven.exe' : 'coven';
 const marker = () => `proof-${randomBytes(12).toString('hex')}`;
 const sha256 = (path) => createHash('sha256').update(readFileSync(path)).digest('hex');
@@ -550,7 +550,11 @@ async function starts(row) {
 }
 
 async function setupOffline(row) {
-  row.check('the terminal finds the candidate', candidateVersion.test(facts.candidate.version));
+  row.check(
+    'the terminal finds the candidate',
+    isCoven(facts.candidate.version, CANDIDATE_VERSION),
+    facts.candidate.version,
+  );
   row.expect('Chat has no Coven of its own yet', existsSync(managed()), false);
   await open(offline);
   const text = await setupScreen(/Chat supports Coven|Coven executable/, 'the Coven setup result');
@@ -564,8 +568,11 @@ async function setupOffline(row) {
   }
   lane.save('setup-offline-tree.txt', outline(await lane.app.snapshot()).join('\n'));
   shot('setup-offline');
-  row.check(`setup names Coven ${CANDIDATE_VERSION}`, candidateVersion.test(text), text);
-  row.check(`setup asks for ${recommended}`, text.includes(`Chat supports Coven ${recommended}`));
+  row.check(
+    `setup names Coven ${CANDIDATE_VERSION} and asks for ${recommended}`,
+    setupNames(text, CANDIDATE_VERSION, recommended),
+    text,
+  );
   row.check(
     'setup says the terminal copy stays',
     /Your terminal installation and conversation history stay in place/.test(text),
@@ -575,7 +582,7 @@ async function setupOffline(row) {
   const { details } = await versionDetails();
   row.note('copied version details', details);
   row.expect('state', details.state, 'unverified');
-  row.check('details name the candidate', candidateVersion.test(details.cli ?? ''), details.cli);
+  row.check('details name the candidate', isCoven(details.cli, CANDIDATE_VERSION), details.cli);
   row.expect('recommended', details.recommended, recommended);
   await lane.app.click(await lane.app.one('button', 'Update Coven'));
   const failure = await until(
@@ -637,7 +644,11 @@ async function setup(row) {
     sha256: sha256(managed()),
   };
   row.note('managed Coven', facts.managed);
-  row.check('Chat installed its own qualified copy', facts.managed.version.includes(recommended));
+  row.check(
+    'Chat installed its own qualified copy',
+    isCoven(facts.managed.version, recommended),
+    facts.managed.version,
+  );
   const { text, details } = await aboutDetails();
   row.note('copied version details', details);
   row.expect('state', details.state, 'qualified');
@@ -805,12 +816,6 @@ async function withoutNetwork(row) {
   row.check('Chat quit normally', await quit());
 }
 
-const newer = (version, minimum) => {
-  const [a, b] = [version, minimum].map((each) => each.split('.').map(Number));
-  for (let index = 0; index < 3; index += 1) if (a[index] !== b[index]) return a[index] > b[index];
-  return true;
-};
-
 async function engine(row) {
   const status = (cli) => json(cli, ['engine', 'status']);
   const [mine, theirs] = [status(managed()), status(candidate)];
@@ -819,7 +824,7 @@ async function engine(row) {
   row.expect('both start the same engine', theirs.path, mine.path);
   row.check(
     `the engine is ${enginePolicy.chatMinimum} or newer`,
-    newer(mine.version ?? '0.0.0', enginePolicy.chatMinimum),
+    engineMeetsMinimum(mine.version, enginePolicy.chatMinimum),
     mine.version,
   );
   // A terminal user may run the plain install, which takes that Coven's own pin.
@@ -827,7 +832,7 @@ async function engine(row) {
   const after = status(managed());
   row.note('engine afterwards', { version: after.version, path: after.path });
   await open();
-  if (newer(after.version ?? '0.0.0', enginePolicy.chatMinimum)) await chatScreen();
+  if (engineMeetsMinimum(after.version, enginePolicy.chatMinimum)) await chatScreen();
   else {
     await setupScreen(/Chat needs .* or newer/, 'the older engine message');
     shot('engine-older');
@@ -837,7 +842,7 @@ async function engine(row) {
     const repaired = status(managed());
     row.check(
       'Chat put a supported engine back',
-      newer(repaired.version ?? '0.0.0', enginePolicy.chatMinimum),
+      engineMeetsMinimum(repaired.version, enginePolicy.chatMinimum),
       repaired.version,
     );
   }

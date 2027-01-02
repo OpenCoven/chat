@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import {
   syncPins,
@@ -9,7 +12,9 @@ import {
   verifySource,
 } from './runtime-compatibility.mjs';
 
-const policy = JSON.parse(readFileSync('runtime-compatibility.json', 'utf8'));
+const policy = JSON.parse(
+  readFileSync(new URL('../runtime-compatibility.json', import.meta.url), 'utf8'),
+);
 test('offline policy agrees with both installers', () => syncPins(policy));
 test('incompatible or malformed policies cannot authorize a runtime', () => {
   for (const patch of [
@@ -83,6 +88,14 @@ source = "git+https://github.com/OpenCoven/coven-threads?rev=${threads}#${thread
     engineRelease: { tag_name: `v${engineDefault}`, draft: false, prerelease: false, assets },
   };
   verifySource(policy, version, fixture);
+  for (const second of [
+    fixture.models,
+    'pub const PROTOCOL_VERSION: &str = "coven.daemon.v2";',
+    '  pub const PROTOCOL_VERSION: &str = WINDOWS_PROTOCOL;',
+  ]) {
+    const models = `#[cfg(unix)]\n${fixture.models}\n#[cfg(windows)]\n${second}`;
+    assert.throws(() => verifySource(policy, version, { ...fixture, models }), /daemon protocol/);
+  }
   for (const patch of [
     { commit: '0'.repeat(40) },
     { cargo: fixture.cargo.replace(threads, '1'.repeat(40)) },
@@ -90,6 +103,11 @@ source = "git+https://github.com/OpenCoven/coven-threads?rev=${threads}#${thread
     { models: 'pub const PROTOCOL_VERSION: &str = "coven.daemon.v99";' },
     { engine: fixture.engine.replace(engineDefault, '0.0.1') },
     { engine: fixture.engine.replace('contract = 1', 'contract = 2') },
+    { engine: fixture.engine.replace('[sha256]', '[other]') },
+    { engine: fixture.engine.replace('[sha256]', '[sha256]\n[other]') },
+    { engine: fixture.engine.replace('[sha256]', 'contract = 2\n[sha256]') },
+    { engine: fixture.engine.replace('[sha256]', 'version = "0.0.1"\n[sha256]') },
+    { engine: `[other]\n${fixture.engine}` },
     { engine: fixture.engine.replace('b'.repeat(64), 'c'.repeat(64)) },
     { engineRelease: { ...fixture.engineRelease, assets: assets.slice(1) } },
   ])
@@ -114,4 +132,119 @@ test('a newer reviewed npm CLI can coexist with the managed GitHub release', () 
       assert.throws(() => verifyDistribution(policy, channel, version), /unqualified/);
     }
   }
+});
+
+function checkout(t) {
+  const root = mkdtempSync(join(tmpdir(), 'chat-pins-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const file of [
+    'scripts/runtime-compatibility.mjs',
+    'scripts/runtime-compatibility-versions.mjs',
+    'runtime-compatibility.json',
+    'package.json',
+    'src-tauri/Cargo.toml',
+    'src-tauri/src/coven_install.rs',
+    'src-tauri/src/setup.rs',
+  ]) {
+    const path = join(root, file);
+    mkdirSync(dirname(path), { recursive: true });
+    copyFileSync(new URL(`../${file}`, import.meta.url), path);
+  }
+  return root;
+}
+
+test('a pin refresh changes only the checkout containing the invoked script', (t) => {
+  const owner = checkout(t);
+  const other = checkout(t);
+  const path = 'src-tauri/src/coven_install.rs';
+  const original = readFileSync(join(owner, path), 'utf8');
+  const stale = original.replace(
+    `COVEN_VERSION: &str = "${policy.recommended}"`,
+    'COVEN_VERSION: &str = "0.0.0"',
+  );
+  assert.notEqual(stale, original);
+  for (const root of [owner, other]) writeFileSync(join(root, path), stale);
+  const result = spawnSync(
+    process.execPath,
+    [join(owner, 'scripts/runtime-compatibility.mjs'), '--write'],
+    { cwd: other, encoding: 'utf8' },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(join(other, path), 'utf8'), stale);
+  assert.equal(readFileSync(join(owner, path), 'utf8'), original);
+});
+
+test('a misspelled live check cannot pass offline or refresh pins', (t) => {
+  const root = checkout(t);
+  const target = join(root, 'src-tauri/src/coven_install.rs');
+  const original = readFileSync(target, 'utf8');
+  const stale = original.replace(
+    `COVEN_VERSION: &str = "${policy.recommended}"`,
+    'COVEN_VERSION: &str = "0.0.0"',
+  );
+  writeFileSync(target, stale);
+  for (const flag of ['--liv', '--live=false', 'live']) {
+    const result = spawnSync(
+      process.execPath,
+      ['scripts/runtime-compatibility.mjs', '--write', flag],
+      { cwd: root, encoding: 'utf8' },
+    );
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /Usage: .*--live/);
+    assert.equal(result.stdout, '');
+    assert.equal(readFileSync(target, 'utf8'), stale);
+  }
+});
+
+test('qualification distinguishes CLI identity from version prefixes and embedded engine pins', async () => {
+  const { isCoven, setupNames } = await import('./runtime-compatibility-versions.mjs');
+  const expected = '0.5.5';
+  for (const output of ['coven 0.5.5', 'coven v0.5.5 (engine not installed, pinned 0.9.4)']) {
+    assert.ok(isCoven(output, expected));
+    assert.ok(
+      setupNames(`This computer has ${output}. Chat supports Coven 0.5.3.`, expected, '0.5.3'),
+    );
+  }
+  for (const output of [
+    'coven v0.5.50',
+    'coven v0.5.5-rc.1',
+    'coven v0.5.3 (engine coven-code 0.5.5)',
+    'coven v0.5.5\nmore',
+  ]) {
+    assert.equal(isCoven(output, expected), false);
+  }
+  assert.equal(
+    setupNames('This computer has coven v0.5.50. Chat supports Coven 0.5.3.', expected, '0.5.3'),
+    false,
+  );
+  assert.equal(
+    setupNames('This computer has coven v0.5.5. Chat supports Coven 0.5.30.', expected, '0.5.3'),
+    false,
+  );
+});
+
+test('engine qualification matches setup stable u64 triples, even when a prerelease looks newer', async () => {
+  const { engineMeetsMinimum } = await import('./runtime-compatibility-versions.mjs');
+  for (const version of [
+    '0.9.3',
+    '1.0.0-rc.1',
+    '1.0.0+dev',
+    '1.0.0.1',
+    '1.03.1',
+    '1',
+    '1..0',
+    '18446744073709551616.0.0',
+    null,
+  ]) {
+    assert.equal(engineMeetsMinimum(version, '0.9.4'), false, String(version));
+  }
+  for (const version of ['0.9.4', ' v0.10.0 ', '1.0.0', '18446744073709551615.0.0']) {
+    assert.equal(engineMeetsMinimum(version, '0.9.4'), true, version);
+  }
+  assert.equal(engineMeetsMinimum('9007199254740992.0.0', '9007199254740993.0.0'), false);
+  const overflow = '0.9.18446744073709551616';
+  assert.throws(() => validate({ ...policy, engine: { chatMinimum: overflow } }));
+  const changed = structuredClone(policy);
+  changed.reviewedSources[policy.recommended].engineDefault = overflow;
+  assert.throws(() => validate(changed));
 });
