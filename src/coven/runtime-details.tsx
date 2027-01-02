@@ -79,7 +79,7 @@ export function RuntimeDetails({ label, hint }: Readonly<{ label?: string; hint?
     setDetails(null);
     try {
       const result = await invoke<Details>('setup_check', { diagnosticsOnly: true });
-      if (!result?.support?.state) throw new Error();
+      if (!validDetails(result)) throw new Error();
       setDetails(result);
     } catch {
       setFailed(true);
@@ -129,7 +129,10 @@ export function RuntimeDetails({ label, hint }: Readonly<{ label?: string; hint?
             </p>
           ) : null}
           {info.daemonCheck === 'blocked' ? (
-            <p>Check the running Coven daemon before continuing.</p>
+            <p className="coven-runtime-failed">
+              Chat could not verify the running Coven daemon. Leave active sessions running. Check
+              the daemon’s status and try again.
+            </p>
           ) : null}
           {info.matchesLaunchPath === false ? (
             <p>
@@ -138,10 +141,62 @@ export function RuntimeDetails({ label, hint }: Readonly<{ label?: string; hint?
           ) : null}
           <p className="coven-runtime-copy">
             Copy version details without local paths.{' '}
-            <CopyButton label="Copy Coven version details" text={JSON.stringify(info)} />
+            <CopyButton
+              label="Copy Coven version details"
+              text={JSON.stringify(info, reportFields)}
+            />
           </p>
         </div>
       ) : null}
     </div>
   );
+}
+
+// Copy only the documented scalar fields, even if diagnostics grow local context.
+const reportFields: (keyof Details['support'])[] = [
+  'state',
+  'cli',
+  'source',
+  'wardAudit',
+  'matchesLaunchPath',
+  'daemonCheck',
+  'chat',
+  'os',
+  'arch',
+  'recommended',
+];
+
+// Native diagnostics are JSON at runtime. A partial reply may omit supplemental
+// metadata, but selection details must be coherent before rendering or sharing.
+function validDetails(result: Details) {
+  if (!result?.support || (result.path !== null && typeof result.path !== 'string')) return false;
+  const { state, cli, source, recommended, daemonCheck, matchesLaunchPath } = result.support;
+  if (!['managed', 'external', 'npm', 'none'].includes(source)) return false;
+  if ((state === 'missing') !== (source === 'none')) return false;
+  if (cli !== null && (typeof cli !== 'string' || !/^coven [v.0-9]{1,64}$/.test(cli))) return false;
+  if (daemonCheck !== undefined && daemonCheck !== 'clear' && daemonCheck !== 'blocked')
+    return false;
+  if (
+    matchesLaunchPath !== undefined &&
+    matchesLaunchPath !== null &&
+    typeof matchesLaunchPath !== 'boolean'
+  )
+    return false;
+  const { chat, os, arch, wardAudit } = result.support;
+  for (const tag of [chat, os, arch, wardAudit, recommended]) {
+    if (tag !== undefined && (typeof tag !== 'string' || !/^[a-zA-Z0-9_.+-]+$/.test(tag)))
+      return false;
+  }
+  switch (state) {
+    case 'missing':
+      return cli === null && result.path === null;
+    case 'slow':
+      return cli === null;
+    case 'qualified':
+      return cli !== null;
+    case 'unverified':
+      return typeof recommended === 'string' && recommended.length > 0;
+    default:
+      return false;
+  }
 }
