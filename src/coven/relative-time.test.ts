@@ -137,3 +137,31 @@ describe('formatElapsed', () => {
     expect(formatElapsed(3_720_000)).toBe('1h 02m');
   });
 });
+
+describe('calendar dates reported by the CLI', () => {
+  it.each([
+    '2026-02-29',
+    '1900-02-29T00:00:00Z',
+    '2026-04-31T12:15:00Z',
+    '2024-02-30 10:00:00',
+    '2026-11-31T00:30:00+13:00',
+  ])('keeps %s unknown everywhere', (value) => {
+    expect(activityTime(value)).toBe(Number.NEGATIVE_INFINITY);
+    expect(formatRelativeTime(value, now)).toBe('');
+    expect(formatAbsoluteTime(value)).toBe('');
+    expect(formatUpdatedCaption(value, now)).toBe('');
+  });
+
+  it.each([
+    '2000-02-29',
+    '2024-02-29T23:00:00-05:00',
+    '2026-03-01T01:00:00+14:00',
+    'Sep 20, 2026 11:00:00 GMT',
+  ])('preserves the instant for %s', (value) => {
+    const instant = Date.parse(value);
+    expect(activityTime(value)).toBe(instant);
+    expect(formatRelativeTime(value, instant + 60_000)).toBe('1m');
+    expect(formatAbsoluteTime(value)).toBe(formatAbsoluteTime(new Date(instant).toISOString()));
+    expect(formatUpdatedCaption(value, instant + 60_000)).toBe('Updated 1m ago');
+  });
+});

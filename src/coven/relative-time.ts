@@ -4,9 +4,8 @@
  * rejects yields no caption rather than a bogus one.
  */
 export function formatRelativeTime(value: string | undefined, now: number = Date.now()): string {
-  if (!value) return '';
-  const time = Date.parse(value);
-  if (Number.isNaN(time)) return '';
+  const time = activityTime(value);
+  if (!Number.isFinite(time)) return '';
   const elapsed = now - time;
   const minute = 60_000;
   const hour = 60 * minute;
@@ -48,15 +47,25 @@ function calendarDay(time: number, now: number): string | undefined {
 
 /** The full timestamp for a tooltip, or nothing when the value is not a date. */
 export function formatAbsoluteTime(value: string | undefined): string {
-  if (!value) return '';
-  const time = Date.parse(value);
-  if (Number.isNaN(time)) return '';
+  const time = activityTime(value);
+  if (!Number.isFinite(time)) return '';
   return localFormats().timestamp.format(time);
 }
 
 /** Milliseconds since the epoch for sorting, or `-Infinity` when unknown. */
 export function activityTime(value: string | undefined): number {
   if (!value) return Number.NEGATIVE_INFINITY;
+  // Date.parse can normalize April 31 to May 1. Validate the written day
+  // before applying the offset, which may legitimately cross midnight.
+  const date = /^(\d{4})-(\d{2})-(\d{2})(?=$|[Tt ])/.exec(value.trim());
+  if (date) {
+    const year = Number(date[1]);
+    const month = Number(date[2]);
+    const day = Number(date[3]);
+    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    const limit = month === 2 ? (leap ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31;
+    if (month < 1 || month > 12 || day < 1 || day > limit) return Number.NEGATIVE_INFINITY;
+  }
   const time = Date.parse(value);
   return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
 }
@@ -66,9 +75,8 @@ export function activityTime(value: string | undefined): number {
  * a value that is not a date, so the header never shows a wrong caption.
  */
 export function formatUpdatedCaption(value: string | undefined, now: number = Date.now()): string {
-  if (!value) return '';
-  const time = Date.parse(value);
-  if (Number.isNaN(time)) return '';
+  const time = activityTime(value);
+  if (!Number.isFinite(time)) return '';
   const elapsed = now - time;
   const minute = 60_000;
   const hour = 60 * minute;
