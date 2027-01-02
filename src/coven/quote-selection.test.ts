@@ -52,6 +52,25 @@ describe('appendQuote', () => {
     });
   });
 
+  it('counts existing CRLF blank lines without changing the draft or rejecting an exact fit', () => {
+    for (const draft of ['draft\r\n\r\n', 'draft\n\r\n', 'draft\r\n\n']) {
+      const passage = 'x'.repeat(QUOTE_LIMIT_BYTES - 4);
+      const limit = bytes(draft) + QUOTE_LIMIT_BYTES;
+      expect(appendQuote(draft, passage, limit)).toEqual({
+        kind: 'ready',
+        draft: draft + '> ' + passage + '\n\n',
+      });
+      expect(appendQuote(draft, passage, limit - 1)).toEqual({
+        kind: 'draft-too-long',
+        bytes: limit,
+      });
+    }
+    expect(appendQuote('draft\r\n', 'p', LIMIT)).toEqual({
+      kind: 'ready',
+      draft: 'draft\r\n\n> p\n\n',
+    });
+  });
+
   it('refuses a blank passage without touching the draft', () => {
     expect(appendQuote('draft', ' \n ', LIMIT)).toEqual({ kind: 'empty' });
   });
@@ -141,6 +160,10 @@ describe('selectedPassage', () => {
   });
 
   it.each([
+    [
+      'a table notice',
+      '<div class="coven-table-bar"><span class="coven-table-note">dialog text</span></div>',
+    ],
     ['a dialog opened from the message', '<dialog open><p>dialog text</p></dialog>'],
     ['hidden content', '<div hidden><p>dialog text</p></div>'],
     ['content kept from assistive technology', '<span aria-hidden="true">dialog text</span>'],
