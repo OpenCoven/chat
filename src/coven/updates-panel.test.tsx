@@ -41,10 +41,9 @@ describe('UpdatesPanel', () => {
     const { store: s } = store();
     render(<UpdatesPanel runActive={false} store={s} />);
     expect(screen.getByText('Chat checks for a new version when it opens.')).toBeTruthy();
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
-    });
-    expect(screen.getByText('Up to date')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+    expect(screen.getByRole('button', { name: 'Checking…' })).toBeDisabled();
+    expect(await screen.findByText('Up to date')).toBeTruthy();
     expect(screen.getByText('You have the newest version, 0.0.5.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy();
   });
@@ -68,12 +67,45 @@ describe('UpdatesPanel', () => {
   it('holds the restart while a reply is running', async () => {
     const { store: s } = store({ check: vi.fn().mockResolvedValue(available) });
     await s.check();
-    render(<UpdatesPanel runActive={true} store={s} />);
+    const { rerender } = render(<UpdatesPanel runActive={true} store={s} />);
     const restart = screen.getByRole('button', { name: 'Restart to update' }) as HTMLButtonElement;
     expect(restart.disabled).toBe(true);
     expect(
       screen.getByText('Finish or stop the current reply first. Restarting would end it.'),
     ).toBeTruthy();
+    expect(restart).toHaveAccessibleDescription(/Finish or stop the current reply/);
+    rerender(<UpdatesPanel runActive={false} store={s} />);
+    expect(restart).toBeEnabled();
+    expect(restart).toHaveAccessibleDescription(/downloads 0\.0\.6, checks its signature/);
+    expect(restart).not.toHaveAccessibleDescription(/Finish or stop/);
+  });
+
+  it('checks again after a failed installation and waits for another restart request', async () => {
+    let fail!: () => void;
+    const pending = new Promise<void>((_, reject) => {
+      fail = () => reject(new Error('Download failed.\n\nDetails: timeout'));
+    });
+    const { store: s, updater } = store({
+      check: vi.fn().mockResolvedValue(available),
+      install: vi.fn().mockReturnValueOnce(pending),
+    });
+    await s.check();
+    render(<UpdatesPanel runActive={false} store={s} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Restart to update' }));
+    expect(screen.getByRole('button', { name: 'Updating…' })).toBeDisabled();
+    await act(async () => fail());
+    expect(screen.getByText('The update failed')).toBeVisible();
+    expect(screen.getByText('Download failed.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Check again' })).toHaveAccessibleDescription(
+      /Download failed.*Restart to update/,
+    );
+    expect(screen.queryByText(/timeout/)).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    });
+    expect(updater.check).toHaveBeenCalledTimes(2);
+    expect(updater.install).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: 'Restart to update' })).toBeEnabled();
   });
 
   it('shows a failure in plain words, with the details behind Copy', async () => {
