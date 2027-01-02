@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
   copyFileSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -151,6 +152,7 @@ function checkout(t) {
   for (const file of [
     'scripts/runtime-compatibility.mjs',
     'scripts/runtime-compatibility-versions.mjs',
+    'scripts/installer-recovery.mjs',
     'runtime-compatibility.json',
     'package.json',
     'src-tauri/Cargo.toml',
@@ -387,3 +389,139 @@ test(
     assert.equal(readFileSync(path, 'utf8'), stale);
   },
 );
+
+test('a linked installer directory cannot redirect writes to a sibling', (t) => {
+  const root = checkout(t);
+  const other = join(checkout(t), 'src-tauri/src');
+  const dir = join(root, 'src-tauri/src');
+  const target = join(other, 'setup.rs');
+  const stale = readFileSync(target, 'utf8').replaceAll(policy.engine.chatMinimum, '0.0.0');
+  writeFileSync(target, stale);
+  rmSync(dir, { recursive: true });
+  symlinkSync(other, dir, 'junction');
+  assert.equal(refresh(root).status, 1);
+  assert.equal(readFileSync(target, 'utf8'), stale);
+});
+
+test('refresh refuses shared files and lossy input', (t) => {
+  for (const linked of [true, false]) {
+    const root = checkout(t);
+    const path = join(root, 'src-tauri/src/setup.rs');
+    const stale = readFileSync(path, 'utf8').replaceAll(policy.engine.chatMinimum, '0.0.0');
+    const bytes = Buffer.concat([Buffer.from(stale), Buffer.from(linked ? [] : [0xff])]);
+    writeFileSync(path, bytes);
+    if (linked) linkSync(path, join(root, 'alias'));
+    assert.equal(refresh(root).status, 1);
+    assert.deepEqual(readFileSync(path), bytes);
+  }
+});
+
+test('recovery is explicit, repeatable and distinct from qualification', (t) => {
+  const root = checkout(t);
+  const dir = join(root, 'src-tauri/src');
+  const recover = (...flags) =>
+    spawnSync(process.execPath, ['scripts/runtime-compatibility.mjs', '--recover', ...flags], {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 10000,
+    });
+  for (const flag of ['--live', '--recover', '--write']) assert.equal(recover(flag).status, 2);
+  for (let i = 0; i < 2; i++) {
+    const result = recover();
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /No pending installer refresh/);
+    assert.doesNotMatch(result.stdout, /pins agree/);
+  }
+  for (const name of ['.pin-refresh', '.pin-refresh-legacy']) {
+    const path = join(dir, name);
+    mkdirSync(path);
+    assert.equal(refresh(root).status, 1);
+    assert.equal(recover().status, 1);
+    assert.deepEqual(readdirSync(path), []);
+    rmSync(path, { recursive: true });
+  }
+});
+
+function liveFixture(t, scenario) {
+  const root = checkout(t);
+  const path = join(root, 'src-tauri/src/setup.rs');
+  const source = readFileSync(path, 'utf8');
+  const stale = source.replace(
+    `ENGINE_VERSION: &str = "${policy.engine.chatMinimum}"`,
+    'ENGINE_VERSION: &str = "0.0.0"',
+  );
+  assert.notEqual(stale, source);
+  writeFileSync(path, stale);
+  const result = spawnSync(
+    process.execPath,
+    [
+      '--import',
+      new URL('./fixtures/runtime-distributions.mjs', import.meta.url).href,
+      'scripts/runtime-compatibility.mjs',
+      '--live',
+      '--write',
+    ],
+    {
+      cwd: root,
+      env: { ...process.env, DISTRIBUTION_FIXTURE: scenario },
+      encoding: 'utf8',
+      timeout: 10000,
+    },
+  );
+  return { result, source, stale, actual: readFileSync(path, 'utf8') };
+}
+
+for (const scenario of ['independent', 'draft', 'missing', 'moved', 'asset', 'npm', 'policy']) {
+  test(`live pin refresh checks distribution evidence: ${scenario}`, (t) => {
+    const { result, source, stale, actual } = liveFixture(t, scenario);
+    const success = scenario === 'independent';
+    assert.equal(result.status, success ? 0 : 1, result.stderr);
+    assert.equal(actual, success ? source : stale);
+    if (success) assert.match(result.stdout, /Live check/);
+  });
+}
+
+for (const scenario of ['truncated', 'transport', 'offline', 'timeout']) {
+  test(`live dependency failures stay bounded and private: ${scenario}`, (t) => {
+    const { result, stale, actual } = liveFixture(t, scenario);
+    assert.equal(result.status, 1);
+    assert.doesNotMatch(result.stderr, /fixture-private-body|file:\/\/|chat-pins-/);
+    assert.match(result.stderr, scenario === 'offline' ? /npm/ : /GitHub/);
+    assert.equal(actual, stale);
+  });
+}
+
+for (const [label, change] of [
+  ['missing version', (s) => s.replace('const COVEN_VERSION:', 'const OTHER:')],
+  ['second declaration', (s) => `${s}\nconst  COVEN_VERSION : &str = "0.0.0";\n`],
+  [
+    'shadowing compact arm',
+    (s) =>
+      s.replace('match (os, arch) {', 'match (os, arch) {\n        ("macos","aarch64") => None,'),
+  ],
+  [
+    'shadowing wildcard',
+    (s) => s.replace('match (os, arch) {', 'match (os, arch) {\n        ("macos", _) => None,'),
+  ],
+  ['missing target', (s) => s.replace('("macos", "aarch64") =>', '("other", "aarch64") =>')],
+]) {
+  test(`malformed first installer blocks verification and refresh: ${label}`, (t) => {
+    const root = checkout(t);
+    const cli = join(root, 'src-tauri/src/coven_install.rs');
+    const engine = join(root, 'src-tauri/src/setup.rs');
+    const source = readFileSync(cli, 'utf8');
+    const text = change(source);
+    assert.notEqual(text, source);
+    writeFileSync(cli, text);
+    const check = spawnSync(process.execPath, ['scripts/runtime-compatibility.mjs'], {
+      cwd: root,
+      timeout: 10000,
+    });
+    assert.equal(check.status, 1);
+    const stale = readFileSync(engine, 'utf8').replaceAll(policy.engine.chatMinimum, '0.0.0');
+    writeFileSync(engine, stale);
+    assert.equal(refresh(root).status, 1);
+    assert.equal(readFileSync(cli, 'utf8'), text);
+    assert.equal(readFileSync(engine, 'utf8'), stale);
+  });
+}
