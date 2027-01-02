@@ -524,3 +524,84 @@ describe('grouped tool calls', () => {
     expect(row).toBeVisible();
   });
 });
+
+test('keeps an inspected input open when a second call creates a group', () => {
+  const first = { id: 'a', name: 'Read', args: 'one', raw: 'first input' };
+  const second = { id: 'b', name: 'Read', args: 'two', raw: 'second input' };
+  const { rerender } = render(<ToolActivity rows={[first]} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Read tool arguments: Read' }));
+  rerender(<ToolActivity rows={[first, second]} />);
+  expect(screen.getByText('first input')).toBeVisible();
+  expect(screen.getByText('second input')).not.toBeVisible();
+  const group = screen.getByRole('button', { name: /Read 2 files/i });
+  fireEvent.click(group);
+  rerender(<ToolActivity rows={[first, second, { id: 'c', name: 'Read', args: 'three' }]} />);
+  expect(screen.getByText('first input')).not.toBeVisible();
+});
+
+test('keeps the inspected row readable across the earlier calls boundary', () => {
+  const rows = Array.from({ length: 12 }, (_, i) => ({
+    id: String(i),
+    name: 'Read',
+    args: String(i),
+    raw: `input ${i}`,
+  }));
+  const { rerender } = render(<ToolActivity rows={rows.slice(0, 10)} />, ungrouped);
+  fireEvent.click(screen.getByText('4'));
+  rerender(<ToolActivity rows={rows.slice(0, 11)} />);
+  expect(screen.getByText('input 4')).toBeVisible();
+  expect(screen.getByText('input 3')).not.toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Show 5 earlier tool calls' }));
+  rerender(<ToolActivity rows={rows} />);
+  expect(screen.getByText('input 4')).not.toBeVisible();
+});
+
+test('a new input at the same transcript position starts closed', () => {
+  const row = { id: '1', name: 'Read', args: 'alpha' };
+  const { rerender } = render(<ToolActivity rows={[row]} />);
+  const trigger = () => screen.getByRole('button', { name: 'Read tool arguments: Read' });
+  fireEvent.click(trigger());
+  rerender(<ToolActivity rows={[{ ...row, result: 'done' }]} />);
+  expect(trigger()).toHaveAttribute('aria-expanded', 'true');
+  rerender(<ToolActivity rows={[{ ...row, args: 'beta' }]} />);
+  expect(trigger()).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('moves focus with the inspected control without stealing focus from the draft', () => {
+  const rows = Array.from({ length: 12 }, (_, i) => ({
+    id: String(i),
+    name: 'Read',
+    args: String(i),
+    raw: `input ${i}`,
+  }));
+  const calls = (length: number) => (
+    <>
+      <input aria-label="Draft" />
+      <ToolActivity rows={rows.slice(0, length)} />
+    </>
+  );
+  const { rerender } = render(calls(1));
+  const trigger = screen.getByRole('button', { name: 'Read tool arguments: Read' });
+  trigger.focus();
+  fireEvent.click(trigger);
+  rerender(calls(2));
+  expect(screen.getByText('0').closest('button')).toHaveFocus();
+  const copy = () => screen.getByRole('button', { name: 'Copy Read input' });
+  copy().focus();
+  rerender(calls(11));
+  expect(copy()).toHaveFocus();
+  const draft = screen.getByRole('textbox');
+  draft.focus();
+  rerender(calls(12));
+  expect(draft).toHaveFocus();
+});
+
+test('returns focus to the visible group when a closed row folds under it', () => {
+  const first = { id: 'a', name: 'Read', args: 'first.txt' };
+  const { rerender } = render(<ToolActivity rows={[first]} />);
+  screen.getByRole('button', { name: 'Read tool arguments: Read' }).focus();
+  rerender(<ToolActivity rows={[first, { id: 'b', name: 'Read', args: 'next.txt' }]} />);
+  const group = screen.getByRole('button', { name: /Read 2 files/i });
+  expect(group).toHaveAttribute('aria-expanded', 'false');
+  expect(group).toHaveFocus();
+});
