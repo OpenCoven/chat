@@ -20,6 +20,7 @@
 }
 
 .coven-runtime-found .coven-runtime-failed {
+  scroll-margin-block: 12px;
   color: var(--color-danger);
 }
 
