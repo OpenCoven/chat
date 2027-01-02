@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { UPDATER_ENDPOINT } from './verify-package.mjs';
 
 export const PRODUCT_NAME = 'Coven Chat';
 export const IDENTIFIER = 'ai.opencoven.chat';
@@ -27,32 +28,39 @@ export function assetName(name) {
   return name.replaceAll(' ', '.');
 }
 
-/**
- * Installer names as published: the build targets' names, under assetName.
- * The Windows installers ship unsigned by decision (2026-10-14; #411 tracks
- * a signing route); the report's `signing.windows` says which it was.
- */
+const INSTALLER_SUFFIXES = [
+  'aarch64.dmg',
+  'x64.dmg',
+  'x64_en-US.msi',
+  'x64-setup.exe',
+  'amd64.AppImage',
+  'amd64.deb',
+];
+
+function installerName(product, version, suffix) {
+  return `${assetName(product)}_${version}_${suffix}`;
+}
+
 export function expectedInstallers(version, product = PRODUCT_NAME) {
-  const prefix = `${assetName(product)}_${version}`;
-  return [
-    `${prefix}_aarch64.dmg`,
-    `${prefix}_x64.dmg`,
-    `${prefix}_x64_en-US.msi`,
-    `${prefix}_x64-setup.exe`,
-    `${prefix}_amd64.AppImage`,
-    `${prefix}_amd64.deb`,
-  ];
+  return INSTALLER_SUFFIXES.map((suffix) => installerName(product, version, suffix));
 }
 
 /** Resolve an exact checksum-listed installer across the desktop product rename. */
 export function resolvePublishedInstaller(checksums, version, suffix) {
   const { entries, problems } = parseChecksums(checksums);
   if (problems.length) throw new Error(problems.join(' '));
-  const matches = ['Coven Chat', 'OpenCoven Chat']
-    .flatMap((product) => expectedInstallers(version, product))
-    .filter((name) => name.endsWith(`_${suffix}`) && entries.has(name));
+  if (!INSTALLER_SUFFIXES.includes(suffix))
+    throw new Error(
+      `Unsupported installer suffix ${JSON.stringify(suffix)}. Choose one of ${INSTALLER_SUFFIXES.join(', ')}.`,
+    );
+  const candidates = [PRODUCT_NAME, 'OpenCoven Chat'].map((product) =>
+    installerName(product, version, suffix),
+  );
+  const matches = candidates.filter((name) => entries.has(name));
   if (matches.length !== 1)
-    throw new Error(`Expected exactly one published installer for ${version} ${suffix}.`);
+    throw new Error(
+      `Expected exactly one published installer in ${CHECKSUMS}: ${candidates.join(' or ')}. Found ${matches.length}. Check the release version and platform.`,
+    );
   return matches[0];
 }
 
@@ -90,13 +98,15 @@ function sha256(path) {
 function cargoPackageVersion(text) {
   let inPackage = false;
   for (const line of text.split('\n')) {
-    const section = /^\s*\[([^\]]+)\]\s*$/.exec(line);
-    if (section) {
-      inPackage = section[1] === 'package';
+    // Any new table (including [[bin]]) ends the package's own fields.
+    if (line.trimStart().startsWith('[')) {
+      inPackage = /^\s*\[\s*package\s*\]\s*(?:#.*)?$/.test(line.trimEnd());
       continue;
     }
-    const version = inPackage ? /^version\s*=\s*"([^"]*)"/.exec(line) : null;
-    if (version) return version[1];
+    const version = inPackage
+      ? /^\s*version\s*=\s*(["'])([^"']+)\1\s*(?:#.*)?$/.exec(line.trimEnd())
+      : null;
+    if (version) return version[2];
   }
   return undefined;
 }
@@ -105,11 +115,17 @@ function cargoPackageVersion(text) {
 export function parseChecksums(text) {
   const entries = new Map();
   const problems = [];
-  for (const [index, line] of text.split('\n').entries()) {
+  for (const [index, line] of text.split(/\r?\n/).entries()) {
     if (line === '') continue;
     const match = /^([0-9a-f]{64}) [ *](.+)$/.exec(line);
     if (!match) {
       problems.push(`${CHECKSUMS} line ${index + 1} is not a SHA-256 entry.`);
+      continue;
+    }
+    if (match[2] === CHECKSUMS) {
+      problems.push(
+        `${CHECKSUMS} line ${index + 1} lists itself. Regenerate it using only the other release assets.`,
+      );
       continue;
     }
     if (entries.has(match[2])) {
@@ -119,6 +135,25 @@ export function parseChecksums(text) {
     entries.set(match[2], match[1]);
   }
   return { entries, problems };
+}
+
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+// Return a failure in the publish job's JSON summary even if staging was interrupted.
+function readManifest(releaseDir, fail) {
+  const text = readFileSync(join(releaseDir, UPDATER_MANIFEST), 'utf8');
+  let manifest;
+  try {
+    manifest = JSON.parse(text);
+  } catch {
+    fail(`${UPDATER_MANIFEST} is not valid JSON. Regenerate the feed and checksums.`);
+    return undefined;
+  }
+  if (!isRecord(manifest?.platforms)) {
+    fail(`${UPDATER_MANIFEST} must contain a platforms object.`);
+    return undefined;
+  }
+  return manifest;
 }
 
 export function smokeTestRelease({
@@ -157,7 +192,9 @@ export function smokeTestRelease({
     ...(tag === undefined ? {} : { tag: tag.replace(/^v/, '') }),
   };
   for (const [source, value] of Object.entries(versions)) {
-    if (value !== version)
+    if (source === 'Cargo.toml' && value === undefined)
+      fail('Cargo.toml is missing a readable [package] version.');
+    else if (value !== version)
       fail(`Version ${JSON.stringify(value)} from ${source} does not match ${version}.`);
   }
   if (tauriConf.productName !== PRODUCT_NAME)
@@ -203,18 +240,19 @@ export function smokeTestRelease({
       if (!artifacts.has(sig.slice(0, -'.sig'.length)))
         fail(`Signature ${sig} matches no updater artifact.`);
     }
-    const platforms = [...artifacts.values()].flat();
-    if (!hasManifest) {
-      fail(`The updater is on but ${UPDATER_MANIFEST} is missing.`);
-    } else {
-      const manifest = JSON.parse(readFileSync(join(releaseDir, UPDATER_MANIFEST), 'utf8'));
+    const platforms = [];
+    const manifest = hasManifest ? readManifest(releaseDir, fail) : undefined;
+    if (!hasManifest) fail(`The updater is on but ${UPDATER_MANIFEST} is missing.`);
+    if (manifest) {
+      const expectedPlatforms = [...artifacts.values()].flat();
       if (manifest.version !== version)
         fail(
           `${UPDATER_MANIFEST} version ${JSON.stringify(manifest.version)} does not match ${version}.`,
         );
-      const entries = manifest.platforms ?? {};
+      const entries = manifest.platforms;
       for (const key of Object.keys(entries))
-        if (!platforms.includes(key)) fail(`${UPDATER_MANIFEST} names unexpected platform ${key}.`);
+        if (!expectedPlatforms.includes(key))
+          fail(`${UPDATER_MANIFEST} names unexpected platform ${key}.`);
       for (const [name, keys] of artifacts) {
         const signature = files.has(`${name}.sig`)
           ? readFileSync(join(releaseDir, `${name}.sig`), 'utf8').trim()
@@ -225,8 +263,17 @@ export function smokeTestRelease({
             fail(`${UPDATER_MANIFEST} has no ${key} entry.`);
             continue;
           }
-          const path = `/${tag ?? `v${version}`}/${encodeURIComponent(name)}`;
-          if (typeof entry.url !== 'string' || !entry.url.endsWith(`/releases/download${path}`))
+          if (!isRecord(entry)) {
+            fail(`${UPDATER_MANIFEST} ${key} must be an object.`);
+            continue;
+          }
+          platforms.push(key);
+          // The versioned release sits beside the app's fixed updater pointer.
+          const expectedUrl = new URL(
+            `../${tag ?? `v${version}`}/${encodeURIComponent(name)}`,
+            UPDATER_ENDPOINT,
+          ).href;
+          if (entry.url !== expectedUrl)
             fail(`${UPDATER_MANIFEST} ${key} does not point at ${name} in this release.`);
           if (signature !== undefined && entry.signature !== signature)
             fail(`${UPDATER_MANIFEST} ${key} signature differs from ${name}.sig.`);
