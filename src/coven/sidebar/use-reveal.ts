@@ -46,6 +46,17 @@ export function useReveal(enabled: boolean) {
   const resting = (event: PointerEvent) =>
     enabled && event.pointerType === 'mouse' && !event.buttons;
 
+  /**
+   * On the avatars, which is all a folded list shows. Further in, the keyboard
+   * opened the list over a pointer that was resting on the chat.
+   */
+  const onAvatars = (event: PointerEvent) => {
+    const list = event.currentTarget;
+    const { left, right } = list.getBoundingClientRect();
+    const rtl = getComputedStyle(list).direction === 'rtl';
+    return (rtl ? right - event.clientX : event.clientX - left) <= FOLDED_WIDTH;
+  };
+
   return {
     revealed: enabled && peek,
     /** A choice was made: get out of the way of the conversation it opened. */
@@ -57,7 +68,7 @@ export function useReveal(enabled: boolean) {
     },
     handlers: {
       onPointerEnter(event: PointerEvent) {
-        if (resting(event)) arm();
+        if (resting(event) && onAvatars(event)) arm();
       },
       onPointerMove(event: PointerEvent) {
         // After a choice folds it, resting on the avatars again reveals it.
@@ -66,6 +77,7 @@ export function useReveal(enabled: boolean) {
         if (from && Math.hypot(event.clientX - from.x, event.clientY - from.y) < PEEK_MOVE_PX) {
           return;
         }
+        if (!onAvatars(event)) return;
         press.current = null;
         arm();
       },

@@ -1,3 +1,4 @@
+import { type RefObject, useLayoutEffect, useRef } from 'react';
 import { FamButton } from '../../design/familiars-ui';
 import { Icon } from '../../design/minimal-icons';
 
@@ -37,6 +38,7 @@ export function SidebarEmpty({
   refreshBlocked,
   onClearSearch,
   onRefresh,
+  tookFocus,
 }: Readonly<{
   reason: EmptyReason;
   /** A search in play is cleared first, whatever else is wrong. */
@@ -46,10 +48,19 @@ export function SidebarEmpty({
   refreshBlocked: boolean;
   onClearSearch: () => void;
   onRefresh: () => void;
+  /** Set as the message goes, when the reader's focus was on its button. */
+  tookFocus?: RefObject<boolean>;
 }>) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const message = ref.current;
+    return () => {
+      if (tookFocus) tookFocus.current = Boolean(message?.contains(document.activeElement));
+    };
+  }, [tookFocus]);
   const connected = reason !== 'connecting' && reason !== 'disconnected';
   return (
-    <div className="fr-sidebar-empty">
+    <div className="fr-sidebar-empty" ref={ref}>
       <span className="fr-empty-glyph">
         <Icon name="chats-circle" size={16} />
       </span>
@@ -59,8 +70,13 @@ export function SidebarEmpty({
           Clear search
         </FamButton>
       ) : reason !== 'archived' && canRefresh ? (
-        // The copy says to refresh; the control to do it is right here.
-        <FamButton size="sm" disabled={refreshBlocked} onClick={onRefresh}>
+        // The copy says to refresh; the control to do it is right here. Disabled
+        // outright it would lose the reader's focus for as long as Coven takes.
+        <FamButton
+          size="sm"
+          aria-disabled={refreshBlocked || undefined}
+          onClick={refreshBlocked ? undefined : onRefresh}
+        >
           {connected ? 'Check for familiars' : 'Check again'}
         </FamButton>
       ) : null}

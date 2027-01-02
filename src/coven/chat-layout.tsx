@@ -82,10 +82,9 @@ import { appendQuote } from './quote-selection';
 import {
   LEFT_RAIL_HINT,
   LEFT_RAIL_SHORTCUT,
+  plainKey,
   RIGHT_RAIL_HINT,
   RIGHT_RAIL_SHORTCUT,
-  SETTINGS_HINT,
-  SETTINGS_SHORTCUT,
   useFindShortcut,
   useRailShortcuts,
   useSearchShortcut,
@@ -106,6 +105,7 @@ import type { Location } from './recall';
 import { dayLabel } from './recall-dates';
 import { formatAbsoluteTime, formatElapsed, formatUpdatedCaption } from './relative-time';
 import { type LoadRfb, ScreenViewer } from './screen-viewer';
+import { SettingsButton } from './settings-button';
 import { isApplePlatform, SettingsDialog, type SettingsSection } from './settings-dialog';
 import { SetupStep } from './setup-step';
 import { FamiliarSidebar } from './sidebar/familiar-sidebar';
@@ -276,20 +276,31 @@ function useFocusReturn(
   opener: RefObject<HTMLElement | null>,
   shell: RefObject<HTMLElement | null>,
   panel: RefObject<HTMLElement | null>,
+  /** The window's tier, and whether nothing had focus when it last changed. */
+  tier: string,
+  idle: boolean,
 ) {
   const wasOpen = useRef(open);
+  const wasTier = useRef(tier);
   useEffect(() => {
     const closed = wasOpen.current && !open;
+    const resized = wasTier.current !== tier;
     wasOpen.current = open;
-    if (!closed) return;
+    wasTier.current = tier;
+    // A rail that a resize folded away took no focus with it if there was none.
+    if (!closed || (resized && idle)) return;
     const active = document.activeElement;
-    const lost = !active || active === document.body || Boolean(panel.current?.contains(active));
+    // A drawer that closed because the window widened is still there, as a column.
+    const gone = panel.current?.getAttribute('aria-hidden') === 'true';
+    const lost = !active || active === document.body || (gone && panel.current?.contains(active));
     if (!lost) return;
-    const target = opener.current?.isConnected
+    // WebKit doesn't focus a button that is clicked, so the recorded opener can be the page.
+    const known = opener.current?.isConnected && opener.current !== document.body;
+    const target = known
       ? opener.current
       : shell.current?.querySelector<HTMLElement>(`[data-opens="${rail}"]`);
     target?.focus();
-  }, [rail, open, opener, shell, panel]);
+  }, [rail, open, opener, shell, panel, tier, idle]);
 }
 
 /** The Recall result with this key, when the panel still lists it. */
@@ -1101,8 +1112,10 @@ export function ChatLayout(props: ChatLayoutProps) {
   // the same render as the new tier: one render later, the open inspector would be
   // a drawer for a moment, and the covered chat would lose the writer's focus.
   const [foldedFor, setFoldedFor] = useState(tier);
+  const [resizedIdle, setResizedIdle] = useState(false);
   if (foldedFor !== tier) {
     setFoldedFor(tier);
+    setResizedIdle(document.activeElement === document.body);
     if (tier !== 'wide') setInspector(false);
     setDrawerOpen(false);
   }
@@ -1156,8 +1169,12 @@ export function ChatLayout(props: ChatLayoutProps) {
   // Cmd/Ctrl+K: the sidebar must be open (and no longer inert) before the
   // search box can take focus, so the request is settled after that render.
   const [searchFocus, setSearchFocus] = useState(0);
+  // Each request is answered once: pinning or resizing later must not repeat it.
+  const searchFocused = useRef(0);
   useEffect(() => {
-    if (searchFocus && (sidebar || tier !== 'compact')) searchRef.current?.focus();
+    if (searchFocus === searchFocused.current || (!sidebar && tier === 'compact')) return;
+    searchFocused.current = searchFocus;
+    searchRef.current?.focus();
   }, [searchFocus, sidebar, tier]);
   // Choosing a familiar hands focus to the composer once it can accept it.
   // The request is filed before the host switches, so it waits while the old
@@ -1177,8 +1194,24 @@ export function ChatLayout(props: ChatLayoutProps) {
   const inspectorOpener = useRef<HTMLElement | null>(null);
   // Off the compact tier the list is always in reach, so pinning and unpinning
   // leave focus alone; only a drawer that closes sends it back.
-  useFocusReturn('sidebar', drawers && drawerOpen, sidebarOpener, shellRef, sidebarRef);
-  useFocusReturn('inspector', inspector, inspectorOpener, shellRef, inspectorRef);
+  useFocusReturn(
+    'sidebar',
+    drawers && drawerOpen,
+    sidebarOpener,
+    shellRef,
+    sidebarRef,
+    tier,
+    resizedIdle,
+  );
+  useFocusReturn(
+    'inspector',
+    inspector,
+    inspectorOpener,
+    shellRef,
+    inspectorRef,
+    tier,
+    resizedIdle,
+  );
   // Narrowing folds the list into a closed drawer. Focus inside it moves to the
   // tab that took its place, before the browser drops it from a hidden control.
   useLayoutEffect(() => {
@@ -1215,8 +1248,12 @@ export function ChatLayout(props: ChatLayoutProps) {
   useEffect(() => {
     if (!scrim) return;
     const onKey = (event: KeyboardEvent) => {
-      // A dialog takes its own Escape; the rails behind it stay put.
-      if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+      // A dialog takes its own Escape, and so does a search that it clears: the
+      // rails stay put.
+      if (event.key !== 'Escape' || !plainKey(event) || document.querySelector('dialog[open]')) {
+        return;
+      }
+      event.preventDefault();
       if (drawers) setDrawerOpen(false);
       setInspector(false);
     };
@@ -1311,6 +1348,14 @@ export function ChatLayout(props: ChatLayoutProps) {
     // A choice is made: the revealed list folds, as an overlay drawer closes,
     // so it no longer covers the conversation the pointer heads for next.
     reveal.fold();
+  }
+  /** Back to the chat from a list over it. Letting go of focus is what folds the list. */
+  function leaveSidebar() {
+    reveal.dismiss();
+    // Open details cover the chat, which can't take focus until they close.
+    if (scrim) flushSync(closeDrawers);
+    if (composerDisabled) activeControl()?.blur();
+    else composerRef.current?.focus();
   }
   const familiar = props.familiars.find((item) => item.id === props.familiarId);
   const session = props.sessions.find((item) => item.id === props.sessionId);
@@ -2080,6 +2125,7 @@ export function ChatLayout(props: ChatLayoutProps) {
           now={now}
           onOpenChange={setSidebar}
           onChoose={showFamiliar}
+          onLeave={leaveSidebar}
           onOpenSettings={openSettings}
           onRefresh={props.onRefresh}
         />
@@ -2168,13 +2214,10 @@ export function ChatLayout(props: ChatLayoutProps) {
             {/* With the list in place its own Settings control is on screen; one is enough. */}
             {!sidebar && (
               <div className="fr-thread-header-actions">
-                <FamIconButton
-                  icon="sliders-horizontal"
+                <SettingsButton
                   label="Open settings"
-                  title={SETTINGS_HINT}
-                  aria-keyshortcuts={SETTINGS_SHORTCUT}
-                  aria-haspopup="dialog"
-                  onClick={(event) => openSettings('general', event.currentTarget)}
+                  updateOffered={updateOffered}
+                  onOpen={openSettings}
                 />
               </div>
             )}
@@ -2579,16 +2622,21 @@ export function ChatLayout(props: ChatLayoutProps) {
                     if (!event.defaultPrevented) mentionCompletion.onKeyDown(event);
                     if (event.key !== 'Escape' || event.defaultPrevented) return;
                     // An open drawer takes Escape before the run does; the run keeps going.
-                    if (scrim) event.preventDefault();
-                    // So does the find bar, and focus stays in this field.
+                    if (scrim) {
+                      event.preventDefault();
+                      if (!event.repeat) closeDrawers();
+                    }
+                    // So do a list laid over the chat and the find bar, in that order,
+                    // and focus stays in this field.
                     else if (
-                      findOpen &&
+                      (revealed || findOpen) &&
                       !event.repeat &&
                       !event.nativeEvent.isComposing &&
                       event.keyCode !== 229
                     ) {
                       event.preventDefault();
-                      setFindOpen(false);
+                      if (revealed) reveal.dismiss();
+                      else setFindOpen(false);
                     }
                   }}
                   className="coven-compact-composer"

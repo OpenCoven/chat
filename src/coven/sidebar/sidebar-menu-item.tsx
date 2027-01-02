@@ -62,7 +62,7 @@ export const SidebarMenuItem = memo(function SidebarMenuItem({
   return (
     <li>
       <RowButton
-        className="fr-conv coven-agent-row"
+        className="coven-agent-row"
         style={{ '--coven-row': Math.min(index, 12) } as CSSProperties}
         aria-label={rowName(item.name, state, Boolean(draft))}
         // The draft itself, or else the last message, as the row shows it.
@@ -85,7 +85,10 @@ export const SidebarMenuItem = memo(function SidebarMenuItem({
         </span>
         <span className="coven-agent-copy">
           <span className="fr-conv-top">
-            <span className="fr-conv-title">{item.name}</span>
+            {/* Read in its own direction, so a long name is cut at its end and not its start. */}
+            <span className="fr-conv-title" dir="auto">
+              {item.name}
+            </span>
             {state ? (
               <SidebarBadge state={state} />
             ) : (
@@ -95,7 +98,7 @@ export const SidebarMenuItem = memo(function SidebarMenuItem({
           {draft ? (
             <span className="fr-conv-preview">
               <span className="coven-agent-draft">Draft:</span>
-              <span id={previewId} className="fr-conv-preview-text">
+              <span id={previewId} className="fr-conv-preview-text" dir="auto">
                 {draft}
               </span>
             </span>

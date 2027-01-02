@@ -1,7 +1,7 @@
 import { type ReactNode, type RefObject, useId, useRef } from 'react';
 import type { SidebarChat, SidebarFamiliar } from './roster';
 import type { RowState } from './row-state';
-import { useCurrentInView, useScrollEdges } from './scroll-edges';
+import { useCurrentInView, useFreshStart, useScrollEdges } from './scroll-edges';
 import { type RowActions, SidebarMenuItem } from './sidebar-menu-item';
 
 /** One familiar as the list shows it. */
@@ -17,6 +17,7 @@ export function SidebarContent({
   rows,
   current,
   settled,
+  drawerOpen,
   disabled,
   now,
   listRef,
@@ -28,6 +29,8 @@ export function SidebarContent({
   current: string;
   /** Keep the chosen row in view. Off while a search is typed: the list is its matches' then. */
   settled: boolean;
+  /** In a compact window, the list is out. */
+  drawerOpen: boolean;
   disabled: boolean | undefined;
   now: number;
   listRef: RefObject<HTMLUListElement | null>;
@@ -37,6 +40,7 @@ export function SidebarContent({
   const scrollRef = useRef<HTMLDivElement>(null);
   useScrollEdges(scrollRef, rows.length);
   useCurrentInView(scrollRef, rows.length && settled ? current : '');
+  useFreshStart(scrollRef, drawerOpen);
   const rowIdPrefix = useId();
   return (
     <div className="fr-conv-scroll" ref={scrollRef}>

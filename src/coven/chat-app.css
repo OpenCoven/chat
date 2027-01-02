@@ -916,6 +916,31 @@
   }
 }
 
+/* An update is ready: a dot on the gear, which opens About › Updates (#356). */
+.coven-settings-button--update {
+  position: relative;
+}
+
+.coven-settings-button--update::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  inset-inline-end: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-presence);
+  box-shadow: 0 0 0 2px var(--bg-panel);
+}
+
+/* High contrast replaces fills, and the dot is nothing but one. */
+@media (forced-colors: active) {
+  .coven-settings-button--update::after {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}
+
 /* ------------------------------------------------------------- composer */
 
 /*

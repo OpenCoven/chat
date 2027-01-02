@@ -70,9 +70,7 @@ describe("the sidebar's styles", () => {
     expect(px(heading.get('padding-inline')) + pinColumn / 2).toBe(centre);
     // A 1px border and half the 14px glyph.
     const search = declarations(sidebar, `${OFF} .coven-agent-search`);
-    expect(px(search.get('margin-inline')) + 1 + px(search.get('padding-inline-start')) + 7).toBe(
-      centre,
-    );
+    expect(px(search.get('margin-inline')) + 1 + px(search.get('--lead')) + 7).toBe(centre);
     // The box shares the rows' edges once revealed.
     expect(search.get('margin-inline')).toBe(scroll.get('padding-inline'));
   });

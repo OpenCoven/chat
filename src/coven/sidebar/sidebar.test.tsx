@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { defaultUpdateStore } from '../../lib/updater';
 import { ChatLayout, type ChatLayoutProps } from '../chat-layout';
 import { PREFERENCES_KEY, readPreferences } from '../preferences';
 import { PEEK_DELAY_MS } from './use-reveal';
@@ -64,7 +65,10 @@ const rows = () =>
   );
 
 beforeEach(() => localStorage.clear());
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe('the pin', () => {
   const pin = () => within(sidebar()).getByRole('button', { name: /^(Pin|Unpin) familiars/ });
@@ -122,6 +126,21 @@ describe('the pin', () => {
     expect(row).toHaveFocus();
   });
 
+  it('leaves focus in the message box after Cmd/Ctrl+K was used once', () => {
+    const resize = resizable(1440);
+    render(<ChatLayout {...props()} />);
+    fireEvent.keyDown(window, { key: 'k', code: 'KeyK', metaKey: true });
+    expect(search()).toHaveFocus();
+    const message = screen.getByRole('textbox', { name: 'Message Astra' });
+    message.focus();
+    fireEvent.keyDown(window, { key: '\\', code: 'Backslash', metaKey: true });
+    expect(message).toHaveFocus();
+    resize(1000);
+    expect(message).toHaveFocus();
+    fireEvent.keyDown(window, { key: 'k', code: 'KeyK', metaKey: true });
+    expect(search()).toHaveFocus();
+  });
+
   it('writes nothing until the reader pins', () => {
     render(<ChatLayout {...props()} />);
     expect(localStorage.getItem(PREFERENCES_KEY)).toBeNull();
@@ -139,6 +158,20 @@ describe('a window that narrows', () => {
     expect(screen.getByRole('button', { name: 'Show familiars' })).toHaveFocus();
   });
 
+  it('moves no focus when nothing had it', () => {
+    const resize = resizable(1440);
+    render(<ChatLayout {...props()} />);
+    // The details are open here, and close as the window narrows.
+    if (!screen.queryByRole('complementary', { name: 'Familiar inspector' })) {
+      fireEvent.click(screen.getByRole('button', { name: 'Show inspector' }));
+    }
+    (document.activeElement as HTMLElement).blur();
+    resize(1000);
+    expect(document.body).toHaveFocus();
+    resize(600);
+    expect(document.body).toHaveFocus();
+  });
+
   it('leaves focus in the message box', () => {
     const resize = resizable(1440);
     render(<ChatLayout {...props()} />);
@@ -146,6 +179,19 @@ describe('a window that narrows', () => {
     field.focus();
     resize(480);
     expect(field).toHaveFocus();
+  });
+});
+
+describe('a window that widens', () => {
+  it('leaves focus in the search, which is still on screen', () => {
+    const resize = resizable(600);
+    render(<ChatLayout {...props()} />);
+    screen.getByRole('textbox', { name: 'Message Astra' }).focus();
+    fireEvent.keyDown(window, { key: 'k', code: 'KeyK', metaKey: true });
+    fireEvent.change(search(), { target: { value: 'br' } });
+    resize(1440);
+    expect(search()).toHaveFocus();
+    expect(search()).toHaveValue('br');
   });
 });
 
@@ -161,6 +207,16 @@ describe('a search', () => {
     expect(p.onFamiliar).toHaveBeenCalledWith('b');
     expect(search()).toHaveValue('');
     expect(rows()).toEqual(['Astra', 'Bram', 'Cass']);
+  });
+
+  it('goes on in the field after Clear search, whose button goes away', () => {
+    render(<ChatLayout {...props()} />);
+    type('zzz');
+    const clear = screen.getByRole('button', { name: 'Clear search' });
+    clear.focus();
+    fireEvent.click(clear);
+    expect(search()).toHaveValue('');
+    expect(search()).toHaveFocus();
   });
 
   it('ends when Enter opens the first match', () => {
@@ -183,11 +239,25 @@ describe('a search', () => {
 
   it('keeps its matches while Cmd/Ctrl+] steps through them', () => {
     const p = props();
-    const view = render(<ChatLayout {...p} />);
-    type('a');
-    view.rerender(<ChatLayout {...p} familiarId="b" />);
+    render(<ChatLayout {...p} />);
+    // Astra is chosen, and Bram, who comes next, doesn't match.
+    type('cass');
+    expect(rows()).toEqual(['Cass']);
     fireEvent.keyDown(window, { key: ']', code: 'BracketRight', metaKey: true });
-    expect(search()).toHaveValue('a');
+    expect(p.onFamiliar).toHaveBeenLastCalledWith('c');
+    expect(search()).toHaveValue('cass');
+  });
+
+  it('is not in play until there is more than spaces in it', () => {
+    render(<ChatLayout {...props({ familiars: [], sessions: [] })} />);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search familiars' }), {
+      target: { value: '  ' },
+    });
+    expect(screen.getByRole('status', { name: 'Familiar search results' })).toBeEmptyDOMElement();
+    expect(screen.queryByText('No matching familiars.')).not.toBeInTheDocument();
+    expect(screen.getByText(/^No active familiars\./)).toBeInTheDocument();
+    // The spaces can still be cleared.
+    expect(screen.getByRole('button', { name: 'Clear familiar search' })).toBeInTheDocument();
   });
 
   it('still in play is marked on the folded column', () => {
@@ -218,6 +288,20 @@ describe('a familiar row', () => {
     for (const item of items) expect(within(item).getAllByRole('button')).toHaveLength(1);
   });
 
+  it('moves focus with a plain arrow key, and leaves one held with another key alone', () => {
+    render(<ChatLayout {...props()} />);
+    const [first, second] = within(screen.getByRole('list', { name: 'Familiars' })).getAllByRole(
+      'button',
+    ) as [HTMLElement, HTMLElement];
+    first.focus();
+    for (const held of ['shiftKey', 'altKey', 'ctrlKey', 'metaKey']) {
+      fireEvent.keyDown(first, { key: 'ArrowDown', [held]: true });
+      expect(first).toHaveFocus();
+    }
+    fireEvent.keyDown(first, { key: 'ArrowDown' });
+    expect(second).toHaveFocus();
+  });
+
   it('is not promised by a list when there is none to show', () => {
     render(<ChatLayout {...props({ familiars: [], familiarId: '' })} />);
     expect(within(sidebar()).queryByRole('list')).not.toBeInTheDocument();
@@ -233,13 +317,33 @@ describe('the empty list', () => {
     expect(within(sidebar()).getByText('Looking for your familiars…')).toBeInTheDocument();
     expect(sidebar()).not.toHaveTextContent('Connect to your local Coven CLI');
     // The button just pressed must not vanish from under the reader.
-    expect(within(sidebar()).getByRole('button', { name: 'Check again' })).toBeDisabled();
+    expect(within(sidebar()).getByRole('button', { name: 'Check again' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+  });
+
+  it('hands focus from Check for familiars to the first one it finds', () => {
+    const view = empty({});
+    const check = within(sidebar()).getByRole('button', { name: 'Check for familiars' });
+    act(() => check.focus());
+    view.rerender(<ChatLayout {...props()} />);
+    expect(within(sidebar()).getByRole('button', { name: 'Astra' })).toHaveFocus();
+  });
+
+  it('leaves focus alone when familiars arrive and it was elsewhere', () => {
+    const view = empty({});
+    act(() => search().focus());
+    view.rerender(<ChatLayout {...props()} />);
+    expect(search()).toHaveFocus();
   });
 
   it('says to connect only once Coven has not answered', () => {
     empty({ connected: false, ready: false });
     expect(sidebar()).toHaveTextContent('Connect to your local Coven CLI to see your familiars.');
-    expect(within(sidebar()).getByRole('button', { name: 'Check again' })).toBeEnabled();
+    expect(within(sidebar()).getByRole('button', { name: 'Check again' })).not.toHaveAttribute(
+      'aria-disabled',
+    );
   });
 });
 
@@ -256,6 +360,21 @@ describe('revealing the folded list', () => {
     rest();
     expect(sidebar()).not.toHaveAttribute('data-peek');
     fireEvent.pointerMove(sidebar(), { ...mouse, buttons: 0 });
+    rest();
+    expect(sidebar()).toHaveAttribute('data-peek', 'true');
+  });
+
+  it('takes the pointer on the avatars, not one the keyboard opened the list over', () => {
+    render(<ChatLayout {...props()} />);
+    fireEvent.pointerEnter(sidebar(), { ...mouse, clientX: 150 });
+    fireEvent.pointerMove(sidebar(), { ...mouse, clientX: 160 });
+    rest();
+    expect(sidebar()).not.toHaveAttribute('data-peek');
+    fireEvent.pointerMove(sidebar(), { ...mouse, clientX: 30 });
+    rest();
+    expect(sidebar()).toHaveAttribute('data-peek', 'true');
+    // Once it is out, the pointer is free to cross it.
+    fireEvent.pointerMove(sidebar(), { ...mouse, clientX: 200 });
     rest();
     expect(sidebar()).toHaveAttribute('data-peek', 'true');
   });
@@ -279,5 +398,133 @@ describe('revealing the folded list', () => {
     fireEvent.pointerEnter(sidebar(), mouse);
     rest();
     expect(sidebar()).toHaveAttribute('data-peek', 'true');
+  });
+
+  it('is put away by Escape from the message box too, and the run goes on', () => {
+    const p = props({ busy: true, runFamiliarId: 'a' });
+    render(<ChatLayout {...p} />);
+    const message = screen.getByRole('textbox', { name: 'Message Astra' });
+    message.focus();
+    fireEvent.pointerEnter(sidebar(), mouse);
+    rest();
+    expect(sidebar()).toHaveAttribute('data-peek', 'true');
+    fireEvent.keyDown(message, { key: 'Escape' });
+    expect(sidebar()).not.toHaveAttribute('data-peek');
+    expect(message).toHaveFocus();
+    expect(p.onCancel).not.toHaveBeenCalled();
+    fireEvent.keyDown(message, { key: 'Escape' });
+    expect(p.onCancel).toHaveBeenCalledOnce();
+  });
+
+  it('hands focus back to the message box on Escape when the keyboard opened it', () => {
+    const p = props({ busy: true, runFamiliarId: 'a' });
+    render(<ChatLayout {...p} />);
+    const row = screen.getAllByRole('button', { name: /^Astra/ })[0] as HTMLElement;
+    row.focus();
+    fireEvent.keyDown(row, { key: 'Escape' });
+    expect(screen.getByRole('textbox', { name: 'Message Astra' })).toHaveFocus();
+    expect(p.onCancel).not.toHaveBeenCalled();
+    // From the message box, Escape is the run's again.
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Message Astra' }), { key: 'Escape' });
+    expect(p.onCancel).toHaveBeenCalledOnce();
+  });
+
+  it('clears a search with the first Escape and leaves with the second', () => {
+    render(<ChatLayout {...props()} />);
+    const search = screen.getByRole('searchbox', { name: 'Search familiars' });
+    search.focus();
+    fireEvent.change(search, { target: { value: 'b' } });
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(search).toHaveValue('');
+    expect(search).toHaveFocus();
+    // Still held down, it is the same press.
+    fireEvent.keyDown(search, { key: 'Escape', repeat: true });
+    expect(search).toHaveFocus();
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(screen.getByRole('textbox', { name: 'Message Astra' })).toHaveFocus();
+  });
+
+  it('stays when Escape only cancels what an input method is composing', () => {
+    const p = props({ busy: true, runFamiliarId: 'a' });
+    render(<ChatLayout {...p} />);
+    const search = screen.getByRole('searchbox', { name: 'Search familiars' });
+    search.focus();
+    for (const composing of [{ isComposing: true }, { keyCode: 229 }]) {
+      fireEvent.keyDown(search, { key: 'Escape', ...composing });
+      expect(search).toHaveFocus();
+    }
+    expect(p.onCancel).not.toHaveBeenCalled();
+  });
+
+  it('leaves Escape to the run when it is pinned beside the chat', () => {
+    localStorage.setItem(PREFERENCES_KEY, JSON.stringify({ sidebarPinned: true }));
+    const p = props({ busy: true, runFamiliarId: 'a' });
+    render(<ChatLayout {...p} />);
+    const row = screen.getAllByRole('button', { name: /^Astra/ })[0] as HTMLElement;
+    row.focus();
+    fireEvent.keyDown(row, { key: 'Escape' });
+    expect(row).toHaveFocus();
+    expect(p.onCancel).toHaveBeenCalledOnce();
+  });
+});
+
+describe('an update that is ready', () => {
+  const offered = () =>
+    vi.spyOn(defaultUpdateStore, 'state').mockReturnValue({
+      kind: 'available',
+      version: '9.9.9',
+      currentVersion: '0.1.0',
+    } as ReturnType<typeof defaultUpdateStore.state>);
+
+  it('shows on the settings button in the chat while the list is folded', () => {
+    offered();
+    render(<ChatLayout {...props()} />);
+    // Folded, the list's own button is out of sight, so the chat's carries it.
+    const main = within(screen.getByRole('main'));
+    fireEvent.click(main.getByRole('button', { name: 'Open settings, update available' }));
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toHaveTextContent('9.9.9');
+  });
+
+  it('shows in the list while that is pinned, and opens the same page', () => {
+    localStorage.setItem(PREFERENCES_KEY, JSON.stringify({ sidebarPinned: true }));
+    offered();
+    render(<ChatLayout {...props()} />);
+    expect(screen.queryByRole('button', { name: /^Open settings/ })).not.toBeInTheDocument();
+    fireEvent.click(within(sidebar()).getByRole('button', { name: 'Settings, update available' }));
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toHaveTextContent('9.9.9');
+  });
+});
+
+describe('the compact drawer', () => {
+  it('clears its search with one Escape and closes with the next', () => {
+    resizable(390);
+    render(<ChatLayout {...props()} />);
+    const tab = screen.getByRole('button', { name: 'Show familiars' });
+    fireEvent.click(tab);
+    search().focus();
+    fireEvent.change(search(), { target: { value: 'ced' } });
+    fireEvent.keyDown(search(), { key: 'Escape' });
+    expect(search()).toHaveValue('');
+    for (const other of [
+      { repeat: true },
+      { isComposing: true },
+      { keyCode: 229 },
+      { ctrlKey: true },
+    ]) {
+      fireEvent.keyDown(search(), { key: 'Escape', ...other });
+      expect(search()).toHaveFocus();
+    }
+    fireEvent.keyDown(search(), { key: 'Escape' });
+    expect(tab).toHaveFocus();
+  });
+
+  it('gives focus to its tab when it closes, even if the click that opened it never had it', () => {
+    resizable(480);
+    render(<ChatLayout {...props()} />);
+    // WebKit, the Mac window's engine, doesn't focus a button that is clicked.
+    fireEvent.click(screen.getByRole('button', { name: 'Show familiars' }));
+    expect(screen.getByRole('button', { name: 'Hide familiars' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Close panels' }));
+    expect(screen.getByRole('button', { name: 'Show familiars' })).toHaveFocus();
   });
 });

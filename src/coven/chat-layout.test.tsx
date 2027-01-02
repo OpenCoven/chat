@@ -3669,9 +3669,9 @@ describe('actionable empty states', () => {
     const { rerender } = render(<ChatLayout {...p} />);
     expect(screen.getAllByRole('button', { name: 'Check again' })).toHaveLength(2);
     rerender(<ChatLayout {...p} loading />);
-    for (const button of screen.getAllByRole('button', { name: 'Check again' })) {
-      expect(button).toBeDisabled();
-    }
+    const buttons = screen.getAllByRole('button', { name: 'Check again' });
+    for (const button of buttons) fireEvent.click(button);
+    expect(p.onRefresh).not.toHaveBeenCalled();
   });
 
   it('offers nothing extra once familiars exist or a search is in play', () => {

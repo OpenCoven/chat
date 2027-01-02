@@ -14,6 +14,22 @@ function composing(event: KeyboardEvent) {
 }
 
 /**
+ * A fresh press of a key on its own. Held down, used with another key, or sent
+ * while text is composed, it belongs to the field, the system or a screen reader.
+ */
+export function plainKey(event: KeyboardEvent): boolean {
+  return !(
+    event.defaultPrevented ||
+    composing(event) ||
+    event.repeat ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    event.shiftKey
+  );
+}
+
+/**
  * A modifier chord the shell owns, ignored while composing text or while a
  * dialog, menu or listbox is open: those own the keyboard until they close.
  */

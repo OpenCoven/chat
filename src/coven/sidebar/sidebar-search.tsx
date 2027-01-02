@@ -1,7 +1,7 @@
 import type { RefObject } from 'react';
 import { SearchField } from '../../design/controls';
 import { FamIconButton } from '../../design/familiars-ui';
-import { SEARCH_HINT, SEARCH_SHORTCUT } from '../rail-shortcuts';
+import { plainKey, SEARCH_HINT, SEARCH_SHORTCUT } from '../rail-shortcuts';
 
 /** The field that narrows the list, and the count of who is left. */
 export function SidebarSearch({
@@ -22,6 +22,7 @@ export function SidebarSearch({
   /** Enter takes the first match. Absent when there is none, or when nothing may be chosen. */
   onChooseFirst: (() => void) | undefined;
 }>) {
+  const searching = Boolean(query.trim());
   return (
     <>
       <SearchField
@@ -31,10 +32,13 @@ export function SidebarSearch({
         aria-keyshortcuts={SEARCH_SHORTCUT}
         title={SEARCH_HINT}
         placeholder="Search"
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
         value={query}
         onChange={(event) => onQueryChange(event.target.value)}
         onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (!plainKey(event.nativeEvent)) return;
           if (event.key === 'ArrowDown') {
             event.preventDefault();
             onEnterList();
@@ -62,12 +66,12 @@ export function SidebarSearch({
         }
       />
       <output
-        className={query && count ? 'coven-search-results' : 'coven-sr-only'}
+        className={searching && count ? 'coven-search-results' : 'coven-sr-only'}
         aria-label="Familiar search results"
         aria-live="polite"
         aria-atomic="true"
       >
-        {query ? `${count} ${count === 1 ? 'familiar' : 'familiars'}` : ''}
+        {searching ? `${count} ${count === 1 ? 'familiar' : 'familiars'}` : ''}
       </output>
     </>
   );

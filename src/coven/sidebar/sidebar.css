@@ -192,9 +192,11 @@
   height: 28px;
   border-radius: var(--radius-md);
   color: var(--text-muted);
-  transition:
-    color 160ms ease,
-    transform 240ms var(--coven-ease-spring);
+}
+
+/* The glyph turns, not its box: the box's own motion is the fade-in below. */
+.coven-rail-pin-state > svg {
+  transition: rotate 240ms var(--coven-ease-spring);
 }
 
 .coven-rail-pin:hover .coven-rail-pin-state {
@@ -203,28 +205,14 @@
 
 .coven-rail-pin[aria-pressed="true"] .coven-rail-pin-state {
   color: var(--accent-presence);
-  transform: rotate(-45deg);
+}
+
+.coven-rail-pin[aria-pressed="true"] .coven-rail-pin-state > svg {
+  rotate: -45deg;
 }
 
 .coven-sidebar-settings {
   margin-inline-end: 8px;
-}
-
-/* An update is ready: a dot on the gear, which opens About › Updates (#356). */
-.coven-sidebar-settings--update {
-  position: relative;
-}
-
-.coven-sidebar-settings--update::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  inset-inline-end: 2px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent-presence);
-  box-shadow: 0 0 0 2px var(--bg-panel);
 }
 
 /* ------------------------------------------------------------------- search */
@@ -234,13 +222,28 @@
   width: auto;
   height: 36px;
   margin: 8px 12px;
+  /* The edge, the 14px glyph and the gap after it. */
+  --lead: 12px;
+  --before-text: calc(var(--lead) + 22px);
+  padding-inline-start: var(--lead);
+}
+
+/* The field runs under its glyph: folded, the glyph is all there is to press. */
+.coven-agent-search > svg {
+  pointer-events: none;
+}
+
+.coven-agent-search > input {
+  align-self: stretch;
+  margin-inline-start: calc(-1 * var(--before-text));
+  padding-inline-start: var(--before-text);
 }
 
 /* The rows' own inset, so the box and the rows share both edges when revealed. */
 .coven-chat:not([data-tier="compact"]) .coven-agent-search {
   margin-block: 6px 8px;
   margin-inline: 6px;
-  padding-inline-start: 16px;
+  --lead: 16px;
   border-color: transparent;
   background: transparent;
   transition:
@@ -257,7 +260,12 @@
 }
 
 /* Folded, a filter left on would hide familiars unseen: its glyph is lit. */
-.fr-sidebar[data-filtered] .coven-agent-search > svg {
+.coven-chat:not([data-tier="compact"], [data-sidebar="open"]) .fr-sidebar[data-filtered]:not(
+    [data-peek],
+    :has(:focus-visible)
+  )
+  .coven-agent-search
+  > svg {
   border-radius: var(--radius-xs);
   background: var(--selected-bg);
   box-shadow: 0 0 0 6px var(--selected-bg);
@@ -305,17 +313,22 @@
 
 .coven-chat:not([data-tier="compact"]) .fr-conv-scroll {
   padding-inline: 6px;
+  scrollbar-width: thin;
+}
+
+/* A scrollbar would cover the avatars, so the folded column has none. */
+.coven-chat:not([data-tier="compact"], [data-sidebar="open"]) .fr-sidebar:not(
+    [data-peek],
+    :has(:focus-visible)
+  )
+  .fr-conv-scroll {
   scrollbar-width: none;
 }
 
-.coven-chat:not([data-tier="compact"]) .fr-conv-scroll::-webkit-scrollbar {
+.coven-chat:not([data-tier="compact"], [data-sidebar="open"])
+  .fr-sidebar:not([data-peek], :has(:focus-visible))
+  .fr-conv-scroll::-webkit-scrollbar {
   display: none;
-}
-
-.coven-chat:not([data-tier="compact"])
-  .fr-sidebar:is([data-peek], :has(:focus-visible))
-  .fr-conv-scroll {
-  scrollbar-width: thin;
 }
 
 /* ---------------------------------------------------------------- menu item */
@@ -399,10 +412,6 @@
 .coven-chat:not([data-tier="compact"]) .coven-agent-row:active .coven-agent-face {
   transform: scale(0.96);
   transition-duration: 90ms;
-}
-
-.coven-agent-face .fr-avatar {
-  margin-top: 1px;
 }
 
 /* The chosen familiar keeps a ring, folded or not. */
@@ -617,6 +626,10 @@
     transition: none !important;
   }
 
+  .coven-chat:not([data-tier="compact"]) .coven-agent-row:is(:hover, :active) .coven-agent-face {
+    transform: none;
+  }
+
   .coven-agent-face[data-live]::after {
     animation: none;
     opacity: 0.8;
@@ -642,7 +655,10 @@
     forced-color-adjust: none;
   }
 
-  .fr-sidebar[data-filtered] .coven-agent-search > svg {
+  .coven-chat:not([data-tier="compact"], [data-sidebar="open"])
+    .fr-sidebar[data-filtered]:not([data-peek], :has(:focus-visible))
+    .coven-agent-search
+    > svg {
     outline: 2px solid Highlight;
     outline-offset: 4px;
   }

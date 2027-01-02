@@ -1,6 +1,6 @@
 import { type RefObject, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CovenApproval } from '../../lib/coven-runtime';
-import { useStepShortcut } from '../rail-shortcuts';
+import { plainKey, useStepShortcut } from '../rail-shortcuts';
 import { buildRoster, matchesFamiliar, type SidebarChat, type SidebarFamiliar } from './roster';
 import { type RunEnd, rowState } from './row-state';
 import { SidebarContent } from './sidebar-content';
@@ -44,6 +44,8 @@ export type FamiliarSidebarProps = Readonly<{
   now: number;
   onOpenChange: (open: boolean) => void;
   onChoose: (id: string) => void;
+  /** The reader is done with a list laid over the chat, and has chosen nobody. */
+  onLeave: () => void;
   onOpenSettings: (section: 'about' | 'general', opener: HTMLElement) => void;
   onRefresh: () => void;
 }>;
@@ -64,7 +66,7 @@ export function FamiliarSidebar(props: FamiliarSidebarProps) {
     () => listed.filter((item) => matchesFamiliar(item, query)),
     [listed, query],
   );
-  const searching = Boolean(query);
+  const searching = Boolean(query.trim());
   const first = matches[0];
   const listRef = useRef<HTMLUListElement>(null);
   const { focusFirst, moveRowFocus } = useRowFocus(listRef);
@@ -86,6 +88,14 @@ export function FamiliarSidebar(props: FamiliarSidebarProps) {
   const rowActions = useRef<RowActions>({ chooseFamiliar, moveRowFocus });
   useLayoutEffect(() => {
     rowActions.current = { chooseFamiliar, moveRowFocus };
+  });
+
+  // Familiars who arrive take the place of the button that asked for them.
+  const messageHadFocus = useRef(false);
+  const someone = matches.length > 0;
+  useLayoutEffect(() => {
+    if (someone && messageHadFocus.current) focusFirst();
+    messageHadFocus.current = false;
   });
 
   const rows = matches.map((item) => ({
@@ -110,8 +120,15 @@ export function FamiliarSidebar(props: FamiliarSidebarProps) {
       aria-hidden={(drawer && !open) || undefined}
       inert={drawer && !open}
       data-peek={reveal.revealed || undefined}
-      data-filtered={Boolean(query.trim()) || undefined}
+      data-filtered={searching || undefined}
       {...reveal.handlers}
+      onKeyDown={(event) => {
+        // Keyboard focus keeps the folded list out over the chat, so Escape from
+        // inside it goes back there. Unclaimed, the key would stop a run instead.
+        if (event.key !== 'Escape' || !plainKey(event.nativeEvent) || drawer || open) return;
+        event.preventDefault();
+        props.onLeave();
+      }}
     >
       <div className="fr-sidebar-inner">
         <SidebarHeader
@@ -134,6 +151,7 @@ export function FamiliarSidebar(props: FamiliarSidebarProps) {
           rows={rows}
           current={current}
           settled={!searching}
+          drawerOpen={drawer && open}
           disabled={locked}
           now={props.now}
           listRef={listRef}
@@ -149,8 +167,13 @@ export function FamiliarSidebar(props: FamiliarSidebarProps) {
               searching={searching}
               canRefresh={props.canRefresh}
               refreshBlocked={props.refreshBlocked}
-              onClearSearch={() => setQuery('')}
+              onClearSearch={() => {
+                setQuery('');
+                // The button goes with the message, so the reader goes on in the field.
+                props.searchRef.current?.focus();
+              }}
               onRefresh={props.onRefresh}
+              tookFocus={messageHadFocus}
             />
           }
         />
