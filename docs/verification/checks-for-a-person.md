@@ -1,8 +1,8 @@
 # Checks that need a person
 
-Everything still open from the v0.1.13, v0.1.14 and v0.1.15 lists, shortest first. Each one needs someone to listen, touch a real device or sign in to a real account. Automated runs don't count for any of it. This page replaces the [v0.1.13](v0.1.13-operator-plan.md) and [v0.1.14](v0.1.14-operator-plan.md) plans.
+Everything still open from the v0.1.13 to v0.1.17 lists, shortest first. Each one needs someone to listen, touch a real device or sign in to a real account. Automated runs don't count for any of it. This page replaces the [v0.1.13](v0.1.13-operator-plan.md) and [v0.1.14](v0.1.14-operator-plan.md) plans.
 
-Use the newest published installers. All of it takes about two and a half hours, and each part stands alone.
+Use the newest published installers. Rows marked **v0.1.17** need that version or later. All of it takes about two and a half hours, and each part stands alone.
 
 | Part | You need | About | Post results on |
 | --- | --- | --- | --- |
@@ -12,7 +12,7 @@ Use the newest published installers. All of it takes about two and a half hours,
 | [4. iPhone](#4-iphone-away-from-wi-fi) | An iPhone, and Tailscale on it and the Mac | 10 min | #1089 |
 | [5. Two Macs](#5-screen-between-two-macs) | Two Macs on one Tailscale network | 10 min | #818 |
 | [6. Links](#6-links) | A Mac, a Windows x64 PC and a Linux x64 desktop | 10 min each | #515 |
-| [7. VoiceOver](#7-voiceover) | A Mac and headphones | 40 min | #808, #851, #944, #782 |
+| [7. VoiceOver](#7-voiceover) | A Mac and headphones | 45 min | #808, #851, #944, #782, #1376 |
 | [8. Installers](#8-installers) | The same three desktops as Links | 15 min each | #520 |
 
 ## Before you start
@@ -85,6 +85,13 @@ Turn VoiceOver on with ⌘F5. VO means Control and Option together.
 - [ ] Send a message that takes a while, then move to that familiar's row. VoiceOver says its name, then "responding".
 - [ ] Type a message to another familiar without sending it, and move to its row. VoiceOver says "unsent draft".
 - [ ] Type `@` in a message and move to a suggestion with VO and the arrow keys. VO-Space adds it to the message.
+- [ ] **v0.1.17:** move into the familiar list. VoiceOver says it's a list and how many familiars it has (#1376).
+
+**Tool calls, code and shortcuts (#1376), v0.1.17**
+
+- [ ] Ask for something that reads two files. Move to each closed tool call. VoiceOver says which file it read and whether it finished.
+- [ ] Ask for a code sample with one very long line. Tab to the code. VoiceOver names it, and the arrow keys scroll it sideways.
+- [ ] In **Settings › Shortcuts**, VoiceOver says the keys in words, such as "Command plus Backslash".
 
 **Side panels in the smallest window (#851)**
 
