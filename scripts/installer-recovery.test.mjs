@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import {
   copyFileSync,
   cpSync,
@@ -8,6 +9,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -24,7 +26,7 @@ function digest(path) {
 }
 
 function checkout(t) {
-  const root = mkdtempSync(join(tmpdir(), 'pin-recovery-'));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'pin-recovery-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const dir = join(root, 'src-tauri/src');
   for (const path of [
@@ -79,7 +81,7 @@ function checkout(t) {
     if (process.platform === 'win32') assert.equal(result.status, 73);
     else assert.equal(result.signal, 'SIGKILL');
   }
-  return { dir, run, killAt, original, intended, mixed, pair, snapshot };
+  return { root, dir, run, killAt, original, intended, mixed, pair, snapshot };
 }
 
 for (const [point, interrupted] of [
@@ -283,3 +285,122 @@ test('a double filesystem failure gives a recovery command without private paths
   assert.match(result.stderr, /--recover/);
   assert.doesNotMatch(result.stderr, /PRIVATE-SENTINEL/);
 });
+
+// Limit the real writer and recovery commands to the disposable installer directory.
+// The caller is a sibling checkout whose tracked inputs must remain unchanged.
+function isolated(t) {
+  const fixture = checkout(t);
+  const sibling = checkout(t);
+  const before = sibling.snapshot();
+  const args = ['--import', preload.href];
+  const options = {
+    cwd: sibling.root,
+    env: { HOME: fixture.root, SystemRoot: process.env.SystemRoot, PIN_DIR: fixture.dir },
+    timeout: 15000,
+    killSignal: 'SIGKILL',
+  };
+  const script = join(fixture.root, cli);
+  function invoke(flag, expected) {
+    const result = spawnSync(process.execPath, [...args, script, flag], {
+      ...options,
+      encoding: 'utf8',
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, expected, result.stderr);
+    assert.deepEqual(sibling.snapshot(), before);
+    return result;
+  }
+  return { ...fixture, args, options, script, invoke };
+}
+
+test('external termination while contending writers see a mixed pair', async (t) => {
+  const { args, options, script, invoke, pair, snapshot, original, intended, mixed, dir } =
+    isolated(t);
+  const child = spawn(process.execPath, [...args, script, '--write'], {
+    ...options,
+    env: { ...options.env, PIN_TEST_FAULT: 'pause after replacement' },
+    stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+  });
+  const closed = once(child, 'close');
+  try {
+    const [message] = await Promise.race([once(child, 'message'), closed]);
+    assert.equal(message, 'first replacement complete');
+    assert.deepEqual(pair(), mixed);
+    const paused = snapshot();
+    assert.match(invoke('--write', 1).stderr, /Unfinished installer refresh/);
+    assert.match(invoke('--recover', 1).stderr, /still running/);
+    assert.deepEqual(snapshot(), paused);
+    assert.ok(child.kill('SIGKILL'));
+  } finally {
+    if (!child.killed) child.kill('SIGKILL');
+    await closed;
+  }
+  const [code, signal] = await closed;
+  assert.equal(signal, 'SIGKILL');
+  assert.deepEqual(pair(), mixed);
+  assert.deepEqual(backups(dir), original);
+  invoke('--recover', 0);
+  assert.deepEqual(pair(), original);
+  const recovered = snapshot();
+  invoke('--recover', 0);
+  assert.deepEqual(snapshot(), recovered);
+  invoke('--write', 0);
+  assert.deepEqual(pair(), intended);
+  assert.deepEqual(readdirSync(dir).sort(), targets);
+  t.diagnostic(JSON.stringify({ code, signal, original, mixed, intended, recovered: original }));
+});
+
+test(
+  'NTFS denial of delete sharing rolls the first replacement back',
+  { skip: process.platform !== 'win32' },
+  (t) => {
+    const { dir, script, invoke, pair, original, intended, options } = isolated(t);
+    // Keep the handle live throughout the child command. Reads must succeed so
+    // that the failure is the replacement itself, not the initial inspection.
+    const ps = `
+    $ErrorActionPreference = 'Stop'
+    $drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($env:PIN_TARGET))
+    if ($drive.DriveFormat -ne 'NTFS') { throw 'Expected an NTFS fixture volume' }
+    $file = [IO.File]::Open($env:PIN_TARGET, 'Open', 'Read', 'ReadWrite')
+    try {
+      & $env:PIN_NODE --import $env:PIN_PRELOAD $env:PIN_SCRIPT --write
+      $status = $LASTEXITCODE
+    } finally { $file.Dispose() }
+    Write-Output "NTFS FileShare.ReadWrite exit=$status"
+    exit $status
+  `;
+    const result = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', ps], {
+      ...options,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PIN_NODE: process.execPath,
+        PIN_PRELOAD: preload.href,
+        PIN_TEST_FAULT: 'observe sharing',
+        PIN_TARGET: join(dir, targets[1]),
+        PIN_DIR: dir,
+        PIN_SCRIPT: script,
+      },
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stdout, /NTFS FileShare.ReadWrite exit=1/);
+    assert.match(
+      result.stderr,
+      /installed coven_install.rs.*denied setup.rs.*restored coven_install.rs/s,
+    );
+    assert.match(result.stderr, /rename failed \((EPERM|EBUSY|EACCES)\)/);
+    assert.deepEqual(pair(), original);
+    assert.deepEqual(readdirSync(dir).sort(), targets);
+    invoke('--write', 0);
+    assert.deepEqual(pair(), intended);
+    t.diagnostic(
+      JSON.stringify({
+        sharing: result.stdout.trim(),
+        denial: result.stderr.trim(),
+        original,
+        intended,
+      }),
+    );
+  },
+);
