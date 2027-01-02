@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { lstatSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { readInstaller } from './installer-recovery.mjs';
 import { stableTriple } from './runtime-compatibility-versions.mjs';
 
 // Use the policy and both installers beside this script, even from a sibling worktree.
@@ -68,8 +69,7 @@ function planPins(m, write) {
     ['cli', 'src-tauri/src/coven_install.rs', 'COVEN_VERSION', m.recommended],
     ['engine', 'src-tauri/src/setup.rs', 'ENGINE_VERSION', m.engine.chatMinimum],
   ]) {
-    if (write) assert.ok(lstatSync(local(path)).isFile(), `Expected a regular file: ${path}`);
-    const source = read(path);
+    const source = readInstaller(basename(path));
     const declaration = new RegExp(
       `^(pub\\(crate\\) )?const ${constant}: &str = "[^"\\r\\n]+";`,
       'gm',

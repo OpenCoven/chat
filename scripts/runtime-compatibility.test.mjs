@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
   copyFileSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -149,6 +150,7 @@ function checkout(t) {
   for (const file of [
     'scripts/runtime-compatibility.mjs',
     'scripts/runtime-compatibility-versions.mjs',
+    'scripts/installer-recovery.mjs',
     'runtime-compatibility.json',
     'package.json',
     'src-tauri/Cargo.toml',
@@ -385,3 +387,29 @@ test(
     assert.equal(readFileSync(path, 'utf8'), stale);
   },
 );
+
+test('a linked installer directory cannot redirect writes to a sibling', (t) => {
+  const root = checkout(t);
+  const other = join(checkout(t), 'src-tauri/src');
+  const dir = join(root, 'src-tauri/src');
+  const target = join(other, 'setup.rs');
+  const stale = readFileSync(target, 'utf8').replaceAll(policy.engine.chatMinimum, '0.0.0');
+  writeFileSync(target, stale);
+  rmSync(dir, { recursive: true });
+  symlinkSync(other, dir, 'junction');
+  assert.equal(refresh(root).status, 1);
+  assert.equal(readFileSync(target, 'utf8'), stale);
+});
+
+test('refresh refuses shared files and lossy input', (t) => {
+  for (const linked of [true, false]) {
+    const root = checkout(t);
+    const path = join(root, 'src-tauri/src/setup.rs');
+    const stale = readFileSync(path, 'utf8').replaceAll(policy.engine.chatMinimum, '0.0.0');
+    const bytes = Buffer.concat([Buffer.from(stale), Buffer.from(linked ? [] : [0xff])]);
+    writeFileSync(path, bytes);
+    if (linked) linkSync(path, join(root, 'alias'));
+    assert.equal(refresh(root).status, 1);
+    assert.deepEqual(readFileSync(path), bytes);
+  }
+});
