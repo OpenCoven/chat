@@ -83,7 +83,7 @@ function checkEvidence(dir, hash) {
   assert.ok(digest(bytes) === hash, 'Damaged installer manifest');
   const allowed = new Set([
     'manifest.json',
-    ...names.flatMap((name) => [name, name + '.next', name + '.restore']),
+    ...names.flatMap((name) => [name, `${name}.next`, `${name}.restore`]),
   ]);
   for (const name of readdirSync(dir)) {
     assert.ok(allowed.has(name), 'Unexpected file in installer recovery directory');
@@ -123,9 +123,21 @@ function finish(dir, hash, files, expected) {
     if (!complete) {
       for (const [i, name] of names.entries()) {
         if (current[i] === original[i]) continue;
-        const restore = join(dir, name + '.restore');
-        if (!lstatSync(restore, { throwIfNoEntry: false }))
-          stage(restore, backups[i], files[i].mode);
+        const restore = join(dir, `${name}.restore`);
+        if (lstatSync(restore, { throwIfNoEntry: false })) {
+          // A kill can leave even the rollback copy half written. Only resume
+          // a byte-for-byte prefix of the verified original.
+          regular(restore, basename(restore));
+          const partial = readFileSync(restore);
+          assert.ok(
+            partial.equals(backups[i].subarray(0, partial.length)),
+            'Unexpected restore contents',
+          );
+          if (partial.length < backups[i].length) {
+            writeFileSync(restore, backups[i].subarray(partial.length), { flag: 'a', flush: true });
+          }
+          if (process.platform !== 'win32') chmodSync(restore, files[i].mode);
+        } else stage(restore, backups[i], files[i].mode);
         verified(restore, original[i]);
         checkPair(files, current);
         renameSync(restore, join(directory, name));
@@ -135,7 +147,7 @@ function finish(dir, hash, files, expected) {
   }
   checkEvidence(dir, hash);
   checkPair(files, complete ? files.map((file) => file.after) : original);
-  const retired = join(directory, '.pin-finished-' + randomUUID());
+  const retired = join(directory, `.pin-finished-${randomUUID()}`);
   renameSync(active, retired);
   rmSync(retired, { recursive: true });
   return complete ? 'Kept both intended installers.' : 'Confirmed both original installers.';
@@ -181,13 +193,13 @@ export function replacePins(plan) {
     checkPair(files, current);
     for (const [i, name] of names.entries()) {
       stage(join(dir, name), plan[i].source, files[i].mode);
-      stage(join(dir, name + '.next'), plan[i].next, files[i].mode);
+      stage(join(dir, `${name}.next`), plan[i].next, files[i].mode);
     }
     checkEvidence(dir, hash);
     for (const [i, name] of names.entries()) verified(join(dir, name), files[i].before);
     for (const [i, name] of names.entries()) {
       if (current[i] === files[i].after) continue;
-      const candidate = join(dir, name + '.next');
+      const candidate = join(dir, `${name}.next`);
       verified(candidate, files[i].after);
       checkPair(files, current);
       renameSync(candidate, join(directory, name));
