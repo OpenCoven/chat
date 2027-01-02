@@ -434,6 +434,62 @@ describe('canonical familiar controller', () => {
     await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent('one'));
   });
 
+  it('allows Stop again after a cancellation rejection without details', async () => {
+    const api = runtime();
+    const pending = deferred<CovenRunResult>();
+    vi.mocked(api.send).mockReturnValueOnce(pending.promise);
+    vi.mocked(api.cancel).mockRejectedValueOnce(undefined);
+    await ready(api);
+    draft('work');
+    click('Send');
+    click('Stop');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled());
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Could not stop the run. Coven gave no reason.',
+    );
+    click('Stop');
+    expect(api.cancel).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(api.cancel).mock.calls[1]).toEqual(vi.mocked(api.cancel).mock.calls[0]);
+    await act(async () => pending.reject(new Error('')));
+    expect(screen.getByRole('alert')).toHaveTextContent('You stopped this run.');
+    expect(screen.getByRole('textbox')).toHaveValue('work');
+    expect(api.send).toHaveBeenCalledOnce();
+  });
+
+  it.each(['success', 'failure', 'replacement'])(
+    'retires only the rejected Stop when a local run settles with %s',
+    async (outcome) => {
+      const api = runtime();
+      const pending = deferred<CovenRunResult>();
+      vi.mocked(api.send).mockReturnValueOnce(pending.promise);
+      vi.mocked(api.cancel).mockRejectedValueOnce(new Error('Stop refused'));
+      await ready(api);
+      draft('original');
+      click('Send');
+      click('Stop');
+      expect(await screen.findByRole('alert')).toHaveTextContent('Stop refused');
+      if (outcome === 'replacement') draft('next message');
+      if (outcome === 'success') {
+        const input = vi.mocked(api.send).mock.calls[0]?.[0];
+        if (!input) throw new Error('Expected a run');
+        await act(async () =>
+          pending.resolve({ runId: input.runId, events: [{ type: 'text_delta', text: 'Done' }] }),
+        );
+        expect(screen.queryByRole('alert')).toBeNull();
+      } else {
+        await act(async () => pending.reject(new Error('Final failure')));
+        expect(screen.getByRole('alert')).toHaveTextContent('Final failure');
+        expect(screen.getByRole('textbox')).toHaveValue(
+          outcome === 'replacement' ? 'next message' : 'original',
+        );
+        const retry = screen.queryByRole('button', { name: 'Try again' });
+        if (outcome === 'replacement') expect(retry).toBeNull();
+        else expect(retry).toBeEnabled();
+      }
+      expect(api.send).toHaveBeenCalledOnce();
+    },
+  );
+
   it('does not offer a duplicate retry when a confirmed result beats Stop', async () => {
     const api = runtime();
     const response = deferred<CovenRunResult>();
@@ -1004,6 +1060,31 @@ describe('canonical familiar controller', () => {
     expect(screen.getByTestId('finished')).toHaveTextContent('{}');
   });
 
+  it('restores the draft and offers one explicit retry when a run fails silently', async () => {
+    const api = runtime();
+    vi.mocked(api.send).mockRejectedValueOnce(new Error('  '));
+    await ready(api);
+    draft('say hello');
+    click('Send');
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('say hello'));
+    expect(screen.getByRole('alert')).toHaveTextContent('The run failed. Coven gave no reason.');
+    expect(api.send).toHaveBeenCalledOnce();
+    click('Try again');
+    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.send).mock.calls[1]?.[0].prompt).toBe('say hello');
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+
+  it('preserves multiline runtime diagnostics exactly when there is a reason', async () => {
+    const api = runtime();
+    const report = 'Could not continue.\n  More details.';
+    vi.mocked(api.send).mockRejectedValueOnce(report);
+    await ready(api);
+    draft('say hello');
+    click('Send');
+    expect((await screen.findByRole('alert')).textContent).toBe(report);
+  });
+
   it("sends the restored draft again from the failed run's notice", async () => {
     const api = runtime();
     vi.mocked(api.send).mockRejectedValueOnce(new Error('engine exited'));
@@ -1169,6 +1250,24 @@ describe('canonical familiar controller', () => {
     await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent('two'));
     expect(screen.getByTestId('partial')).toHaveTextContent('false');
   });
+
+  it.each([new Error(''), '  \n', undefined, { private: 'fixture' }])(
+    'keeps a failed history read visible without a reason (%#)',
+    async (reason) => {
+      const api = runtime();
+      vi.mocked(api.readSession).mockRejectedValueOnce(reason);
+      await act(async () => {
+        render(<ChatApp runtime={api} />);
+      });
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Could not load this chat. Coven gave no reason.',
+      );
+      click('Reload chat');
+      await waitFor(() => expect(api.readSession).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+      expect(api.send).not.toHaveBeenCalled();
+    },
+  );
 
   it('offers to read the history again after a failed read, and only then', async () => {
     const api = runtime();
@@ -2805,6 +2904,60 @@ describe('phone run synchronization', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(observe).toHaveBeenCalledTimes(2));
+  });
+
+  it.each(['during', 'after'])(
+    'keeps a newer phone result when Stop rejects %s the final history read',
+    async (when) => {
+      localStorage.clear();
+      const api = runtime();
+      let receive!: (value: import('../lib/companion-runs').CompanionRunEvent) => void;
+      const cancellation = deferred<void>();
+      vi.mocked(api.cancel).mockReturnValueOnce(cancellation.promise);
+      const observe = vi.fn(async (callback: typeof receive) => {
+        receive = callback;
+        return () => {};
+      });
+      await act(async () => {
+        render(<ChatApp runtime={api} observePhoneRuns={observe} />);
+      });
+      await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+      await act(async () => receive({ runId: 'one', familiarId: 'f', status: 'running' }));
+      click('Stop');
+      await act(async () =>
+        receive({ runId: 'one', familiarId: 'f', status: 'failed', error: 'Result from phone' }),
+      );
+      if (when === 'after')
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+      await act(async () => cancellation.reject(new Error('No active run')));
+      expect(screen.getByRole('alert')).toHaveTextContent('Result from phone');
+    },
+  );
+
+  it('shows Checking instead of a second Stop while a finished phone run reloads', async () => {
+    localStorage.clear();
+    const api = runtime();
+    let receive!: (value: import('../lib/companion-runs').CompanionRunEvent) => void;
+    const observe = vi.fn(async (callback: typeof receive) => {
+      receive = callback;
+      return () => {};
+    });
+    await act(async () => {
+      render(<ChatApp runtime={api} observePhoneRuns={observe} />);
+    });
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    const saved = deferred<CovenSessionRead>();
+    vi.mocked(api.readSession).mockReturnValueOnce(saved.promise);
+    const run = { runId: 'active-phone', familiarId: 'f' };
+    await act(async () => receive({ ...run, status: 'running' }));
+    expect(screen.getByTestId('checking')).toHaveTextContent('false');
+    await act(async () => receive({ ...run, status: 'completed' }));
+    expect(screen.getByTestId('checking')).toHaveTextContent('true');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    await act(async () => saved.resolve({ session: first, events: [] }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+    expect(screen.getByTestId('checking')).toHaveTextContent('false');
+    expect(api.cancel).not.toHaveBeenCalled();
   });
 
   it('shows phone output, stops the shared run, and reloads saved history on completion', async () => {

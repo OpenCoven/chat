@@ -45,9 +45,9 @@ const MAX_HISTORY_DEPTH = 4;
 const APPROVAL_POLL_MS = 5000;
 type Navigation = { familiarId: string; sessionId: string; drafts: Record<string, string> };
 type LastRun = { ms: number; outcome: 'reply' | 'error' | 'stopped' | 'unfinished' };
-type Notice = string | { history: string };
+type Notice = string | { history: string } | { stop: string; runId: string };
 function clearHistoryError(current: Notice) {
-  return typeof current === 'string' ? current : '';
+  return typeof current !== 'string' && 'history' in current ? '' : current;
 }
 // A history read can report an archive after discovery. Only a refresh may
 // lift that restriction. Never replace a different head or its local archive.
@@ -59,6 +59,12 @@ function markCliArchive(id: string) {
 }
 function errorText(error: unknown) {
   return error instanceof Error ? error.message : String(error);
+}
+// A blank error hides the notice and its recovery action. Preserve the
+// original diagnostic for copying, without stringifying arbitrary objects.
+function runtimeReason(error: unknown, fallback: string) {
+  const text = error instanceof Error ? error.message : error;
+  return typeof text === 'string' && text.trim() ? text : fallback;
 }
 function readNavigation(): {
   navigation: Navigation;
@@ -192,7 +198,8 @@ export function ChatApp({
   // A reader can leave and return while a reply streams. Replacing the history
   // retires its read failure, even if another alert happens to use the same text.
   const [notice, setError] = useState<Notice>(saved.error);
-  const error = typeof notice === 'string' ? notice : notice.history;
+  const error =
+    typeof notice === 'string' ? notice : 'history' in notice ? notice.history : notice.stop;
   const [localBusy, setBusy] = useState(false);
   const [phoneRun, setPhoneRun] = useState<CompanionRunEvent | null>(null);
   const phoneRunRef = useRef<CompanionRunEvent | null>(null);
@@ -505,6 +512,14 @@ export function ChatApp({
     void observePhoneRuns((value) => {
       if (!alive) return;
       if (value.status !== 'running') {
+        // Keep the run lock through the final read, but retire its pending
+        // Stop now so a late rejection cannot replace this outcome.
+        if (phoneRunRef.current?.runId === value.runId) {
+          phoneRunRef.current = value;
+          setPhoneRun(value);
+          setCancelling(false);
+          clearStopFailure(value.runId);
+        }
         const unfinished = value.outcome === 'turn_budget_exhausted';
         if (value.status === 'failed' && !unfinished)
           setError(value.error || 'The iPhone run failed.');
@@ -519,7 +534,10 @@ export function ChatApp({
           }));
       }
       if (value.status === 'running') {
-        if (!phoneRunRef.current) setRunStartedAt(Date.now());
+        if (phoneRunRef.current?.runId !== value.runId) {
+          setRunStartedAt(Date.now());
+          setCancelling(false);
+        }
         phoneRunRef.current = value;
         setPhoneRun(value);
       }
@@ -624,7 +642,7 @@ export function ChatApp({
           run.unread = true;
           return;
         }
-        const text = errorText(failure);
+        const text = runtimeReason(failure, 'Could not load this chat. Coven gave no reason.');
         setError({ history: text });
       })
       .finally(() => {
@@ -1201,7 +1219,10 @@ export function ChatApp({
       if (!run.cancelRequested) outcome = projected.budget?.unfinished ? 'unfinished' : 'reply';
     } catch (failure) {
       providerInterrupted = providerInterruptions(streamed).size > 0;
-      publish(streamed, providerInterrupted ? '' : errorText(failure));
+      const fallback = run.cancelRequested
+        ? 'You stopped this run.'
+        : 'The run failed. Coven gave no reason.';
+      publish(streamed, providerInterrupted ? '' : runtimeReason(failure, fallback));
       if (!run.cancelRequested) outcome = 'error';
     } finally {
       acceptingEvents = false;
@@ -1209,6 +1230,7 @@ export function ChatApp({
       run.settled = true;
       const finishedAt = Date.now();
       if (lifetime.current === life) {
+        clearStopFailure(run.id);
         setReconciling(true);
         if (!completed && outcome !== 'unfinished' && !turn.keepsDraft && !providerInterrupted) {
           const latest = navigationRef.current;
@@ -1337,19 +1359,38 @@ export function ChatApp({
     }
   }
 
+  function clearStopFailure(runId: string) {
+    setError((current) =>
+      typeof current !== 'string' && 'stop' in current && current.runId === runId ? '' : current,
+    );
+  }
   async function cancel() {
-    if (phoneRunRef.current) {
+    const phone = phoneRunRef.current;
+    if (phone) {
+      if (phone.status !== 'running') return;
+      const life = lifetime.current;
+      clearStopFailure(phone.runId);
       setCancelling(true);
       try {
-        await runtime.cancel(phoneRunRef.current.runId);
+        await runtime.cancel(phone.runId);
       } catch (failure) {
+        if (
+          lifetime.current !== life ||
+          phoneRunRef.current?.runId !== phone.runId ||
+          phoneRunRef.current.status !== 'running'
+        )
+          return;
         setCancelling(false);
-        setError(errorText(failure));
+        setError({
+          stop: runtimeReason(failure, 'Could not stop the iPhone run. Coven gave no reason.'),
+          runId: phone.runId,
+        });
       }
       return;
     }
     const run = activeRun.current;
     if (!run || run.settled || run.cancelRequested) return;
+    clearStopFailure(run.id);
     run.cancelRequested = true;
     const life = lifetime.current;
     setCancelling(true);
@@ -1359,7 +1400,10 @@ export function ChatApp({
       if (lifetime.current === life && activeRun.current === run && !run.settled) {
         run.cancelRequested = false;
         setCancelling(false);
-        setError(errorText(failure));
+        setError({
+          stop: runtimeReason(failure, 'Could not stop the run. Coven gave no reason.'),
+          runId: run.id,
+        });
       }
     }
   }
@@ -1694,7 +1738,7 @@ export function ChatApp({
               }),
           }
         : {})}
-      {...(typeof notice !== 'string' && !busy
+      {...(typeof notice !== 'string' && 'history' in notice && !busy
         ? {
             onReloadChat: () => {
               setError('');
@@ -1706,7 +1750,7 @@ export function ChatApp({
       {...(lastRuns[navigation.familiarId] ? { lastRun: lastRuns[navigation.familiarId] } : {})}
       finished={finished}
       loading={loading}
-      reconciling={reconciling && !phoneRun}
+      reconciling={phoneRun ? phoneRun.status !== 'running' : reconciling}
       cancelling={cancelling}
       error={error || unavailableError || runOutputs[draftKey(navigation)]?.error || ''}
       // Only the run's own report of a Stop, never another error that happens to follow one.
