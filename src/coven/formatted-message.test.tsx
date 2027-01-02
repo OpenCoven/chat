@@ -387,6 +387,30 @@ test('does not fold a short run of calls', () => {
   expect(screen.queryByRole('button', { name: /earlier tool/ })).not.toBeInTheDocument();
 });
 
+test('counts result lines across carriage returns and mixed line endings', () => {
+  expect(resultSize('one\rtwo\rthree\r')).toBe('3 lines');
+  expect(resultSize('one\r\ntwo\rthree\nfour\r\n')).toBe('4 lines');
+  expect(resultSize('one\r\r')).toBe('2 lines');
+  expect(resultSize('one\r\n')).toBe('1 line');
+  expect(resultSize('\r\n\r')).toBe('no output');
+});
+
+test('reports pending and failed calls inside the earlier activity fold', () => {
+  const rows = Array.from({ length: 11 }, (_, i) => ({
+    name: 'Read',
+    args: String(i),
+    running: i === 0 || i === 2 || i === 10,
+    isError: i === 1,
+  }));
+  const view = render(<ToolActivity rows={rows} />, ungrouped);
+  const fold = screen.getByRole('button', {
+    name: 'Show 5 earlier tool calls (2 running, 1 failed)',
+  });
+  expect(fold).toHaveAttribute('aria-expanded', 'false');
+  view.rerender(<ToolActivity rows={rows.map((row) => ({ ...row, running: false }))} />);
+  expect(fold).toHaveAccessibleName('Show 5 earlier tool calls (1 failed)');
+});
+
 test('a collapsed row says how much its result holds, and nothing while it is running', () => {
   expect(resultSize('')).toBe('no output');
   expect(resultSize('   \n')).toBe('no output');
@@ -470,6 +494,36 @@ describe('grouped tool calls', () => {
     fireEvent.click(summary);
     expect(summary).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('button', { name: 'Read tool arguments: Read' })).toBeVisible();
+  });
+
+  test('names each concurrent tool on the collapsed summary', () => {
+    render(
+      <ToolActivity
+        rows={[
+          { name: 'Read', args: 'a', running: true },
+          { name: 'Bash', args: 'pwd', running: true },
+        ]}
+      />,
+    );
+    expect(screen.getByRole('button', { name: /Running Read, Bash/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+  });
+
+  test('bounds announced names for a long batch of concurrent calls', () => {
+    render(
+      <ToolActivity
+        rows={['Read', 'Read', 'Bash', 'Edit', 'Grep'].map((name) => ({
+          name,
+          args: '',
+          running: true,
+        }))}
+      />,
+    );
+    expect(
+      screen.getByRole('button', { name: /Running Read, Read, Bash and 2 more/ }),
+    ).toBeInTheDocument();
   });
 
   test('name the live call on the folded line', () => {

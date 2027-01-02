@@ -108,19 +108,24 @@ export const TOOL_FOLD_AT = 10;
 /** How many of the newest calls a folded run keeps in view. */
 export const TOOL_FOLD_KEEP = 6;
 
-/** The fold control's label, naming what it hides and how much of it failed. */
-export function toolFoldLabel(hidden: number, failed: number): string {
+/** The fold control's label, naming what it hides and which calls are still running or failed. */
+export function toolFoldLabel(hidden: number, failed: number, running = 0): string {
   const calls = `${hidden} earlier tool ${hidden === 1 ? 'call' : 'calls'}`;
-  return failed ? `Show ${calls} (${failed} failed)` : `Show ${calls}`;
+  const details = [];
+  if (running) details.push(`${running} running`);
+  if (failed) details.push(`${failed} failed`);
+  return details.length ? `Show ${calls} (${details.join(', ')})` : `Show ${calls}`;
 }
 
 /** How much a reported result holds, so a collapsed row says whether it is worth opening. */
 export function resultSize(result: string): string {
   if (!/\S/.test(result)) return 'no output';
-  const end = result.endsWith('\n') ? result.length - 1 : result.length;
+  // A CRLF is one break. A final break ends the last line without
+  // starting another. Keep the original bytes for display and copying.
   let lines = 1;
-  for (let i = 0; i < end; i += 1) {
-    if (result.charCodeAt(i) === 10) lines += 1;
+  for (let i = 0; i < result.length - 1; i += 1) {
+    const ch = result[i];
+    if (ch === '\n' || (ch === '\r' && result[i + 1] !== '\n')) lines += 1;
   }
   return lines === 1 ? '1 line' : `${lines} lines`;
 }
@@ -169,10 +174,12 @@ export const ToolActivity = memo(function ToolActivity({ rows }: { rows: readonl
   const calls = <ToolRows focus={focus} rows={rows} expanded={expanded} toggle={toggle} />;
   if (!grouped) return calls;
   const failed = rows.filter((row) => row.isError).length;
-  const running = rows.find((row) => row.running);
   const names = (live: boolean) =>
     rows.filter((row) => Boolean(row.running) === live).map((row) => toolLabel(row.name));
-  const summary = toolGroupSummary(names(false), names(true));
+  const active = names(true);
+  const summary = toolGroupSummary(names(false), active);
+  const running =
+    active.slice(0, 3).join(', ') + (active.length > 3 ? ` and ${active.length - 3} more` : '');
   return (
     <div
       ref={group}
@@ -190,9 +197,7 @@ export const ToolActivity = memo(function ToolActivity({ rows }: { rows: readonl
         trailing={
           <>
             {/* On screen the live row under the thread names it; aloud, this line does. */}
-            {running ? (
-              <span className="coven-sr-only">Running {toolLabel(running.name)}</span>
-            ) : null}
+            {running ? <span className="coven-sr-only">Running {running}</span> : null}
             {failed ? <span className="coven-tool-state">{failed} failed</span> : null}
           </>
         }
@@ -363,12 +368,16 @@ const ToolRows = memo(function ToolRows({
     }
   }
   const hiddenFailed = rows.slice(0, first).filter((row) => row.isError).length;
+  let hiddenRunning = 0;
+  for (let i = 0; i < first; i++) {
+    if (rows[i]?.running) hiddenRunning++;
+  }
   return (
     <ul className="coven-tools" aria-label="Tool activity">
       {folds ? (
         <li className="coven-tools-fold">
           <Disclosure
-            label={toolFoldLabel(first, hiddenFailed)}
+            label={toolFoldLabel(first, hiddenFailed, hiddenRunning)}
             open={open}
             onOpenChange={setOpen}
             className="coven-tools-fold-disclosure"

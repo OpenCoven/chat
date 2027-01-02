@@ -1501,6 +1501,54 @@ describe('live run row', () => {
     expect(screen.getByText('Chat with Astra')).toBeInTheDocument();
   });
 
+  it('uses the row fallback for an unnamed live tool and trims the reported name', () => {
+    const view = render(<ChatLayout {...props()} messages={[tool('1', '  ')]} />);
+    expect(screen.getByText('Running Tool…')).toBeVisible();
+    view.rerender(<ChatLayout {...props()} messages={[tool('1', '  Read  ')]} />);
+    expect(screen.getByText('Running Read…', { normalizer: (text) => text })).toBeVisible();
+  });
+
+  it('keeps identified calls running when the newest result arrives first', () => {
+    const read = tool('1', 'Read', { id: 'a' });
+    const command = tool('2', 'Bash', { id: 'b' });
+    const done = tool('2', 'Bash', { id: 'b', result: '' });
+    const view = render(<ChatLayout {...props()} messages={[read, command]} />);
+    const running = () => view.container.querySelectorAll('li[data-running=true]');
+    expect(running()).toHaveLength(2);
+    expect(screen.getByText('Running 2 tools…')).toBeVisible();
+    view.rerender(<ChatLayout {...props()} messages={[read, done]} />);
+    expect(running()).toHaveLength(1);
+    expect(screen.getByText('Running Read…')).toBeVisible();
+    expect(screen.getByText('Reading 1 file; ran 1 command')).toBeVisible();
+    view.rerender(
+      <ChatLayout {...props()} messages={[tool('1', 'Read', { id: 'a', result: 'ok' }), done]} />,
+    );
+    expect(running()).toHaveLength(0);
+    expect(screen.getByText('Waiting for Astra…')).toBeVisible();
+  });
+
+  it('does not revive a previous batch, anonymous rows or calls outside the live conversation', () => {
+    const current = tool('4', 'Bash', { id: 'b' });
+    const messages = [
+      tool('1', 'Edit', { id: 'old' }),
+      { id: '2', role: 'assistant', text: 'Next' },
+      tool('3', 'Read'),
+      current,
+    ];
+    const view = render(<ChatLayout {...props()} messages={messages} />);
+    const running = () => view.container.querySelectorAll('li[data-running=true]');
+    expect(running()).toHaveLength(1);
+    expect(screen.getByText('Running Bash…')).toBeVisible();
+    view.rerender(<ChatLayout {...props()} messages={messages} cancelling />);
+    expect(within(screen.getByRole('log')).getByText('Stopping…')).toBeVisible();
+    view.rerender(<ChatLayout {...props()} messages={messages} runFamiliarId="other" />);
+    expect(running()).toHaveLength(0);
+    view.rerender(<ChatLayout {...props()} messages={messages} busy={false} />);
+    expect(running()).toHaveLength(0);
+    view.rerender(<ChatLayout {...props()} messages={messages} reconciling />);
+    expect(running()).toHaveLength(0);
+  });
+
   it('names the executing tool, marks its row as running, and reports stopping', () => {
     const view = render(<ChatLayout {...props()} messages={[tool('1', 'Bash')]} />);
     expect(screen.getByText('Running Bash…')).toBeVisible();
