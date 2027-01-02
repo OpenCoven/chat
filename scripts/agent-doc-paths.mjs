@@ -12,7 +12,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { posix } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 /** Docs checked besides every Markdown file under docs/agents/. */
 export const AGENT_DOCS = Object.freeze([
@@ -76,19 +75,31 @@ export function codeSpanPath(span) {
 /** Inline code spans and relative link targets outside fenced code blocks. */
 export function extractReferences(markdown) {
   const references = [];
-  let fenced = false;
+  let fence = '';
   markdown.split('\n').forEach((line, index) => {
-    if (/^\s*(?:```|~~~)/.test(line)) {
-      fenced = !fenced;
+    const marker = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      // A closing fence must use the same character, be at least as long,
+      // and have no trailing info string.
+      if (marker?.[1].startsWith(fence) && !marker[2].trim()) fence = '';
       return;
     }
-    if (fenced) return;
-    for (const match of line.matchAll(/(?<!`)`([^`]+)`(?!`)/g)) {
-      const path = codeSpanPath(match[1]);
-      if (path) references.push({ kind: 'code', line: index + 1, path });
+    if (marker && (marker[1][0] !== '`' || !marker[2].includes('`'))) {
+      fence = marker[1];
+      return;
     }
-    for (const match of line.matchAll(/\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)) {
-      const target = match[1].split('#')[0];
+    // Code spans may illustrate link syntax. Match equal-length delimiters
+    // and inspect only the surrounding prose for link destinations.
+    const prose = line.replace(/(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/g, (_, _ticks, span) => {
+      const path = codeSpanPath(span);
+      if (path) references.push({ kind: 'code', line: index + 1, path });
+      return ' ';
+    });
+    // Accept an angle-bracket destination with spaces, or a bare destination
+    // with one level of balanced parentheses and an optional quoted title.
+    const links = /\]\((?:<([^<>]+)>|((?:[^()\s]|\([^()\s]*\))+))(?:\s+"[^"]*")?\)/g;
+    for (const match of prose.matchAll(links)) {
+      const target = (match[1] ?? match[2]).split(/[?#]/)[0];
       if (target === '' || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(target)) continue;
       references.push({ kind: 'link', line: index + 1, path: target });
     }
@@ -96,8 +107,28 @@ export function extractReferences(markdown) {
   return references;
 }
 
+function linkPath(target) {
+  try {
+    return decodeURIComponent(target);
+  } catch {
+    // Keep malformed escapes visible to the missing-path diagnostic.
+    return target;
+  }
+}
+
 function trackedFiles(root) {
-  return execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' })
+  // A parent Git command can export its own index and worktree, overriding cwd.
+  const env = {
+    ...process.env,
+    GIT_DIR: undefined,
+    GIT_COMMON_DIR: undefined,
+    GIT_WORK_TREE: undefined,
+    GIT_INDEX_FILE: undefined,
+    GIT_OBJECT_DIRECTORY: undefined,
+    GIT_PREFIX: undefined,
+    GIT_IMPLICIT_WORK_TREE: undefined,
+  };
+  return execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8', env })
     .split('\0')
     .filter(Boolean);
 }
@@ -109,7 +140,13 @@ function trackedFiles(root) {
  */
 export function checkAgentDocPaths(root = process.cwd()) {
   const tracked = trackedFiles(root);
-  const basenames = new Set(tracked.map((file) => posix.basename(file)));
+  // Git tracks files, so a directory only survives a fresh checkout if it
+  // contains a tracked entry.
+  const paths = new Set(['.']);
+  for (const file of tracked) {
+    for (let path = file; !paths.has(path); path = posix.dirname(path)) paths.add(path);
+  }
+  const basenames = Map.groupBy(tracked, (file) => posix.basename(file));
   const docs = [
     ...AGENT_DOCS,
     ...tracked.filter((file) => file.startsWith('docs/agents/') && file.endsWith('.md')),
@@ -122,21 +159,26 @@ export function checkAgentDocPaths(root = process.cwd()) {
       continue;
     }
     for (const ref of extractReferences(readFileSync(at(doc), 'utf8'))) {
-      if (ref.kind === 'link') {
-        const resolved = posix.normalize(posix.join(posix.dirname(doc), ref.path));
+      if (ref.kind === 'link' || ref.path.includes('/')) {
+        const link = ref.kind === 'link';
+        const resolved = link
+          ? posix.join(posix.dirname(doc), linkPath(ref.path))
+          : posix.normalize(ref.path);
+        const label = link ? 'link target' : 'path';
         if (!existsSync(at(resolved))) {
-          problems.push({ doc, line: ref.line, path: ref.path, reason: 'link target not found' });
+          problems.push({ doc, line: ref.line, path: ref.path, reason: `${label} not found` });
+        } else if (!paths.has(resolved.replace(/\/$/, ''))) {
+          problems.push({ doc, line: ref.line, path: ref.path, reason: `${label} is untracked` });
         }
-      } else if (ref.path.includes('/')) {
-        if (!existsSync(at(ref.path))) {
-          problems.push({ doc, line: ref.line, path: ref.path, reason: 'path not found' });
-        }
-      } else if (!basenames.has(ref.path)) {
+      } else {
+        // The index still lists a file after an unstaged deletion.
+        const matches = basenames.get(ref.path);
+        if (matches?.some((file) => existsSync(at(file)))) continue;
         problems.push({
           doc,
           line: ref.line,
           path: ref.path,
-          reason: 'no tracked file has this name',
+          reason: matches ? 'tracked file is missing' : 'no tracked file has this name',
         });
       }
     }
@@ -144,7 +186,7 @@ export function checkAgentDocPaths(root = process.cwd()) {
   return problems;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (import.meta.main) {
   const problems = checkAgentDocPaths();
   for (const { doc, line, path, reason } of problems) {
     console.error(`${doc}:${line}: ${reason}: ${path}`);
