@@ -2257,6 +2257,25 @@ describe('canonical familiar controller', () => {
     });
   });
 
+  it('keeps a blocked draft and shows one daemon recovery instruction without resending', async () => {
+    const api = runtime();
+    await ready(api);
+    const problem =
+      'The running Coven daemon is incompatible with Chat (0.5.6 / coven.daemon.v1). Leave active sessions running.';
+    vi.mocked(api.send).mockRejectedValueOnce(new Error(problem));
+    vi.mocked(api.listSessions).mockRejectedValueOnce(new Error(problem));
+    draft('pending');
+    click('Send');
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      `Could not reload chats. ${problem}`,
+    );
+    expect(screen.getByRole('textbox')).toBeDisabled();
+    click('Refresh');
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    expect(screen.getByRole('textbox')).toHaveValue('pending');
+    expect(api.send).toHaveBeenCalledOnce();
+  });
+
   it('leaves the window usable after the chats could not be reloaded', async () => {
     const api = runtime();
     await ready(api);
@@ -2265,6 +2284,7 @@ describe('canonical familiar controller', () => {
     draft('work');
     click('Send');
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not reload chats');
+    expect(screen.getByRole('alert')).toHaveTextContent('Engine failed');
     click('Other familiar');
     expect(screen.getByTestId('familiar')).toHaveTextContent('g');
     // Refresh waits for loading, so a read that can't start must not claim one.
