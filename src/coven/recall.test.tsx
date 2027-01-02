@@ -1352,6 +1352,21 @@ it('blocks competing group changes while allowing navigation during a rename', a
   expect(screen.getByRole('searchbox')).toHaveFocus();
 });
 
+it('follows a renamed topic when the search changed while it was saving', async () => {
+  const changeGroup = deferred();
+  await editGroup((q) => (q.action === 'refine' ? changeGroup.promise : undefined));
+  change(screen.getByLabelText('Rename'), 'Deployment');
+  fireEvent.click(button('Save name'));
+  change(screen.getByRole('searchbox'), 'decision');
+  await settle();
+  changeGroup.resolve(true);
+  await settle();
+  await settle();
+  expect(button('Remove filter: Deployment')).toBeVisible();
+  expect(requests('search').at(-1)).toMatchObject({ query: 'decision', topic: 'Deployment' });
+  expect(screen.getByLabelText('Rename')).toHaveValue('');
+});
+
 it('recovers a refused rename without retrying the index or leaving a load error', async () => {
   let fail = true;
   await editGroup((q) => {

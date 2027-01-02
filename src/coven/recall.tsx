@@ -885,11 +885,17 @@ export function Recall({
     setGroupUpdate({ action });
     try {
       await recall(scope, action, { kind, query: original, body: replacement });
+      const choose = kind === 'topic' ? setTopic : setProject;
       if (ticket === navigation.current) {
-        filter(kind === 'topic' ? setTopic : setProject, replacement ?? original);
+        filter(choose, replacement ?? original);
         // The action disappears or becomes disabled. Follow the filter only
         // if the reader hasn't already moved somewhere else.
         if (document.activeElement === trigger) filterButton.current?.focus();
+      } else if (replacement !== undefined) {
+        // The old name matches nothing now, so a search still filtered by it follows the change.
+        choose((current) => (current === original ? replacement : current));
+        setRename('');
+        setMerge('');
       }
       setTick((x) => x + 1);
       setGroupUpdate(undefined);
