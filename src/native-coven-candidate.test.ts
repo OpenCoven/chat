@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -248,5 +249,97 @@ describe('session comparison evidence', () => {
       [{ ...event, session_id: 'wrong' }],
     ])
       expect(() => sessionEvents(bad, 's')).toThrow(/events/);
+  });
+});
+
+const daemonPath = '../scripts/native-acceptance/candidate-daemon.mjs';
+const { daemonSocket, daemonEvidence } = await import(daemonPath);
+
+describe('candidate daemon evidence', () => {
+  const status = {
+    status: 'running',
+    pid: 17,
+    ok: true,
+    socket: `coven-daemon-v2-${randomBytes(16).toString('hex')}.sock`,
+  };
+  const health = {
+    ok: true,
+    daemon: { pid: 17 },
+    apiVersion: 'coven.daemon.v1',
+    covenVersion: '0.5.6',
+  };
+
+  it('requires an active status and restricts Windows requests to local Coven pipes', () => {
+    expect(daemonSocket('x', status, true)).toBe(`\\\\.\\pipe\\${status.socket}`);
+    for (const change of [
+      { status: 'stale' },
+      { status: 'stopped' },
+      { pid: null },
+      { ok: false },
+      { socket: 'other' },
+    ])
+      expect(() => daemonSocket('x', { ...status, ...change }, true)).toThrow(/daemon/);
+  });
+
+  async function observe(body: string, code = 200, interrupt?: 'abort' | 'truncate') {
+    const profile = mkdtempSync(join(tmpdir(), 'qa-'));
+    roots.push(profile);
+    const windows = process.platform === 'win32';
+    const controller = new AbortController();
+    const server = createServer((request, response) => {
+      if (request.url !== '/api/v1/health') return response.writeHead(404).end();
+      if (interrupt === 'abort') return controller.abort();
+      if (interrupt === 'truncate') {
+        response.writeHead(200, { 'Content-Length': body.length + 1 });
+        response.write(body);
+        return response.destroy();
+      }
+      return response.writeHead(code).end(body);
+    });
+    await new Promise<void>((resolve, reject) => {
+      server.on('error', reject).listen(daemonSocket(profile, status, windows), resolve);
+    });
+    try {
+      return await daemonEvidence({
+        profile,
+        windows,
+        status,
+        version: health.covenVersion,
+        protocols: [health.apiVersion],
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(2000)]),
+      });
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((done) => server.close(() => done()));
+    }
+  }
+
+  it('requires the peer process, expected release and protocol on the same live response', async () => {
+    await expect(observe(JSON.stringify(health))).resolves.toEqual({
+      pid: status.pid,
+      apiVersion: health.apiVersion,
+      covenVersion: health.covenVersion,
+    });
+    for (const change of [
+      { ok: false },
+      { daemon: { pid: 24 } },
+      { apiVersion: 'other' },
+      { covenVersion: '0.5.5' },
+    ])
+      await expect(observe(JSON.stringify({ ...health, ...change }))).rejects.toThrow(
+        /daemon health/,
+      );
+  });
+
+  it('fails boundedly on interruption and invalid HTTP responses without echoing their contents', async () => {
+    await expect(observe('', 200, 'abort')).rejects.toThrow(/timed out/);
+    await expect(observe(JSON.stringify(health), 200, 'truncate')).rejects.toThrow(/complete JSON/);
+    await expect(observe(JSON.stringify(health), 500)).rejects.toThrow(/complete JSON/);
+    await expect(observe(JSON.stringify({ ...health, excess: 'x'.repeat(65536) }))).rejects.toThrow(
+      /complete JSON/,
+    );
+    await expect(observe('private')).rejects.toThrow(
+      /^Expected a complete JSON response from Coven daemon health \(HTTP 200, at most 64 KiB\)$/,
+    );
   });
 });

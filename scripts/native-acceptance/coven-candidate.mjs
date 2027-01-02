@@ -26,13 +26,14 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { createServer, request } from 'node:http';
+import { createServer } from 'node:http';
 import { homedir, release, tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { engineMeetsMinimum, isCoven, setupNames } from '../runtime-compatibility-versions.mjs';
 import { installBuild } from './candidate-build.mjs';
+import { daemonEvidence } from './candidate-daemon.mjs';
 import { installedEngine, sessionEvents, sessionIds } from './candidate-evidence.mjs';
 import {
   App,
@@ -52,9 +53,11 @@ import { compareStores, countRows, readStore } from './store-compare.mjs';
 import { chatDataDir, idOf, textOfAlert } from './unavailable-row.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const { recommended, engine: enginePolicy } = JSON.parse(
-  readFileSync(new URL('../../runtime-compatibility.json', import.meta.url), 'utf8'),
-);
+const {
+  recommended,
+  engine: enginePolicy,
+  daemon: protocols,
+} = JSON.parse(readFileSync(new URL('../../runtime-compatibility.json', import.meta.url), 'utf8'));
 // The lanes also pass run.mjs's screen reader and input method options.
 const { values: options } = parseArgs({
   strict: false,
@@ -202,30 +205,16 @@ const managed = () => covenCli({ exists: () => false });
 const profileOf = (env) => env.COVEN_HOME || join(homedir(), '.coven');
 const database = (env = online) => join(profileOf(env), 'coven.sqlite3');
 
-/** What the running daemon calls itself, where a Unix socket makes it easy to ask. */
-async function daemonHealth(env = online) {
-  if (PLATFORM === 'windows') return null;
-  return new Promise((done) => {
-    const ask = request(
-      { socketPath: join(profileOf(env), 'coven.sock'), path: '/api/v1/health', timeout: 5_000 },
-      (response) => {
-        let body = '';
-        response.on('data', (chunk) => {
-          body += chunk;
-        });
-        response.on('end', () => {
-          try {
-            done(JSON.parse(body));
-          } catch {
-            done({ unreadable: body.slice(0, 200) });
-          }
-        });
-      },
-    );
-    ask.on('error', (error) => done({ error: error.code }));
-    ask.on('timeout', () => ask.destroy());
-    ask.end();
+/** Check the actual peer for the specific restart or launch in this row. */
+async function checkDaemon(row, cli, env = online) {
+  const evidence = await daemonEvidence({
+    profile: profileOf(env),
+    windows: PLATFORM === 'windows',
+    status: json(cli, ['daemon', 'status'], { env }),
+    version: cli === candidate ? CANDIDATE_VERSION : recommended,
+    protocols,
   });
+  row.note('daemon', evidence);
 }
 
 /** Every session one CLI can read, with its events and log. */
@@ -677,7 +666,7 @@ async function populate(row) {
   shot('populated');
   row.check('Chat quit normally', await quit());
   must(managed(), ['daemon', 'restart']);
-  row.note('daemon', await daemonHealth());
+  await checkDaemon(row, managed());
   populated = checkStore(row, `after ${recommended}`);
   populatedSessions = readSessions(managed());
   row.expect('conversations', Object.keys(populatedSessions).length, 3);
@@ -697,8 +686,7 @@ async function migrate(row) {
   );
   checkStore(row, 'after the candidate CLI', populated);
   must(candidate, ['daemon', 'restart']);
-  row.note('daemon status', json(candidate, ['daemon', 'status']));
-  row.note('daemon', await daemonHealth());
+  await checkDaemon(row, candidate);
   checkStore(row, 'after the candidate daemon', populated);
 }
 
@@ -708,6 +696,7 @@ async function daemon(row) {
   const { details } = await aboutDetails();
   row.expect('daemon check', details.daemonCheck, 'clear');
   row.expect('Chat still selects its own copy', details.source, 'managed');
+  await checkDaemon(row, candidate);
   checkStore(row, 'while the candidate daemon is running', populated);
   shot('daemon-ready');
 }
@@ -740,22 +729,25 @@ async function continuity(row) {
   row.note('copied version details', details);
   row.expect('state', details.state, 'qualified');
   row.expect('daemon check', details.daemonCheck, 'clear');
+  await checkDaemon(row, candidate);
   shot('continuity');
 }
 
 async function openChat(row) {
   const [name] = FAMILIARS;
   must(managed(), ['daemon', 'restart']);
+  await checkDaemon(row, managed());
   await select(name);
   const before = marker();
   await remember(name, before);
   must(candidate, ['daemon', 'restart']);
-  row.note('daemon', await daemonHealth());
+  await checkDaemon(row, candidate);
   await recall(name, before);
   const next = marker();
   await remember(name, next);
   await recall(name, next);
   row.expect('the same conversation', conversation(name).group, saved[name].group);
+  await checkDaemon(row, candidate);
   shot('open-chat-continued');
 }
 
@@ -771,7 +763,7 @@ async function alternate(row) {
     second.stdout.includes(`Recalled ${terminal.marker}`),
   );
   must(candidate, ['daemon', 'restart']);
-  row.note('daemon', await daemonHealth());
+  await checkDaemon(row, candidate);
   row.expect(
     'conversations the candidate reads differently',
     sessionDifferences(sessions, readSessions(candidate)),
@@ -779,7 +771,7 @@ async function alternate(row) {
   );
   const between = checkStore(row, 'after the candidate wrote', before);
   must(managed(), ['daemon', 'restart']);
-  row.note('daemon', await daemonHealth());
+  await checkDaemon(row, managed());
   const third = await terminalTurn(managed(), terminal.familiar, '[[recall]] Recall it again.', {
     from: second.id,
   });
@@ -864,13 +856,13 @@ async function newStore(row) {
   const value = marker();
   const first = await terminalTurn(candidate, familiar, `[[remember]] ${value}`, { env });
   must(candidate, ['daemon', 'start'], { env });
-  row.note('daemon', await daemonHealth(env));
+  await checkDaemon(row, candidate, env);
   must(candidate, ['daemon', 'stop'], { env });
   const before = checkStore(row, `created by ${CANDIDATE_VERSION}`, null, env);
   const sessions = readSessions(candidate, env);
   try {
     must(managed(), ['daemon', 'start'], { env });
-    row.note('daemon', await daemonHealth(env));
+    await checkDaemon(row, managed(), env);
     row.expect(
       `conversations ${recommended} reads differently`,
       sessionDifferences(sessions, readSessions(managed(), env)),
