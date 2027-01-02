@@ -1,6 +1,6 @@
 # Roadmap
 
-> **Status (2026-12-31).** Each issue’s latest owner update takes precedence over this roadmap. Refresh the release section when the candidate or its publication status changes.
+> **Status (2027-01-02).** Each issue’s latest owner update takes precedence over this roadmap. Refresh the release section when the candidate or its publication status changes.
 
 Use this plan to distinguish published features, work on main and remaining acceptance checks. See the [September conformance log](archive/2026-09-conformance-log.md) for the earlier consolidation work.
 
@@ -10,15 +10,17 @@ Run budgets shipped in v0.1.4 and v0.1.5. Published-runtime verification complet
 
 Published Chat v0.1.5 reopened the original attachment on macOS, Windows and Ubuntu, completing [#700](https://github.com/OpenCoven/chat/issues/700). [Cave acceptance record](https://github.com/OpenCoven/coven-cave/issues/4781#issuecomment-7289900541)
 
-## Next: v0.1.16
+## Next: v0.1.17, after v0.1.16
 
-v0.1.16 collects 29 reviewed fixes and the [Order emblems](https://github.com/OpenCoven/chat/issues/1142) into one tested build. [#1229](https://github.com/OpenCoven/chat/issues/1229) lists the fixes, what was repaired in review and what was tested. It is merged and tested, and so is its conformance repin. Val publishes it by pushing the tag; the commands are on #1229.
+**v0.1.16** is merged and tested but not published. It collects 29 reviewed fixes and the [Order emblems](https://github.com/OpenCoven/chat/issues/1142). Val publishes it by pushing the tag; the commands are on [#1229](https://github.com/OpenCoven/chat/issues/1229).
 
-Fixes opened after that list was made wait for the release after it. Open desktop work is tracked in [#1020](https://github.com/OpenCoven/chat/issues/1020).
+**v0.1.17** collects the fixes opened after that list was made, and the [familiars sidebar](https://github.com/OpenCoven/chat/issues/1238) work. [#1376](https://github.com/OpenCoven/chat/issues/1376) lists the 45 pull requests, what was repaired in review and what was tested. Val publishes it too.
 
-Coven's release check needs a record for the newest published Chat, so Coven's next release needs a [new qualification](https://github.com/OpenCoven/chat/issues/1046).
+[#1375](https://github.com/OpenCoven/chat/issues/1375) tests Coven’s next release beside Chat v0.1.15, the newest published Chat. Publishing a newer Chat before that finishes may mean repeating the test.
 
-**Held:** #1078, #1086, #1084's virtualized list, #1132 and [following again on some wheel scrolls](https://github.com/OpenCoven/chat/pull/1152).
+Fixes opened later wait for v0.1.18. Open desktop work is tracked in [#1020](https://github.com/OpenCoven/chat/issues/1020).
+
+**Held:** #1078, #1086, #1132, #1143, [following again on some wheel scrolls](https://github.com/OpenCoven/chat/pull/1152), and #1084’s virtualized list. #575, #707 and #743 wait for their own decisions.
 
 ## Settled decisions
 
@@ -56,8 +58,7 @@ The [desktop sweep](https://github.com/OpenCoven/chat/issues/793) also delivered
 
 | Work | Decision |
 | --- | --- |
-| [iPhone fixes](https://github.com/OpenCoven/chat/issues/692) | #896, #865 and #907 [pass together](https://github.com/OpenCoven/chat/actions/runs/50711722360) on a private branch. Merging #865 or #907 uploads a TestFlight build, so decide whether to go ahead. |
-| [Installers](https://github.com/OpenCoven/chat/issues/520) and [links](https://github.com/OpenCoven/chat/issues/515) | Check both on the newest release instead of v0.1.3, or keep v0.1.3. The [checklist](verification/checks-for-a-person.md) assumes the newest. |
+| [iPhone fixes](https://github.com/OpenCoven/chat/issues/692) | [#1374](https://github.com/OpenCoven/chat/pull/1374) combines #865, #896 and #907 and has passed full CI. Merging it uploads one TestFlight build, so decide whether to go ahead. |
 | [Permission asking](https://github.com/OpenCoven/chat/issues/573) and [draft #575](https://github.com/OpenCoven/chat/pull/575) | Keep asking off until Val authorizes qualification. |
 | [Runtime migration](https://github.com/OpenCoven/chat/issues/839) | Decide the replacement, default and rollback with the [runtime owner](https://github.com/OpenCoven/coven/issues/1994). Preserve desktop and paired-mobile sessions, permissions and saved tool results across restarts. |
 | [Mission review](https://github.com/OpenCoven/chat/issues/154) and [local execution](https://github.com/OpenCoven/chat/issues/155) | Require an authorized build, rollback operator and budget window before staging. The producer must certify the [local runtime tuple](https://github.com/OpenCoven/coven/issues/1608). Verify remote principal, revision and usage receipts separately. |

@@ -13,6 +13,7 @@ Newest first. Every release so far is a pre-release, because the major version i
 
 | Release | Published | What changed | Verification record |
 | --- | --- | --- | --- |
+| [v0.1.17](v0.1.17.md) | Not yet published | The familiars sidebar stays pinned and is easier to search, Chat keeps your place while replies arrive, and failed sends, saves and archives say why and are easier to retry. | None yet |
 | [v0.1.16](v0.1.16.md) | Not yet published | The message box fits long lines, typing with an input method no longer stops a reply by accident, **Find** keeps your place, long saved files open page by page, and familiars show their Order emblem. | None yet |
 | [v0.1.15](v0.1.15.md) | 2026-12-31 | Connect an iPhone over Tailscale and optionally restore access when Chat opens. | [Published installer verification](../verification/2026-12-31-release-v0.1.15.md) |
 | [v0.1.14](v0.1.14.md) | 2026-12-31 | Long replies arrive more smoothly, Chat keeps following a reply when it should, and it says when Coven is slow instead of asking you to install it. The Linux AppImage takes Japanese input, and setup installs Coven 0.5.5. | [Published installer verification](../verification/2026-12-31-release-v0.1.14.md) |
