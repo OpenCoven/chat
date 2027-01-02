@@ -20,7 +20,7 @@
 //   node scripts/agent-worktrees.mjs --inventory  # include paths and branches outside the roster
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, readdirSync, statSync } from 'node:fs';
+import { lstatSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -62,10 +62,13 @@ export function parseCwdList(lsofOutput) {
 export function classifyWorktree(facts, { idleDays = 3 } = {}) {
   const reasons = [];
   if (facts.primary) return { verdict: 'primary', reasons: ['the primary checkout; never remove'] };
+  if (facts.missing === null)
+    return { verdict: 'keep', reasons: ['checkout path inspection unavailable'] };
   if (facts.missing) {
     if (facts.locked) return { verdict: 'keep', reasons: ['missing but locked'] };
     return { verdict: 'prunable', reasons: ['directory is gone; verify ownership before pruning'] };
   }
+  if (facts.checkoutVerified === false) reasons.push('checkout identity unverified');
   if (facts.inUse === null) reasons.push('process inspection unavailable');
   if (facts.dirty === null) reasons.push('Git status unavailable');
   if (facts.unpushed === null) reasons.push('unpushed count unavailable');
@@ -89,6 +92,7 @@ export function classifyWorktree(facts, { idleDays = 3 } = {}) {
     reasons.push(`active ${facts.idleDays.toFixed(1)} day(s) ago`);
   const landed = facts.merged || facts.prState === 'merged';
   const blocking =
+    facts.checkoutVerified === false ||
     facts.inUse ||
     facts.locked ||
     facts.dirty > 0 ||
@@ -108,7 +112,18 @@ export function classifyWorktree(facts, { idleDays = 3 } = {}) {
 
 // GIT_OPTIONAL_LOCKS=0 stops `git status` from refreshing other worktrees'
 // index files: the audit stays read-only and can't reset the idle clock it reads.
-const READ_ONLY_GIT = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
+// A hook or parent Git invocation may have exported its own checkout and index.
+// Resolve each worktree from its directory, including the one that starts the audit.
+const READ_ONLY_GIT = {
+  ...process.env,
+  GIT_OPTIONAL_LOCKS: '0',
+  GIT_DIR: undefined,
+  GIT_WORK_TREE: undefined,
+  GIT_COMMON_DIR: undefined,
+  GIT_INDEX_FILE: undefined,
+  GIT_IMPLICIT_WORK_TREE: undefined,
+  GIT_PREFIX: undefined,
+};
 
 function git(cwd, args) {
   return execFileSync('git', args, {
@@ -119,9 +134,14 @@ function git(cwd, args) {
   });
 }
 
+// Paths can end with spaces or newlines. Remove only Git's record terminator.
+function gitRecord(cwd, args) {
+  return git(cwd, args).replace(/\n$/, '');
+}
+
 function tryGit(cwd, args) {
   try {
-    return git(cwd, args).trim();
+    return gitRecord(cwd, args);
   } catch {
     return null;
   }
@@ -184,20 +204,21 @@ function prStateFor(repo, branch, head, open) {
   return exact.merged_at ? 'merged' : 'closed';
 }
 
-function processPaths() {
-  try {
-    // An installed rehearsal may still be running from here with its cwd elsewhere.
-    const paths = parseCwdList(
-      execFileSync('lsof', ['-nP', '-F', 'n'], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-        maxBuffer: 16 * 1024 * 1024,
-      }),
-    ).filter((path) => path.startsWith('/'));
-    return paths.length ? [...new Set(paths)] : null;
-  } catch {
-    return null;
-  }
+function inspectProcesses() {
+  // An installed rehearsal may still be running from here with its cwd elsewhere.
+  const result = spawnSync('lsof', ['-nP', '-F', 'n'], {
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  const paths = new Set(parseCwdList(result.stdout ?? '').filter((path) => path.startsWith('/')));
+  const complete = result.status === 0 && !result.error && !result.stderr && paths.size > 0;
+  return (checkout) => {
+    // Incomplete output can prove use but cannot establish the absence of consumers.
+    for (const path of paths) {
+      if (path === checkout || path.startsWith(`${checkout}/`)) return true;
+    }
+    return complete ? false : null;
+  };
 }
 
 function hasArtifacts(path) {
@@ -210,7 +231,34 @@ function hasArtifacts(path) {
   }
 }
 
-function inspectCheckout(path, head, root, now) {
+function dirtyPaths(path) {
+  const result = spawnSync(
+    'git',
+    ['status', '--porcelain', '-z', '--untracked-files=normal', '--ignore-submodules=none'],
+    { cwd: path, env: READ_ONLY_GIT, encoding: 'utf8' },
+  );
+  if (result.error || result.status !== 0) return null;
+  // Git can exit successfully after skipping an unreadable directory.
+  // A warning invalidates a clean result but cannot erase observed changes.
+  const count = result.stdout.split('\0').filter(Boolean).length;
+  return count === 0 && result.stderr ? null : count;
+}
+
+function inspectCheckout({ path, head, branch }, common, root, now) {
+  // A moved worktree can leave a stale registration pointing at another clone.
+  // Compare the complete response because checkout paths can contain newlines.
+  const identity = tryGit(path, [
+    'rev-parse',
+    '--path-format=absolute',
+    '--git-common-dir',
+    '--show-toplevel',
+    'HEAD',
+    '--symbolic-full-name',
+    'HEAD',
+  ]);
+  const expected = [common, path, head, branch ? `refs/heads/${branch}` : 'HEAD'].join('\n');
+  if (identity !== expected) return { checkoutVerified: false };
+
   const admin = tryGit(path, ['rev-parse', '--path-format=absolute', '--git-dir']);
   const committed = Date.parse(tryGit(path, ['log', '-1', '--format=%cI']) ?? '');
   let idleDays = null;
@@ -222,13 +270,6 @@ function inspectCheckout(path, head, root, now) {
   } catch {
     /* Unknown activity must prevent retirement. */
   }
-  const status = tryGit(path, [
-    'status',
-    '--porcelain',
-    '-z',
-    '--untracked-files=normal',
-    '--ignore-submodules=none',
-  ]);
   const count = tryGit(path, ['rev-list', '--count', 'HEAD', '--not', '--remotes']);
   const ancestor = spawnSync(
     'git',
@@ -236,9 +277,10 @@ function inspectCheckout(path, head, root, now) {
     { cwd: root, env: READ_ONLY_GIT, stdio: 'ignore' },
   ).status;
   return {
+    checkoutVerified: true,
     idleDays,
     artifacts: hasArtifacts(path),
-    dirty: status === null ? null : status.split('\0').filter(Boolean).length,
+    dirty: dirtyPaths(path),
     unpushed: count && /^\d+$/.test(count) ? Number(count) : null,
     merged: ancestor === 0 ? true : ancestor === 1 ? false : null,
   };
@@ -259,52 +301,71 @@ export function coordinationNames(path, primaryPath, home = '') {
   return home && path.startsWith(`${home}/`) ? [`~${path.slice(home.length)}`, path] : [path];
 }
 
+function missingRegistration(path) {
+  // Git can mark an inaccessible checkout prunable. A dangling symlink is
+  // still a directory entry and may point at an unmounted volume.
+  try {
+    return !lstatSync(path, { throwIfNoEntry: false });
+  } catch {
+    return null;
+  }
+}
+
+function primaryCheckout(root, common, listed) {
+  // The first record is always the primary. With --separate-git-dir Git may
+  // list its metadata directory instead of its working directory.
+  if (tryGit(root, ['rev-parse', '--absolute-git-dir']) === common) {
+    return tryGit(root, ['rev-parse', '--show-toplevel']);
+  }
+  if (!listed || listed === common) return null;
+  const identity = tryGit(listed, ['rev-parse', '--absolute-git-dir', '--show-toplevel']);
+  return identity === `${common}\n${listed}` ? listed : null;
+}
+
 /** Gathers facts for every worktree and classifies each one. */
 function audit({ root = process.cwd(), offline = false, idleDays = 3 } = {}) {
-  const common = git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']).trim();
-  const primaryPath = join(common, '..');
+  const common = gitRecord(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+  const entries = parseWorktreeList(git(root, ['worktree', 'list', '--porcelain', '-z']));
+  const primaryPath = primaryCheckout(root, common, entries[0]?.path);
+  if (primaryPath && entries[0]) entries[0].path = primaryPath;
   const remote = tryGit(root, ['remote', 'get-url', 'origin']) ?? '';
   const repo = /github\.com[:/](.+?)(?:\.git)?$/.exec(remote)?.[1] ?? '';
   const coordinationText = tryGit(root, [
     'show',
     'refs/remotes/origin/main:docs/project-coordination.md',
   ]);
-  const paths = processPaths();
+  const inUse = inspectProcesses();
   const live = liveBranches(offline ? '' : repo);
   const now = Date.now();
-  const rows = parseWorktreeList(git(root, ['worktree', 'list', '--porcelain', '-z'])).map(
-    (worktree) => {
-      const primary = worktree.path === primaryPath;
-      const missing = worktree.prunable && !existsSync(worktree.path);
-      const facts = {
-        primary,
-        missing,
-        locked: worktree.locked,
-        inUse:
-          paths?.some((path) => path === worktree.path || path.startsWith(`${worktree.path}/`)) ??
-          null,
-        dirty: null,
-        unpushed: null,
-        merged: null,
-        prState: 'unknown',
-        idleDays: null,
-        retained:
-          coordinationText === null
-            ? null
-            : coordinationNames(worktree.path, primaryPath, process.env.HOME).some((name) =>
-                coordinationText.includes(name),
-              ),
-      };
-      if (!primary && !missing && !worktree.prunable) {
-        const branch = worktree.branch;
-        const info = branch ? live(branch) : { protected: false, dependents: [], open: false };
-        Object.assign(facts, inspectCheckout(worktree.path, worktree.head, root, now), info);
-        facts.prState = prStateFor(offline ? '' : repo, branch, worktree.head, info.open);
-      }
-      return { ...worktree, facts, ...classifyWorktree(facts, { idleDays }) };
-    },
-  );
-  return { rows, live };
+  const rows = entries.map((worktree, index) => {
+    const primary = index === 0;
+    const missing = worktree.prunable && missingRegistration(worktree.path);
+    const facts = {
+      primary,
+      missing,
+      locked: worktree.locked,
+      inUse: inUse(worktree.path),
+      dirty: null,
+      unpushed: null,
+      merged: null,
+      prState: 'unknown',
+      idleDays: null,
+      retained:
+        coordinationText === null || !primaryPath
+          ? null
+          : coordinationNames(worktree.path, primaryPath, process.env.HOME).some((name) =>
+              coordinationText.includes(name),
+            ),
+    };
+    if (!primary && !missing && !worktree.prunable) {
+      const branch = worktree.branch;
+      const info = branch ? live(branch) : { protected: false, dependents: [], open: false };
+      Object.assign(facts, inspectCheckout(worktree, common, root, now), info);
+      facts.prState = prStateFor(offline ? '' : repo, branch, worktree.head, info.open);
+    }
+    return { ...worktree, facts, ...classifyWorktree(facts, { idleDays }) };
+  });
+  return { rows, live, primaryPath };
 }
 
 export function auditWorktrees(options) {
@@ -312,17 +373,11 @@ export function auditWorktrees(options) {
 }
 
 // Inspect only direct children. Never follow a candidate into another repository.
-function retirementInventory(root, live) {
-  const common = git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']).trim();
-  const parent = join(common, '..', '.worktrees');
-  const registered = new Set(
-    git(root, ['worktree', 'list', '--porcelain', '-z'])
-      .split('\0')
-      .filter((field) => field.startsWith('worktree '))
-      .map((field) => join(field.slice('worktree '.length))),
-  );
+function retirementInventory(root, { live, rows, primaryPath }) {
+  const parent = primaryPath && join(primaryPath, '.worktrees');
+  const registered = new Set(rows.map((row) => join(row.path)));
   const unregistered = [];
-  if (lstatSync(parent, { throwIfNoEntry: false })?.isDirectory()) {
+  if (parent && lstatSync(parent, { throwIfNoEntry: false })?.isDirectory()) {
     for (const entry of readdirSync(parent, { withFileTypes: true })) {
       const path = join(parent, entry.name);
       if (!entry.isDirectory() || registered.has(path)) continue;
@@ -347,13 +402,15 @@ function retirementInventory(root, live) {
     }
   }
   const branchReviews = mergedBranches.map(({ branch }) => ({ branch, ...live(branch) }));
-  return { base, unregistered: unregistered.sort(), mergedBranches, branchReviews };
+  return { base, unregistered: parent ? unregistered.sort() : null, mergedBranches, branchReviews };
 }
 
 function inventorySummary({ base, unregistered, mergedBranches, branchReviews }) {
   return [
     'Review only. Verify ownership, open PRs, evidence and live consumers before retirement.',
-    ...unregistered.map((path) => `Unregistered Git marker in ${JSON.stringify(path)}`),
+    ...(unregistered
+      ? unregistered.map((path) => `Unregistered Git marker in ${JSON.stringify(path)}`)
+      : ['Primary checkout unavailable. Unregistered path inspection skipped.']),
     base ? `Observed origin/main ${base}` : 'origin/main unavailable. Branch comparison skipped.',
     ...mergedBranches.map(({ branch, head }, i) => {
       const { open, protected: guarded, dependents } = branchReviews[i];
@@ -387,8 +444,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const idleAt = args.indexOf('--idle-days');
   const idleDays = idleAt >= 0 ? Number(args[idleAt + 1]) : 3;
   if (!Number.isFinite(idleDays)) throw new Error('--idle-days requires a number');
-  const { rows, live } = audit({ offline: args.includes('--offline'), idleDays });
-  const inventory = args.includes('--inventory') ? retirementInventory(process.cwd(), live) : null;
+  const report = audit({ offline: args.includes('--offline'), idleDays });
+  const { rows } = report;
+  const inventory = args.includes('--inventory')
+    ? retirementInventory(process.cwd(), report)
+    : null;
   if (args.includes('--json')) {
     console.log(JSON.stringify(inventory ? { worktrees: rows, ...inventory } : rows, null, 2));
   } else {
