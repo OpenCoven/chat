@@ -16,6 +16,11 @@ import {
 let port;
 try {
   port = devPort();
+  if (port === 4190) {
+    console.warn(
+      'OPENCOVEN_CHAT_DEV_PORT=4190 is blocked by WebKit. Choose another port or unset OPENCOVEN_CHAT_DEV_PORT to use 4173.',
+    );
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exit(2);
@@ -48,6 +53,7 @@ try {
 }
 const child = spawn(process.execPath, [cli, ...tauriDevArgs(port, process.argv.slice(2))], {
   stdio: 'inherit',
+  cwd: new URL('../', import.meta.url),
 });
 child.once('error', (error) => {
   console.error(`Could not start Tauri (${error.code ?? 'process error'}).`);
