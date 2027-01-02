@@ -437,13 +437,16 @@ mod tests {
     fn daemon_review_is_exact_and_separate_from_cli_selection() {
         let api = "coven.daemon.v1";
         let build = "0.5.5-8-g8181bc7e";
-        for version in ["0.5.3", "v0.5.5", build] {
+        for version in ["0.5.3", "v0.5.5", build, "0.5.6"] {
             assert_eq!(check_writer(api, version), Ok(DaemonStatus::Healthy));
         }
-        assert!(!qualified(&format!("coven {build}")));
+        for version in [build, "0.5.6"] {
+            assert!(!qualified(&format!("coven {version}")));
+        }
         for version in [
             "0.5.2",
-            "0.5.6",
+            "0.5.7",
+            "0.5.6-1-g00000000",
             "0.5.5-8-g8181bc7f",
             "0.5.5-8-g8181bc7e-dirty",
             "0.5.5 (engine fake)",

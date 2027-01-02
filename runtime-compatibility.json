@@ -12,7 +12,7 @@
     "0.5.1",
     "0.5.2"
   ],
-  "reviewed_daemon_builds": ["0.5.5-8-g8181bc7e"],
+  "reviewed_daemon_builds": ["0.5.5-8-g8181bc7e", "0.5.6"],
   "daemon": [
     "coven.daemon.v1"
   ],
