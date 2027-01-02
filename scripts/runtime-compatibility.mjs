@@ -1,9 +1,9 @@
 // Offline by default. Only --live consults GitHub. Never promote an untested release.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { lstatSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
-import { readInstaller } from './installer-recovery.mjs';
+import { readFileSync } from 'node:fs';
+import { basename } from 'node:path';
+import { checkPending, readInstaller, recoverPins, replacePins } from './installer-recovery.mjs';
 import { stableTriple } from './runtime-compatibility-versions.mjs';
 
 // Use the policy and both installers beside this script, even from a sibling worktree.
@@ -63,6 +63,7 @@ export function validate(m) {
 
 // Generate only the pin literals. Preserve the installer's executable allowlists.
 function planPins(m, write) {
+  checkPending();
   validate(m);
   const changes = [];
   for (const [kind, path, constant, version] of [
@@ -114,58 +115,6 @@ function planPins(m, write) {
 
 export function syncPins(m, write = false) {
   replacePins(planPins(m, write));
-}
-
-// Both installers share a directory, so each rename stays on one filesystem.
-// This recovers ordinary I/O errors. A process kill between renames can still
-// leave a mixed pair, with the originals in the staging directory.
-function replacePins(plan) {
-  const changes = plan.filter(({ source, next }) => source !== next);
-  for (const { path, source } of plan) {
-    assert.ok(read(path) === source, `Changed during refresh: ${path}`);
-  }
-  if (!changes.length) return;
-  const directory = mkdtempSync(local('src-tauri/src/.pin-refresh-'));
-  const installed = [];
-  let retain = false;
-  try {
-    const staged = changes.map(({ path, source, next }) => {
-      const destination = local(path);
-      const stat = lstatSync(destination);
-      assert.ok(stat.isFile(), `Expected a regular file: ${path}`);
-      const mode = stat.mode & 0o777;
-      const backup = join(directory, basename(path));
-      const candidate = `${backup}.next`;
-      writeFileSync(backup, source, { mode });
-      writeFileSync(candidate, next, { mode });
-      return { destination, candidate, backup, source, next };
-    });
-    for (const row of staged) {
-      assert.equal(
-        readFileSync(row.destination, 'utf8'),
-        row.source,
-        `Changed during refresh: ${row.destination}`,
-      );
-      renameSync(row.candidate, row.destination);
-      installed.push(row);
-    }
-  } catch (error) {
-    try {
-      for (const row of installed.reverse()) {
-        assert.ok(
-          readFileSync(row.destination, 'utf8') === row.next,
-          `Edited during rollback: ${row.destination}`,
-        );
-        renameSync(row.backup, row.destination);
-      }
-    } catch (rollback) {
-      retain = true;
-      throw new AggregateError([error, rollback], `Restore installer backups from ${directory}`);
-    }
-    throw error;
-  } finally {
-    if (!retain) rmSync(directory, { recursive: true, force: true });
-  }
 }
 
 export function verifyRelease(m, kind, release) {
@@ -247,54 +196,71 @@ export function verifyDistribution(m, channel, version) {
 
 if (import.meta.main) {
   const flags = process.argv.slice(2);
-  if (flags.some((arg) => arg !== '--live' && arg !== '--write')) {
-    console.error('Usage: node scripts/runtime-compatibility.mjs [--write] [--live]');
-    process.exit(2);
-  }
-  const m = JSON.parse(read('runtime-compatibility.json'));
-  const changes = planPins(m, flags.includes('--write'));
-  if (flags.includes('--live')) {
-    const release = (repo, ref) =>
-      JSON.parse(
-        execFileSync('gh', ['api', `repos/OpenCoven/${repo}/releases/${ref}`], {
-          encoding: 'utf8',
-        }),
+  if (flags.length === 1 && flags[0] === '--recover') {
+    try {
+      console.log(recoverPins(), 'Run the offline check separately.');
+    } catch (error) {
+      console.error(
+        'Recovery stopped.',
+        error.message,
+        'Preserve src-tauri/src/.pin-refresh for manual review.',
       );
-    const latest = release('coven', 'latest');
-    assert.match(latest.tag_name, /^v/);
-    verifyDistribution(m, 'GitHub', latest.tag_name.slice(1));
-    const npm = await fetch('https://registry.npmjs.org/@opencoven%2fcli/latest', {
-      signal: AbortSignal.timeout(30_000),
-    });
-    assert.ok(npm.ok, `npm registry returned ${npm.status}`);
-    const published = await npm.json();
-    assert.equal(published.name, '@opencoven/cli');
-    verifyDistribution(m, 'npm', published.version);
-    const pinned =
-      latest.tag_name === `v${m.recommended}` ? latest : release('coven', `tags/v${m.recommended}`);
-    verifyRelease(m, 'cli', pinned);
-    verifyRelease(m, 'engine', release('coven-code', `tags/v${m.engine.chatMinimum}`));
-    for (const version of m.qualified) {
-      const source = m.reviewedSources[version];
-      const api = (...args) =>
-        execFileSync('gh', ['api', ...args], { encoding: 'utf8', timeout: 60000 });
-      const readSource = (path) =>
-        api(
-          '-H',
-          'Accept: application/vnd.github.raw+json',
-          `repos/OpenCoven/coven/contents/${path}?ref=${source.commit}`,
-        );
-      verifySource(m, version, {
-        commit: api(`repos/OpenCoven/coven/commits/v${version}`, '--jq', '.sha').trim(),
-        cargo: readSource('Cargo.lock'),
-        models: readSource('crates/coven-client/src/models.rs'),
-        engine: readSource('crates/coven-cli/engine.lock'),
-        engineRelease: release('coven-code', `tags/v${source.engineDefault}`),
-      });
+      process.exitCode = 1;
     }
+  } else if (
+    new Set(flags).size !== flags.length ||
+    flags.some((arg) => arg !== '--live' && arg !== '--write')
+  ) {
+    console.error('Usage: node scripts/runtime-compatibility.mjs [--write] [--live] | --recover');
+    process.exit(2);
+  } else {
+    const m = JSON.parse(read('runtime-compatibility.json'));
+    const changes = planPins(m, flags.includes('--write'));
+    if (flags.includes('--live')) {
+      const release = (repo, ref) =>
+        JSON.parse(
+          execFileSync('gh', ['api', `repos/OpenCoven/${repo}/releases/${ref}`], {
+            encoding: 'utf8',
+          }),
+        );
+      const latest = release('coven', 'latest');
+      assert.match(latest.tag_name, /^v/);
+      verifyDistribution(m, 'GitHub', latest.tag_name.slice(1));
+      const npm = await fetch('https://registry.npmjs.org/@opencoven%2fcli/latest', {
+        signal: AbortSignal.timeout(30_000),
+      });
+      assert.ok(npm.ok, `npm registry returned ${npm.status}`);
+      const published = await npm.json();
+      assert.equal(published.name, '@opencoven/cli');
+      verifyDistribution(m, 'npm', published.version);
+      const pinned =
+        latest.tag_name === `v${m.recommended}`
+          ? latest
+          : release('coven', `tags/v${m.recommended}`);
+      verifyRelease(m, 'cli', pinned);
+      verifyRelease(m, 'engine', release('coven-code', `tags/v${m.engine.chatMinimum}`));
+      for (const version of m.qualified) {
+        const source = m.reviewedSources[version];
+        const api = (...args) =>
+          execFileSync('gh', ['api', ...args], { encoding: 'utf8', timeout: 60000 });
+        const readSource = (path) =>
+          api(
+            '-H',
+            'Accept: application/vnd.github.raw+json',
+            `repos/OpenCoven/coven/contents/${path}?ref=${source.commit}`,
+          );
+        verifySource(m, version, {
+          commit: api(`repos/OpenCoven/coven/commits/v${version}`, '--jq', '.sha').trim(),
+          cargo: readSource('Cargo.lock'),
+          models: readSource('crates/coven-client/src/models.rs'),
+          engine: readSource('crates/coven-cli/engine.lock'),
+          engineRelease: release('coven-code', `tags/v${source.engineDefault}`),
+        });
+      }
+    }
+    replacePins(changes);
+    console.log(
+      `${flags.includes('--live') ? 'Live' : 'Offline'} check: Chat ${m.chat} / Coven ${m.recommended} / engine ${m.engine.chatMinimum} pins agree.`,
+    );
   }
-  replacePins(changes);
-  console.log(
-    `${flags.includes('--live') ? 'Live' : 'Offline'} check: Chat ${m.chat} / Coven ${m.recommended} / engine ${m.engine.chatMinimum} pins agree.`,
-  );
 }

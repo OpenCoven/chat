@@ -413,3 +413,29 @@ test('refresh refuses shared files and lossy input', (t) => {
     assert.deepEqual(readFileSync(path), bytes);
   }
 });
+
+test('recovery is explicit, repeatable and distinct from qualification', (t) => {
+  const root = checkout(t);
+  const dir = join(root, 'src-tauri/src');
+  const recover = (...flags) =>
+    spawnSync(process.execPath, ['scripts/runtime-compatibility.mjs', '--recover', ...flags], {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 10000,
+    });
+  for (const flag of ['--live', '--recover', '--write']) assert.equal(recover(flag).status, 2);
+  for (let i = 0; i < 2; i++) {
+    const result = recover();
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /No pending installer refresh/);
+    assert.doesNotMatch(result.stdout, /pins agree/);
+  }
+  for (const name of ['.pin-refresh', '.pin-refresh-legacy']) {
+    const path = join(dir, name);
+    mkdirSync(path);
+    assert.equal(refresh(root).status, 1);
+    assert.equal(recover().status, 1);
+    assert.deepEqual(readdirSync(path), []);
+    rmSync(path, { recursive: true });
+  }
+});
