@@ -19,7 +19,9 @@ const directory = fileURLToPath(new URL('../src-tauri/src', import.meta.url));
 const active = join(directory, '.pin-refresh');
 const names = ['coven_install.rs', 'setup.rs'];
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
-const owner = (hash) => `${process.pid}-${randomUUID()}-${hash}`;
+function owner(hash, token = `${process.pid}-${randomUUID()}`) {
+  return `${token}-${digest(token + hash)}`;
+}
 const recovery =
   'Preserve src-tauri/src/.pin-refresh and run node scripts/runtime-compatibility.mjs --recover after the writer exits.';
 
@@ -69,7 +71,7 @@ function checkPair(files, expected) {
   }
 }
 
-function checkEvidence(dir, hash) {
+function checkEvidence(dir) {
   checkDirectory();
   assert.ok(
     lstatSync(active).isDirectory() &&
@@ -80,7 +82,8 @@ function checkEvidence(dir, hash) {
   const path = join(dir, 'manifest.json');
   regular(path, 'manifest.json');
   const bytes = readFileSync(path);
-  assert.ok(digest(bytes) === hash, 'Damaged installer manifest');
+  const id = basename(dir);
+  assert.ok(owner(digest(bytes), id.slice(0, -65)) === id, 'Damaged installer manifest or owner');
   const allowed = new Set([
     'manifest.json',
     ...names.flatMap((name) => [name, `${name}.next`, `${name}.restore`]),
@@ -104,48 +107,71 @@ function verified(path, hash) {
   return bytes;
 }
 
+// Staging may stop halfway through a file. An unexpected suffix or edit
+// belongs to the operator, even inside the transaction directory.
+function checkScratch(dir, files, originals) {
+  checkEvidence(dir);
+  for (const [i, name] of names.entries()) {
+    for (const [suffix, expected] of [
+      ['', originals[i]],
+      ['.next', Buffer.from(files[i].next)],
+      ['.restore', originals[i]],
+    ]) {
+      const path = join(dir, name + suffix);
+      if (!lstatSync(path, { throwIfNoEntry: false })) continue;
+      regular(path, basename(path));
+      const partial = readFileSync(path);
+      assert.ok(
+        partial.equals(expected.subarray(0, partial.length)),
+        `Unexpected recovery file contents: ${basename(path)}`,
+      );
+    }
+  }
+}
+
 // A mixed pair can only be installed after staging both originals. Check the
 // complete rollback set before writing anything. Never consume the backups.
-function finish(dir, hash, files, expected) {
-  checkEvidence(dir, hash);
+function finish(dir, files, expected) {
+  checkEvidence(dir);
   const current = names.map((name) => digest(readInstaller(name)));
   checkPair(files, expected ?? current);
   const original = files.map((file) => file.before);
   const complete = files.every((file, i) => current[i] === file.after);
-  if (!files.every((file, i) => current[i] === file.before)) {
-    const backups = files.map((file, i) => {
-      assert.ok(
-        current[i] === file.before || current[i] === file.after,
-        `Edited installer ${names[i]}. Compare with the preserved backups before retrying.`,
-      );
-      return verified(join(dir, names[i]), file.before);
-    });
-    if (!complete) {
-      for (const [i, name] of names.entries()) {
-        if (current[i] === original[i]) continue;
-        const restore = join(dir, `${name}.restore`);
-        if (lstatSync(restore, { throwIfNoEntry: false })) {
-          // A kill can leave even the rollback copy half written. Only resume
-          // a byte-for-byte prefix of the verified original.
-          regular(restore, basename(restore));
-          const partial = readFileSync(restore);
-          assert.ok(
-            partial.equals(backups[i].subarray(0, partial.length)),
-            'Unexpected restore contents',
-          );
-          if (partial.length < backups[i].length) {
-            writeFileSync(restore, backups[i].subarray(partial.length), { flag: 'a', flush: true });
-          }
-          if (process.platform !== 'win32') chmodSync(restore, files[i].mode);
-        } else stage(restore, backups[i], files[i].mode);
-        verified(restore, original[i]);
-        checkPair(files, current);
-        renameSync(restore, join(directory, name));
-        current[i] = original[i];
-      }
+  const untouched = files.every((file, i) => current[i] === file.before);
+  const backups = files.map((file, i) => {
+    assert.ok(
+      current[i] === file.before || current[i] === file.after,
+      `Edited installer ${names[i]}. Compare with the preserved backups before retrying.`,
+    );
+    if (untouched) return Buffer.from(readInstaller(names[i]));
+    return verified(join(dir, names[i]), file.before);
+  });
+  checkScratch(dir, files, backups);
+  if (!complete && !untouched) {
+    for (const [i, name] of names.entries()) {
+      if (current[i] === original[i]) continue;
+      const restore = join(dir, `${name}.restore`);
+      if (lstatSync(restore, { throwIfNoEntry: false })) {
+        // A kill can leave even the rollback copy half written. Only resume
+        // a byte-for-byte prefix of the verified original.
+        regular(restore, basename(restore));
+        const partial = readFileSync(restore);
+        assert.ok(
+          partial.equals(backups[i].subarray(0, partial.length)),
+          'Unexpected restore contents',
+        );
+        if (partial.length < backups[i].length) {
+          writeFileSync(restore, backups[i].subarray(partial.length), { flag: 'a', flush: true });
+        }
+        if (process.platform !== 'win32') chmodSync(restore, files[i].mode);
+      } else stage(restore, backups[i], files[i].mode);
+      verified(restore, original[i]);
+      checkPair(files, current);
+      renameSync(restore, join(directory, name));
+      current[i] = original[i];
     }
   }
-  checkEvidence(dir, hash);
+  checkScratch(dir, files, backups);
   checkPair(files, complete ? files.map((file) => file.after) : original);
   const retired = join(directory, `.pin-finished-${randomUUID()}`);
   renameSync(active, retired);
@@ -167,6 +193,9 @@ export function replacePins(plan) {
   const files = plan.map(({ source, next }, i) => ({
     before: digest(source),
     after: digest(next),
+    // Keep the intended bytes to identify a truncated .next even if the
+    // checkout policy changes before recovery.
+    next,
     mode: regular(join(directory, names[i]), names[i]).mode & 0o777,
   }));
   const current = files.map((file) => file.before);
@@ -195,7 +224,7 @@ export function replacePins(plan) {
       stage(join(dir, name), plan[i].source, files[i].mode);
       stage(join(dir, `${name}.next`), plan[i].next, files[i].mode);
     }
-    checkEvidence(dir, hash);
+    checkEvidence(dir);
     for (const [i, name] of names.entries()) verified(join(dir, name), files[i].before);
     for (const [i, name] of names.entries()) {
       if (current[i] === files[i].after) continue;
@@ -208,13 +237,13 @@ export function replacePins(plan) {
     checkPair(files, current);
   } catch (error) {
     try {
-      finish(dir, hash, files, current);
+      finish(dir, files, current);
     } catch (rollback) {
       throw new Error(`${error.message} Rollback failed: ${rollback.message} ${recovery}`);
     }
     throw error;
   }
-  finish(dir, hash, files, current);
+  finish(dir, files, current);
 }
 
 export function recoverPins() {
@@ -222,11 +251,12 @@ export function recoverPins() {
   if (!stat) return 'No pending installer refresh.';
   assert.ok(stat.isDirectory(), 'Unexpected .pin-refresh destination');
   const [id] = readdirSync(active);
-  const match = /^(\d+)-[a-f0-9-]{36}-([a-f0-9]{64})$/.exec(id);
+  const match = /^([1-9]\d*)-[a-f0-9-]{36}-[a-f0-9]{64}$/.exec(id);
   assert.ok(match, 'Invalid installer recovery owner');
-  const [, pid, hash] = match;
+  const [, pid] = match;
   const previous = join(active, id);
-  const manifest = JSON.parse(checkEvidence(previous, hash));
+  const bytes = checkEvidence(previous);
+  const manifest = JSON.parse(bytes);
   assert.ok(
     manifest.format === 1 && manifest.checkout === identity(),
     'Different host, checkout or recovery format',
@@ -238,6 +268,8 @@ export function recoverPins() {
       files.length === 2 &&
       files.every(
         (file) =>
+          typeof file.next === 'string' &&
+          digest(file.next) === file.after &&
           Number.isInteger(file.mode) &&
           file.mode >= 0 &&
           file.mode <= 0o777 &&
@@ -254,7 +286,7 @@ export function recoverPins() {
     if (error.code !== 'ESRCH') throw error;
   }
   // Only one recovery can rename this exact abandoned owner's directory.
-  const dir = join(active, owner(hash));
+  const dir = join(active, owner(digest(bytes)));
   renameSync(previous, dir);
-  return finish(dir, hash, files);
+  return finish(dir, files);
 }

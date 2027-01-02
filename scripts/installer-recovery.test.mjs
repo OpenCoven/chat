@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   copyFileSync,
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -225,4 +226,41 @@ test('unexpected restore data is preserved instead of resuming over an edit', (t
   assert.deepEqual(pair(), mixed);
   assert.deepEqual(backups(dir), original);
   assert.equal(readFileSync(restore(), 'utf8'), 'unexpected edit');
+});
+
+for (const [point, file] of [
+  ['after staging', 'setup.rs'],
+  ['after staging', 'setup.rs.next'],
+  ['after first replacement', 'setup.rs.next'],
+  ['after staging', 'unexpected.txt'],
+]) {
+  test(`preserve unexpected ${file} content ${point}`, (t) => {
+    const { dir, killAt, run, pair } = checkout(t);
+    killAt(point);
+    const before = pair();
+    writeFileSync(join(transaction(dir), file), 'manual note');
+    assert.equal(run('--recover').status, 1);
+    assert.deepEqual(pair(), before);
+    assert.equal(readFileSync(join(transaction(dir), file), 'utf8'), 'manual note');
+  });
+}
+
+test('a journal from another checkout cannot authorize rollback', (t) => {
+  const source = checkout(t);
+  const sibling = checkout(t);
+  source.killAt('after first replacement');
+  cpSync(join(source.dir, '.pin-refresh'), join(sibling.dir, '.pin-refresh'), { recursive: true });
+  copyFileSync(join(source.dir, targets[0]), join(sibling.dir, targets[0]));
+  const before = sibling.snapshot();
+  assert.equal(sibling.run('--recover').status, 1);
+  assert.deepEqual(sibling.snapshot(), before);
+});
+
+test('missing rollback evidence does not authorize overwriting either installer', (t) => {
+  const { dir, killAt, run, pair, mixed } = checkout(t);
+  killAt('after first replacement');
+  rmSync(join(transaction(dir), targets[1]));
+  assert.equal(run('--recover').status, 1);
+  assert.deepEqual(pair(), mixed);
+  assert.ok(readFileSync(join(transaction(dir), targets[0])).length);
 });
