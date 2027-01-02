@@ -638,6 +638,116 @@ it('prevents double submissions and keeps edits on a failed memory save', async 
   expect(screen.getByRole('alert')).toHaveTextContent('Save failed');
 });
 
+it('keeps a pending memory write locked when search remounts its result', async () => {
+  const write = deferred();
+  await showRecall((q) => {
+    if (q.action === 'remember') return write.promise;
+    if (q.action === 'search' && q.query) return { hits: [], more: false };
+  });
+  fireEvent.click(button('Memory and context'));
+  fireEvent.click(button('Pin memory'));
+  const search = screen.getByRole('searchbox');
+  change(search, 'absent');
+  await settle();
+  expect(screen.queryByRole('article')).toBeNull();
+  change(search, '');
+  await settle();
+  fireEvent.click(button('Memory and context'));
+  expect(button('Pin memory')).toBeDisabled();
+  expect(button('Dismiss')).toBeDisabled();
+  expect(screen.getByText('Saving memory…')).toBeVisible();
+  fireEvent.click(button('Dismiss'));
+  expect(requests('remember')).toHaveLength(1);
+  write.reject(Error('Busy'));
+  await settle();
+  expect(button('Pin memory')).toBeEnabled();
+  expect(screen.getByRole('alert')).toHaveTextContent('Busy');
+});
+
+it('keeps each memory failure beside its editor until that result is retried', async () => {
+  const retry = deferred();
+  let writes = 0;
+  await showRecall((q) => {
+    if (q.action === 'search') return { hits: [hit, { ...hit, first: 2 }], more: false };
+    if (q.action !== 'remember') return;
+    writes++;
+    if (writes === 3) return retry.promise;
+    throw Error(`Failure ${writes}`);
+  });
+  const [first, second] = screen.getAllByRole('article').map((row) => within(row));
+  if (!first || !second) throw Error('Expected both memory editors');
+  for (const row of [first, second]) {
+    fireEvent.click(row.getByText('Memory and context'));
+    fireEvent.click(row.getByText('Pin memory'));
+    await settle();
+  }
+  expect(first.getByRole('alert')).toHaveTextContent('Failure 1');
+  expect(second.getByRole('alert')).toHaveTextContent('Failure 2');
+  fireEvent.click(first.getByText('Pin memory'));
+  expect(first.queryByRole('alert')).toBeNull();
+  expect(second.getByRole('alert')).toHaveTextContent('Failure 2');
+  expect(second.getByText('Dismiss')).toBeEnabled();
+  retry.resolve({});
+  await settle();
+  expect(second.getByRole('alert')).toHaveTextContent('Failure 2');
+});
+
+it('announces a failed write while an invalid query hides its cached result', async () => {
+  const write = deferred();
+  await showRecall((q) => (q.action === 'remember' ? write.promise : undefined));
+  fireEvent.click(button('Memory and context'));
+  fireEvent.click(button('Pin memory'));
+  const search = screen.getByRole('searchbox');
+  change(search, '🦊'.repeat(129));
+  expect(screen.queryByRole('article')).toBeNull();
+  write.reject(Error('Save refused'));
+  await settle();
+  expect(screen.getByText(/Save refused/)).toBeVisible();
+  change(search, '');
+  await settle();
+  expect(within(screen.getByRole('article')).getByRole('alert')).toHaveTextContent('Save refused');
+  expect(screen.getAllByText(/Save refused/)).toHaveLength(1);
+});
+
+it.each([false, true])(
+  'restores the refused note after search remounts its editor (failure while away = %s)',
+  async (away) => {
+    const write = deferred();
+    await showRecall((q) => {
+      if (q.action === 'remember') return write.promise;
+      if (q.action === 'search' && q.query) return { hits: [], more: false };
+    });
+    fireEvent.click(button('Memory and context'));
+    change(screen.getByLabelText('Memory type'), 'Preference');
+    change(screen.getByLabelText('Keep through'), '2030-01-02');
+    change(screen.getByLabelText(/Subject/), 'Theme');
+    change(screen.getByLabelText('Note for this familiar'), 'Prefer dark colors');
+    fireEvent.click(button('Pin memory'));
+    const search = screen.getByRole('searchbox');
+    change(search, 'absent');
+    await settle();
+    expect(screen.queryByRole('article')).toBeNull();
+    if (away) {
+      write.reject(Error('Busy'));
+      await settle();
+    }
+    change(search, '');
+    await settle();
+    fireEvent.click(button('Memory and context'));
+    if (!away) {
+      write.reject(Error('Busy'));
+      await settle();
+    }
+    expect(screen.getByRole('alert')).toHaveTextContent('Busy');
+    expect(screen.getByLabelText('Note for this familiar')).toHaveValue('Prefer dark colors');
+    expect(screen.getByLabelText('Memory type')).toHaveValue('Preference');
+    expect(screen.getByLabelText('Keep through')).toHaveValue('2030-01-02');
+    expect(screen.getByLabelText(/Subject/)).toHaveValue('Theme');
+    expect(screen.getByRole('region', { name: 'Quote' })).toHaveTextContent(hit.excerpt);
+    expect(requests('remember')).toHaveLength(1);
+  },
+);
+
 it('checks memory limits in bytes before asking the host to save', async () => {
   await showRecall();
   fireEvent.click(button('Memory and context'));
@@ -1240,6 +1350,21 @@ it('blocks competing group changes while allowing navigation during a rename', a
   expect(screen.queryByRole('button', { name: /Remove filter/ })).toBeNull();
   expect(screen.queryByText('Saving group changes…')).toBeNull();
   expect(screen.getByRole('searchbox')).toHaveFocus();
+});
+
+it('follows a renamed topic when the search changed while it was saving', async () => {
+  const changeGroup = deferred();
+  await editGroup((q) => (q.action === 'refine' ? changeGroup.promise : undefined));
+  change(screen.getByLabelText('Rename'), 'Deployment');
+  fireEvent.click(button('Save name'));
+  change(screen.getByRole('searchbox'), 'decision');
+  await settle();
+  changeGroup.resolve(true);
+  await settle();
+  await settle();
+  expect(button('Remove filter: Deployment')).toBeVisible();
+  expect(requests('search').at(-1)).toMatchObject({ query: 'decision', topic: 'Deployment' });
+  expect(screen.getByLabelText('Rename')).toHaveValue('');
 });
 
 it('recovers a refused rename without retrying the index or leaving a load error', async () => {

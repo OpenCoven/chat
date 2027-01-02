@@ -1,0 +1,675 @@
+/*
+ * The familiar sidebar. Loaded after the shell's and the window's own styles,
+ * so a rule here wins at equal weight.
+ *
+ * Off the compact tier the list folds to a column of avatars. Its names reveal
+ * over the next layer for a resting mouse (`data-peek`) or keyboard focus, or
+ * stay out when it is pinned. In a compact window it is a drawer.
+ */
+
+/* -------------------------------------------------------------------- frame */
+
+.fr-sidebar {
+  grid-row: 1;
+  grid-column: 1;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: clip;
+  border-inline-end: 1px solid var(--border-hairline);
+  background: var(--bg-panel);
+}
+
+.fr-sidebar-inner {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* Compact: a drawer. The window's own drawer rules give it its surface. */
+.coven-chat[data-tier="compact"] .fr-sidebar {
+  inset-inline-start: 0;
+  transform: translateX(calc(-100% * var(--coven-dir)));
+  visibility: hidden;
+}
+
+.coven-chat[data-tier="compact"][data-sidebar="open"] .fr-sidebar {
+  transform: none;
+  visibility: visible;
+}
+
+.coven-chat[data-tier="compact"] .fr-sidebar-inner {
+  min-width: 0;
+}
+
+/*
+ * Elsewhere: laid out at its full width on the window's frame, and clipped to
+ * the avatars. Only the clip moves, so revealing never lays the list out again.
+ */
+.coven-chat:not([data-tier="compact"]) .fr-sidebar {
+  --coven-folded: calc(var(--coven-reveal-w) - var(--coven-avatar-rail-w));
+  z-index: var(--layer-popover);
+  isolation: isolate;
+  width: var(--coven-reveal-w);
+  height: auto;
+  margin-block: calc(-1 * var(--coven-inset));
+  overflow: visible;
+  border-inline-end: 0;
+  background: transparent;
+  box-shadow: none;
+  clip-path: inset(0 var(--coven-folded) 0 0);
+  transition: clip-path var(--coven-dur-close) var(--coven-ease-in) 60ms;
+}
+
+[dir="rtl"] .coven-chat:not([data-tier="compact"]) .fr-sidebar {
+  clip-path: inset(0 0 0 var(--coven-folded));
+}
+
+/* The revealed surface: painted under the list, faded rather than resized. */
+.coven-chat:not([data-tier="compact"]) .fr-sidebar::before {
+  content: "";
+  position: absolute;
+  inset: var(--coven-inset) 0;
+  z-index: -1;
+  border-start-end-radius: var(--coven-card-radius);
+  border-end-end-radius: var(--coven-card-radius);
+  background: var(--coven-layer-bg);
+  box-shadow: var(--coven-layer-shadow);
+  opacity: 0;
+  transition: opacity var(--coven-dur-close) var(--coven-ease-in);
+  pointer-events: none;
+}
+
+.coven-chat:not([data-tier="compact"]) .fr-sidebar-inner {
+  box-sizing: border-box;
+  width: var(--coven-reveal-w);
+  padding-block: var(--coven-inset);
+}
+
+/* Revealed by hover or keyboard focus: the clip opens past the shadow. */
+.coven-chat:not([data-tier="compact"]) .fr-sidebar:is([data-peek], :has(:focus-visible)) {
+  clip-path: inset(0 -56px 0 0);
+  transition: clip-path var(--coven-dur-open) var(--coven-ease-out);
+}
+
+[dir="rtl"]
+  .coven-chat:not([data-tier="compact"])
+  .fr-sidebar:is([data-peek], :has(:focus-visible)) {
+  clip-path: inset(0 0 0 -56px);
+}
+
+.coven-chat:not([data-tier="compact"]) .fr-sidebar:is([data-peek], :has(:focus-visible))::before {
+  opacity: 1;
+  transition: opacity var(--coven-dur-open) var(--coven-ease-out);
+}
+
+/* Pinned: the list owns its track on the frame, so nothing is covered. */
+.coven-chat:not([data-tier="compact"])[data-sidebar="open"] .fr-sidebar.fr-sidebar {
+  width: 100%;
+  clip-path: inset(0);
+}
+
+.coven-chat:not([data-tier="compact"])[data-sidebar="open"] .fr-sidebar::before {
+  opacity: 0;
+}
+
+/* ------------------------------------------------------------------- header */
+
+.coven-sidebar-heading {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+
+/* The title is the control: it closes the drawer, or pins the list open. */
+.fr-rail-toggle {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 44px;
+  padding-inline: 16px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  text-align: start;
+  cursor: pointer;
+}
+
+.fr-rail-toggle:hover {
+  color: var(--text-primary);
+}
+
+.fr-rail-toggle:focus-visible {
+  outline: var(--ring-width) solid var(--ring-focus);
+  outline-offset: -2px;
+}
+
+.fr-rail-toggle-label {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* The pin sits over the avatar column; the rest of the heading fades in. */
+.coven-chat:not([data-tier="compact"]) .coven-sidebar-heading {
+  padding-inline: 6px 4px;
+}
+
+.coven-chat:not([data-tier="compact"]) .coven-rail-pin {
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 0;
+  padding: 0;
+  border-radius: var(--radius-lg);
+}
+
+.coven-rail-pin-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.coven-rail-pin-dot {
+  position: absolute;
+  top: -4px;
+  inset-inline-end: 11px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--coven-frame-bg);
+  border-radius: var(--radius-pill);
+  background: var(--accent-presence);
+}
+
+.coven-rail-pin-state {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md);
+  color: var(--text-muted);
+}
+
+/* The glyph turns, not its box: the box's own motion is the fade-in below. */
+.coven-rail-pin-state > svg {
+  transition: rotate 240ms var(--coven-ease-spring);
+}
+
+.coven-rail-pin:hover .coven-rail-pin-state {
+  color: var(--text-primary);
+}
+
+.coven-rail-pin[aria-pressed="true"] .coven-rail-pin-state {
+  color: var(--accent-presence);
+}
+
+.coven-rail-pin[aria-pressed="true"] .coven-rail-pin-state > svg {
+  rotate: -45deg;
+}
+
+.coven-sidebar-settings {
+  margin-inline-end: 8px;
+}
+
+/* ------------------------------------------------------------------- search */
+
+.coven-agent-search {
+  flex: none;
+  width: auto;
+  height: 36px;
+  margin: 8px 12px;
+  /* The edge, the 14px glyph and the gap after it. */
+  --lead: 12px;
+  --before-text: calc(var(--lead) + 22px);
+  padding-inline-start: var(--lead);
+}
+
+/* The field runs under its glyph: folded, the glyph is all there is to press. */
+.coven-agent-search > svg {
+  pointer-events: none;
+}
+
+.coven-agent-search > input {
+  align-self: stretch;
+  margin-inline-start: calc(-1 * var(--before-text));
+  padding-inline-start: var(--before-text);
+}
+
+/* The rows' own inset, so the box and the rows share both edges when revealed. */
+.coven-chat:not([data-tier="compact"]) .coven-agent-search {
+  margin-block: 6px 8px;
+  margin-inline: 6px;
+  --lead: 16px;
+  border-color: transparent;
+  background: transparent;
+  transition:
+    background-color var(--coven-dur-close) ease,
+    border-color var(--coven-dur-close) ease;
+}
+
+/* Folded, only its glyph shows, centred over the avatars. Revealed, it is a field again. */
+.coven-chat:not([data-tier="compact"]) .fr-sidebar:is([data-peek], :has(:focus-visible))
+  .coven-agent-search,
+.coven-chat:not([data-tier="compact"])[data-sidebar="open"] .fr-sidebar .coven-agent-search {
+  border-color: var(--border-control);
+  background: var(--bg-base);
+}
+
+/* Folded, a filter left on would hide familiars unseen: its glyph is lit. */
+.coven-chat:not([data-tier="compact"], [data-sidebar="open"]) .fr-sidebar[data-filtered]:not(
+    [data-peek],
+    :has(:focus-visible)
+  )
+  .coven-agent-search
+  > svg {
+  border-radius: var(--radius-xs);
+  background: var(--selected-bg);
+  box-shadow: 0 0 0 6px var(--selected-bg);
+  color: var(--accent-presence);
+}
+
+.coven-search-results {
+  display: block;
+  padding: 0 16px 8px;
+  color: var(--text-muted);
+  font-size: var(--type-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------ content */
+
+/*
+ * A list longer than the window fades at each end with more past it. The
+ * folded column has no scrollbar, so this is the only sign that it scrolls.
+ * A row focused or scrolled to stops clear of the fade.
+ */
+.fr-conv-scroll {
+  --from: 0px;
+  --to: 100%;
+  flex: 1;
+  min-height: 0;
+  padding: 4px 12px 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 32px;
+}
+
+.fr-conv-scroll[data-more] {
+  mask-image: linear-gradient(transparent, black var(--from), black var(--to), transparent);
+}
+
+.fr-conv-scroll:is([data-more="above"], [data-more="both"]) {
+  --from: 32px;
+}
+
+.fr-conv-scroll:is([data-more="below"], [data-more="both"]) {
+  --to: calc(100% - 32px);
+}
+
+.coven-chat:not([data-tier="compact"]) .fr-conv-scroll {
+  padding-inline: 6px;
+  scrollbar-width: thin;
+}
+
+/* A scrollbar would cover the avatars, so the folded column has none. */
+.coven-chat:not([data-tier="compact"], [data-sidebar="open"]) .fr-sidebar:not(
+    [data-peek],
+    :has(:focus-visible)
+  )
+  .fr-conv-scroll {
+  scrollbar-width: none;
+}
+
+.coven-chat:not([data-tier="compact"], [data-sidebar="open"])
+  .fr-sidebar:not([data-peek], :has(:focus-visible))
+  .fr-conv-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- menu item */
+
+.fr-conv-list {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fr-conv-list > li {
+  min-width: 0;
+}
+
+.coven-agent-row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 56px;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  text-align: start;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.coven-agent-row:hover {
+  background: var(--bg-hover);
+}
+
+.coven-agent-row[aria-current="true"] {
+  background: var(--selected-bg);
+}
+
+.coven-agent-row:focus-visible {
+  outline: var(--ring-width) solid var(--ring-focus);
+  outline-offset: -2px;
+}
+
+/* Each avatar is centred on the folded column, 30px from the window's edge. */
+.coven-chat:not([data-tier="compact"]) .coven-agent-row {
+  padding-inline: 6px 12px;
+  box-shadow: none;
+  transition: background-color 160ms ease;
+}
+
+/* Folded, the avatar's ring says which one is chosen. */
+.coven-chat:not([data-tier="compact"], [data-sidebar="open"]) .fr-sidebar:not(
+    [data-peek],
+    :has(:focus-visible)
+  )
+  .coven-agent-row {
+  background: transparent;
+}
+
+.coven-agent-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-pill);
+  transition:
+    transform 280ms var(--coven-ease-spring),
+    box-shadow 200ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .coven-chat:not([data-tier="compact"]) .coven-agent-row:hover .coven-agent-face {
+    transform: scale(1.06);
+  }
+}
+
+.coven-chat:not([data-tier="compact"]) .coven-agent-row:active .coven-agent-face {
+  transform: scale(0.96);
+  transition-duration: 90ms;
+}
+
+/* The chosen familiar keeps a ring, folded or not. */
+.coven-agent-row[aria-current="true"] .coven-agent-face {
+  box-shadow:
+    0 0 0 2px var(--coven-frame-bg),
+    0 0 0 3.5px var(--accent-presence);
+}
+
+.coven-agent-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.fr-conv-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fr-conv-title {
+  min-width: 0;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.coven-agent-row[aria-current="true"] .fr-conv-title {
+  font-weight: 600;
+}
+
+.fr-conv-preview {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--type-small);
+  color: var(--text-secondary);
+  line-height: 1.3;
+}
+
+.fr-conv-preview-text {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* -------------------------------------------------------------------- badge */
+
+/* When the chat last moved, until there is something better to say. */
+.fr-conv-time {
+  flex: none;
+  margin-inline-start: auto;
+  font-size: var(--type-caption);
+  line-height: 1;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+/* The row whose familiar owns the active run says so in place of its age. */
+.coven-agent-live {
+  color: var(--accent-presence);
+  font-variant-numeric: normal;
+}
+
+/* A run that ended while the reader was elsewhere; the row says how. */
+.coven-agent-done {
+  color: var(--accent-presence);
+  font-variant-numeric: normal;
+  font-weight: 500;
+}
+
+.coven-agent-asks {
+  color: var(--color-warning);
+}
+
+.coven-agent-done--error {
+  color: var(--color-danger);
+}
+
+/* A row with unsent text leads its preview with the word, in the accent. */
+.coven-agent-draft {
+  flex: none;
+  color: var(--accent-presence);
+  font-weight: 500;
+}
+
+/* The same on the avatar, which is all the folded list shows. */
+.coven-agent-mark {
+  position: absolute;
+  top: -1px;
+  inset-inline-end: -1px;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--coven-frame-bg);
+  border-radius: var(--radius-pill);
+  background: var(--accent-presence);
+  pointer-events: none;
+}
+
+.coven-agent-face[data-mark="asks"] .coven-agent-mark {
+  background: var(--color-warning);
+}
+
+.coven-agent-face[data-mark="error"] .coven-agent-mark {
+  background: var(--color-danger);
+}
+
+/* The familiar answering now breathes, so it reads even folded. */
+.coven-agent-face[data-live]::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border: 1.5px solid var(--accent-presence);
+  border-radius: var(--radius-pill);
+  animation: coven-live-breathe 1.8s var(--ease-standard) infinite;
+  pointer-events: none;
+}
+
+@keyframes coven-live-breathe {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.04);
+  }
+}
+
+/* -------------------------------------------------------------------- empty */
+
+.fr-sidebar-empty {
+  padding: 20px 12px;
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  text-align: center;
+}
+
+.fr-empty-glyph {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+}
+
+/* ------------------------------------------------------------------- motion */
+
+/* Everything beside the avatars fades and slides in, row by row. */
+.coven-chat:not([data-tier="compact"]) .fr-sidebar
+  :is(
+    .coven-agent-copy,
+    .fr-rail-toggle-label,
+    .coven-rail-pin-state,
+    .coven-sidebar-settings,
+    .coven-agent-search input,
+    .coven-search-results,
+    .fr-sidebar-empty
+  ) {
+  opacity: 0;
+  transform: translateX(calc(-6px * var(--coven-dir)));
+  transition:
+    opacity 120ms ease,
+    transform 160ms var(--coven-ease-in);
+}
+
+.coven-chat:not([data-tier="compact"])
+  .fr-sidebar:is([data-peek], :has(:focus-visible))
+  :is(
+    .coven-agent-copy,
+    .fr-rail-toggle-label,
+    .coven-rail-pin-state,
+    .coven-sidebar-settings,
+    .coven-agent-search input,
+    .coven-search-results,
+    .fr-sidebar-empty
+  ),
+.coven-chat:not([data-tier="compact"])[data-sidebar="open"]
+  .fr-sidebar
+  :is(
+    .coven-agent-copy,
+    .fr-rail-toggle-label,
+    .coven-rail-pin-state,
+    .coven-sidebar-settings,
+    .coven-agent-search input,
+    .coven-search-results,
+    .fr-sidebar-empty
+  ) {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 240ms ease calc(40ms + var(--coven-row, 0) * 16ms),
+    transform 320ms var(--coven-ease-out) calc(40ms + var(--coven-row, 0) * 16ms);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .coven-chat:not([data-tier="compact"]) .fr-sidebar,
+  .coven-chat:not([data-tier="compact"]) .fr-sidebar::before,
+  .coven-chat:not([data-tier="compact"]) .fr-sidebar * {
+    transition: none !important;
+  }
+
+  .coven-chat:not([data-tier="compact"]) .coven-agent-row:is(:hover, :active) .coven-agent-face {
+    transform: none;
+  }
+
+  .coven-agent-face[data-live]::after {
+    animation: none;
+    opacity: 0.8;
+  }
+}
+
+/* ------------------------------------------------------------ high contrast */
+
+/*
+ * High contrast modes drop shadows and replace fills, which is all the chosen
+ * ring, the dots and the lit search glyph are. Borders and outlines survive.
+ */
+@media (forced-colors: active) {
+  .coven-agent-row[aria-current="true"] .coven-agent-face {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .coven-agent-face[data-mark] .coven-agent-mark,
+  .coven-rail-pin-dot {
+    border-color: Canvas;
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+
+  .coven-chat:not([data-tier="compact"], [data-sidebar="open"])
+    .fr-sidebar[data-filtered]:not([data-peek], :has(:focus-visible))
+    .coven-agent-search
+    > svg {
+    outline: 2px solid Highlight;
+    outline-offset: 4px;
+  }
+
+  .coven-chat:not([data-tier="compact"])
+    .fr-sidebar:not([data-peek], :has(:focus-visible))
+    .coven-agent-search {
+    border-color: Canvas;
+  }
+
+  .coven-chat[data-sidebar="open"] .fr-sidebar .coven-agent-search.coven-agent-search {
+    border-color: ButtonBorder;
+  }
+}

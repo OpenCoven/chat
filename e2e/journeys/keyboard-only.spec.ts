@@ -137,11 +137,16 @@ for (const colorScheme of ['dark', 'light'] as const) {
       await expect(stop).toHaveCount(0);
       await expect(otherComposer).toBeFocused();
       await expect(otherComposer).toHaveValue('Second familiar, by keyboard');
-      // Stepping follows the list's filter, which now holds only this familiar.
+      // The choice ended the search, so stepping walks the whole list again.
+      await expect(page.locator('.coven-agent-row')).toHaveCount(2);
       await page.keyboard.press('ControlOrMeta+BracketLeft');
+      await expect(composer).toBeFocused();
+      await page.keyboard.press('ControlOrMeta+BracketRight');
       await expect(otherComposer).toBeFocused();
-      // Escape in the search box clears the filter.
+      // Escape in the search box clears a filter nobody chose from.
       await page.keyboard.press('ControlOrMeta+K');
+      await page.keyboard.type('Familiar 1');
+      await expect(page.locator('.coven-agent-row')).toHaveCount(1);
       await page.keyboard.press('Escape');
       await expect(page.locator('.coven-agent-row')).toHaveCount(2);
     });

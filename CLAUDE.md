@@ -30,6 +30,7 @@ a sibling checkout. Confirm before assuming, and do not assume the reverse
 
 ```
 src/coven/          The live chat UI. chat-app.tsx (state) + chat-layout.tsx (render).
+src/coven/sidebar/  The familiar sidebar, one file per part, and its sidebar.css.
 src/design/         familiars-ui + familiars-shell.css — the .fr-* design system.
 src/onboarding/     First-run setup, shown until Coven is ready (see below).
 src/ui/             Composer, attachment chips (vendored OpenCoven/ui).

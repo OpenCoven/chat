@@ -3,7 +3,6 @@ import {
   memo,
   PureComponent,
   type DragEvent as ReactDragEvent,
-  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -83,17 +82,13 @@ import { appendQuote } from './quote-selection';
 import {
   LEFT_RAIL_HINT,
   LEFT_RAIL_SHORTCUT,
+  plainKey,
   RIGHT_RAIL_HINT,
   RIGHT_RAIL_SHORTCUT,
-  SEARCH_HINT,
-  SEARCH_SHORTCUT,
-  SETTINGS_HINT,
-  SETTINGS_SHORTCUT,
   useFindShortcut,
   useRailShortcuts,
   useSearchShortcut,
   useSettingsShortcut,
-  useStepShortcut,
   useTypeToCompose,
   useWindowEscape,
 } from './rail-shortcuts';
@@ -108,16 +103,14 @@ import {
 } from './reading-anchor';
 import type { Location } from './recall';
 import { dayLabel } from './recall-dates';
-import {
-  activityTime,
-  formatAbsoluteTime,
-  formatElapsed,
-  formatRelativeTime,
-  formatUpdatedCaption,
-} from './relative-time';
+import { formatAbsoluteTime, formatElapsed, formatUpdatedCaption } from './relative-time';
 import { type LoadRfb, ScreenViewer } from './screen-viewer';
+import { SettingsButton } from './settings-button';
 import { isApplePlatform, SettingsDialog, type SettingsSection } from './settings-dialog';
 import { SetupStep } from './setup-step';
+import { FamiliarSidebar } from './sidebar/familiar-sidebar';
+import { finishedRuns } from './sidebar/row-state';
+import { FOLDED_WIDTH, REVEAL_WIDTH, useReveal } from './sidebar/use-reveal';
 import { UpdatesPanel, useUpdateOffered } from './updates-panel';
 import { useNow } from './use-now';
 import { useViewportTier } from './viewport';
@@ -128,6 +121,7 @@ import './mission-panel.css';
 import './recall.css';
 import '../design/familiars-shell.css';
 import './chat-app.css';
+import './sidebar/sidebar.css';
 import './attachments.css';
 
 // Loaded just after the chat starts, so the chat itself starts sooner.
@@ -282,20 +276,31 @@ function useFocusReturn(
   opener: RefObject<HTMLElement | null>,
   shell: RefObject<HTMLElement | null>,
   panel: RefObject<HTMLElement | null>,
+  /** The window's tier, and whether nothing had focus when it last changed. */
+  tier: string,
+  idle: boolean,
 ) {
   const wasOpen = useRef(open);
+  const wasTier = useRef(tier);
   useEffect(() => {
     const closed = wasOpen.current && !open;
+    const resized = wasTier.current !== tier;
     wasOpen.current = open;
-    if (!closed) return;
+    wasTier.current = tier;
+    // A rail that a resize folded away took no focus with it if there was none.
+    if (!closed || (resized && idle)) return;
     const active = document.activeElement;
-    const lost = !active || active === document.body || Boolean(panel.current?.contains(active));
+    // A drawer that closed because the window widened is still there, as a column.
+    const gone = panel.current?.getAttribute('aria-hidden') === 'true';
+    const lost = !active || active === document.body || (gone && panel.current?.contains(active));
     if (!lost) return;
-    const target = opener.current?.isConnected
+    // WebKit doesn't focus a button that is clicked, so the recorded opener can be the page.
+    const known = opener.current?.isConnected && opener.current !== document.body;
+    const target = known
       ? opener.current
       : shell.current?.querySelector<HTMLElement>(`[data-opens="${rail}"]`);
     target?.focus();
-  }, [rail, open, opener, shell, panel]);
+  }, [rail, open, opener, shell, panel, tier, idle]);
 }
 
 /** The Recall result with this key, when the panel still lists it. */
@@ -420,13 +425,6 @@ export function composerCopy(connected: boolean, familiarName?: string, anyFamil
 export const UNBUDGETED_TEXT = 'None: this chat started before Coven 0.5.1';
 
 export const RUNNING_PLACEHOLDER = 'Replying… (send when the reply ends · esc to stop)';
-/** The avatar rail's width with names revealed; chat-app.css's --coven-reveal-w. */
-const REVEAL_WIDTH = 272;
-/** How long a mouse rests on the folded list before its names reveal. */
-export const PEEK_DELAY_MS = 120;
-/** How far the pointer must move from a press before resting re-reveals the list. */
-export const PEEK_MOVE_PX = 6;
-
 const DRAFT_WAITS_NOTE = 'Your message stays here. You can send it when the reply ends.';
 
 /**
@@ -486,18 +484,6 @@ export function runStatusText(
 export function pathEnd(path: string): string {
   const parts = path.split(/(?=[\\/])/);
   return parts.length > 4 ? `…${parts.slice(-3).join('')}` : path;
-}
-
-/** The sidebar filter: name, identity, or purpose, case-insensitively. */
-export function matchesFamiliar(
-  item: Readonly<{ name: string; id: string; description?: string | undefined }>,
-  query: string,
-): boolean {
-  const needle = query.trim().normalize().toLowerCase();
-  if (!needle) return true;
-  return [item.name, item.id, item.description ?? ''].some((field) =>
-    field.normalize().toLowerCase().includes(needle),
-  );
 }
 
 /** The inspector's one-line account of a familiar's declared project access. */
@@ -593,7 +579,8 @@ function sameRow(a: ToolRow, b: ToolRow) {
  * re-render the whole history for every token.
  */
 const UTF8_ENCODER = new TextEncoder();
-const UTF8_DECODER = new TextDecoder();
+// Match the saved preview: Copy includes a leading UTF-8 byte-order mark.
+const UTF8_DECODER = new TextDecoder('utf-8', { ignoreBOM: true });
 const EMPTY_ACTIVITY_COUNTS = { sent: 0, replies: 0, tools: 0, failed: 0, breakdown: '' };
 const EMPTY_FIND_MATCHES: ReturnType<typeof findMatches> = [];
 
@@ -1112,180 +1099,26 @@ function ShellProviders({
   );
 }
 
-// Draft previews change on every edit. Dates change with the clock or the head.
-const FamiliarTime = memo(function FamiliarTime({
-  updatedAt,
-  now,
-}: {
-  updatedAt: string | undefined;
-  now: number;
-}) {
-  const when = formatRelativeTime(updatedAt, now);
-  return when ? (
-    <time className="fr-conv-time" dateTime={updatedAt} title={formatAbsoluteTime(updatedAt)}>
-      {when}
-    </time>
-  ) : null;
-});
-
-type RowActions = {
-  chooseFamiliar: (id: string) => void;
-  moveRowFocus: (event: ReactKeyboardEvent, from: number) => void;
-};
-
-// A draft or stream update should only redraw rows whose own data changed.
-const FamiliarRow = memo(function FamiliarRow({
-  item,
-  thread,
-  index,
-  live,
-  checking,
-  cancelling,
-  draft,
-  done,
-  asks,
-  rowIdPrefix,
-  selected,
-  disabled,
-  now,
-  actions,
-}: {
-  item: ChatLayoutProps['familiars'][number];
-  thread: ChatLayoutProps['sessions'][number] | undefined;
-  index: number;
-  live: boolean;
-  checking: boolean;
-  cancelling: boolean;
-  draft: string;
-  done: NonNullable<ChatLayoutProps['finished']>[string] | undefined;
-  asks: boolean;
-  rowIdPrefix: string;
-  selected: boolean;
-  disabled: boolean | undefined;
-  now: number;
-  actions: RefObject<RowActions>;
-}) {
-  const doneLabel =
-    done === 'unfinished' ? 'Work unfinished' : done === 'error' ? 'Run failed' : 'New reply';
-  // The name carries what the row shows beside the familiar's
-  // name, so a screen reader moving down the list hears which
-  // familiar is busy and where a message waits unsent (#808).
-  const state = live
-    ? checking
-      ? 'checking saved chat'
-      : cancelling
-        ? 'stopping'
-        : 'responding'
-    : asks
-      ? 'asks for permission'
-      : done
-        ? doneLabel.toLowerCase()
-        : '';
-  const states = [state, draft ? 'unsent draft' : ''].filter(Boolean);
-  const previewId = `${rowIdPrefix}-${index}-preview`;
-  return (
-    <RowButton
-      className="fr-conv coven-agent-row"
-      style={{ '--coven-row': Math.min(index, 12) } as CSSProperties}
-      aria-label={states.length ? `${item.name} (${states.join(', ')})` : item.name}
-      // The draft itself, or else the last message, as the row shows it.
-      aria-describedby={previewId}
-      title={item.description}
-      aria-current={selected || undefined}
-      disabled={disabled}
-      onKeyDown={(event) => actions.current.moveRowFocus(event, index)}
-      onClick={() => actions.current.chooseFamiliar(item.id)}
-    >
-      <span
-        className="coven-agent-face"
-        data-live={live || undefined}
-        data-mark={asks ? 'asks' : done ? done : undefined}
-      >
-        <FamiliarAvatar
-          name={item.name}
-          emblemUrl={item.emblemUrl}
-          avatarUrl={item.avatarUrl}
-          size={36}
-        />
-        {asks || done ? <span className="coven-agent-mark" aria-hidden="true" /> : null}
-      </span>
-      <span className="coven-agent-copy">
-        <span className="fr-conv-top">
-          <span className="fr-conv-title">{item.name}</span>
-          {live ? (
-            <span className="fr-conv-time coven-agent-live">
-              {checking ? 'Checking…' : cancelling ? 'Stopping…' : 'Responding…'}
-            </span>
-          ) : asks ? (
-            <span className="fr-conv-time coven-agent-asks">Asks permission</span>
-          ) : done ? (
-            <span
-              className={`fr-conv-time coven-agent-done${done === 'error' ? ' coven-agent-done--error' : ''}`}
-            >
-              {doneLabel}
-            </span>
-          ) : (
-            <FamiliarTime updatedAt={thread?.updatedAt} now={now} />
-          )}
-        </span>
-        {draft ? (
-          <span className="fr-conv-preview">
-            <span className="coven-agent-draft">Draft:</span>
-            <span id={previewId} className="fr-conv-preview-text">
-              {draft}
-            </span>
-          </span>
-        ) : (
-          <span id={previewId} className="fr-conv-preview">
-            {thread?.preview ||
-              (thread
-                ? 'Continue your conversation'
-                : live
-                  ? 'Starting your conversation'
-                  : 'Start a conversation')}
-          </span>
-        )}
-      </span>
-    </RowButton>
-  );
-});
-
 export function ChatLayout(props: ChatLayoutProps) {
   const tier = useViewportTier();
-  const [sidebar, setSidebar] = useState(false);
-  // Off the compact tier a mouse resting on the folded list reveals its names
-  // after a short pause. Touch has no hover, and a tap must never leave the
-  // list open over the chat, so only a mouse pointer peeks.
-  const [peek, setPeek] = useState(false);
-  const peekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(peekTimer.current), []);
-  // Where the last press landed. A choice folds the list under a pointer that
-  // hasn't moved, and browsers send a pointermove at the same spot whenever
-  // the layout under it changes: only a real move away re-arms the reveal.
-  const pressPoint = useRef<{ x: number; y: number } | null>(null);
-  function armPeek() {
-    clearTimeout(peekTimer.current);
-    peekTimer.current = setTimeout(() => {
-      peekTimer.current = undefined;
-      setPeek(true);
-    }, PEEK_DELAY_MS);
-  }
-  function endPeek() {
-    clearTimeout(peekTimer.current);
-    peekTimer.current = undefined;
-    setPeek(false);
-  }
+  const [preferences, setPreferences] = useStoredPreferences();
+  // Two different things show the list: in a compact window a drawer, open for
+  // one errand; everywhere else the pin, which the reader keeps.
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const sidebar = tier === 'compact' ? drawerOpen : preferences.sidebarPinned;
+  const reveal = useReveal(tier !== 'compact');
   const [inspector, setInspector] = useState(() => tier === 'wide');
   // Narrowing folds rails away; widening never forces them back open. They fold in
   // the same render as the new tier: one render later, the open inspector would be
   // a drawer for a moment, and the covered chat would lose the writer's focus.
   const [foldedFor, setFoldedFor] = useState(tier);
+  const [resizedIdle, setResizedIdle] = useState(false);
   if (foldedFor !== tier) {
     setFoldedFor(tier);
+    setResizedIdle(document.activeElement === document.body);
     if (tier !== 'wide') setInspector(false);
-    if (tier === 'compact') setSidebar(false);
+    setDrawerOpen(false);
   }
-  const [query, setQuery] = useState('');
   const [visits, setVisits] = useState<Location[]>([]);
   const visit = visits.at(-1);
   const reviewing = visit?.familiar === props.familiarId && Boolean(props.sessionId);
@@ -1310,7 +1143,6 @@ export function ChatLayout(props: ChatLayoutProps) {
     tab === 'screen' ? props.familiarId : screenFor === props.familiarId ? screenFor : null;
   if (keptScreen !== screenFor) setScreenFor(keptScreen);
   const screenOpen = keptScreen !== null;
-  const [preferences, setPreferences] = useStoredPreferences();
   // The open Settings section, or null while Settings is closed.
   const [settings, setSettings] = useState<SettingsSection | null>(null);
   const settingsOpener = useRef<HTMLElement | null>(null);
@@ -1337,8 +1169,12 @@ export function ChatLayout(props: ChatLayoutProps) {
   // Cmd/Ctrl+K: the sidebar must be open (and no longer inert) before the
   // search box can take focus, so the request is settled after that render.
   const [searchFocus, setSearchFocus] = useState(0);
+  // Each request is answered once: pinning or resizing later must not repeat it.
+  const searchFocused = useRef(0);
   useEffect(() => {
-    if (searchFocus && (sidebar || tier !== 'compact')) searchRef.current?.focus();
+    if (searchFocus === searchFocused.current || (!sidebar && tier === 'compact')) return;
+    searchFocused.current = searchFocus;
+    searchRef.current?.focus();
   }, [searchFocus, sidebar, tier]);
   // Choosing a familiar hands focus to the composer once it can accept it.
   // The request is filed before the host switches, so it waits while the old
@@ -1356,8 +1192,32 @@ export function ChatLayout(props: ChatLayoutProps) {
   const threadRef = useRef<HTMLElement>(null);
   const sidebarOpener = useRef<HTMLElement | null>(null);
   const inspectorOpener = useRef<HTMLElement | null>(null);
-  useFocusReturn('sidebar', sidebar, sidebarOpener, shellRef, sidebarRef);
-  useFocusReturn('inspector', inspector, inspectorOpener, shellRef, inspectorRef);
+  // Off the compact tier the list is always in reach, so pinning and unpinning
+  // leave focus alone; only a drawer that closes sends it back.
+  useFocusReturn(
+    'sidebar',
+    drawers && drawerOpen,
+    sidebarOpener,
+    shellRef,
+    sidebarRef,
+    tier,
+    resizedIdle,
+  );
+  useFocusReturn(
+    'inspector',
+    inspector,
+    inspectorOpener,
+    shellRef,
+    inspectorRef,
+    tier,
+    resizedIdle,
+  );
+  // Narrowing folds the list into a closed drawer. Focus inside it moves to the
+  // tab that took its place, before the browser drops it from a hidden control.
+  useLayoutEffect(() => {
+    if (!drawers || !sidebarRef.current?.contains(document.activeElement)) return;
+    shellRef.current?.querySelector<HTMLElement>('[data-opens="sidebar"]')?.focus();
+  }, [drawers]);
   const scrim = (drawers && (sidebar || inspector)) || (inspectorOverlay && inspector);
   // The inspector's width while it sits in the grid: the reader's preference,
   // clamped to what the measured shell leaves after the left track and the
@@ -1377,7 +1237,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   const resizable = inspector && !inspectorOverlay;
   // The same widths the shell's CSS variables name below.
   // Off the compact tier the familiars are always the avatar rail; names reveal over the next layer.
-  const leftTrack = drawers ? 28 : sidebar ? REVEAL_WIDTH : 60;
+  const leftTrack = drawers ? 28 : sidebar ? REVEAL_WIDTH : FOLDED_WIDTH;
   const room = inspectorRoom(shellWidth, leftTrack);
   const inspectorWidth = settleInspectorWidth(previewWidth ?? preferences.inspectorWidth, room);
   const getInspectorDirection = useCallback(
@@ -1388,9 +1248,13 @@ export function ChatLayout(props: ChatLayoutProps) {
   useEffect(() => {
     if (!scrim) return;
     const onKey = (event: KeyboardEvent) => {
-      // A dialog takes its own Escape; the rails behind it stay put.
-      if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
-      if (drawers) setSidebar(false);
+      // A dialog takes its own Escape, and so does a search that it clears: the
+      // rails stay put.
+      if (event.key !== 'Escape' || !plainKey(event) || document.querySelector('dialog[open]')) {
+        return;
+      }
+      event.preventDefault();
+      if (drawers) setDrawerOpen(false);
       setInspector(false);
     };
     window.addEventListener('keydown', onKey);
@@ -1416,18 +1280,22 @@ export function ChatLayout(props: ChatLayoutProps) {
   useEffect(() => {
     if (resultFocus) openedResult(inspectorRef.current, readingResult.current)?.focus();
   }, [resultFocus]);
+  function setSidebar(open: boolean) {
+    if (drawers) setDrawerOpen(open);
+    else setPreferences({ sidebarPinned: open });
+  }
   function openSidebar() {
-    sidebarOpener.current = activeControl();
+    if (drawers) sidebarOpener.current = activeControl();
     setSidebar(true);
     if (drawers) setInspector(false);
   }
   function openInspector() {
     inspectorOpener.current = activeControl();
     setInspector(true);
-    if (drawers) setSidebar(false);
+    if (drawers) setDrawerOpen(false);
   }
   function closeDrawers() {
-    if (drawers) setSidebar(false);
+    if (drawers) setDrawerOpen(false);
     setInspector(false);
   }
   // A stable handle for transcript entries, so the memoised history is not
@@ -1469,17 +1337,25 @@ export function ChatLayout(props: ChatLayoutProps) {
     setSettings((open) => open ?? 'general');
   }, []);
   useSettingsShortcut(onSettingsShortcut);
-  function chooseFamiliar(id: string) {
+  function showFamiliar(id: string) {
     props.onFamiliar(id);
     setComposerFocus((previous) => ({
       id,
       from: props.familiarId,
       n: (previous?.n ?? 0) + 1,
     }));
-    if (drawers) setSidebar(false);
+    if (drawers) setDrawerOpen(false);
     // A choice is made: the revealed list folds, as an overlay drawer closes,
     // so it no longer covers the conversation the pointer heads for next.
-    endPeek();
+    reveal.fold();
+  }
+  /** Back to the chat from a list over it. Letting go of focus is what folds the list. */
+  function leaveSidebar() {
+    reveal.dismiss();
+    // Open details cover the chat, which can't take focus until they close.
+    if (scrim) flushSync(closeDrawers);
+    if (composerDisabled) activeControl()?.blur();
+    else composerRef.current?.focus();
   }
   const familiar = props.familiars.find((item) => item.id === props.familiarId);
   const session = props.sessions.find((item) => item.id === props.sessionId);
@@ -1650,17 +1526,20 @@ export function ChatLayout(props: ChatLayoutProps) {
     };
   }, []);
   const hasFiles = (event: ReactDragEvent) => event.dataTransfer.types.includes('Files');
+  // A modal preview lives inside the thread. Its drops must never reach the draft behind it.
+  const modalOpen = () => Boolean(document.querySelector('dialog[open]'));
   const dropProps = {
     onDragEnter: (event: ReactDragEvent) => {
       if (!hasFiles(event)) return;
       event.preventDefault();
+      if (modalOpen()) return;
       dragOver.current = event.target;
       setDragging(true);
     },
     onDragOver: (event: ReactDragEvent) => {
       if (!hasFiles(event)) return;
       event.preventDefault();
-      event.dataTransfer.dropEffect = canRequestAttachment ? 'copy' : 'none';
+      event.dataTransfer.dropEffect = canRequestAttachment && !modalOpen() ? 'copy' : 'none';
     },
     onDragLeave: (event: ReactDragEvent) => {
       // Entering the next element comes before leaving the last one, so only
@@ -1672,6 +1551,7 @@ export function ChatLayout(props: ChatLayoutProps) {
       if (!hasFiles(event)) return;
       event.preventDefault();
       setDragging(false);
+      if (modalOpen()) return;
       const files = Array.from(event.dataTransfer.files);
       // Let the controller report an active-run rejection instead of swallowing the drop.
       if (canRequestAttachment && files.length) onAttach?.(files);
@@ -2002,7 +1882,7 @@ export function ChatLayout(props: ChatLayoutProps) {
   const hasLifecycle = Boolean(session && props.onLifecycle && props.selectedArchived);
   const openFind = useCallback(() => {
     // The find bar is part of the chat, so a drawer covering it closes first.
-    if (drawers) setSidebar(false);
+    if (drawers) setDrawerOpen(false);
     if (inspectorOverlay) setInspector(false);
     setFindOpen(true);
     requestAnimationFrame(() => {
@@ -2018,7 +1898,9 @@ export function ChatLayout(props: ChatLayoutProps) {
   // Escape closes what's open before it touches the run: a drawer takes it first,
   // then the find bar, wherever focus is. Only then does it stop a run, and only
   // this chat's: a run in another chat stays with its own Stop control.
-  useWindowEscape(findOpen && !scrim, closeFind);
+  // Only a list laid over the chat is in the way; a pinned one is beside it.
+  const revealed = reveal.revealed && !sidebar;
+  useWindowEscape(findOpen && !scrim && !revealed, closeFind);
   function stopRun() {
     // The Stop control goes away with the run, so its focus goes to the field at once.
     // WebKit never focuses a clicked button: there, focus is on nothing.
@@ -2032,7 +1914,12 @@ export function ChatLayout(props: ChatLayoutProps) {
       field?.focus();
     props.onCancel();
   }
-  useWindowEscape(runHere && !checking && !props.cancelling && !scrim && !findOpen, stopRun);
+  useWindowEscape(
+    runHere && !checking && !props.cancelling && !scrim && !findOpen && !revealed,
+    stopRun,
+  );
+  // A list that hover laid over the chat can be put away without moving the mouse.
+  useWindowEscape(revealed && !scrim, reveal.dismiss);
   function stepFind(direction: 1 | -1) {
     if (!matches.length) return;
     setFindStep((step) => step + 1);
@@ -2096,57 +1983,6 @@ export function ChatLayout(props: ChatLayoutProps) {
     runHere && !checking && !(lastMessage?.role === 'assistant' && lastMessage.text);
   // Keep the first matching head, as for selection. Typing only changes the
   // draft preview, never the roster's order or the timestamps used to sort it.
-  const { heads, listed } = useMemo(() => {
-    const heads = new Map<string, ChatLayoutProps['sessions'][number]>();
-    for (const head of props.sessions) {
-      if (head.familiarId !== undefined && !heads.has(head.familiarId)) {
-        heads.set(head.familiarId, head);
-      }
-    }
-    const listed = props.familiars
-      .filter((item) => Boolean(heads.get(item.id)?.archived) === Boolean(props.archivedFilter))
-      .map((item) => ({ item, time: activityTime(heads.get(item.id)?.updatedAt) }))
-      .sort((a, b) => b.time - a.time)
-      .map(({ item }) => item);
-    return { heads, listed };
-  }, [props.sessions, props.familiars, props.archivedFilter]);
-  const agents = useMemo(
-    () => listed.filter((item) => matchesFamiliar(item, query)),
-    [listed, query],
-  );
-  const listRef = useRef<HTMLDivElement>(null);
-  const rowIdPrefix = useId();
-  // Cmd/Ctrl+[ and ] walk the list as it is shown: same filter, same order.
-  useStepShortcut((direction) => {
-    if (props.lifecycleBusy || !agents.length) return;
-    const at = agents.findIndex((item) => item.id === props.familiarId);
-    const next = at < 0 ? (direction > 0 ? 0 : agents.length - 1) : at + direction;
-    const target = agents[next];
-    if (target) chooseFamiliar(target.id);
-  });
-  function rowButtons() {
-    return Array.from(
-      listRef.current?.querySelectorAll<HTMLButtonElement>('button.coven-agent-row') ?? [],
-    );
-  }
-  function moveRowFocus(event: ReactKeyboardEvent, from: number) {
-    const rows = rowButtons();
-    if (!rows.length) return;
-    let next: number;
-    if (event.key === 'ArrowDown') next = Math.min(from + 1, rows.length - 1);
-    else if (event.key === 'ArrowUp') next = Math.max(from - 1, 0);
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = rows.length - 1;
-    else return;
-    event.preventDefault();
-    rows[next]?.focus();
-  }
-  // Event handlers use the latest committed selection and drawer state
-  // without changing the props of every row on each keystroke.
-  const rowActions = useRef<RowActions>({ chooseFamiliar, moveRowFocus });
-  useLayoutEffect(() => {
-    rowActions.current = { chooseFamiliar, moveRowFocus };
-  });
   // A turn's error follows that turn. One about loading history belongs at the top,
   // by the control that asked for it.
   const historyError = Boolean(props.onReloadChat);
@@ -2223,11 +2059,7 @@ export function ChatLayout(props: ChatLayoutProps) {
             // While the scrim is up it owns the surface; a reserved tab sitting
             // over it would swallow the dismiss click.
             hidden={sidebar || scrim}
-            aria-label={
-              pendingRuns
-                ? `Show familiars (${pendingRuns} finished ${pendingRuns === 1 ? 'run' : 'runs'})`
-                : 'Show familiars'
-            }
+            aria-label={`Show familiars${finishedRuns(pendingRuns)}`}
             aria-controls="coven-familiars-sidebar"
             aria-expanded={false}
             aria-keyshortcuts={LEFT_RAIL_SHORTCUT}
@@ -2267,210 +2099,36 @@ export function ChatLayout(props: ChatLayoutProps) {
             </span>
           </RowButton>
         ) : null}
-        <aside
+        <FamiliarSidebar
           ref={sidebarRef}
-          id="coven-familiars-sidebar"
-          className="fr-sidebar"
-          aria-label="Familiars sidebar"
-          aria-hidden={(drawers && !sidebar) || undefined}
-          inert={drawers && !sidebar}
-          data-peek={(!drawers && peek) || undefined}
-          onPointerEnter={(event) => {
-            if (drawers || event.pointerType !== 'mouse') return;
-            armPeek();
-          }}
-          onPointerMove={(event) => {
-            // After a choice folds it, resting on the avatars again reveals it.
-            if (drawers || event.pointerType !== 'mouse' || peek || peekTimer.current) return;
-            const press = pressPoint.current;
-            if (
-              press &&
-              Math.hypot(event.clientX - press.x, event.clientY - press.y) < PEEK_MOVE_PX
-            ) {
-              return;
-            }
-            pressPoint.current = null;
-            armPeek();
-          }}
-          onPointerDown={(event) => {
-            // A press inside the list holds it open at once. Otherwise a click
-            // into a list that keyboard focus revealed would move focus off it,
-            // fold it before the release, and land on the chat beneath.
-            if (drawers || event.pointerType !== 'mouse') return;
-            clearTimeout(peekTimer.current);
-            peekTimer.current = undefined;
-            pressPoint.current = { x: event.clientX, y: event.clientY };
-            setPeek(true);
-          }}
-          onPointerLeave={() => {
-            pressPoint.current = null;
-            endPeek();
-          }}
-        >
-          <div className="fr-sidebar-inner">
-            <div className="coven-sidebar-heading">
-              {drawers ? (
-                <RowButton
-                  className="fr-rail-toggle"
-                  aria-label="Hide familiars"
-                  aria-keyshortcuts={LEFT_RAIL_SHORTCUT}
-                  title={LEFT_RAIL_HINT}
-                  onClick={() => setSidebar(false)}
-                >
-                  <span className="fr-rail-toggle-label">Familiars</span>
-                  <Icon name="sidebar-simple" size={15} />
-                </RowButton>
-              ) : (
-                // Off the compact tier the list folds to its avatars and its
-                // names reveal on hover or focus; this pins them open, pushing
-                // the panels over instead of covering them.
-                <RowButton
-                  className="fr-rail-toggle coven-rail-pin"
-                  aria-label={
-                    (sidebar ? 'Unpin familiars' : 'Pin familiars') +
-                    (pendingRuns
-                      ? ` (${pendingRuns} finished ${pendingRuns === 1 ? 'run' : 'runs'})`
-                      : '')
-                  }
-                  aria-pressed={sidebar}
-                  aria-keyshortcuts={LEFT_RAIL_SHORTCUT}
-                  title={LEFT_RAIL_HINT}
-                  data-opens="sidebar"
-                  onClick={() => setSidebar((pinned) => !pinned)}
-                >
-                  <span className="coven-rail-pin-icon">
-                    <Icon name="sidebar-simple" size={17} />
-                    {pendingRuns ? (
-                      <span className="coven-rail-pin-dot" aria-hidden="true" />
-                    ) : null}
-                  </span>
-                  <span className="fr-rail-toggle-label">Familiars</span>
-                  <span className="coven-rail-pin-state" aria-hidden="true">
-                    <Icon name="push-pin" size={14} />
-                  </span>
-                </RowButton>
-              )}
-              <FamIconButton
-                icon="sliders-horizontal"
-                size="sm"
-                label={updateOffered ? 'Settings, update available' : 'Settings'}
-                title={SETTINGS_HINT}
-                aria-keyshortcuts={SETTINGS_SHORTCUT}
-                aria-haspopup="dialog"
-                className={
-                  updateOffered
-                    ? 'coven-sidebar-settings coven-sidebar-settings--update'
-                    : 'coven-sidebar-settings'
-                }
-                onClick={(event) =>
-                  openSettings(updateOffered ? 'about' : 'general', event.currentTarget)
-                }
-              />
-            </div>
-            <SearchField
-              className="coven-agent-search"
-              ref={searchRef}
-              aria-label="Search familiars"
-              aria-keyshortcuts={SEARCH_SHORTCUT}
-              title={SEARCH_HINT}
-              placeholder="Search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-                if (event.key === 'ArrowDown') {
-                  event.preventDefault();
-                  rowButtons()[0]?.focus();
-                } else if (event.key === 'Enter') {
-                  const first = agents[0];
-                  if (!first || props.lifecycleBusy) return;
-                  event.preventDefault();
-                  chooseFamiliar(first.id);
-                } else if (event.key === 'Escape' && query) {
-                  event.preventDefault();
-                  setQuery('');
-                }
-              }}
-              trailing={
-                query ? (
-                  <FamIconButton
-                    icon="x"
-                    size="xs"
-                    label="Clear familiar search"
-                    onClick={() => {
-                      setQuery('');
-                      searchRef.current?.focus();
-                    }}
-                  />
-                ) : null
-              }
-            />
-            <output
-              className={query && agents.length ? 'coven-search-results' : 'coven-sr-only'}
-              aria-label="Familiar search results"
-              aria-live="polite"
-              aria-atomic="true"
-            >
-              {query ? `${agents.length} ${agents.length === 1 ? 'familiar' : 'familiars'}` : ''}
-            </output>
-            <div className="fr-conv-scroll">
-              <div className="fr-conv-list" ref={listRef}>
-                {agents.map((item, index) => {
-                  const live = props.busy && item.id === runFamiliarId;
-                  const thread = heads.get(item.id);
-                  const done = live ? undefined : props.finished?.[item.id];
-                  const asks =
-                    !live && Boolean(props.approvals?.some((a) => a.familiarId === item.id));
-                  return (
-                    <FamiliarRow
-                      key={item.id}
-                      item={item}
-                      index={index}
-                      thread={thread}
-                      live={live}
-                      checking={live && checking}
-                      cancelling={live && props.cancelling}
-                      draft={props.drafts?.[item.id]?.trim() ?? ''}
-                      done={done}
-                      asks={asks}
-                      rowIdPrefix={rowIdPrefix}
-                      selected={item.id === props.familiarId}
-                      disabled={props.lifecycleBusy}
-                      now={!live && !asks && !done && thread?.updatedAt ? now : 0}
-                      actions={rowActions}
-                    />
-                  );
-                })}
-              </div>
-              {!agents.length ? (
-                <div className="fr-sidebar-empty">
-                  <span className="fr-empty-glyph">
-                    <Icon name="chats-circle" size={16} />
-                  </span>
-                  <span className="fr-empty-text">
-                    {!props.connected
-                      ? 'Connect to your local Coven CLI to see your familiars.'
-                      : query
-                        ? 'No matching familiars.'
-                        : props.archivedFilter
-                          ? 'No archived familiars.'
-                          : 'No active familiars. Create one in Coven, then choose Check for familiars.'}
-                  </span>
-                  {query ? (
-                    <FamButton size="sm" onClick={() => setQuery('')}>
-                      Clear search
-                    </FamButton>
-                  ) : !props.archivedFilter && (props.connected || !props.setup) ? (
-                    // The copy says to refresh; the control to do it is right here.
-                    <FamButton size="sm" disabled={refreshBlocked} onClick={props.onRefresh}>
-                      {props.connected ? 'Check for familiars' : 'Check again'}
-                    </FamButton>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-          </div>
-        </aside>
+          searchRef={searchRef}
+          drawer={drawers}
+          open={sidebar}
+          reveal={reveal}
+          familiars={props.familiars}
+          chats={props.sessions}
+          current={props.familiarId}
+          archived={Boolean(props.archivedFilter)}
+          connected={props.connected}
+          loading={props.loading}
+          runFamiliarId={runFamiliarId}
+          checking={checking}
+          cancelling={props.cancelling}
+          approvals={props.approvals}
+          finished={props.finished}
+          drafts={props.drafts}
+          pendingRuns={pendingRuns}
+          updateOffered={updateOffered}
+          locked={props.lifecycleBusy}
+          canRefresh={props.connected || !props.setup}
+          refreshBlocked={refreshBlocked}
+          now={now}
+          onOpenChange={setSidebar}
+          onChoose={showFamiliar}
+          onLeave={leaveSidebar}
+          onOpenSettings={openSettings}
+          onRefresh={props.onRefresh}
+        />
         {/* Outside the chat, so a run is still announced while a drawer makes the chat inert. */}
         <output className="coven-sr-only" aria-live="polite" aria-label="Run announcements">
           {announcement.n ? <span key={announcement.n}>{announcement.text}</span> : null}
@@ -2556,13 +2214,10 @@ export function ChatLayout(props: ChatLayoutProps) {
             {/* With the list in place its own Settings control is on screen; one is enough. */}
             {!sidebar && (
               <div className="fr-thread-header-actions">
-                <FamIconButton
-                  icon="sliders-horizontal"
+                <SettingsButton
                   label="Open settings"
-                  title={SETTINGS_HINT}
-                  aria-keyshortcuts={SETTINGS_SHORTCUT}
-                  aria-haspopup="dialog"
-                  onClick={(event) => openSettings('general', event.currentTarget)}
+                  updateOffered={updateOffered}
+                  onOpen={openSettings}
                 />
               </div>
             )}
@@ -2967,16 +2622,21 @@ export function ChatLayout(props: ChatLayoutProps) {
                     if (!event.defaultPrevented) mentionCompletion.onKeyDown(event);
                     if (event.key !== 'Escape' || event.defaultPrevented) return;
                     // An open drawer takes Escape before the run does; the run keeps going.
-                    if (scrim) event.preventDefault();
-                    // So does the find bar, and focus stays in this field.
+                    if (scrim) {
+                      event.preventDefault();
+                      if (!event.repeat) closeDrawers();
+                    }
+                    // So do a list laid over the chat and the find bar, in that order,
+                    // and focus stays in this field.
                     else if (
-                      findOpen &&
+                      (revealed || findOpen) &&
                       !event.repeat &&
                       !event.nativeEvent.isComposing &&
                       event.keyCode !== 229
                     ) {
                       event.preventDefault();
-                      setFindOpen(false);
+                      if (revealed) reveal.dismiss();
+                      else setFindOpen(false);
                     }
                   }}
                   className="coven-compact-composer"
@@ -3151,6 +2811,8 @@ export function ChatLayout(props: ChatLayoutProps) {
                 {onAttach ? (
                   <>
                     <input
+                      // A native picker may finish after the thread has changed.
+                      key={JSON.stringify([props.familiarId, props.sessionId])}
                       ref={fileInput}
                       type="file"
                       multiple
@@ -3615,6 +3277,8 @@ export function ChatLayout(props: ChatLayoutProps) {
             connected={props.connected}
             onRefresh={props.onRefresh}
             refreshDisabled={Boolean(props.busy || props.loading || props.lifecycleBusy)}
+            // A reload clears connected until it finishes. A phone run can outlast a failed one.
+            checking={props.loading && !props.connected}
             onRefreshProjectAccess={props.onRefreshProjectAccess}
             companion={<CompanionPanel />}
             updates={<UpdatesPanel runActive={Boolean(props.busy)} />}

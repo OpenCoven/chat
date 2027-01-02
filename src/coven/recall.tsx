@@ -276,14 +276,9 @@ function SaveError({ text }: { text: string }) {
   );
 }
 
-type SaveMemory = (
-  hit: Hit,
-  kind: string,
-  body: string,
-  state: string,
-  subject?: string,
-  expires?: string,
-) => Promise<void>;
+type MemoryEdit = Pick<Memory, 'kind' | 'body' | 'subject' | 'expires'>;
+type Attempt = { edit: MemoryEdit; error?: string };
+type SaveMemory = (hit: Hit, edit: MemoryEdit, remove: boolean) => Promise<void>;
 
 /** What a result calls, read when it's used, so typing a message redraws no result. */
 type EntryActions = Readonly<{
@@ -304,7 +299,7 @@ const Entry = memo(function Entry({
   grouped,
   today,
   onDayChange,
-  saveError,
+  attempt,
   included,
   actions,
   archived,
@@ -319,18 +314,22 @@ const Entry = memo(function Entry({
   grouped: boolean;
   today: string;
   onDayChange: (day: string) => void;
-  /** Why this result's last memory change wasn't saved. */
-  saveError: string;
+  attempt: Attempt | undefined;
   /** The draft already holds this result's quote. */
   included: boolean;
   actions: RefObject<EntryActions>;
   archived: boolean;
 }) {
   const hit = currentHit(result, today);
-  const [kind, setKind] = useState(hit.memory?.kind ?? hit.suggestion ?? 'Decision');
-  const [subject, setSubject] = useState(hit.memory?.subject ?? '');
-  const [expires, setExpires] = useState(hit.memory?.expires ?? '');
-  const [edit, setBody] = useState<string>();
+  // Seed only on mount. Retrying or refreshing must not overwrite a new edit.
+  const initial = attempt?.edit;
+  const saving = !!attempt && attempt.error === undefined;
+  const [kind, setKind] = useState(
+    initial?.kind ?? hit.memory?.kind ?? hit.suggestion ?? 'Decision',
+  );
+  const [subject, setSubject] = useState(initial?.subject ?? hit.memory?.subject ?? '');
+  const [expires, setExpires] = useState(initial?.expires ?? hit.memory?.expires ?? '');
+  const [edit, setBody] = useState<string | undefined>(initial?.body);
   const body = edit ?? evidence(hit);
   const quote = useMemo(() => quoteRecall(result, today), [result, today]);
   function toggleQuote() {
@@ -344,20 +343,12 @@ const Entry = memo(function Entry({
     const { draft, onDraft } = actions.current;
     onDraft(draftQuote(draft, quote).toggle());
   }
-  const [saving, setSaving] = useState(false);
   const fields = useId();
   const row = useRef<HTMLButtonElement>(null);
   const longNote = bytes(body) > 4096;
   const longSubject = bytes(subject) > 128;
-  async function submit(remove: boolean) {
-    setSaving(true);
-    try {
-      const { save } = actions.current;
-      if (remove) await save(result, kind, '', hit.memory ? 'retracted' : 'dismissed');
-      else await save(result, kind, body, hit.memory ? 'corrected' : 'pinned', subject, expires);
-    } finally {
-      setSaving(false);
-    }
+  function submit(remove: boolean) {
+    return actions.current.save(result, { kind, body, subject, expires }, remove);
   }
   return (
     <article>
@@ -523,7 +514,7 @@ const Entry = memo(function Entry({
         </fieldset>
       </Disclosure>
       {/* Right under the editor, so the answer is beside the button that was pressed. */}
-      {saveError && <SaveError text={saveError} />}
+      {attempt?.error && <SaveError text={attempt.error} />}
     </article>
   );
 });
@@ -569,8 +560,11 @@ export function Recall({
   const [tick, setTick] = useState(0);
   const [progress, setProgress] = useState('Preparing history…');
   const [partialHistory, setPartialHistory] = useState(false);
-  const [saveError, setSaveError] = useState({ key: '', text: '' });
-  const [error, setError] = useState('');
+  // A search can unmount and restore the same editor before its write finishes.
+  const [attempts, setAttempts] = useState<ReadonlyMap<string, Attempt>>(new Map());
+  const [loadError, setError] = useState('');
+  const [groupsError, setGroupsError] = useState('');
+  const error = loadError || groupsError;
   const [page, setPage] = useState<Page>();
   // A new search is on its way: the last results stay, dimmed, until it lands.
   const [pending, setPending] = useState(false);
@@ -667,15 +661,18 @@ export function Recall({
       let n = 0;
       setPartialHistory(false);
       setError('');
+      setGroupsError('');
       setProgress(retry ? 'Checking saved chats…' : 'Preparing history…');
       do {
         const action = rebuild.current ? 'rebuild' : 'step';
-        rebuild.current = false;
         const { more, partial } = await recall<{ more: boolean; partial: boolean }>(
           { familiar, head },
           action,
         );
         if (cancelled) return;
+        // A refused rebuild did not commit the first batch. Retry it in full,
+        // then resume later failures from the host's saved cursor.
+        rebuild.current = false;
         setProgress(more ? 'Indexing earlier chats…' : '');
         setPartialHistory(!more && partial);
         if (!more || n++ % 10 === 0) setTick((x) => x + 1);
@@ -698,10 +695,12 @@ export function Recall({
     let cancelled = false;
     void recall<Groups>({ familiar, head }, 'groups')
       .then((result) => {
-        if (!cancelled) setGroups(result);
+        if (cancelled) return;
+        setGroups(result);
+        setGroupsError('');
       })
       .catch((e) => {
-        if (!cancelled) setError(String(e));
+        if (!cancelled) setGroupsError(String(e));
       });
     return () => {
       cancelled = true;
@@ -851,7 +850,7 @@ export function Recall({
   }
   function retryIndex(full: boolean) {
     resetPage();
-    rebuild.current = full;
+    if (full) rebuild.current = true;
     setTick(0);
     setRetry((x) => x + 1);
   }
@@ -886,11 +885,17 @@ export function Recall({
     setGroupUpdate({ action });
     try {
       await recall(scope, action, { kind, query: original, body: replacement });
+      const choose = kind === 'topic' ? setTopic : setProject;
       if (ticket === navigation.current) {
-        filter(kind === 'topic' ? setTopic : setProject, replacement ?? original);
+        filter(choose, replacement ?? original);
         // The action disappears or becomes disabled. Follow the filter only
         // if the reader hasn't already moved somewhere else.
         if (document.activeElement === trigger) filterButton.current?.focus();
+      } else if (replacement !== undefined) {
+        // The old name matches nothing now, so a search still filtered by it follows the change.
+        choose((current) => (current === original ? replacement : current));
+        setRename('');
+        setMerge('');
       }
       setTick((x) => x + 1);
       setGroupUpdate(undefined);
@@ -954,23 +959,43 @@ export function Recall({
   // Invalid input searches nothing, so nothing from an earlier search shows.
   const shown = invalid ? undefined : page;
   const days = shown && groupByDay(shown.hits, (hit) => hit.day);
-  const save: SaveMemory = async (hit, kind, body, state, subject, expires) => {
-    setSaveError({ key: '', text: '' });
+  const save: SaveMemory = async (hit, edit, remove) => {
+    const key = resultKey(hit);
+    const prior = attempts.get(key);
+    if (prior && prior.error === undefined) return;
+    // Retire errors for rows that have left the list on the next write, but
+    // keep pending requests and any other editor's failed submission.
+    setAttempts((current) => {
+      const next = new Map(current);
+      if (current.size) {
+        const visible = new Set(shown?.hits.map(resultKey));
+        for (const [id, attempt] of current) {
+          if (attempt.error !== undefined && !visible.has(id)) next.delete(id);
+        }
+      }
+      return next.set(key, { edit });
+    });
+    const change = remove
+      ? { kind: edit.kind, body: '', state: hit.memory ? 'retracted' : 'dismissed' }
+      : { ...edit, state: hit.memory ? 'corrected' : 'pinned' };
     try {
-      await recall(scope, 'remember', { ...reference(hit), kind, body, state, subject, expires });
+      await recall(scope, 'remember', { ...reference(hit), ...change });
       writes.current++;
       const saved = {
-        kind,
-        body,
-        state,
-        subject: subject?.trim() ?? '',
-        expires: expires ?? '',
+        ...change,
+        subject: remove ? '' : edit.subject.trim(),
+        expires: remove ? '' : edit.expires,
         changed: '',
       };
       setPage((current) => current && afterWrite(current, hit, saved));
       setTick((x) => x + 1);
+      setAttempts((current) => {
+        const next = new Map(current);
+        next.delete(key);
+        return next;
+      });
     } catch (e) {
-      setSaveError({ key: resultKey(hit), text: String(e) });
+      setAttempts((current) => new Map(current).set(key, { edit, error: String(e) }));
     }
   };
   const actions = useRef<EntryActions>({ open: () => {}, save, draft, onDraft });
@@ -990,7 +1015,7 @@ export function Recall({
         onDayChange={setToday}
         archived={archived}
         included={quoted && draftQuote(draft, quoteRecall(hit, today)).included}
-        saveError={saveError.key === resultKey(hit) ? saveError.text : ''}
+        attempt={attempts.get(resultKey(hit))}
         actions={actions}
       />
     );
@@ -1339,8 +1364,10 @@ export function Recall({
       )}
       {groupUpdate?.action === 'refine' && groupStatus}
       {/* Another view or search can take away the result it belongs to. */}
-      {saveError.text && !page?.hits.some((hit) => resultKey(hit) === saveError.key) && (
-        <SaveError text={saveError.text} />
+      {Array.from(attempts, ([id, { error: text }]) =>
+        !text || shown?.hits.some((hit) => resultKey(hit) === id) ? null : (
+          <SaveError key={id} text={text} />
+        ),
       )}
       {partialHistory && (
         <small className="fr-field-hint">Some earlier chats can’t be searched.</small>
@@ -1386,7 +1413,10 @@ export function Recall({
           action={
             <FamButton
               size="sm"
+              aria-disabled={(!error && pending) || undefined}
               onClick={() => {
+                if (!error && pending) return;
+                setPending(true);
                 if (!error && page?.hits.some((row) => row.awaitingMemory)) setTick((x) => x + 1);
                 else if (!error && searchError?.shownBefore !== undefined)
                   resetPage(batch.offset, searchError.shownBefore);
@@ -1472,7 +1502,14 @@ export function Recall({
             {replacement ? `Separate ${original} from ${replacement}` : `Show ${original} again`}
           </FamButton>
         ))}
-        <FamButton size="sm" onClick={() => retryIndex(true)}>
+        <FamButton
+          size="sm"
+          // Not `disabled`, which would drop the keyboard focus this press came from.
+          aria-disabled={!!progress || undefined}
+          onClick={() => {
+            if (!progress) retryIndex(true);
+          }}
+        >
           Rebuild index
         </FamButton>
       </Disclosure>

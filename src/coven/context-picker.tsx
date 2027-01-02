@@ -102,6 +102,10 @@ export function ContextPicker({
         disabled={disabled}
         aria-expanded={open}
         aria-controls={open ? `${id}-panel` : undefined}
+        onMouseDown={(event) => {
+          // Taking focus would close the picker before the click, which would open it again.
+          if (open) event.preventDefault();
+        }}
         onClick={() => {
           if (open) {
             close();

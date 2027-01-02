@@ -478,6 +478,7 @@ export function ChatApp({
       pending = undefined;
       const life = lifetime.current;
       const revision = lifecycleRevision.current;
+      const listingRead = readId.current;
       let request = 0;
       let selected = '';
       let requestedHead = '';
@@ -517,6 +518,9 @@ export function ChatApp({
           return;
         }
         if (!head || head.unavailable) return;
+        // This chat's own run refreshes it at the end. Taking over its read now
+        // would discard the history and leave the composer locked.
+        if (activeRun.current?.key === draftKey(current)) return;
         selected = current.familiarId;
         requestedHead = head.id;
         request = ++readId.current;
@@ -525,14 +529,19 @@ export function ChatApp({
         if (result.session.cliArchived) setSessions(markCliArchive(result.session.id));
         setEvents(result.events);
         // Listing already retires output for a replaced head. A refresh
-        // triggered elsewhere does not settle this chat's failed send.
-        if (value.familiarId === current.familiarId) {
-          setRunOutputs((previous) => {
-            const next = { ...previous };
-            delete next[draftKey(current)];
-            return next;
-          });
-        }
+        // triggered elsewhere does not settle this chat's failed send, but the
+        // saved history replaces its live reply. Keep only what went wrong.
+        setRunOutputs((previous) => {
+          const { [draftKey(current)]: output, ...next } = previous;
+          if (output?.error && value.familiarId !== current.familiarId)
+            next[draftKey(current)] = {
+              sessionId: output.sessionId,
+              error: output.error,
+              retryable: Boolean(output.retryable),
+              events: [],
+            };
+          return next;
+        });
         setPartial(Boolean(result.hasMore));
         setError(clearHistoryError);
       } catch (failure) {
@@ -540,8 +549,10 @@ export function ChatApp({
         // turn's newer notice even when that turn kept the same session.
         if (!ownsSync() || (!request && newerTurn(navigationRef.current.familiarId))) return;
         // Only a read that took ownership of this chat can be retried by Reload chat.
-        if (!request) setError(errorText(failure));
-        else {
+        if (!request) {
+          // A newer selection or reload owns its own recovery controls.
+          if (readId.current === listingRead) setError(errorText(failure));
+        } else {
           const text = failure instanceof Error ? failure.message : failure;
           setError({
             history:
@@ -1548,7 +1559,7 @@ export function ChatApp({
     lifecyclePending.current = operation;
     setChangingLifecycle(true);
     const life = lifetime.current;
-    ++readId.current;
+    const request = ++readId.current;
     setError('');
     try {
       await runtime.changeChatLifecycle(current.sessionId, next);
@@ -1621,9 +1632,24 @@ export function ChatApp({
         setLoading(true);
         setReads((n) => n + 1);
       }
-      navigate(selected);
+      navigateForRead(selected);
     } catch (failure) {
-      if (lifetime.current === life) setError(errorText(failure));
+      if (lifetime.current !== life) return;
+      const action = next === 'active' ? 'restore' : next === 'archived' ? 'archive' : 'delete';
+      const text = failure instanceof Error ? failure.message : failure;
+      const reason =
+        typeof text === 'string' && text.trim()
+          ? text
+          : `Could not ${action} this chat. Coven gave no reason.`;
+      // A refused change leaves the same unread history in place. Do not
+      // resurrect its recovery action if a newer read has taken ownership.
+      if (request === readId.current && typeof notice !== 'string' && 'history' in notice) {
+        setError({ history: `${reason}\nChat history is still unavailable.` });
+      } else {
+        // A successful phone read can supersede the history request without
+        // settling the lifecycle change. Keep a newer failure if one arrived.
+        setError((latest) => latest || reason);
+      }
     } finally {
       if (lifecyclePending.current === operation) lifecyclePending.current = null;
       if (lifetime.current === life) setChangingLifecycle(false);
@@ -1744,7 +1770,10 @@ export function ChatApp({
         if (lifecyclePending.current) return;
         archivedRef.current = value;
         setArchived(value);
-        navigate(selectCanonical(navigationRef.current, familiars, sessions, value));
+        const current = navigationRef.current;
+        const next = selectCanonical(current, familiars, sessions, value);
+        if (next.familiarId !== current.familiarId) setError('');
+        navigateForRead(next);
       }}
       selectedArchived={Boolean(selectedSession?.archived)}
       cliArchived={cliArchived}

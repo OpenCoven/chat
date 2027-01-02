@@ -95,6 +95,7 @@ Dated design reviews and the records of design changes. Open design decisions li
 
 | Page | Date | What it records |
 | --- | --- | --- |
+| [2026-12-31-familiar-sidebar.md](design-audits/2026-12-31-familiar-sidebar.md) | 2026-12-31 | The familiar sidebar before and after its bug fixes (#1238) |
 | [2026-11-12-main-conflict-resolution.md](design-audits/2026-11-12-main-conflict-resolution.md) | 2026-11-12 | How the Coven Chat refinement was merged into a conflicted working tree |
 | [2026-11-11-coven-chat-polish.md](design-audits/2026-11-11-coven-chat-polish.md) | 2026-11-11 | The Coven Chat rename and desktop refinement, shipped in v0.1.2 |
 | [2026-11-10-unpublished-v0.0.10-draft.md](design-audits/2026-11-10-unpublished-v0.0.10-draft.md) | 2026-11-10 | A v0.0.10 notes draft, never published (renumbered to v0.1.0) |

@@ -29,6 +29,18 @@ describe('published installer names across the desktop rename', () => {
     },
   );
 
+  it('requires the architecture even when only one MSI is listed', () => {
+    const msi = 'Coven.Chat_0.1.1_x64_en-US.msi';
+    const sums = `${'a'.repeat(64)}  ${msi}\n`;
+    expect(() => releaseTools.resolvePublishedInstaller(sums, '0.1.1', 'en-US.msi')).toThrow(
+      /unsupported.*en-US.msi.*x64_en-US.msi/i,
+    );
+    expect(releaseTools.resolvePublishedInstaller(sums, '0.1.1', 'x64_en-US.msi')).toBe(msi);
+    expect(() => releaseTools.resolvePublishedInstaller(sums, '0.1.2', 'x64_en-US.msi')).toThrow(
+      /Coven.Chat_0.1.2_x64_en-US.msi/,
+    );
+  });
+
   it('refuses missing or ambiguous installer identities', () => {
     expect(() => releaseTools.resolvePublishedInstaller('', '0.1.1', 'aarch64.dmg')).toThrow(
       /exactly one/i,
@@ -259,6 +271,25 @@ describe('release smoke test', () => {
     expect(failures).toContain('SHA256SUMS lists ghost.dmg, which is not a release asset.');
   });
 
+  it('accepts Windows checksum line endings without losing exact names or duplicate checks', () => {
+    const dir = release();
+    const path = join(dir, 'SHA256SUMS');
+    const crlf = readFileSync(path, 'utf8').replaceAll('\n', '\r\n');
+    writeFileSync(path, crlf);
+    expect(smoke(dir).failures).toEqual([]);
+
+    const msi = `Coven.Chat_${VERSION}_x64_en-US.msi`;
+    expect(releaseTools.resolvePublishedInstaller(crlf, VERSION, 'x64_en-US.msi')).toBe(msi);
+    const duplicate = `${crlf}${'a'.repeat(64)} *${msi}\n`;
+    expect(() =>
+      releaseTools.resolvePublishedInstaller(duplicate, VERSION, 'x64_en-US.msi'),
+    ).toThrow(/more than once/);
+    const trailingSpace = crlf.replace(msi, `${msi} `);
+    expect(() =>
+      releaseTools.resolvePublishedInstaller(trailingSpace, VERSION, 'x64_en-US.msi'),
+    ).toThrow(/exactly one/);
+  });
+
   it('fails malformed and duplicate SHA256SUMS lines', () => {
     const dir = release();
     const text = readFileSync(join(dir, 'SHA256SUMS'), 'utf8');
@@ -271,10 +302,41 @@ describe('release smoke test', () => {
     expect(failures.some((failure) => /line \d+ is not a SHA-256 entry/.test(failure))).toBe(true);
   });
 
+  it('rejects SHA256SUMS from an earlier staging pass checksummed as its own asset', () => {
+    const dir = release();
+    const path = join(dir, 'SHA256SUMS');
+    const original = readFileSync(path, 'utf8');
+    const digest = createHash('sha256').update(original).digest('hex');
+    const stale = `${original}${digest}  SHA256SUMS\n`;
+    writeFileSync(path, stale);
+    expect(smoke(dir).failures).toContain(
+      'SHA256SUMS line 7 lists itself. Regenerate it using only the other release assets.',
+    );
+    expect(() => releaseTools.resolvePublishedInstaller(stale, VERSION, 'x64.dmg')).toThrow(
+      /lists itself/,
+    );
+  });
+
   it('fails a missing SHA256SUMS', () => {
     const dir = release();
     rmSync(join(dir, 'SHA256SUMS'));
     expect(smoke(dir).failures).toContain('SHA256SUMS is missing.');
+  });
+
+  it('reads the Cargo package version across commented headers without borrowing a dependency version', () => {
+    const root = withoutUpdater();
+    const cargo = join(root, 'src-tauri/Cargo.toml');
+    const dir = release();
+    writeFileSync(cargo, `[package] # desktop\nname = "opencoven-chat"\nversion = "${VERSION}"\n`);
+    expect(smoke(dir, { root }).failures).toEqual([]);
+
+    writeFileSync(
+      cargo,
+      `[package]\nname = "opencoven-chat"\n[dependencies.other] # helper\nversion = "${VERSION}"\n`,
+    );
+    expect(smoke(dir, { root }).failures).toContain(
+      'Cargo.toml is missing a readable [package] version.',
+    );
   });
 
   it('fails when the tag disagrees with the tagged tree', () => {
@@ -377,6 +439,52 @@ describe('release smoke test', () => {
       );
     });
 
+    it('keeps the CLI summary and checksum failures when staging truncates latest.json', () => {
+      const { dir } = updaterRelease();
+      writeFileSync(join(dir, 'latest.json'), '{"version":');
+      const result = spawnSync(
+        process.execPath,
+        [
+          join(projectRoot, 'scripts/release-smoke.mjs'),
+          '--dir',
+          dir,
+          '--root',
+          withUpdater(),
+          '--version',
+          VERSION,
+          '--updater',
+          'on',
+        ],
+        { encoding: 'utf8' },
+      );
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('::error::latest.json is not valid JSON');
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        ok: false,
+        failures: expect.arrayContaining([
+          'SHA256SUMS digest for latest.json does not match its bytes.',
+        ]),
+        updater: { platforms: [] },
+      });
+    });
+
+    it('reports malformed platform records without claiming they were staged', () => {
+      const { dir, names, manifest } = updaterRelease();
+      for (const invalid of [null, { ...manifest, platforms: [] }]) {
+        rewrite(dir, names, invalid);
+        const report = smoke(dir, { root: withUpdater(), updater: 'on' });
+        expect(report.failures).toContain('latest.json must contain a platforms object.');
+        expect(report.updater).toMatchObject({ platforms: [] });
+      }
+      const platforms = { ...manifest.platforms, 'linux-x86_64': null };
+      rewrite(dir, names, { ...manifest, platforms });
+      const report = smoke(dir, { root: withUpdater(), updater: 'on' });
+      expect(report.failures).toContain('latest.json linux-x86_64 must be an object.');
+      expect(report.updater).toMatchObject({
+        platforms: Object.keys(platforms).filter((key) => key !== 'linux-x86_64'),
+      });
+    });
+
     it('fails an artifact without its signature, and a signature with no artifact', () => {
       const { dir, names } = updaterRelease();
       const deb = `Coven.Chat_${VERSION}_amd64.deb`;
@@ -387,6 +495,27 @@ describe('release smoke test', () => {
       const failures = smoke(dir, { root: withUpdater(), tag: TAG, updater: 'on' }).failures;
       expect(failures).toContain(`Updater artifact ${deb} has no signature.`);
       expect(failures).toContain(`Signature ${dmg}.sig matches no updater artifact.`);
+    });
+
+    it('checks the full release URL even when the download suffix and digest match', () => {
+      const { dir, names, manifest } = updaterRelease();
+      const key = 'windows-x86_64-msi';
+      const entry = manifest.platforms[key];
+      if (!entry) throw new Error('Missing MSI fixture');
+      for (const base of [
+        'https://github.com/Other/chat',
+        'https://mirror.example/OpenCoven/chat',
+        'http://github.com/OpenCoven/chat',
+      ]) {
+        const url = entry.url.replace('https://github.com/OpenCoven/chat', base);
+        rewrite(dir, names, {
+          ...manifest,
+          platforms: { ...manifest.platforms, [key]: { ...entry, url } },
+        });
+        expect(smoke(dir, { root: withUpdater(), tag: TAG, updater: 'on' }).failures).toEqual([
+          `latest.json ${key} does not point at Coven.Chat_${VERSION}_x64_en-US.msi in this release.`,
+        ]);
+      }
     });
 
     it('fails a feed that omits a platform, points elsewhere or carries another signature', () => {

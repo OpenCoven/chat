@@ -9,6 +9,8 @@ declare global {
       calls: string[];
       inputs?: unknown[];
       finish?: (nextSessionId?: string) => void;
+      /** Ends the open run with this error, as a harness that exits badly does. */
+      fail?: (message: string) => void;
       finishBusyCheck?: () => void;
       /** Append to both the active channel and the eventual saved transcript. */
       appendDelta?: (text: string) => void;
@@ -73,6 +75,8 @@ export type RuntimeFixtureOptions = {
   reply?: string;
   /** How many familiars Coven already knows. Default 1. */
   population?: number;
+  /** Their names, in the same order. A gap keeps the numbered default. */
+  names?: string[];
   orders?: string[];
   /** When set, these frames replace the single assistant reply. */
   stream?: Record<string, unknown>[];
@@ -129,7 +133,8 @@ export function restPointerAfterLoad(page: Page) {
 export async function restPointerClear(page: Page) {
   const viewport = page.viewportSize();
   if (!viewport) return;
-  await page.mouse.move(viewport.width - 40, Math.round(viewport.height / 2));
+  const mirrored = await page.evaluate(() => document.documentElement.dir === 'rtl');
+  await page.mouse.move(mirrored ? 40 : viewport.width - 40, Math.round(viewport.height / 2));
   await page.waitForFunction(
     () =>
       !document.querySelector('.fr-sidebar[data-peek]') &&
@@ -191,6 +196,7 @@ export async function installRuntimeFixture(
       ready,
       reply,
       population,
+      names,
       orders,
       stream,
       observerFailure,
@@ -203,6 +209,9 @@ export async function installRuntimeFixture(
       busyDatabase,
       olderEngine,
     }) => {
+      const nameOf = (index: number) =>
+        names?.[index] ??
+        (index ? `Familiar ${index}` : (window.__fixtureFamiliarName ?? 'Local familiar'));
       const portrait = document.createElement('canvas');
       portrait.width = 2;
       portrait.height = 2;
@@ -586,12 +595,8 @@ export async function installRuntimeFixture(
                 return [
                   ...Array.from({ length: population }, (_, index) => ({
                     id: index ? `fixture-familiar-${index}` : 'fixture-familiar',
-                    name: index
-                      ? `Familiar ${index}`
-                      : (window.__fixtureFamiliarName ?? 'Local familiar'),
-                    displayName: index
-                      ? `Familiar ${index}`
-                      : (window.__fixtureFamiliarName ?? 'Local familiar'),
+                    name: nameOf(index),
+                    displayName: nameOf(index),
                     order: orders?.[index],
                     role: index ? 'Research' : 'Design steward',
                     workspace: `/fixture/familiars/${index}/workspace`,
@@ -903,6 +908,7 @@ export async function installRuntimeFixture(
                     }
                     reject(error);
                   };
+                  window.__covenFixture.fail = (message) => rejectRun?.(new Error(message));
                   window.__covenFixture.finish = (nextSessionId) => {
                     delete window.__covenFixture.appendDelta;
                     running = false;
@@ -1079,6 +1085,7 @@ export async function installRuntimeFixture(
       ready: available,
       reply: options.reply ?? 'Streamed through the Coven boundary.',
       population: options.population ?? 1,
+      names: options.names,
       orders: options.orders,
       stream: options.stream,
       observerFailure: options.observerFailure ?? false,

@@ -105,3 +105,34 @@ test('Access identifies an older grant list until local data recovers', async ({
   await expect(warning).toHaveCount(0);
   await expect(dialog.getByText('No projects yet')).toBeVisible();
 });
+
+test('a phone run after a failed refresh is not shown as a local data check', async ({ page }) => {
+  await installRuntimeFixture(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  await dialog.getByRole('button', { name: 'About', exact: true }).click();
+  await page.evaluate(() => {
+    type Host = { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
+    const host = (window as unknown as { __TAURI_INTERNALS__: Host }).__TAURI_INTERNALS__;
+    const invoke = host.invoke;
+    host.invoke = async (command, args) => {
+      if (command === 'coven_runtime_status') throw new Error('Status unavailable');
+      return invoke(command, args);
+    };
+  });
+  await dialog.getByRole('button', { name: 'Refresh local data' }).click();
+  await expect(dialog.getByText(/Coven could not be loaded/)).toBeVisible();
+  await page.evaluate(() =>
+    window.__covenFixture.pushPhone?.({
+      runId: 'phone',
+      familiarId: 'fixture-familiar',
+      status: 'running',
+    }),
+  );
+  await expect(dialog.getByText(/Refresh is unavailable during replies/)).toBeVisible();
+  await expect(dialog.getByText('Not connected', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Checking Coven…')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Access', exact: true }).click();
+  await expect(dialog.getByText(/Local data may be out of date/)).toBeVisible();
+});

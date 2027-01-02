@@ -30,3 +30,17 @@ test('Tab leaves a long context list without focusing a different choice or inse
   await expect(search).toBeHidden();
   await expect(draft).toHaveValue('Keep this draft');
 });
+
+test('clicking Add context again closes the picker', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await installRuntimeFixture(page, { population: 3 });
+  await page.goto('/');
+  const trigger = page.getByRole('button', { name: 'Add context', exact: true });
+  const search = page.getByRole('combobox', { name: 'Search familiars and workspaces' });
+  await trigger.click();
+  await expect(search).toBeFocused();
+  await trigger.click();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(search).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Message Local familiar' })).toBeFocused();
+});

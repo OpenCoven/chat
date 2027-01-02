@@ -46,6 +46,8 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
   const [confirmForget, setConfirmForget] = useState(false);
   const forget = useRef<HTMLButtonElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
+  const again = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const asked = useRef(false);
   // The question takes the actions' place, so focus goes to its safe answer,
   // there again if forgetting fails, and back once it's answered.
@@ -65,6 +67,8 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
       try {
         const value = await client.status();
         if (expected === operation.current) {
+          // Check again goes away with its warning; keep focus in the dialog.
+          if (document.activeElement === again.current) closeButton.current?.focus();
           setStatus(value);
           setReadError('');
         }
@@ -175,6 +179,7 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
         titleId="companion-title"
         description="Chat with your familiars from your iPhone. Keep this Mac awake with Chat running, on the same local network or tailnet."
         closeLabel="Close companion"
+        closeRef={closeButton}
         onClose={dismiss}
       />
       <DialogBody>
@@ -239,7 +244,14 @@ function CompanionDialog({ client, close }: { client: Companion; close: () => vo
             title="Chat couldn't check the companion"
             alert
             action={
-              <FamButton disabled={busy} onClick={() => void refresh(true)}>
+              <FamButton
+                ref={again}
+                aria-disabled={busy || undefined}
+                aria-busy={busy || undefined}
+                onClick={() => {
+                  if (!busy) void refresh(true);
+                }}
+              >
                 Check again
               </FamButton>
             }

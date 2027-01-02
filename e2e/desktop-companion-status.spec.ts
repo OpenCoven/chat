@@ -60,3 +60,43 @@ test('Devices recovers the companion status without changing the listener', asyn
   await expect(panel).toHaveCount(0);
   await expect(open).toBeFocused();
 });
+
+test('Check again keeps the keyboard in the companion dialog', async ({ page }) => {
+  await page.setViewportSize({ width: 480, height: 520 });
+  await installRuntimeFixture(page);
+  await page.goto('/');
+  await page.evaluate(() => {
+    type Host = { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
+    const host = (window as unknown as { __TAURI_INTERNALS__: Host }).__TAURI_INTERNALS__;
+    const invoke = host.invoke;
+    let reads = 0;
+    host.invoke = async (command, args) => {
+      if (command !== 'companion_status') return invoke(command, args);
+      const read = ++reads;
+      if (read > 1)
+        await new Promise<void>((resolve) =>
+          window.addEventListener('finish-check', () => resolve(), { once: true }),
+        );
+      if (read < 3) throw new Error('Status read interrupted.');
+      return { enabled: false, network: 'lan' };
+    };
+  });
+  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await settings.getByRole('button', { name: 'Devices' }).click();
+  await settings.getByRole('button', { name: 'iPhone companion' }).click();
+  const panel = page.getByRole('dialog', { name: 'iPhone companion' });
+  const again = panel.getByRole('button', { name: 'Check again' });
+  const finish = () => page.evaluate(() => window.dispatchEvent(new Event('finish-check')));
+  await again.press('Enter');
+  await expect(panel.getByText('Checking companion…')).toBeVisible();
+  await expect(again).toBeFocused();
+  await finish();
+  await expect(panel.getByText('Companion unavailable')).toBeVisible();
+  await expect(again).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(panel.getByText('Checking companion…')).toBeVisible();
+  await finish();
+  await expect(panel.getByText('Companion is off')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Close companion' })).toBeFocused();
+});

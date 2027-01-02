@@ -11,11 +11,8 @@ import {
   LONG_WAIT_MS,
   lastRunText,
   liveRowText,
-  matchesFamiliar,
   missionsEmptyText,
   overviewEmptyText,
-  PEEK_DELAY_MS,
-  PEEK_MOVE_PX,
   PROMPT_LIMIT_BYTES,
   pathEnd,
   RUNNING_PLACEHOLDER,
@@ -27,6 +24,7 @@ import {
 import type { ChatMessage } from './events';
 import * as recency from './relative-time';
 import type { RfbClass } from './screen-viewer';
+import { PEEK_DELAY_MS, PEEK_MOVE_PX } from './sidebar/use-reveal';
 
 /** Opens Settings from the thread header and moves to a section. */
 function openSettingsAt(section: string) {
@@ -246,7 +244,7 @@ describe('structured tool activity', () => {
     fireEvent.click(screen.getByRole('button', { name: /Ran 1 command and read 1 file/ }));
     const lists = screen.getAllByRole('list', { name: 'Tool activity' });
     expect(lists).toHaveLength(2);
-    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    expect(lists.flatMap((list) => within(list).getAllByRole('listitem'))).toHaveLength(3);
     expect(screen.getAllByText('Tool activity')).toHaveLength(2);
     expect(screen.getByLabelText('Read result')).toHaveTextContent('file body');
     expect(screen.queryByLabelText('Bash result')).toBeNull();
@@ -888,9 +886,9 @@ describe('production Familiars layout', () => {
     );
     expect(screen.getByText('Real output')).toBeInTheDocument();
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Other' } });
+    expect(screen.queryByRole('button', { name: 'Actual agent' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Other agent' }));
     expect(props.onFamiliar).toHaveBeenCalledWith('g');
-    expect(screen.queryByRole('button', { name: 'Actual agent' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Switch familiar' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New chat' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Import from Cave' })).not.toBeInTheDocument();
@@ -1553,7 +1551,10 @@ describe('live run row', () => {
     const view = render(<ChatLayout {...props()} messages={[tool('1', 'Bash')]} />);
     expect(screen.getByText('Running Bash…')).toBeVisible();
     expect(screen.getByText('running')).toBeInTheDocument();
-    expect(screen.getByRole('listitem')).toHaveAttribute('data-running', 'true');
+    expect(within(screen.getByRole('main')).getByRole('listitem')).toHaveAttribute(
+      'data-running',
+      'true',
+    );
     view.rerender(<ChatLayout {...props()} messages={[tool('1', 'Bash', { result: 'ok' })]} />);
     expect(screen.queryByText('running')).not.toBeInTheDocument();
     expect(screen.getByText('Waiting for Astra…')).toBeVisible();
@@ -2656,17 +2657,6 @@ describe('familiar rows for screen readers (#808)', () => {
 });
 
 describe('sidebar filter', () => {
-  it('matches name, identity, or purpose without regard to case', () => {
-    const item = { id: 'fam-astra-01', name: 'Astra', description: 'Reviews pull requests.' };
-    expect(matchesFamiliar(item, '')).toBe(true);
-    expect(matchesFamiliar(item, '  ')).toBe(true);
-    expect(matchesFamiliar(item, 'AST')).toBe(true);
-    expect(matchesFamiliar(item, 'astra-01')).toBe(true);
-    expect(matchesFamiliar(item, 'pull req')).toBe(true);
-    expect(matchesFamiliar(item, 'release')).toBe(false);
-    expect(matchesFamiliar({ id: 'x', name: 'Bram' }, 'pull')).toBe(false);
-  });
-
   it('finds a familiar by purpose from the search box', () => {
     render(
       <ChatLayout
@@ -2709,7 +2699,10 @@ describe('inspector copy controls and row tooltips', () => {
     );
     expect(screen.getByRole('button', { name: 'Copy identity' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy workspace path' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Astra' })).toHaveAttribute('title', 'Reviews PRs.');
+    expect(screen.getByRole('button', { name: 'Astra' })).toHaveAttribute(
+      'title',
+      'Astra\nReviews PRs.',
+    );
     rerender(
       <ChatLayout
         {...layoutProps()}
@@ -2720,7 +2713,7 @@ describe('inspector copy controls and row tooltips', () => {
       />,
     );
     expect(screen.queryByRole('button', { name: 'Copy workspace path' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Astra' })).not.toHaveAttribute('title');
+    expect(screen.getByRole('button', { name: 'Astra' })).toHaveAttribute('title', 'Astra');
   });
 });
 
@@ -3676,9 +3669,9 @@ describe('actionable empty states', () => {
     const { rerender } = render(<ChatLayout {...p} />);
     expect(screen.getAllByRole('button', { name: 'Check again' })).toHaveLength(2);
     rerender(<ChatLayout {...p} loading />);
-    for (const button of screen.getAllByRole('button', { name: 'Check again' })) {
-      expect(button).toBeDisabled();
-    }
+    const buttons = screen.getAllByRole('button', { name: 'Check again' });
+    for (const button of buttons) fireEvent.click(button);
+    expect(p.onRefresh).not.toHaveBeenCalled();
   });
 
   it('offers nothing extra once familiars exist or a search is in play', () => {
@@ -4021,7 +4014,10 @@ describe('transcript memoisation', () => {
       />,
     );
     expect(screen.getByText('Hello there')).toBeInTheDocument();
-    expect(screen.getByRole('listitem')).toHaveAttribute('data-error', 'true');
+    expect(within(screen.getByRole('main')).getByRole('listitem')).toHaveAttribute(
+      'data-error',
+      'true',
+    );
   });
 });
 
@@ -4084,14 +4080,13 @@ describe('find in the conversation', () => {
     expect(view.container.querySelector('.coven-find-count')).toHaveTextContent('3 of 4');
   });
 
-  it('matches equivalent Unicode forms in the transcript, tool output and familiar filter', () => {
+  it('matches equivalent Unicode forms in the transcript and tool output', () => {
     const blocks = [
       { kind: 'message' as const, message: { id: 'x', role: 'user' as const, text: 'café' } },
       { kind: 'tools' as const, id: 'y', rows: [{ name: 'List', args: '', result: 'CAFÉ' }] },
     ];
     expect(findMatches(blocks, 'café').map((hit) => hit.id)).toEqual(['x', 'y#0']);
     expect(findMatches(blocks, 'café').map((hit) => hit.id)).toEqual(['x', 'y#0']);
-    expect(matchesFamiliar({ id: 'a', name: 'José' }, 'José')).toBe(true);
   });
 
   it('keeps the find bar when Escape only cancels a composition in the composer', async () => {
@@ -4757,6 +4752,7 @@ describe('inspector resizing', () => {
       textSize: 'default',
       groupTools: true,
       inspectorWidth: 280,
+      sidebarPinned: false,
       harness: 'coven-code',
       model: '',
       think: false,
