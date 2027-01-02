@@ -125,7 +125,14 @@ function report(value: unknown): value is SetupReport {
 
 function runEvent(value: unknown): value is SetupRunEvent {
   if (!record(value)) return false;
-  if (value.type === 'line') return typeof value.text === 'string' && value.text.length <= 512;
+  if (value.type === 'line') {
+    // shown_line takes 512 Rust chars. Each can occupy two UTF-16 code units.
+    return (
+      typeof value.text === 'string' &&
+      value.text.length <= 1024 &&
+      Array.from(value.text).length <= 512
+    );
+  }
   if (value.type === 'link') {
     if (typeof value.url !== 'string' || value.url.length > 2048) return false;
     try {
