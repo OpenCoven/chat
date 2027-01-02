@@ -1283,6 +1283,39 @@ describe('canonical familiar controller', () => {
     expect(screen.queryByRole('button', { name: 'Reload chat' })).not.toBeInTheDocument();
   });
 
+  it('keeps Reload chat when the current row is selected again after a failed read', async () => {
+    const api = runtime();
+    vi.mocked(api.readSession).mockRejectedValueOnce(new Error('History unavailable'));
+    await ready(api);
+    await screen.findByRole('alert');
+    click('First familiar');
+    expect(screen.getByRole('alert')).toHaveTextContent('History unavailable');
+    click('Reload chat');
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(api.readSession).toHaveBeenLastCalledWith('one');
+  });
+
+  it('retries a failed history read on Restore and still offers recovery if it fails again', async () => {
+    const api = runtime();
+    vi.mocked(api.listSessions).mockResolvedValue([first, { ...second, archived: true }]);
+    await ready(api);
+    vi.mocked(api.readSession)
+      .mockRejectedValueOnce(new Error('Archived history unavailable'))
+      .mockRejectedValueOnce(new Error('Restored history unavailable'))
+      .mockResolvedValueOnce({
+        session: second,
+        events: [{ type: 'text_delta', session_id: second.id, text: 'Saved reply' }],
+      });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show archived' }));
+    await screen.findByText('Archived history unavailable', { selector: '[role="alert"]' });
+    click('Restore');
+    await screen.findByText('Restored history unavailable', { selector: '[role="alert"]' });
+    expect(screen.getByTestId('head')).toHaveTextContent('two');
+    click('Reload chat');
+    expect(await screen.findByText('Saved reply')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('withdraws Reload chat once the read error is dismissed or replaced by another error', async () => {
     const api = runtime();
     vi.mocked(api.readSession).mockRejectedValueOnce(new Error('transcript locked'));
@@ -1600,6 +1633,7 @@ describe('canonical familiar controller', () => {
     expect(screen.getByTestId('familiar')).toHaveTextContent('g');
     expect(screen.getByTestId('head')).toHaveTextContent('two');
     expect(screen.getByText('Saved reply')).toBeInTheDocument();
+    expect(api.readSession).toHaveBeenCalledTimes(2);
     // …and the list is back to the active chats, where it now appears.
     expect(screen.getByRole('checkbox', { name: 'Show archived' })).not.toBeChecked();
     expect(screen.getByRole('button', { name: 'Other familiar' })).toBeInTheDocument();
@@ -2813,9 +2847,8 @@ describe('phone run synchronization', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('releases a pending selection when terminal phone synchronization takes over and fails', async () => {
+  async function readyForSync(api: CovenRuntime) {
     localStorage.clear();
-    const api = runtime();
     let receive: (value: import('../lib/companion-runs').CompanionRunEvent) => void = () => {};
     await act(async () => {
       render(
@@ -2829,17 +2862,124 @@ describe('phone run synchronization', () => {
       );
     });
     await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    return () =>
+      act(async () => receive({ runId: 'remote', familiarId: 'g', status: 'completed' }));
+  }
+
+  it('keeps a deleted head out of the composer when an older phone listing returns', async () => {
+    const api = runtime();
+    const finish = await readyForSync(api);
+    const stale = deferred<CovenSession[]>();
+    vi.mocked(api.listSessions).mockReturnValueOnce(stale.promise).mockResolvedValue([second]);
+    await finish();
+    await waitFor(() => expect(api.listSessions).toHaveBeenCalledTimes(2));
+    click('Confirmed delete');
+    await waitFor(() => expect(screen.getByTestId('head')).toBeEmptyDOMElement());
+    draft('fresh replacement');
+    await act(async () => stale.resolve([first, second]));
+    expect(screen.getByTestId('head')).toBeEmptyDOMElement();
+    expect(screen.getByRole('button', { name: 'Confirmed delete' })).toBeDisabled();
+    expect(api.readSession).toHaveBeenCalledOnce();
+    expect(screen.getByRole('textbox')).toHaveValue('fresh replacement');
+  });
+
+  it('keeps archive and restore results when an older phone listing returns', async () => {
+    const api = runtime();
+    const finish = await readyForSync(api);
+    const active = [first, second];
+    const archived = [{ ...first, archived: true }, second];
+    const stale = deferred<CovenSession[]>();
+    vi.mocked(api.listSessions).mockReturnValueOnce(stale.promise).mockResolvedValue(archived);
+    await finish();
+    await waitFor(() => expect(api.listSessions).toHaveBeenCalledTimes(2));
+    click('Archive');
+    await waitFor(() => expect(screen.getByTestId('head')).toHaveTextContent(second.id));
+    await act(async () => stale.resolve(active));
+    expect(screen.queryByRole('button', { name: 'First familiar' })).toBeNull();
+    await waitFor(() => expect(api.listSessions).toHaveBeenCalledTimes(3));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show archived' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Restore' })).toBeEnabled());
+    const earlier = deferred<CovenSession[]>();
+    vi.mocked(api.listSessions).mockReturnValueOnce(earlier.promise).mockResolvedValue(active);
+    await finish();
+    await waitFor(() => expect(api.listSessions).toHaveBeenCalledTimes(4));
+    click('Restore');
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    await act(async () => earlier.resolve(archived));
+    expect(screen.getByRole('textbox')).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'First familiar' })).toBeInTheDocument();
+  });
+
+  it('keeps a newer background chat and rechecks its draft files when archive settles', async () => {
+    const api = runtime();
+    const finish = await readyForSync(api);
+    click('Other familiar');
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+    draft('original draft');
+    await attachNote();
+    draft('edited draft');
+    click('First familiar');
+    await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+
+    const archive = deferred<void>();
+    const successor = { ...second, id: 'new-head' };
+    vi.mocked(api.changeChatLifecycle).mockReturnValueOnce(archive.promise);
+    vi.mocked(api.listSessions).mockResolvedValue([first, successor]);
+    vi.mocked(api.readSession)
+      .mockClear()
+      .mockImplementation(async (id) => {
+        if (id === second.id) throw new Error('No longer canonical');
+        return { session: id === first.id ? first : successor, events: [] };
+      });
+    click('Archive');
+    await finish();
+    await waitFor(() => expect(api.readSession).toHaveBeenCalledWith(first.id, 1));
+    await act(async () => archive.resolve());
+
+    expect(api.readSession).toHaveBeenLastCalledWith(successor.id);
+    expect(api.readSession).not.toHaveBeenCalledWith(second.id);
+    expect(screen.getByTestId('head')).toHaveTextContent(successor.id);
+    expect(screen.getByRole('textbox')).toHaveValue('edited draft');
+    expect(screen.getByRole('button', { name: 'Use files' })).toBeInTheDocument();
+  });
+
+  it('keeps Reload chat off a phone listing failure', async () => {
+    const api = runtime();
+    const finish = await readyForSync(api);
+    vi.mocked(api.listSessions).mockRejectedValueOnce(new Error('Listing unavailable'));
+    await finish();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Listing unavailable');
+    expect(screen.queryByRole('button', { name: 'Reload chat' })).toBeNull();
+  });
+
+  it('offers Reload chat even when a phone history read fails without a reason', async () => {
+    const api = runtime();
+    const finish = await readyForSync(api);
+    vi.mocked(api.readSession).mockRejectedValueOnce(new Error(' '));
+    await finish();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load this chat');
+    click('Reload chat');
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(api.readSession).toHaveBeenLastCalledWith(first.id);
+  });
+
+  it('releases a pending selection when terminal phone synchronization takes over and fails', async () => {
+    const api = runtime();
+    const finish = await readyForSync(api);
     const pending = deferred<CovenSessionRead>();
     vi.mocked(api.readSession)
       .mockReturnValueOnce(pending.promise)
       .mockRejectedValueOnce(new Error('Saved history unavailable'));
     click('Other familiar');
     expect(screen.getByRole('textbox')).toBeDisabled();
-    await act(async () => receive({ runId: 'remote', familiarId: 'g', status: 'completed' }));
+    await finish();
     expect(await screen.findByRole('alert')).toHaveTextContent('Saved history unavailable');
     await act(async () => pending.resolve({ session: second, events: [] }));
     expect(screen.getByRole('textbox')).toBeEnabled();
     expect(screen.getByRole('alert')).toHaveTextContent('Saved history unavailable');
+    click('Reload chat');
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(api.readSession).toHaveBeenLastCalledWith(second.id);
   });
 
   it('coalesces phone events while an authoritative history read is slow', async () => {

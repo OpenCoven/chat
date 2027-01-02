@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   type CompanionRunEvent,
   type ObserveCompanionRuns,
@@ -155,7 +155,14 @@ export function ChatApp({
   const [navigation, setNavigation] = useState(saved.navigation);
   const navigationRef = useRef(navigation);
   const [familiars, setFamiliars] = useState<CovenFamiliar[]>([]);
-  const [sessions, setSessions] = useState<CovenSessionHead[]>([]);
+  const [sessions, renderSessions] = useState<CovenSessionHead[]>([]);
+  // Lifecycle actions can settle after a phone listing, even in the same render batch.
+  const sessionsRef = useRef(sessions);
+  function setSessions(update: SetStateAction<CovenSessionHead[]>) {
+    const next = typeof update === 'function' ? update(sessionsRef.current) : update;
+    sessionsRef.current = next;
+    renderSessions(next);
+  }
   const selectedSession = sessions.find((session) => session.id === navigation.sessionId);
   const cliArchived = Boolean(selectedSession?.cliArchived);
   const chatUnavailable = selectedSession?.unavailable === true;
@@ -238,6 +245,7 @@ export function ChatApp({
   const archivedRef = useRef(false);
   const [changingLifecycle, setChangingLifecycle] = useState(false);
   const lifecyclePending = useRef<symbol | null>(null);
+  const lifecycleRevision = useRef(0);
   const [attachments, setAttachments] = useState<Record<string, ChatAttachment[]>>({});
   const attachmentRef = useRef(attachments);
   // File reads can outlive navigation. The synchronous guard and the
@@ -452,6 +460,7 @@ export function ChatApp({
       const value = pending;
       pending = undefined;
       const life = lifetime.current;
+      const revision = lifecycleRevision.current;
       let request = 0;
       let selected = '';
       let requestedHead = '';
@@ -459,6 +468,7 @@ export function ChatApp({
         return (
           alive &&
           lifetime.current === life &&
+          lifecycleRevision.current === revision &&
           (!request ||
             (readId.current === request &&
               navigationRef.current.familiarId === selected &&
@@ -467,7 +477,7 @@ export function ChatApp({
       }
       try {
         const next = await runtime.listSessions();
-        if (!alive || lifetime.current !== life) return;
+        if (!ownsSync()) return;
         publishListing(next);
         const current = navigationRef.current;
         const head = next.find((item) => item.familiarId === current.familiarId);
@@ -492,7 +502,18 @@ export function ChatApp({
         setPartial(Boolean(result.hasMore));
         setError(clearHistoryError);
       } catch (failure) {
-        if (ownsSync()) setError(errorText(failure));
+        if (!ownsSync()) return;
+        // Only a read that took ownership of this chat can be retried by Reload chat.
+        if (!request) setError(errorText(failure));
+        else {
+          const text = failure instanceof Error ? failure.message : failure;
+          setError({
+            history:
+              typeof text === 'string' && text.trim()
+                ? text
+                : 'Could not load this chat. Coven gave no reason.',
+          });
+        }
       } finally {
         // A same-head sync supersedes the selection read and inherits its lock.
         if (request && ownsSync()) setLoading(false);
@@ -501,6 +522,9 @@ export function ChatApp({
           setPhoneRun(null);
           setCancelling(false);
         }
+        // A successful lifecycle change made the pending list obsolete. Ask again
+        // for any other familiar's new reply, coalescing it with newer phone activity.
+        if (!request && lifecycleRevision.current !== revision) pending ??= value;
         syncing = false;
         if (alive && pending)
           timer = setTimeout(() => {
@@ -1471,10 +1495,11 @@ export function ChatApp({
     try {
       await runtime.changeChatLifecycle(current.sessionId, next);
       if (lifetime.current !== life) return;
+      ++lifecycleRevision.current;
       const nextSessions =
         next === 'deleted'
-          ? sessions.filter((item) => item.id !== current.sessionId)
-          : sessions.map((item) =>
+          ? sessionsRef.current.filter((item) => item.id !== current.sessionId)
+          : sessionsRef.current.map((item) =>
               item.id === current.sessionId ? { ...item, archived: next === 'archived' } : item,
             );
       publishListing(nextSessions);
@@ -1522,6 +1547,16 @@ export function ChatApp({
       // The history effect only reloads on a session change. Keep the visible
       // transcript and attachment cards when Restore preserves the selection.
       if (selected.sessionId !== latest.sessionId) setEvents([]);
+      else if (
+        next === 'active' &&
+        selected.sessionId === current.sessionId &&
+        typeof notice !== 'string' &&
+        'history' in notice
+      ) {
+        // Restore clears its own notice. Recover the history that never loaded.
+        setLoading(true);
+        setReads((n) => n + 1);
+      }
       navigate(selected);
     } catch (failure) {
       if (lifetime.current === life) setError(errorText(failure));
@@ -1802,7 +1837,8 @@ export function ChatApp({
           archivedRef.current = kept;
           setArchived(kept);
         }
-        setError('');
+        // Selecting the open row won't start another read. Keep its recovery action.
+        if (id !== navigationRef.current.familiarId) setError('');
         setFinished((previous) => {
           if (!(id in previous)) return previous;
           const { [id]: _seen, ...rest } = previous;
